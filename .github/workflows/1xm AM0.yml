@@ -1,0 +1,32 @@
+name: "[schedule] 1x/m"
+# newsProtect.js @9th
+
+on:
+  schedule:
+    - cron: "50 16 9 * *"
+    # 00:50 CST
+  workflow_dispatch:
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Set Node Version
+        uses: actions/setup-node@v3
+        with:
+          node-version: 18.x
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run newsProtect.js @9th
+        if: ${{ github.event.schedule == '50 16 9 * *' || github.event_name == 'workflow_dispatch'}}
+        env:
+          MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: node src/newsProtect.js
