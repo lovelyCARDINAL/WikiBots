@@ -1,31 +1,20 @@
-name: "[schedule] 4x/daily"
-# userpageDelete.js
-# redirectDelete.js
-# nulleditInCategory.js
+name: "[daily] 4x"
+# Clean/userpageDelete.js
+# Clean/redirectDelete.js
+# Clean/invisibleCharacter.js
 
 on:
   schedule:
-    - cron: "35 19,2,9,14 * * *"
-    # 3:35, 10:35, 17:35, 22:35 CST
+    - cron: "35 19,2,9,14 * * *" # 3:35, 10:35, 17:35, 22:35 CST
   workflow_dispatch:
     inputs:
       task:
         type: choice
         required: true
-        default: "none"
         options:
-          - "none"
           - "userpage-deletion"
           - "redirect-deletion"
-          - "nulledit-in-category"
-      group:
-        type: choice
-        required: true
-        default: "none"
-        options:
-          - "none"
-          - "deletion"
-          - "all"
+          - "invisible-character"
 
 env:
   MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
@@ -35,9 +24,7 @@ jobs:
   userpage-deletion:
     if: |
       github.event_name == 'schedule' ||
-      github.event.inputs.task == 'userpage-deletion' ||
-      github.event.inputs.group == 'deletion' ||
-      github.event.inputs.group == 'all'
+      github.event.inputs.task == 'userpage-deletion'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -52,14 +39,12 @@ jobs:
       - name: Run Script
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: node src/userpageDelete.js
+        run: node src/Clean/userpageDelete.js
 
   redirect-deletion:
     if: |
       github.event_name == 'schedule' ||
-      github.event.inputs.task == 'redirect-deletion' ||
-      github.event.inputs.group == 'deletion' ||
-      github.event.inputs.group == 'all'
+      github.event.inputs.task == 'redirect-deletion'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -74,13 +59,12 @@ jobs:
       - name: Run Script
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: node src/redirectDelete.js
+        run: node src/Clean/redirectDelete.js
 
-  nulledit-in-category:
+  invisible-character:
     if: |
       github.event_name == 'schedule' ||
-      github.event.inputs.task == 'nulledit-in-category' ||
-      github.event.inputs.group == 'all'
+      github.event.inputs.task == 'invisible-character'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -95,5 +79,4 @@ jobs:
       - name: Run Script
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
-          CM_BOT: ${{ secrets.CM_BOT }}
-        run: node src/nulleditInCategory.js
+        run: node src/Clean/invisibleCharacter.js

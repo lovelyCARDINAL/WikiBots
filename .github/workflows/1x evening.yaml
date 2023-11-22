@@ -1,8 +1,8 @@
-name: "[schedule] 1x/daily @late night"
-# watch.js
-# purge.js
-# mainpageImages.js
-# fixRedirectCategory.js
+name: "[daily] 1x @late night"
+# Personal/watch.js
+# Clean/purge.js
+# File/mainpageImages.js
+# Cateorgy/fixRedirect.js
 
 on:
   schedule:
@@ -13,20 +13,11 @@ on:
       task:
         type: choice
         required: true
-        default: "none"
         options:
-          - "none"
           - "watch"
           - "purge"
           - "mainpage-image-protection"
           - "fix-redirect-category"
-      group:
-        type: choice
-        required: true
-        default: "none"
-        options:
-          - "none"
-          - "all"
 
 env:
   MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
@@ -35,8 +26,7 @@ jobs:
   watch:
     if: |
       github.event.schedule == '35 16 * * *' || 
-      github.event.inputs.task == 'watch' ||
-      github.event.inputs.group == 'all'
+      github.event.inputs.task == 'watch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -51,13 +41,12 @@ jobs:
       - name: Run Script
         env:
           ZH_MAIN: ${{ secrets.ZH_MAIN }}
-        run: node src/watch.js
+        run: node src/Personal/watch.js
 
   purge:
     if: |
       github.event.schedule == '35 16 * * *' || 
-      github.event.inputs.task == 'purge' ||
-      github.event.inputs.group == 'all'
+      github.event.inputs.task == 'purge'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -72,13 +61,12 @@ jobs:
       - name: Run Script
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: node src/purge.js
+        run: node src/Clean/purge.js
 
   mainpage-image-protection:
     if: |
       github.event.schedule == '35 16 * * *' || 
-      github.event.inputs.task == 'mainpage-image-protection' ||
-      github.event.inputs.group == 'all'
+      github.event.inputs.task == 'mainpage-image-protection'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -94,13 +82,12 @@ jobs:
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
-        run: node src/mainpageImages.js
+        run: node src/File/mainpageImages.js
 
   fix-redirect-category:
     if: |
       github.event.schedule == '35 17 * * *' || 
-      github.event.inputs.task == 'fix-redirect-category' ||
-      github.event.inputs.group == 'all'
+      github.event.inputs.task == 'fix-redirect-category'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -116,4 +103,4 @@ jobs:
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
-        run: node src/fixRedirectCategory.js
+        run: node src/Category/fixRedirect.js
