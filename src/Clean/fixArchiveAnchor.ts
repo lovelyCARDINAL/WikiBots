@@ -6,6 +6,7 @@ import { fetchPageContent, getTargetTitleSet } from '../utils/anchor/wiki.ts';
 import mapLimit from '../utils/common/concurrency.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
+import { assertEditSuccess } from '../utils/core/retry.ts';
 
 Parser.config = 'moegirl';
 
@@ -151,7 +152,7 @@ async function processArchiveBoard(api: MediaWikiApi, boardTitle: string): Promi
 			return;
 		}
 
-		await api.postWithToken('csrf', {
+		const { data } = await api.postWithToken('csrf', {
 			action: 'edit',
 			title: pageTitle,
 			text: result.content,
@@ -161,7 +162,9 @@ async function processArchiveBoard(api: MediaWikiApi, boardTitle: string): Promi
 			nocreate: true,
 			tags: 'Bot',
 			watchlist: 'nochange',
-		}, { retry: 25, noCache: true }).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
+		}, { retry: 25, noCache: true });
+		assertEditSuccess(data);
+		console.log(JSON.stringify(data));
 	});
 }
 

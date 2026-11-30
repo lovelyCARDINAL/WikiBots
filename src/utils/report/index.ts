@@ -4,6 +4,7 @@ import Parser from 'wikiparser-node';
 import readData from '../common/readData.ts';
 import { createAndLogin } from '../core/createApi.ts';
 import paginate from '../core/paginate.ts';
+import { assertEditSuccess } from '../core/retry.ts';
 
 interface ReportPage {
 	pageid?: number;
@@ -123,7 +124,7 @@ function buildImproveReport({ pages, header }: BuildImproveReportOptions): strin
  * Publish a generated report page via CSRF edit.
  */
 async function publishReport(api: MediaWikiApi, pageid: string, text: string): Promise<void> {
-	const { data } = await api.postWithToken<{ edit?: { result?: string } }>('csrf', {
+	const { data } = await api.postWithToken('csrf', {
 		action: 'edit',
 		pageid,
 		text,
@@ -136,10 +137,8 @@ async function publishReport(api: MediaWikiApi, pageid: string, text: string): P
 		retry: 50,
 		noCache: true,
 	});
+	assertEditSuccess(data);
 	console.log(JSON.stringify(data));
-	if (data?.edit?.result && data.edit.result !== 'Success') {
-		throw new Error(`publishReport failed: ${JSON.stringify(data)}`);
-	}
 }
 
 interface RunImproveReportOptions {

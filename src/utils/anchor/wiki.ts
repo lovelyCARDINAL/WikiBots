@@ -1,6 +1,7 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '../core/paginate.ts';
+import { assertEditSuccess } from '../core/retry.ts';
 import { buildRenameMap, detectSectionChanges, extractAnchors } from './index.ts';
 
 /**
@@ -154,6 +155,7 @@ export async function saveOrDeleteTalkPage(
 		editParams.nocreate = true;
 	}
 
-	await api.postWithToken('csrf', editParams, { retry: 25, noCache: true })
-		.then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
+	const { data } = await api.postWithToken('csrf', editParams, { retry: 25, noCache: true });
+	assertEditSuccess(data);
+	console.log(JSON.stringify(data));
 }

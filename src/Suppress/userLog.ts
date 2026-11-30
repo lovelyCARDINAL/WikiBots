@@ -1,9 +1,12 @@
+import process from 'process';
+import mapLimit from '../utils/common/concurrency.ts';
 import { editTimeData, getTimeData } from '../utils/common/lastTime.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
 import { createApi } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
+import { assertRevisionDeleteSuccess } from '../utils/core/retry.ts';
 import {
 	deleteAvatar,
 	hideAbuseLog,
@@ -29,16 +32,26 @@ const cmapi = createApi('cm');
 	const userlist = await Promise.all([
 		queryLogs(zhapi, 'suppress/block', leend, lestart),
 		queryLogs(zhapi, 'suppress/reblock', leend, lestart),
-	]).then((result) => (result.flat() as string[]).map((title) => title.replace('User:', '')));
+	]).then((result) => [...new Set(result.flat()
+		.filter((title): title is string => typeof title === 'string')
+		.map((title) => title.replace(/^User:/, '')))]);
 
-	await Promise.all(userlist.map((user) => Promise.all([
-		hidePages(zhapi, user),
-		hideAbuseLog(zhapi, user),
-		deleteAvatar(cmapi, user),
-	])));
+	await mapLimit(userlist, 3, async (user) => {
+		const results = await Promise.allSettled([
+			hidePages(zhapi, user),
+			hideAbuseLog(zhapi, user),
+			deleteAvatar(cmapi, user),
+		]);
+		for (const result of results) {
+			if (result.status === 'rejected') {
+				console.error(`Failed to suppress records for ${user}:`, result.reason instanceof Error ? result.reason.message : String(result.reason));
+				process.exitCode = 1;
+			}
+		}
+	});
 
 	const idlist = await Promise.all([
-		Promise.all(userlist.map(async (user) => {
+		mapLimit(userlist, 3, async (user) => {
 			const result = [];
 			for await (const data of paginate(cmapi, {
 				list: 'logevents',
@@ -54,14 +67,14 @@ const cmapi = createApi('cm');
 				.filter(({ suppressed }) => !suppressed)
 				.map(({ logid }) => logid)
 				.filter((id): id is number => typeof id === 'number');
-		})),
+		}),
 		queryLogs(cmapi, 'avatar/delete', new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString()),
-	]).then((result) => result.flat(2) as Array<string | number>);
+	]).then((result) => [...new Set(result.flat(2))]);
 
-	await Promise.all(splitAndJoin(idlist, 500).map(async (ids) => {
+	await mapLimit(splitAndJoin(idlist, 500), 3, async (ids) => {
 		try {
 			const { data } = await cmapi.postWithToken<{
-				revisiondelete: { items: Array<{ status: string; id: number; action: string; type: string }> };
+				revisiondelete?: { status?: string; items?: Array<{ status: string; id: number; action: string; type: string }> };
 			}>('csrf', {
 				action: 'revisiondelete',
 				type: 'logging',
@@ -71,16 +84,18 @@ const cmapi = createApi('cm');
 				reason: 'test',
 				tags: 'Bot',
 			}, { retry: 50, noCache: true });
-			data.revisiondelete.items = data.revisiondelete.items
-				.map(({ status, id, action, type }) => ({ status, id, action, type }));
-			console.log(JSON.stringify(data));
+			console.log(JSON.stringify(data.revisiondelete?.items
+				?.map(({ status, id, action, type }) => ({ status, id, action, type }))));
+			assertRevisionDeleteSuccess(data, ids.split('|').length);
 		} catch (error) {
 			console.error('revisiondelete(logging) 执行失败:', error instanceof Error ? error.message : String(error));
 			process.exitCode = 1;
 		}
-	}));
+	});
 
-	await editTimeData(lastTime, 'hide-user-log', lestart);
+	if (!process.exitCode) {
+		await editTimeData('hide-user-log', lestart);
+	}
 
 	console.log(`End time: ${new Date().toISOString()}`);
 })();

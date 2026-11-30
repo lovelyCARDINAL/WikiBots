@@ -20,7 +20,8 @@ const api = createApi('zh');
 
 	let retry = 0;
 	let remainingIds = 0;
-	while (retry < 30) {
+	const maxAttempts = 30;
+	while (retry <= maxAttempts) {
 		logger.group(`Retry: ${retry}`);
 		const titles = await (async () => {
 			const result = [];
@@ -57,7 +58,7 @@ const api = createApi('zh');
 
 		logger.info(`ids: ${c.num(ids.length)}`);
 		remainingIds = ids.length;
-		if (!ids.length) {
+		if (!ids.length || retry === maxAttempts) {
 			logger.groupEnd();
 			break;
 		}
@@ -72,7 +73,7 @@ const api = createApi('zh');
 		logger.error(`Failed to hide ${remainingIds} abuse log(s) after ${retry} retries.`);
 		process.exitCode = 1;
 	} else {
-		await editTimeData(lastTime, 'hide-page-log', lestart);
+		await editTimeData('hide-page-log', lestart);
 	}
 
 	logger.end('hide-page-log');

@@ -1,3 +1,4 @@
+import process from 'process';
 import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
@@ -81,43 +82,40 @@ async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 			
 			const data = await (async () => {
 				const origin = await getAbuseFilter(api);
-				const result: Array<[number, string]> = [];
+				const result: Array<{ id: number; current: string; desired: string }> = [];
 				const idToKeyMap = new Map(Object.entries(setData).map(([key, value]) => [value[site], key]));
 
-				for (const { id, lastedittime } of origin) {
+				for (const { id, pattern, lastedittime } of origin) {
 					if (!ids.has(id)) {
 						continue;
 					}
-					const key = idToKeyMap.get(id);
-					if (!key || moment(lastedittime).isAfter(zhData[key].lastedittime)) {
+					const source = zhData[idToKeyMap.get(id) ?? ''];
+					if (!source || pattern === source.pattern || moment(lastedittime).isAfter(source.lastedittime)) {
 						console.log(`Don't need to update ${site} abuse filter ${id}.`);
 						continue;
 					}
-					result.push([id, zhData[key].pattern]);
+					result.push({ id, current: pattern, desired: source.pattern });
 				}
 				return result;
 			})();
 
-			await Promise.all(data.map(async ([id, pattern]) => {
+			await Promise.all(data.map(async ({ id, current, desired }) => {
 				const { formSnippet, action } = await getAbuseFilterDetails(api, id);
-				formSnippet.wpFilterRules = pattern;
-				if (!action) {
-					throw new Error(`Missing form action for ${site} abuse filter ${id}`);
+				if (formSnippet.wpFilterRules !== current) {
+					throw new Error(`${site} abuse filter ${id} changed during synchronization`);
 				}
-				await submitAbuseFilterForm(api, action, formSnippet, {
-					retry: 50,
-					label: `${site} abuse filter ${id}`,
-				});
+				formSnippet.wpFilterRules = desired;
+				await submitAbuseFilterForm(api, action, formSnippet, `${site} abuse filter ${id}`);
 			}));
 		} catch (error) {
 			// Avoid outputting detailed rules for filters.
-			console.error(`Error: ${site} abuse filter update failed!`);
-			console.error(error);
+			console.error(`Error: ${site} abuse filter update failed!`, error instanceof Error ? error.message : String(error));
 			e++;
 		}
 	}));
 	if (e) {
-		console.log(`${e} error(s) occurred (ignored for ${SITE_LIST.join(', ')}).`);
+		console.error(`Abuse filter update failed on ${e} site(s).`);
+		process.exitCode = 1;
 	}
 
 	console.log(`End time: ${new Date().toISOString()}`);

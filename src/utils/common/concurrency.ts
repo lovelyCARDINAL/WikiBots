@@ -9,13 +9,21 @@ async function mapLimit<T, R>(
 	const safeLimit = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 1;
 	const results = new Array<R>(items.length);
 	let cursor = 0;
+	let failure: { error: unknown } | undefined;
 	const worker = async (): Promise<void> => {
-		while (cursor < items.length) {
+		while (!failure && cursor < items.length) {
 			const index = cursor++;
-			results[index] = await fn(items[index], index);
+			try {
+				results[index] = await fn(items[index], index);
+			} catch (error) {
+				failure ??= { error };
+			}
 		}
 	};
-	await Promise.all(Array.from({ length: Math.max(1, Math.min(safeLimit, items.length)) }, worker));
+	await Promise.all(Array.from({ length: Math.min(safeLimit, items.length) }, worker));
+	if (failure) {
+		throw failure.error;
+	}
 	return results;
 }
 

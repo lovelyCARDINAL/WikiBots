@@ -11,21 +11,42 @@ const octokit = new Octokit({
 const [owner, repo] = (process.env.GITHUB_REPOSITORY || 'lovelyCARDINAL/WikiBots').split('/');
 const TIME_PATH = 'data/time.yaml';
 
+function parseTimeData(raw: string): Record<string, string> {
+	const parsed: unknown = load(raw);
+	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+		throw new Error(`Invalid timestamps in ${TIME_PATH}`);
+	}
+	const data: Record<string, string> = {};
+	for (const [key, value] of Object.entries(parsed)) {
+		const timestamp = value instanceof Date ? value.toISOString() : value;
+		if (typeof timestamp !== 'string' || !Number.isFinite(Date.parse(timestamp))) {
+			throw new Error(`Invalid timestamp for ${key} in ${TIME_PATH}`);
+		}
+		data[key] = timestamp;
+	}
+	return data;
+}
+
+async function fetchTimeData() {
+	const { data: file } = await octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
+		owner,
+		repo,
+		path: TIME_PATH,
+	});
+	if (Array.isArray(file) || file.type !== 'file' || !file.content || !file.sha || file.encoding !== 'base64') {
+		throw new Error(`Unexpected GitHub response for ${TIME_PATH}`);
+	}
+	const times = parseTimeData(Buffer.from(file.content, 'base64').toString('utf8'));
+	return { times, sha: file.sha };
+}
+
 async function getTimeData(type?: string): Promise<Record<string, string>> {
 	try {
-		const { data: raw } = await octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
-			owner,
-			repo,
-			path: TIME_PATH,
-			mediaType: {
-				format: 'raw',
-			},
-		});
-		const data = load(raw as unknown as string) as Record<string, string>;
-		if (type && !data[type]) {
+		const { times } = await fetchTimeData();
+		if (type && !Object.hasOwn(times, type)) {
 			throw new Error(`No last time data of ${type}!`);
 		}
-		return data;
+		return times;
 	} catch (err) {
 		console.error(err);
 		process.exit(6);
@@ -33,25 +54,21 @@ async function getTimeData(type?: string): Promise<Record<string, string>> {
 }
 
 async function editTimeData(
-	origin: Record<string, string>,
 	type: string,
 	value: string,
 ): Promise<void> {
 	const maxRetries = 5;
 	try {
-		let latestOrigin = origin;
+		const nextTime = Date.parse(value);
+		if (!Number.isFinite(nextTime)) {
+			throw new Error(`Invalid new timestamp for ${type}`);
+		}
 		for (let attempt = 1; attempt <= maxRetries; attempt++) {
-			const { data: file } = await octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
-				owner,
-				repo,
-				path: TIME_PATH,
-			});
-			const fileObj = file as { content?: string; sha?: string };
-			if (attempt > 1 && fileObj.content) {
-				latestOrigin = load(Buffer.from(fileObj.content, 'base64').toString('utf8')) as Record<string, string>;
+			const { times, sha } = await fetchTimeData();
+			if (Object.hasOwn(times, type) && Date.parse(times[type]) >= nextTime) {
+				return;
 			}
-
-			const obj = { ...latestOrigin, [type]: value };
+			const obj = { ...times, [type]: value };
 			const content = dump(obj);
 			try {
 				await octokit.request('PUT /repos/{owner}/{repo}/contents/{path}', {
@@ -60,7 +77,7 @@ async function editTimeData(
 					path: TIME_PATH,
 					message: `auto: record last run time of ${type}`,
 					content: Buffer.from(content, 'utf-8').toString('base64'),
-					sha: fileObj.sha,
+					sha,
 				});
 				logger.success(`Updated ${c.cyan(TIME_PATH)} (${c.yellowBright(type)} = ${c.greenBright(value)})`);
 				return;

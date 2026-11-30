@@ -1,40 +1,58 @@
 import process from 'process';
-import type { MediaWikiApi, MwApiParams, MwTokenName } from 'wiki-saikou';
+import { MediaWikiApiError, WikiSaikouError, type MediaWikiApi, type MwApiParams, type MwTokenName } from 'wiki-saikou';
+import { readRetryDelay } from './mediaWikiApi.ts';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Execute an async API call with jittered exponential backoff for transient
- * Moegirlpedia gateway/network errors (including `fetch failed` and
- * `Failed to transform response body to json`).
+ * Retry an operation that has no retry loop of its own.
  */
 async function withRetry<T>(
 	fn: () => Promise<T>,
-	attempts = 25,
-	label = 'API request',
-	shouldRetry?: (err: unknown) => boolean,
+	attempts: number,
+	label: string,
+	shouldRetry: (err: unknown) => boolean,
 ): Promise<T> {
-	let lastErr: unknown;
-	for (let i = 1; i <= attempts; i++) {
+	if (!Number.isSafeInteger(attempts) || attempts < 1) {
+		throw new RangeError('attempts must be a positive integer');
+	}
+	for (let attempt = 1; ; attempt++) {
 		try {
 			return await fn();
 		} catch (err) {
-			lastErr = err;
-			if (shouldRetry && !shouldRetry(err)) {
+			if (attempt >= attempts || !shouldRetry(err)) {
 				throw err;
 			}
-			if (i >= attempts) {
-				continue;
-			}
-			const delay = Math.min(15000, 1000 * 2 ** Math.min(i - 1, 4)) + Math.floor(Math.random() * 500);
-			if (i === 1 || i % 5 === 0) {
-				const msg = err instanceof Error ? err.message : String(err);
-				console.warn(`${label} failed (attempt ${i}/${attempts}), retrying in ${delay}ms: ${msg}`);
+			const error = err instanceof Error ? err : new Error(String(err));
+			const delay = readRetryDelay(error, attempt - 1);
+			if (attempt === 1 || attempt % 5 === 0) {
+				console.warn(`${label} failed (attempt ${attempt}/${attempts}), retrying in ${delay}ms: ${error.message}`);
 			}
 			await sleep(delay);
 		}
 	}
-	throw lastErr;
+}
+
+function assertEditSuccess(data: unknown): void {
+	const errors = WikiSaikouError.extractMediaWikiApiErrors(data);
+	if (errors.length) {
+		throw new MediaWikiApiError(errors);
+	}
+	const result = (data as { edit?: { result?: string } } | undefined)?.edit?.result;
+	if (result !== 'Success') {
+		throw new Error(`Edit returned ${result ?? 'no result'}`);
+	}
+}
+
+function assertRevisionDeleteSuccess(
+	data: { revisiondelete?: { status?: string; items?: Array<{ status?: string }> } },
+	expectedItems: number,
+): void {
+	const result = data?.revisiondelete;
+	const successful = result?.items?.filter(({ status }) => status === 'Success').length ?? 0;
+	if (result?.status !== 'Success' || result.items?.length !== expectedItems || successful !== expectedItems) {
+		throw new Error(`revisiondelete confirmed ${successful}/${expectedItems} item(s)`);
+	}
 }
 
 interface MediaWikiQueryData {
@@ -72,12 +90,10 @@ async function safePostWithToken<T = unknown>(
 	try {
 		const res = await api.postWithToken<T>(tokenType, params, options);
 		const { data } = res;
-		console.log(JSON.stringify(data));
-		const editResult = (data as { edit?: { result?: string } } | undefined)?.edit?.result;
-		if (params.action === 'edit' && editResult && editResult !== 'Success') {
-			console.error(`${label} 编辑未成功:`, JSON.stringify(data));
-			process.exitCode = 1;
+		if (params.action === 'edit') {
+			assertEditSuccess(data);
 		}
+		console.log(JSON.stringify(data));
 		return res;
 	} catch (error) {
 		const msg = error instanceof Error ? error.message : String(error);
@@ -90,5 +106,7 @@ async function safePostWithToken<T = unknown>(
 export type { MediaWikiQueryData };
 export {
 	withRetry,
+	assertEditSuccess,
+	assertRevisionDeleteSuccess,
 	safePostWithToken,
 };
