@@ -426,7 +426,7 @@ test('fetchRevisionPages isolates and skips unreadable pages without dropping re
 				return Promise.reject(new Error('您不被允许查看瘟疫公司。'));
 			}
 			if (titles.includes('Secret')) {
-				return Promise.reject(new MediaWikiApiError([{ code: 'readapidenied', text: 'Read denied' }]));
+				return Promise.reject(new MediaWikiApiError([{ code: 'cantread', text: 'Read denied' }]));
 			}
 			if (titles.includes('Broken')) {
 				return Promise.reject(new Error('unexpected failure'));
@@ -445,21 +445,37 @@ test('fetchRevisionPages isolates and skips unreadable pages without dropping re
 	assert.deepEqual(pages.map((p) => p.title), ['A', 'B', 'C']);
 
 	await assert.rejects(fetchRevisionPages(api, ['A', 'Broken']), /unexpected failure/);
+});
 
-	const allDeniedApi = {
-		post: () => Promise.reject(new MediaWikiApiError([{ code: 'readapidenied', text: 'Not logged in' }])),
-	} as unknown as MediaWikiApi;
-	await assert.rejects(
-		fetchRevisionPages(allDeniedApi, ['P1', 'P2', 'P3', 'P4', 'P5']),
-		(err: unknown) => MediaWikiApiError.is(err) && err.message === 'Not logged in',
-	);
+test('fetchRevisionPages propagates global denial without splitting even a small batch', async () => {
+	for (const code of ['readapidenied', 'action-notallowed']) {
+		const denial = new MediaWikiApiError([{ code, text: 'You are not allowed to read this API.' }]);
+		let requests = 0;
+		const api = {
+			post: () => {
+				requests++;
+				return Promise.reject(denial);
+			},
+		} as unknown as MediaWikiApi;
+		for (const count of [1, 4, 100]) {
+			requests = 0;
+			const titles = Array.from({ length: count }, (_, i) => `P${i + 1}`);
+			await assert.rejects(fetchRevisionPages(api, titles), (error) => error === denial);
+			assert.equal(requests, 1);
+		}
+	}
+});
 
+test('fetchRevisionPages retries an unread continuation remainder without refetching completed pages', async () => {
 	const requestedBatches: string[][] = [];
 	const partialContinueApi = {
 		post: (params: MwApiParams) => {
 			const titles = params.titles as string[];
 			requestedBatches.push(titles);
-			if (!params.rvcontinue && titles.includes('A') && titles.includes('瘟疫公司')) {
+			if (titles.length > 1 && titles.includes('A')) {
+				if (params.rvcontinue) {
+					return Promise.reject(new MediaWikiApiError([{ code: 'permissiondenied', text: 'Cannot continue this batch' }]));
+				}
 				return Promise.resolve({
 					data: {
 						query: { pages: [{ title: 'A', revisions: [{ revid: 1, content: 'body:A' }] }] },
@@ -482,4 +498,9 @@ test('fetchRevisionPages isolates and skips unreadable pages without dropping re
 	const partialPages = await fetchRevisionPages(partialContinueApi, ['A', '瘟疫公司', 'B']);
 	assert.deepEqual(partialPages.map((p) => p.title), ['A', 'B']);
 	assert.equal(requestedBatches.slice(2).some((batch) => batch.includes('A')), false);
+
+	requestedBatches.length = 0;
+	const singleRemainder = await fetchRevisionPages(partialContinueApi, ['A', 'B']);
+	assert.deepEqual(singleRemainder.map((p) => p.title), ['A', 'B']);
+	assert.deepEqual(requestedBatches.slice(2), [ ['B'] ]);
 });

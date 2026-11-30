@@ -1,9 +1,10 @@
 import { load } from 'cheerio';
-import type { MediaWikiApi } from 'wiki-saikou';
+import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { normalizeAnchor, reduceSectionTitle } from './index.ts';
 
 const HAS_HAN = /\p{Script=Han}/u;
 const BATCH_SIZE = 100;
+const PARSE_DENIAL_CODES = new Set(['action-notallowed', 'unknownaction', 'permissiondenied', 'accessdenied']);
 const WIKITEXT_ESCAPE_MAP: Record<string, string> = {
 	'&': '&amp;',
 	'<': '&lt;',
@@ -62,23 +63,27 @@ function createConverter(api: MediaWikiApi): ConvertAnchors {
 	const cache = new Map<string, Promise<string | undefined>>();
 	const queued = new Map<string, (value: string | undefined) => void>();
 	let flushing = false;
-	let unavailable = false;
+	let failure: { error: unknown; denied: boolean } | undefined;
 
-	const markUnavailable = (error: unknown): void => {
-		unavailable = true;
-		console.warn('Failed to convert anchors to zh-hans:', error instanceof Error ? error.message : String(error));
-	};
+	function recordFailure(error: unknown): void {
+		const denied = MediaWikiApiError.is(error) && error.errors.length > 0
+			&& error.errors.every(({ code }) => PARSE_DENIAL_CODES.has(code));
+		failure = { error, denied };
+		if (denied) {
+			console.warn('Anchor variant conversion unavailable:', error instanceof Error ? error.message : String(error));
+		}
+	}
 
 	async function flush(): Promise<void> {
 		try {
 			while (queued.size) {
 				const batch = [...queued.keys()].slice(0, BATCH_SIZE);
 				let converted = new Map<string, string>();
-				if (!unavailable) {
+				if (!failure) {
 					try {
 						converted = await fetchConversions(api, batch);
 					} catch (error) {
-						markUnavailable(error);
+						recordFailure(error);
 					}
 				}
 				for (const anchor of batch) {
@@ -94,7 +99,7 @@ function createConverter(api: MediaWikiApi): ConvertAnchors {
 	return async (anchors) => {
 		const entries = anchors.map(async (anchor) => {
 			let pending = cache.get(anchor);
-			if (!pending && !unavailable) {
+			if (!pending && !failure) {
 				const { promise, resolve } = Promise.withResolvers<string | undefined>();
 				pending = promise;
 				cache.set(anchor, promise);
@@ -106,8 +111,13 @@ function createConverter(api: MediaWikiApi): ConvertAnchors {
 			flushing = true;
 			queueMicrotask(() => { void flush(); });
 		}
+		const results = await Promise.all(entries);
+		if (failure && !failure.denied) {
+			// Let the job retain its checkpoint, without spending a new retry budget on every backlink.
+			throw failure.error;
+		}
 		const converted = new Map<string, string>();
-		for (const [anchor, value] of await Promise.all(entries)) {
+		for (const [anchor, value] of results) {
 			if (value !== undefined) {
 				converted.set(anchor, value);
 			}
