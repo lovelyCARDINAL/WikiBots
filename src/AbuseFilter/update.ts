@@ -58,7 +58,7 @@ async function getAbuseFilter(id: number) {
 	formSnippet.wpFilterRules = pattern;
 
 	try {
-		await submitAbuseFilterForm(api, action, formSnippet, 'AbuseFilter 18');
+		await submitAbuseFilterForm(api, 18, action, formSnippet);
 	} catch (error) {
 		console.error('Failed to update AbuseFilter 18!');
 		console.error(error instanceof Error ? error.message : String(error));

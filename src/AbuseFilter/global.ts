@@ -104,7 +104,7 @@ async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 					throw new Error(`${site} abuse filter ${id} changed during synchronization`);
 				}
 				formSnippet.wpFilterRules = desired;
-				await submitAbuseFilterForm(api, action, formSnippet, `${site} abuse filter ${id}`);
+				await submitAbuseFilterForm(api, id, action, formSnippet, `${site} abuse filter ${id}`);
 			}));
 		} catch (error) {
 			// Avoid outputting detailed rules for filters.

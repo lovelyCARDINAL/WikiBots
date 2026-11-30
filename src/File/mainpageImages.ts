@@ -1,42 +1,32 @@
-import { Fexios } from 'fexios';
 import type { MediaWikiApi } from 'wiki-saikou';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
-import { isRetryableReadError } from '../utils/core/mediaWikiApi.ts';
-import { safePostWithToken, withRetry } from '../utils/core/retry.ts';
-
-const http = new Fexios({ timeout: 15000, responseType: 'json' });
-
-function collectImageSrc(node: unknown, out: string[]): void {
-	if (!node || typeof node !== 'object') {
-		return;
-	}
-	if (Array.isArray(node)) {
-		for (const item of node) {
-			collectImageSrc(item, out);
-		}
-		return;
-	}
-	const record = node as Record<string, unknown>;
-	if (typeof record.imageSrc === 'string') {
-		out.push(record.imageSrc);
-	}
-	for (const value of Object.values(record)) {
-		collectImageSrc(value, out);
-	}
-}
+import { fetchJson } from '../utils/core/fetchJson.ts';
+import { safePostWithToken } from '../utils/core/retry.ts';
 
 function findImageSrc(data: unknown): string[] {
+	if (!data || typeof data !== 'object' || !('index' in data) || !Array.isArray(data.index)) {
+		throw new Error('Expected a homepage index array');
+	}
 	const matches: string[] = [];
-	collectImageSrc(data, matches);
+	for (const group of data.index as unknown[]) {
+		if (!group || typeof group !== 'object' || !('pages' in group) || !Array.isArray(group.pages)) {
+			throw new Error('Expected a pages array in each homepage group');
+		}
+		for (const page of group.pages as unknown[]) {
+			if (!page || typeof page !== 'object' || !('imageSrc' in page) || typeof page.imageSrc !== 'string') {
+				throw new Error('Expected an image source on each homepage entry');
+			}
+			matches.push(page.imageSrc);
+		}
+	}
 	const regex = /(?:(?:app)\.moegirl\.org|aojiaostudio\.com|storage\.moegirl\.org(?=.*\/moegirl\/(?!commons\/|en\/|ja\/|library\/)))/i;
-	return matches.filter((match) => match && !regex.test(match));
+	return matches.filter((match) => match.trim() && !regex.test(match));
 }
 
-async function getMainpageJson(part: string): Promise<string[]> {
+function getMainpageJson(part: string): Promise<string[]> {
 	const url = `https://storage.moegirl.org.cn/homeland/data/${part}.json`;
-	const { data } = await withRetry(() => http.get(url), 4, `getMainpageJson(${part})`, isRetryableReadError);
-	return findImageSrc(data);
+	return fetchJson(url, 4, `getMainpageJson(${part})`, findImageSrc);
 }
 
 function findImageName(imgSrc: string): { bad_image_info: string; image_name: string } {
@@ -75,8 +65,8 @@ async function pageProtect(cmapi: MediaWikiApi, title: string, protections: stri
 	});
 }
 
-async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summary: string, sectiontitle?: string): Promise<void> {
-	await safePostWithToken(zhapi, 'csrf', {
+async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summary: string, sectiontitle?: string): Promise<boolean> {
+	const result = await safePostWithToken(zhapi, 'csrf', {
 		action: 'edit',
 		title,
 		...sectiontitle && { section: 'new', sectiontitle },
@@ -91,9 +81,10 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 		retry: 50,
 		noCache: true,
 	});
+	return Boolean(result);
 }
 
-(async () => {
+export async function main(): Promise<void> {
 	console.log(`Start time: ${new Date().toISOString()}`);
 	
 	const partlist = ['banner-slider', 'topics-acgn', 'topics-weekly-bangumi', 'topics-vtubers', 'topics-music', 'topics-memes', 'topics-others', 'topics-weekly-bangumi-30'];
@@ -117,6 +108,9 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 	});
 	const newImgList = imgNameList.filter((value, index) => imgNameList.indexOf(value) === index);
 	newImgList.sort();
+	if (!newImgList.length) {
+		throw new Error('Homepage feeds returned no recognizable images. Existing protections were not changed.');
+	}
 
 	const [cmapi, zhapi] = await Promise.all([
 		createAndLogin('cm', 'abot'),
@@ -173,7 +167,9 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 	if (JSON.stringify(newImgList) === JSON.stringify(originImgList)) {
 		console.log('No change!');
 	} else {
-		await pageEdit(zhapi, 'User:星海子/BotData/mainpageImage.json', JSON.stringify(newImgList), '更新首页图片数据');
+		if (!await pageEdit(zhapi, 'User:星海子/BotData/mainpageImage.json', JSON.stringify(newImgList), '更新首页图片数据')) {
+			throw new Error('Failed to publish the homepage image list');
+		}
 
 		const delImgList = originImgList.filter((imgName) => !newImgList.includes(imgName));
 		if (delImgList.length) {
@@ -187,4 +183,8 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 
 	console.log(`End time: ${new Date().toISOString()}`);
 	
-})();
+}
+
+if (import.meta.main) {
+	await main();
+}

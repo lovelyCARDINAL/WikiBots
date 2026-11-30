@@ -15,7 +15,7 @@ const VALUE_INPUT_TYPES = new Set([undefined, 'text', 'hidden', 'number']);
  * Normalize AbuseFilter rules for comparison across API (`\n`) and HTML textarea (`\r\n`).
  */
 export function normalizeFilterRules(rules: unknown): string {
-	return typeof rules === 'string' ? rules.replaceAll('\r\n', '\n').trim() : '';
+	return typeof rules === 'string' ? rules.replace(/\r\n?/g, '\n').trim() : '';
 }
 
 /**
@@ -95,10 +95,15 @@ export async function getAbuseFilterDetails(api: MediaWikiApi, id: number): Prom
  */
 export async function submitAbuseFilterForm(
 	api: MediaWikiApi,
+	id: number,
 	action: string,
 	formSnippet: Record<string, unknown>,
-	label = 'AbuseFilter',
+	label = `AbuseFilter ${id}`,
 ): Promise<void> {
+	const expectedRules = formSnippet.wpFilterRules;
+	if (typeof expectedRules !== 'string') {
+		throw new Error(`Missing rules for ${label}`);
+	}
 	const endpoint = new URL(api.config.baseURL);
 	const target = new URL(action, endpoint);
 	if (target.origin !== endpoint.origin) {
@@ -117,7 +122,21 @@ export async function submitAbuseFilterForm(
 	}
 	if (successMsg) {
 		logger.success(`Updated ${label}: ${successMsg}`);
-	} else {
-		logger.info(`Submitted ${label} (no changes detected).`);
+		return;
 	}
+
+	const { data: saved } = await api.post<{ query?: { abusefilters?: Array<{ id: number; pattern?: string }> } }>({
+		list: 'abusefilters',
+		abfstartid: id,
+		abfendid: id,
+		abflimit: 1,
+		abfprop: 'id|pattern',
+		maxage: 0,
+		smaxage: 0,
+	});
+	const savedRules = saved.query?.abusefilters?.find((filter) => filter.id === id)?.pattern;
+	if (typeof savedRules !== 'string' || normalizeFilterRules(savedRules) !== normalizeFilterRules(expectedRules)) {
+		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}, title="${pageTitle}"): saved rules could not be verified`);
+	}
+	logger.info(`Verified the saved rules for ${label}.`);
 }
