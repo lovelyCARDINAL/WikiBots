@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { fetchCGroupRedirects, fetchNoteTAArticles, fetchTemplateRedirects, parseAllConversionPages, resolveGroupRules } from '../src/utils/conversion/collect.ts';
+import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
+import {
+	fetchCGroupRedirects,
+	fetchNoteTAArticles,
+	fetchRevisionPages,
+	fetchTemplateRedirects,
+	parseAllConversionPages,
+	resolveGroupRules,
+} from '../src/utils/conversion/collect.ts';
 import {
 	normalizeConversionRule,
 	parseLuaCGroup,
@@ -409,4 +416,33 @@ test('conversion edits protect existing revisions and create only explicitly mis
 		title: 'Demo', revisions: [{ revid: 11, content: '{{NoteTA|G1=Missing}}' }],
 	}, {}, {}, new Set()), /无法读取讨论页内容/);
 	assert.equal(edits.length, 5);
+});
+
+test('fetchRevisionPages isolates and skips unreadable pages without dropping readable siblings', async () => {
+	const api = {
+		post: (params: MwApiParams) => {
+			const titles = params.titles as string[];
+			if (titles.includes('瘟疫公司')) {
+				return Promise.reject(new Error('您不被允许查看瘟疫公司。'));
+			}
+			if (titles.includes('Secret')) {
+				return Promise.reject(new MediaWikiApiError([{ code: 'readapidenied', text: 'Read denied' }]));
+			}
+			if (titles.includes('Broken')) {
+				return Promise.reject(new Error('unexpected failure'));
+			}
+			return Promise.resolve({
+				data: {
+					query: {
+						pages: titles.map((title) => ({ title, revisions: [{ revid: 1, content: `body:${title}` }] })),
+					},
+				},
+			});
+		},
+	} as unknown as MediaWikiApi;
+
+	const pages = await fetchRevisionPages(api, ['A', '瘟疫公司', 'B', 'Secret', 'C']);
+	assert.deepEqual(pages.map((p) => p.title), ['A', 'B', 'C']);
+
+	await assert.rejects(fetchRevisionPages(api, ['A', 'Broken']), /unexpected failure/);
 });

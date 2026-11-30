@@ -1,4 +1,4 @@
-import type { MediaWikiApi } from 'wiki-saikou';
+import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import mapLimit from '../common/concurrency.ts';
 import splitAndJoin from '../common/splitAndJoin.ts';
@@ -14,6 +14,7 @@ import {
 export { buildConversionAliases } from './aliases.ts';
 
 const CGROUP_PAGE_TITLE = /^(?:Module|Template):CGroup\/[^/#]+$/i;
+const READ_PERMISSION_ERROR_CODES = new Set(['readapidenied', 'permissiondenied', 'cantread', 'accessdenied']);
 
 export interface ConversionPageMeta {
 	title: string;
@@ -190,6 +191,61 @@ export async function fetchNoteTAArticles(api: MediaWikiApi, templateTitles: Ite
 		}
 	}
 	return [...articleTitles];
+}
+
+function isReadPermissionError(err: unknown): boolean {
+	if (
+		MediaWikiApiError.is(err)
+		&& err.errors.length > 0
+		&& err.errors.every(({ code }) => READ_PERMISSION_ERROR_CODES.has(code))
+	) {
+		return true;
+	}
+	return err instanceof Error && /您不被允许查看|not allowed to (?:view|read)/i.test(err.message);
+}
+
+/**
+ * Fetch `prop=revisions` for a batch of titles, binary-splitting the batch on
+ * read-permission errors to isolate and skip unreadable pages.
+ */
+export async function fetchRevisionPages(
+	api: MediaWikiApi,
+	titles: string[],
+	rvprop = 'ids|content',
+): Promise<QueryPage[]> {
+	const pages = new Map<string, QueryPage>();
+
+	async function fetchBatch(batch: string[]): Promise<void> {
+		if (!batch.length) {
+			return;
+		}
+		try {
+			for await (const data of paginate<ConversionQueryResult>(
+				api,
+				{ prop: 'revisions', titles: batch, rvprop },
+			)) {
+				for (const page of Object.values(data?.query?.pages || {})) {
+					if (page.title && page.revisions?.length) {
+						pages.set(page.title, page);
+					}
+				}
+			}
+		} catch (err) {
+			if (!isReadPermissionError(err)) {
+				throw err;
+			}
+			if (batch.length === 1) {
+				console.warn(`Skipping unreadable page ${batch[0]}: ${err instanceof Error ? err.message : String(err)}`);
+				return;
+			}
+			const mid = Math.ceil(batch.length / 2);
+			await fetchBatch(batch.slice(0, mid));
+			await fetchBatch(batch.slice(mid));
+		}
+	}
+
+	await fetchBatch(titles);
+	return [...pages.values()];
 }
 
 /**
