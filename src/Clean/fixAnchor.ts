@@ -8,13 +8,18 @@ import {
 	normalizeAnchor,
 	parseBrokenAnchorLine,
 	rewriteAnchorLinks,
+	SECTION_LINK_SELECTOR,
 	updateBrokenAnchorsTalkPage,
+	type SectionLinkToken,
 } from '../utils/anchor/index.ts';
 import {
 	computePageAnchorState,
 	fetchPageContent,
+	fetchPageRevision,
 	getBacklinks,
-	getTargetTitleSet,
+	getRequestedAnchorPage,
+	getTargetLinks,
+	isEditableAnchorPage,
 	resolveHistoricalRenames,
 	saveOrDeleteTalkPage,
 	type PageAnchorState,
@@ -32,7 +37,6 @@ Parser.config = 'moegirl';
 const TIME_KEY = 'fix-anchor';
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_LINK_FROM = 800;
-const SKIP_EDIT_NAMESPACES = new Set([8, 828]);
 const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-adminbot|all)))\}\}/;
 
 function pageHasLinkTo(content: string, targetTitle: string, targetAnchor: string, pageTitle?: string): boolean {
@@ -40,11 +44,11 @@ function pageHasLinkTo(content: string, targetTitle: string, targetAnchor: strin
 	const normTarget = Parser.normalizeTitle(targetTitle).title;
 	const normPage = pageTitle ? Parser.normalizeTitle(pageTitle).title : '';
 	const normAnchor = normalizeAnchor(targetAnchor);
-	return root.querySelectorAll('link').some((link) => {
+	return root.querySelectorAll<SectionLinkToken>(SECTION_LINK_SELECTOR).some((link) => {
 		if (!link.fragment || normalizeAnchor(link.fragment) !== normAnchor) {
 			return false;
 		}
-		const isSelfSection = !link.name && Boolean(normPage) && normPage === normTarget;
+		const isSelfSection = link.type === 'link' && !link.name && Boolean(normPage) && normPage === normTarget;
 		return isSelfSection || Boolean(link.name) && Parser.normalizeTitle(link.name).title === normTarget;
 	});
 }
@@ -53,6 +57,7 @@ function collectUnresolvedAnchors(
 	content: string,
 	normalizedTargetTitles: Set<string>,
 	finalAnchors: Set<string>,
+	renameMap: ReadonlyMap<string, string>,
 	isTargetPage: boolean,
 ): Set<string> {
 	const unresolved = new Set<string>();
@@ -60,17 +65,17 @@ function collectUnresolvedAnchors(
 		return unresolved;
 	}
 	const root = Parser.parse(content);
-	for (const link of root.querySelectorAll('link')) {
+	for (const link of root.querySelectorAll<SectionLinkToken>(SECTION_LINK_SELECTOR)) {
 		if (!link.fragment) {
 			continue;
 		}
-		const isSelfSection = !link.name && isTargetPage;
+		const isSelfSection = link.type === 'link' && !link.name && isTargetPage;
 		const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).title : '';
 		if (!isSelfSection && !normalizedTargetTitles.has(normalizedLinkName)) {
 			continue;
 		}
 		const normFragment = normalizeAnchor(link.fragment);
-		if (normFragment && !finalAnchors.has(normFragment)) {
+		if (normFragment && !finalAnchors.has(normFragment) && !renameMap.has(normFragment)) {
 			unresolved.add(normFragment);
 		}
 	}
@@ -84,7 +89,7 @@ interface ProcessCandidateOptions {
 	normalizedTarget: string;
 	targetTitles: Set<string>;
 	state: PageAnchorState;
-	getHistoricalRenames: (missingAnchors: Set<string>) => Promise<Map<string, string>>;
+	getHistoricalRenames: () => Promise<Map<string, string>>;
 }
 
 async function processCandidatePage({
@@ -96,38 +101,35 @@ async function processCandidatePage({
 	state: { renameMap, brokenAnchors, finalAnchors },
 	getHistoricalRenames,
 }: ProcessCandidateOptions): Promise<void> {
-	const parsedPageTitle = Parser.normalizeTitle(pageTitle);
-	if (SKIP_EDIT_NAMESPACES.has(parsedPageTitle.ns)) {
-		return;
-	}
-	const content = await fetchPageContent(api, pageTitle);
+	const revision = await fetchPageRevision(api, pageTitle);
+	const content = revision?.content;
 	if (!content || NOBOTS_REGEX.test(content.replace(/\s+/g, ''))) {
 		return;
 	}
 
+	const parsedPageTitle = Parser.normalizeTitle(pageTitle);
 	const isSelf = parsedPageTitle.title === normalizedTarget;
-	const initialResult = rewriteAnchorLinks(content, targetTitles, renameMap, isSelf, finalAnchors);
-	let latestContent = initialResult.changed ? initialResult.content : content;
-	const replacements = [...initialResult.replacements];
-
-	const unresolved = collectUnresolvedAnchors(latestContent, targetTitles, finalAnchors, isSelf);
+	const unresolved = collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, isSelf);
+	const resolved = new Map(renameMap);
 	if (unresolved.size) {
-		const historicalRenames = await getHistoricalRenames(unresolved);
-		if (historicalRenames.size) {
-			const historicalResult = rewriteAnchorLinks(latestContent, targetTitles, historicalRenames, isSelf);
-			if (historicalResult.changed) {
-				latestContent = historicalResult.content;
-				replacements.push(...historicalResult.replacements);
+		const historicalRenames = await getHistoricalRenames();
+		for (const anchor of unresolved) {
+			const replacement = historicalRenames.get(anchor);
+			if (replacement) {
+				resolved.set(anchor, replacement);
 			}
 		}
 	}
 
-	const changed = replacements.length > 0;
+	const { changed, content: latestContent, replacements } = rewriteAnchorLinks(
+		content, targetTitles, resolved, isSelf, finalAnchors,
+	);
 	if (changed) {
 		const { data } = await api.postWithToken('csrf', {
 			action: 'edit',
 			title: pageTitle,
 			text: latestContent,
+			baserevid: revision.revid,
 			summary: `修复指向[[${targetTitle}]]的失效章节锚点（${replacements.length}处）`,
 			bot: true,
 			minor: true,
@@ -166,33 +168,27 @@ async function processTargetPage(
 	api: MediaWikiApi,
 	targetTitle: string,
 	state: PageAnchorState,
+	ignoredPages: Set<string>,
+	force = false,
 ): Promise<void> {
-	const targetTitles = await getTargetTitleSet(api, targetTitle);
-	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, { maxBacklinks: MAX_LINK_FROM });
+	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
+	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle);
+	const includeTitle = (title: string): boolean => isEditableAnchorPage(title) && !ignoredPages.has(Parser.normalizeTitle(title).title);
+	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, {
+		maxBacklinks: force ? undefined : MAX_LINK_FROM,
+		includeTitle,
+	});
 	if (exceededLimit) {
-		logger.warn(`${c.page(targetTitle)} has more than ${c.num(MAX_LINK_FROM)} backlinks; skipping backlinks.`);
+		logger.warn(`${c.page(targetTitle)} has more than ${c.num(MAX_LINK_FROM)} backlinks. Run with this target page to check them explicitly.`);
 	}
-	const candidates = Array.from(new Set([targetTitle, ...backlinks]));
-	if (!candidates.length) {
-		return;
-	}
+	const candidates = new Set([normalizedTarget, ...sectionRedirects, ...backlinks]);
 
 	let historicalPromise: Promise<Map<string, string>> | undefined;
-	const getHistoricalRenames = async (missingAnchors: Set<string>): Promise<Map<string, string>> => {
-		historicalPromise ??= resolveHistoricalRenames(api, targetTitle, undefined, state.finalAnchors);
-		const fullResolved = await historicalPromise;
-		const filtered = new Map<string, string>();
-		for (const a of missingAnchors) {
-			const target = fullResolved.get(a);
-			if (target) {
-				filtered.set(a, target);
-			}
-		}
-		return filtered;
-	};
+	const getHistoricalRenames = (): Promise<Map<string, string>> => historicalPromise ??= resolveHistoricalRenames(
+		api, targetTitle, undefined, state.finalAnchors, force ? Infinity : undefined,
+	);
 
-	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
-	await mapLimit(candidates, 5, (pageTitle) => processCandidatePage({
+	await mapLimit([...candidates].filter(includeTitle), 5, (pageTitle) => processCandidatePage({
 		api,
 		pageTitle,
 		targetTitle,
@@ -274,13 +270,26 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi): Promise<void> {
 }
 
 await runTask('Clean/fixAnchor', async () => {
+	const targetTitle = getRequestedAnchorPage(process.argv[2]);
 	const api = await createAndLogin('zh', 'abot');
 	const botConfig = await loadFixAnchorConfig(api);
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
 
-	const timeData = await getTimeData();
 	const nowMs = Date.now();
 	const minSinceMs = nowMs - MAX_LOOKBACK_MS;
+	if (targetTitle) {
+		if (ignoredPages.has(targetTitle)) {
+			logger.warn(`${c.page(targetTitle)} is excluded by ignorePages.`);
+			return;
+		}
+		const state = await computePageAnchorState(api, targetTitle, new Date(minSinceMs).toISOString());
+		if (state.finalAnchors.size || state.brokenAnchors.size) {
+			await processTargetPage(api, targetTitle, state, ignoredPages, true);
+		}
+		return;
+	}
+
+	const timeData = await getTimeData();
 	const lastMs = timeData[TIME_KEY] ? Date.parse(timeData[TIME_KEY]) : NaN;
 	const sinceIso = new Date(Number.isFinite(lastMs) ? Math.max(lastMs, minSinceMs) : minSinceMs).toISOString();
 	const nowIso = new Date(nowMs - 2 * 60 * 1000).toISOString();
@@ -316,7 +325,7 @@ await runTask('Clean/fixAnchor', async () => {
 				renames: Object.fromEntries(state.renameMap),
 				removed: Object.fromEntries(state.brokenAnchors),
 			});
-			await processTargetPage(api, targetTitle, state);
+			await processTargetPage(api, targetTitle, state, ignoredPages);
 		} catch (err) {
 			logger.error(`Error processing ${c.page(targetTitle)}:`, err instanceof Error ? err.message : String(err));
 			process.exitCode = 1;

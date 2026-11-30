@@ -154,7 +154,15 @@ function updateBrokenAnchorsTalkPage(
 	};
 }
 
-const DEFAULT_ANCHOR_CONFIG = {
+interface FixAnchorConfig {
+	archiveTemplates: string[];
+	archivePages: string[];
+	/** Full titles of archive subpages that use a custom naming scheme. */
+	archiveSubpages: string[];
+	ignorePages: string[];
+}
+
+const DEFAULT_ANCHOR_CONFIG: FixAnchorConfig = {
 	archiveTemplates: [
 		'ArchiveBox',
 		'Archives',
@@ -165,6 +173,7 @@ const DEFAULT_ANCHOR_CONFIG = {
 		'用户存档页顶',
 	],
 	archivePages: [],
+	archiveSubpages: [],
 	ignorePages: [],
 };
 
@@ -174,7 +183,7 @@ const DEFAULT_ANCHOR_CONFIG = {
  */
 async function loadFixAnchorConfig(
 	api: MediaWikiApi,
-): Promise<{ archiveTemplates: string[]; archivePages: string[]; ignorePages: string[] }> {
+): Promise<FixAnchorConfig> {
 	try {
 		const { data } = await api.post<{
 			query?: { pages?: Record<string, { revisions?: Array<{ content?: string }> }> };
@@ -188,10 +197,13 @@ async function loadFixAnchorConfig(
 		if (!raw) {
 			return { ...DEFAULT_ANCHOR_CONFIG };
 		}
-		const parsed = JSON.parse(raw) as Partial<typeof DEFAULT_ANCHOR_CONFIG>;
+		const parsed = JSON.parse(raw) as Partial<FixAnchorConfig>;
 		return {
 			archiveTemplates: Array.isArray(parsed.archiveTemplates) ? parsed.archiveTemplates : DEFAULT_ANCHOR_CONFIG.archiveTemplates,
 			archivePages: Array.isArray(parsed.archivePages) ? parsed.archivePages : DEFAULT_ANCHOR_CONFIG.archivePages,
+			archiveSubpages: Array.isArray(parsed.archiveSubpages)
+				? parsed.archiveSubpages.filter((title) => typeof title === 'string' && title.trim())
+				: DEFAULT_ANCHOR_CONFIG.archiveSubpages,
 			ignorePages: Array.isArray(parsed.ignorePages) ? parsed.ignorePages : DEFAULT_ANCHOR_CONFIG.ignorePages,
 		};
 	} catch (err) {

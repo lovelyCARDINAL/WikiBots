@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '../src/utils/anchor/index.ts';
-import { computePageAnchorState, getBacklinks, resolveHistoricalRenames } from '../src/utils/anchor/wiki.ts';
+import {
+	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames,
+} from '../src/utils/anchor/wiki.ts';
 import { BotMediaWikiApi } from '../src/utils/core/mediaWikiApi.ts';
 
 function json(data: object): Response {
@@ -11,6 +13,13 @@ function json(data: object): Response {
 function client(fetch: typeof globalThis.fetch): BotMediaWikiApi {
 	return new BotMediaWikiApi({ baseURL: 'https://wiki.example.invalid/api.php', fexiosConfigs: { fetch } });
 }
+
+test('omitting the target page or leaving it blank selects the normal scan', () => {
+	assert.equal(getRequestedAnchorPage(), undefined);
+	assert.equal(getRequestedAnchorPage(''), undefined);
+	assert.equal(getRequestedAnchorPage('   '), undefined);
+	assert.equal(getRequestedAnchorPage('  Talk:Example title  '), 'Talk:Example_title');
+});
 
 test('reduceSectionTitle and fuzzy rewriteAnchorLinks fix case, punctuation, and NFKC mismatches while skipping ambiguous collisions', () => {
 	assert.equal(reduceSectionTitle('火花 -Reloaded-'), '火花reloaded');
@@ -57,6 +66,32 @@ test('getBacklinks stops pagination and returns exceededLimit when backlinks exc
 	assert.equal(calls, 1);
 });
 
+test('section redirects are editable candidates and can follow renamed and archived anchors', async () => {
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		const form = await input.formData();
+		assert.equal(form.get('rdprop'), 'title|fragment');
+		return json({ query: { pages: { 1: { redirects: [
+			{ title: 'Section redirect', fragment: 'Old' },
+			{ title: 'Plain redirect' },
+		] } } } });
+	});
+	const { titles, sectionRedirects } = await getTargetLinks(api, 'Target');
+	assert.deepEqual([...titles], ['Target', 'Section_redirect', 'Plain_redirect']);
+	assert.deepEqual([...sectionRedirects], ['Section_redirect']);
+
+	const redirect = '#重定向 [[Target#Old]]\n{{Keep this}}';
+	assert.equal(
+		rewriteAnchorLinks(redirect, titles, new Map([ ['Old', 'New'] ])).content,
+		'#重定向 [[Target#New]]\n{{Keep this}}',
+	);
+	assert.equal(
+		rewriteAnchorLinks(redirect, titles, new Map([ ['Old', { title: 'Target/存档', anchor: 'Old' }] ])).content,
+		'#重定向 [[Target/存档#Old]]\n{{Keep this}}',
+	);
+	assert.equal(rewriteAnchorLinks('#REDIRECT [[Target]]', titles, new Map([ ['Old', 'New'] ])).changed, false);
+});
+
 test('computePageAnchorState paginates beyond 15 revisions to cover the full sinceIso window', async () => {
 	const sinceIso = '2026-11-29T00:00:00Z';
 	const totalRevs = 25;
@@ -87,6 +122,18 @@ test('computePageAnchorState paginates beyond 15 revisions to cover the full sin
 	const state = await computePageAnchorState(api, 'Target', sinceIso);
 	assert.equal(calls, 2);
 	assert.equal(state.renameMap.get('Old_Title'), 'New_Title');
+});
+
+test('a target with no revisions in the checkpoint window still exposes its current anchors', async () => {
+	const api = client(() => Promise.resolve(json({
+		query: { pages: { 1: { revisions: [
+			{ revid: 1, timestamp: '2026-05-01T00:00:00Z', content: '== Current title ==' },
+		] } } },
+	})));
+	const state = await computePageAnchorState(api, 'Target', '2026-11-29T00:00:00Z');
+	assert.deepEqual([...state.finalAnchors], ['Current_title']);
+	assert.equal(state.renameMap.size, 0);
+	assert.equal(state.brokenAnchors.size, 0);
 });
 
 test('resolveHistoricalRenames resolves older section renames to current anchors', async () => {

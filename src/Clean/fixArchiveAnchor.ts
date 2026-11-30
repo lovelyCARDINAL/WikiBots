@@ -2,7 +2,9 @@ import process from 'process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { extractAnchors, loadFixAnchorConfig, rewriteAnchorLinks } from '../utils/anchor/index.ts';
-import { fetchPageContent, getTargetTitleSet } from '../utils/anchor/wiki.ts';
+import {
+	fetchPageContent, fetchPageRevision, getBacklinks, getRequestedAnchorPage, getTargetLinks, isEditableAnchorPage,
+} from '../utils/anchor/wiki.ts';
 import mapLimit from '../utils/common/concurrency.ts';
 import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
@@ -11,8 +13,8 @@ import { assertEditSuccess } from '../utils/core/retry.ts';
 
 Parser.config = 'moegirl';
 
-const MAX_LINK_FROM = 800;
-const SKIP_EDIT_NAMESPACES = new Set([8, 828]);
+const ARCHIVE_PATH = /(?:^|\/)(?:Archives?|存[档檔]|[归歸][档檔]|[档檔]案[馆館])(?:[ _-]*\d[^/]*)?(?=\/|$)/i;
+const DRAFT_PATH = /(?:^|\/)(?:draft|sandbox|testcases|草稿|沙盒)(?=[ _/\d]|$)/i;
 const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-adminbot|all)))\}\}/;
 
 async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set<string>): Promise<void> {
@@ -28,7 +30,8 @@ async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set
 				continue;
 			}
 			const norm = Parser.normalizeTitle(item.title).title;
-			if (!norm.includes('/存档') && !/\/Archive/i.test(norm)) {
+			const subpagePath = norm.slice(norm.indexOf('/') + 1);
+			if (!norm.includes('/') || !ARCHIVE_PATH.test(subpagePath) && !DRAFT_PATH.test(subpagePath)) {
 				boards.add(norm);
 			}
 		}
@@ -37,9 +40,9 @@ async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set
 
 async function collectArchiveBoards(
 	api: MediaWikiApi,
-	botConfig: { archiveTemplates: string[]; archivePages: string[]; ignorePages: string[] },
+	botConfig: Awaited<ReturnType<typeof loadFixAnchorConfig>>,
+	ignored: Set<string>,
 ): Promise<string[]> {
-	const ignored = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
 	const boards = new Set(botConfig.archivePages.map((t) => Parser.normalizeTitle(t).title));
 	for (const tpl of botConfig.archiveTemplates) {
 		await collectTemplateBoards(api, tpl, boards);
@@ -47,8 +50,14 @@ async function collectArchiveBoards(
 	return [...boards].filter((t) => !ignored.has(t));
 }
 
-async function listSubpages(api: MediaWikiApi, boardTitle: string): Promise<string[]> {
+async function listArchiveSubpages(
+	api: MediaWikiApi,
+	boardTitle: string,
+	configuredSubpages: Set<string>,
+	ignoredPages: Set<string>,
+): Promise<string[]> {
 	const parsed = Parser.normalizeTitle(boardTitle);
+	const prefix = `${parsed.title}/`;
 	const subpages: string[] = [];
 	for await (const data of paginate(api, {
 		list: 'allpages',
@@ -58,8 +67,13 @@ async function listSubpages(api: MediaWikiApi, boardTitle: string): Promise<stri
 		aplimit: 'max',
 	})) {
 		for (const page of data?.query?.allpages || []) {
-			if (page.title) {
-				subpages.push(page.title);
+			const title = page.title && Parser.normalizeTitle(page.title).title;
+			if (!title || !title.startsWith(prefix) || ignoredPages.has(title)) {
+				continue;
+			}
+			const path = title.slice(prefix.length);
+			if (configuredSubpages.has(title) || ARCHIVE_PATH.test(path) && !DRAFT_PATH.test(path)) {
+				subpages.push(title);
 			}
 		}
 	}
@@ -69,6 +83,8 @@ async function listSubpages(api: MediaWikiApi, boardTitle: string): Promise<stri
 async function buildArchiveMap(
 	api: MediaWikiApi,
 	boardTitle: string,
+	configuredSubpages: Set<string>,
+	ignoredPages: Set<string>,
 ): Promise<Map<string, { title: string; anchor: string }>> {
 	const boardContent = await fetchPageContent(api, boardTitle);
 	if (!boardContent) {
@@ -76,7 +92,7 @@ async function buildArchiveMap(
 	}
 
 	const currentAnchors = extractAnchors(boardContent).all;
-	const subpages = await listSubpages(api, boardTitle);
+	const subpages = await listArchiveSubpages(api, boardTitle, configuredSubpages, ignoredPages);
 	if (!subpages.length) {
 		return new Map();
 	}
@@ -107,53 +123,35 @@ async function buildArchiveMap(
 	return archiveMap;
 }
 
-async function collectBoardBacklinks(api: MediaWikiApi, boardTitle: string, targetTitles: Set<string>): Promise<Set<string>> {
-	const backlinks = new Set<string>();
-	for (const targetTitle of targetTitles) {
-		for await (const data of paginate(api, {
-			list: 'backlinks',
-			bltitle: targetTitle,
-			blfilterredir: 'nonredirects',
-			bllimit: 'max',
-		})) {
-			for (const item of data?.query?.backlinks || []) {
-				if (item.title && !item.title.startsWith(`${boardTitle}/`)) {
-					backlinks.add(item.title);
-					if (backlinks.size > MAX_LINK_FROM) {
-						console.warn(`[[${boardTitle}]]: backlinks exceed MAX_LINK_FROM (${MAX_LINK_FROM}), skipping backlink edits.`);
-						return new Set();
-					}
-				}
-			}
-		}
-	}
-	return backlinks;
-}
-
-async function processArchiveBoard(api: MediaWikiApi, boardTitle: string): Promise<void> {
-	const archiveMap = await buildArchiveMap(api, boardTitle);
+async function processArchiveBoard(
+	api: MediaWikiApi,
+	boardTitle: string,
+	configuredSubpages: Set<string>,
+	ignoredPages: Set<string>,
+): Promise<void> {
+	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages);
 	if (!archiveMap.size) {
 		return;
 	}
 
-	const targetTitles = await getTargetTitleSet(api, boardTitle);
-	const backlinks = await collectBoardBacklinks(api, boardTitle, targetTitles);
-	if (!backlinks.size) {
-		return;
-	}
+	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, boardTitle);
+	const includeTitle = (title: string): boolean => {
+		const normalized = Parser.normalizeTitle(title).title;
+		return isEditableAnchorPage(title) && !ignoredPages.has(normalized) && !normalized.startsWith(`${boardTitle}/`);
+	};
+	const { titles: backlinks } = await getBacklinks(api, targetTitles, { includeTitle });
+	const candidates = new Set([boardTitle, ...sectionRedirects, ...backlinks]);
 
-	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${backlinks.size} backlink(s)...`);
+	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${candidates.size} page(s)...`);
 
-	await mapLimit([...backlinks], 5, async (pageTitle) => {
-		if (SKIP_EDIT_NAMESPACES.has(Parser.normalizeTitle(pageTitle).ns)) {
-			return;
-		}
-		const content = await fetchPageContent(api, pageTitle);
+	await mapLimit([...candidates].filter(includeTitle), 5, async (pageTitle) => {
+		const revision = await fetchPageRevision(api, pageTitle);
+		const content = revision?.content;
 		if (!content || NOBOTS_REGEX.test(content.replace(/\s+/g, ''))) {
 			return;
 		}
 
-		const result = rewriteAnchorLinks(content, targetTitles, archiveMap, false);
+		const result = rewriteAnchorLinks(content, targetTitles, archiveMap, Parser.normalizeTitle(pageTitle).title === boardTitle);
 		if (!result.changed) {
 			return;
 		}
@@ -162,6 +160,7 @@ async function processArchiveBoard(api: MediaWikiApi, boardTitle: string): Promi
 			action: 'edit',
 			title: pageTitle,
 			text: result.content,
+			baserevid: revision.revid,
 			summary: `修复指向[[${boardTitle}]]已存档章节的链接（${result.replacements.length}处）`,
 			bot: true,
 			minor: true,
@@ -175,15 +174,20 @@ async function processArchiveBoard(api: MediaWikiApi, boardTitle: string): Promi
 }
 
 await runTask('Clean/fixArchiveAnchor', async () => {
+	const requestedTitle = getRequestedAnchorPage(process.argv[2]);
 	const api = await createAndLogin('zh', 'abot');
 	const botConfig = await loadFixAnchorConfig(api);
-	const boards = await collectArchiveBoards(api, botConfig);
+	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
+	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));
+	const boards = requestedTitle
+		? [requestedTitle].filter((title) => !ignoredPages.has(title))
+		: await collectArchiveBoards(api, botConfig, ignoredPages);
 
 	console.log(`Checking ${boards.length} archive board(s)...`);
 
 	await mapLimit(boards, 2, async (boardTitle) => {
 		try {
-			await processArchiveBoard(api, boardTitle);
+			await processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages);
 		} catch (err) {
 			console.error(`Error processing archive board [[${boardTitle}]]:`, err instanceof Error ? err.message : String(err));
 			process.exitCode = 1;

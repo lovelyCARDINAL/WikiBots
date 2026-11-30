@@ -15,6 +15,11 @@ on:
         options:
           - fix-anchor
           - fix-archive-anchor
+      target_page:
+        description: "Page or archive board to check. Leave blank to run the selected task normally."
+        type: string
+        required: false
+        default: ""
 
 env:
   MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
@@ -46,7 +51,8 @@ jobs:
       - name: Run Script
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm start src/Clean/fixAnchor.ts
+          TARGET_PAGE: ${{ inputs.target_page }}
+        run: npm start src/Clean/fixAnchor.ts -- "$TARGET_PAGE"
 
   fix-archive-anchor:
     if: |
@@ -68,4 +74,5 @@ jobs:
       - name: Run Script
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm start src/Clean/fixArchiveAnchor.ts
+          TARGET_PAGE: ${{ inputs.target_page }}
+        run: npm start src/Clean/fixArchiveAnchor.ts -- "$TARGET_PAGE"

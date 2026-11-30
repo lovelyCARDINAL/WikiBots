@@ -8,6 +8,8 @@ interface AnchorSet {
 }
 
 type RenameTarget = string | { title: string; anchor: string };
+type SectionLinkToken = Parser.LinkToken | Parser.RedirectTargetToken;
+const SECTION_LINK_SELECTOR = 'link, redirect-target';
 
 /**
  * Safely decode URI-encoded anchor fragments without throwing on malformed %.
@@ -168,7 +170,7 @@ function resolveAnchorMapping(
 }
 
 function resolveLinkRewriteTarget(
-	link: Parser.LinkToken,
+	link: SectionLinkToken,
 	normalizedTargetTitles: Set<string>,
 	renameMap: Map<string, RenameTarget>,
 	isTargetPage: boolean,
@@ -178,7 +180,7 @@ function resolveLinkRewriteTarget(
 	if (!link.fragment) {
 		return null;
 	}
-	const isSelfSection = !link.name && isTargetPage;
+	const isSelfSection = link.type === 'link' && !link.name && isTargetPage;
 	const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).title : '';
 	if (!isSelfSection && !normalizedTargetTitles.has(normalizedLinkName)) {
 		return null;
@@ -212,7 +214,7 @@ function rewriteAnchorLinks(
 	const root = Parser.parse(content);
 	const replacements: Array<{ from: string; to: string }> = [];
 
-	for (const link of root.querySelectorAll<Parser.LinkToken>('link')) {
+	for (const link of root.querySelectorAll<SectionLinkToken>(SECTION_LINK_SELECTOR)) {
 		const newTarget = resolveLinkRewriteTarget(link, normalizedTargetTitles, renameMap, isTargetPage, finalAnchors, fuzzyMap);
 		if (!newTarget) {
 			continue;
@@ -267,7 +269,7 @@ function findBrokenAnchorLinks(
 	const found = new Map<string, string>();
 	const primaryTitle = [...normalizedTargetTitles][0] || '';
 
-	for (const link of root.querySelectorAll('link')) {
+	for (const link of root.querySelectorAll<SectionLinkToken>(SECTION_LINK_SELECTOR)) {
 		if (!link.fragment) {
 			continue;
 		}
@@ -275,7 +277,7 @@ function findBrokenAnchorLinks(
 		if (!brokenAnchors.has(normFragment)) {
 			continue;
 		}
-		const isSelfSection = !link.name && isTargetPage;
+		const isSelfSection = link.type === 'link' && !link.name && isTargetPage;
 		const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).title : '';
 		if (!isSelfSection && !normalizedTargetTitles.has(normalizedLinkName)) {
 			continue;
@@ -293,6 +295,8 @@ export {
 } from './talkPage.ts';
 
 export {
+	SECTION_LINK_SELECTOR,
+	type SectionLinkToken,
 	normalizeAnchor,
 	reduceSectionTitle,
 	buildFuzzyAnchorMap,
