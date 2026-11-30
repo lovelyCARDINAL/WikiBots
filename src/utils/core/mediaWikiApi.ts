@@ -20,6 +20,18 @@ export function isRetryableReadError(error: unknown): boolean {
 	if (isRetryableTransportError(error)) {
 		return true;
 	}
+	const errObj = error as {
+		response?: { status?: number };
+		rawResponse?: { status?: number };
+		context?: { response?: { status?: number }; rawResponse?: { status?: number } };
+	};
+	const status = errObj.response?.status
+		?? errObj.rawResponse?.status
+		?? errObj.context?.response?.status
+		?? errObj.context?.rawResponse?.status;
+	if ((status === undefined || status < 400) && /Failed to transform response body to json/i.test(error.message)) {
+		return true;
+	}
 	return MediaWikiApiError.is(error)
 		&& (error.cause?.response?.status ?? error.cause?.rawResponse?.status ?? 200) < 400
 		&& error.errors.length > 0

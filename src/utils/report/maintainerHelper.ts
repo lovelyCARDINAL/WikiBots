@@ -1,13 +1,15 @@
-import axios from 'axios';
-import axiosRetry from 'axios-retry';
+import { Fexios } from 'fexios';
 import moment from 'moment';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import mapLimit from '../common/concurrency.ts';
+import { isRetryableReadError } from '../core/mediaWikiApi.ts';
 import paginate from '../core/paginate.ts';
-import { safePostWithToken } from '../core/retry.ts';
+import { safePostWithToken, withRetry } from '../core/retry.ts';
 
 const GHIA_HISTORY_URL = 'https://raw.githubusercontent.com/MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes/master/src/global/zh/GHIAHistory.json';
 const NO_EDIT_HTML = '<i style="color:red">无相关编辑</i>';
+
+const http = new Fexios({ timeout: 15000, responseType: 'json' });
 
 const now = moment().utc();
 export const maintainerTime = {
@@ -18,11 +20,6 @@ export const maintainerTime = {
 	180: now.subtract(90, 'days').toISOString(),
 	365: now.subtract(185, 'days').toISOString(),
 };
-
-axiosRetry(axios, {
-	retries: 5,
-	retryDelay: (retryCount) => retryCount * 1000,
-});
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 export const timestampCST = (timestamp: string | number | moment.Moment): string => `${moment(timestamp).utcOffset('+08:00').format('YYYY-MM-DD HH:mm:ss')} (CST)`;
@@ -152,7 +149,7 @@ export const queryLatestEvents = async (api: MediaWikiApi, user: string, end: st
 
 export const fetchGhiaHistory = async (): Promise<Record<string, unknown>> => {
 	try {
-		const { data } = await axios.get(GHIA_HISTORY_URL, { timeout: 15000 });
+		const { data } = await withRetry(() => http.get(GHIA_HISTORY_URL), 6, 'fetchGhiaHistory', isRetryableReadError);
 		return data && typeof data === 'object' ? (data as Record<string, unknown>) : {};
 	} catch (err) {
 		console.warn('Failed to fetch GHIAHistory.json, continuing without GHIA data:', err instanceof Error ? err.message : String(err));

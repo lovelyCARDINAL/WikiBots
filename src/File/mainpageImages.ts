@@ -1,16 +1,11 @@
-import axios from 'axios';
-import axiosRetry from 'axios-retry';
+import { Fexios } from 'fexios';
 import type { MediaWikiApi } from 'wiki-saikou';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
-import { safePostWithToken } from '../utils/core/retry.ts';
+import { isRetryableReadError } from '../utils/core/mediaWikiApi.ts';
+import { safePostWithToken, withRetry } from '../utils/core/retry.ts';
 
-axiosRetry(axios, {
-	retries: 3,
-	retryDelay: (retryCount) => {
-		return retryCount * 1000;
-	},
-});
+const http = new Fexios({ timeout: 15000, responseType: 'json' });
 
 function collectImageSrc(node: unknown, out: string[]): void {
 	if (!node || typeof node !== 'object') {
@@ -40,8 +35,8 @@ function findImageSrc(data: unknown): string[] {
 
 async function getMainpageJson(part: string): Promise<string[]> {
 	const url = `https://storage.moegirl.org.cn/homeland/data/${part}.json`;
-	const response = await axios.get(url, { timeout: 15000 });
-	return findImageSrc(response.data);
+	const { data } = await withRetry(() => http.get(url), 4, `getMainpageJson(${part})`, isRetryableReadError);
+	return findImageSrc(data);
 }
 
 function findImageName(imgSrc: string): { bad_image_info: string; image_name: string } {

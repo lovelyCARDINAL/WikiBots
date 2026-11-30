@@ -20,18 +20,19 @@ function client(fetch: typeof globalThis.fetch): BotMediaWikiApi {
 	return new BotMediaWikiApi({ baseURL: endpoint, fexiosConfigs: { fetch } });
 }
 
-test('read-only queries retry gateway and maxlag errors but stop on HTTP 403', async () => {
+test('read-only queries retry gateway, HTTP 200 non-JSON, and maxlag errors but stop on HTTP 403', async () => {
 	let requests = 0;
 	const api = client(() => {
 		switch (++requests) {
 			case 1: return Promise.resolve(html('<h1>Gateway error</h1>', 502));
-			case 2: return Promise.resolve(json({ errors: [{ code: 'maxlag', text: 'Database lag' }] }));
+			case 2: return Promise.resolve(html('<html>Maintenance</html>', 200));
+			case 3: return Promise.resolve(json({ errors: [{ code: 'maxlag', text: 'Database lag' }] }));
 			default: return Promise.resolve(json({ query: { pages: [] } }));
 		}
 	});
-	const response = await api.post<{ query: { pages: unknown[] } }>({ prop: 'info' }, retryOptions);
+	const response = await api.post<{ query: { pages: unknown[] } }>({ prop: 'info' }, { ...retryOptions, retry: 4 });
 	assert.deepEqual(response.data.query.pages, []);
-	assert.equal(requests, 3);
+	assert.equal(requests, 4);
 
 	requests = 0;
 	const denied = client(() => {
@@ -92,6 +93,11 @@ test('HTML forms parse normally and a failed form write is never replayed', asyn
 	assert.equal(posts, 1);
 	await submitAbuseFilterForm(api, action, formSnippet);
 	assert.equal(posts, 2);
+});
+
+test('submitAbuseFilterForm accepts clean no-change redirect without successbox', async () => {
+	const api = client(() => Promise.resolve(html('<html><head><title>AbuseFilter</title></head><body><p>List</p></body></html>', 200)));
+	await submitAbuseFilterForm(api, '/index.php', { wpFilterRules: '1 == 1' });
 });
 
 test('broken-file queries have a single retry budget', async () => {
