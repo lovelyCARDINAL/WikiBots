@@ -1,4 +1,6 @@
 import {
+	FexiosError,
+	FexiosErrorCodes,
 	MediaWikiApi,
 	MediaWikiApiError,
 	createRetryDelay,
@@ -29,7 +31,8 @@ export function isRetryableReadError(error: unknown): boolean {
 		?? errObj.rawResponse?.status
 		?? errObj.context?.response?.status
 		?? errObj.context?.rawResponse?.status;
-	if ((status === undefined || status < 400) && /Failed to transform response body to json/i.test(error.message)) {
+	if (status !== undefined && status >= 200 && status < 300
+		&& FexiosError.is(error, FexiosErrorCodes.BODY_TRANSFORM_ERROR)) {
 		return true;
 	}
 	return MediaWikiApiError.is(error)
@@ -49,6 +52,12 @@ function getAction(params?: WikiSaikouRequestOptions['query'] | MwApiParams | Fo
 export class BotMediaWikiApi extends MediaWikiApi {
 	constructor(config: MediaWikiNodeInitConfig) {
 		super({ throwOnApiError: true, ...config });
+		this.request.on('afterResponse', (ctx) => {
+			if (ctx.responseType === 'json' && (!ctx.data || typeof ctx.data !== 'object' || Array.isArray(ctx.data))) {
+				throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, 'Expected a MediaWiki JSON object', ctx);
+			}
+			return ctx;
+		});
 	}
 
 	override get<T = unknown>(query: MwApiParams, options?: WikiSaikouRequestOptions) {

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { FexiosResponseError } from 'fexios';
+import { fetchJson } from '../src/utils/core/fetchJson.ts';
 import { BotMediaWikiApi } from '../src/utils/core/mediaWikiApi.ts';
 import paginate from '../src/utils/core/paginate.ts';
 import { safePost } from '../src/utils/report/brokenFileClient.ts';
@@ -20,19 +22,20 @@ function client(fetch: typeof globalThis.fetch): BotMediaWikiApi {
 	return new BotMediaWikiApi({ baseURL: endpoint, fexiosConfigs: { fetch } });
 }
 
-test('read-only queries retry gateway, HTTP 200 non-JSON, and maxlag errors but stop on HTTP 403', async () => {
+test('read-only queries retry gateway, invalid and empty JSON, and maxlag errors but stop on HTTP 403', async () => {
 	let requests = 0;
 	const api = client(() => {
 		switch (++requests) {
 			case 1: return Promise.resolve(html('<h1>Gateway error</h1>', 502));
 			case 2: return Promise.resolve(html('<html>Maintenance</html>', 200));
-			case 3: return Promise.resolve(json({ errors: [{ code: 'maxlag', text: 'Database lag' }] }));
+			case 3: return Promise.resolve(new Response(null, { headers: { 'content-type': 'application/json' } }));
+			case 4: return Promise.resolve(json({ errors: [{ code: 'maxlag', text: 'Database lag' }] }));
 			default: return Promise.resolve(json({ query: { pages: [] } }));
 		}
 	});
-	const response = await api.post<{ query: { pages: unknown[] } }>({ prop: 'info' }, { ...retryOptions, retry: 4 });
+	const response = await api.post<{ query: { pages: unknown[] } }>({ prop: 'info' }, { ...retryOptions, retry: 5 });
 	assert.deepEqual(response.data.query.pages, []);
-	assert.equal(requests, 4);
+	assert.equal(requests, 5);
 
 	requests = 0;
 	const denied = client(() => {
@@ -41,6 +44,25 @@ test('read-only queries retry gateway, HTTP 200 non-JSON, and maxlag errors but 
 	});
 	await assert.rejects(() => denied.get({ prop: 'info' }, retryOptions));
 	assert.equal(requests, 1);
+});
+
+test('standalone JSON reads keep the status of HTML errors and retry an empty HTTP 200', async (t) => {
+	let requests = 0;
+	t.mock.method(globalThis, 'fetch', () => {
+		switch (++requests) {
+			case 1: return Promise.resolve(html('<h1>Forbidden</h1>', 403));
+			case 2: return Promise.resolve(html(''));
+			default: return Promise.resolve(json({ results: [] }));
+		}
+	});
+
+	await assert.rejects(
+		() => fetchJson(endpoint, 3, 'test HTTP status', (data) => data),
+		(error: unknown) => FexiosResponseError.is(error) && error.response.status === 403,
+	);
+	assert.equal(requests, 1);
+	assert.deepEqual(await fetchJson(endpoint, 3, 'test empty JSON', (data) => data), { results: [] });
+	assert.equal(requests, 3);
 });
 
 test('a write whose reply is lost is sent once', async () => {
@@ -89,15 +111,34 @@ test('HTML forms parse normally and a failed form write is never replayed', asyn
 	});
 	const { action, formSnippet } = await getAbuseFilterDetails(api, 1);
 	assert.equal(formSnippet.wpFilterRules, 'old');
-	await assert.rejects(() => submitAbuseFilterForm(api, action, formSnippet));
+	await assert.rejects(() => submitAbuseFilterForm(api, 1, action, formSnippet));
 	assert.equal(posts, 1);
-	await submitAbuseFilterForm(api, action, formSnippet);
+	await submitAbuseFilterForm(api, 1, action, formSnippet);
 	assert.equal(posts, 2);
 });
 
-test('submitAbuseFilterForm accepts clean no-change redirect without successbox', async () => {
-	const api = client(() => Promise.resolve(html('<html><head><title>AbuseFilter</title></head><body><p>List</p></body></html>', 200)));
-	await submitAbuseFilterForm(api, '/index.php', { wpFilterRules: '1 == 1' });
+test('a form reply without confirmation succeeds only if the saved filter matches', async () => {
+	let checks = 0;
+	let posts = 0;
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		assert.equal(input.method, 'POST');
+		if (new URL(input.url).pathname === '/index.php') {
+			posts++;
+			return html(posts === 1 ? '<title>AbuseFilter</title><p>List</p>' : '<title>Log in</title><form id="userloginForm"></form>');
+		}
+		const form = await input.formData();
+		assert.equal(form.get('list'), 'abusefilters');
+		assert.equal(form.get('abfstartid'), '7');
+		assert.equal(form.get('abfendid'), '7');
+		const pattern = ++checks === 1 ? 'a\nb\nc' : 'other rules';
+		return json({ query: { abusefilters: [{ id: 7, pattern }] } });
+	});
+	const fields = { wpFilterRules: 'a\r\nb\rc' };
+	await submitAbuseFilterForm(api, 7, '/index.php', fields);
+	await assert.rejects(() => submitAbuseFilterForm(api, 7, '/index.php', fields), /saved rules could not be verified/);
+	assert.equal(posts, 2);
+	assert.equal(checks, 2);
 });
 
 test('broken-file queries have a single retry budget', async () => {
