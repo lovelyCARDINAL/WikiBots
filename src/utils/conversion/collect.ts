@@ -31,6 +31,7 @@ export interface RawGroupEntry {
 	transclusions: string[];
 	redirectTo: string | null;
 	pageTitle: string;
+	error?: string;
 }
 
 export interface QueryPage {
@@ -38,8 +39,12 @@ export interface QueryPage {
 	ns?: number;
 	missing?: boolean;
 	touched?: string;
-	revisions?: Array<{ content?: string }>;
+	revisions?: Array<{ revid?: number; content?: string }>;
 	redirects?: Array<{ title?: string; ns?: number }>;
+}
+
+export interface ConversionQueryResult {
+	query?: { pages?: Record<string, QueryPage> | QueryPage[] };
 }
 
 function enqueueCategoryMember(
@@ -143,28 +148,6 @@ export async function fetchSystemConversionPages(api: MediaWikiApi): Promise<Con
 }
 
 /**
- * Fetch all Template-namespace redirects pointing to `templateTitle` (inclusive of `templateTitle`).
- */
-export async function fetchTemplateRedirects(api: MediaWikiApi, templateTitle: string): Promise<string[]> {
-	const titles = new Set<string>([templateTitle]);
-	for await (const data of paginate(api, {
-		prop: 'redirects',
-		titles: templateTitle,
-		rdnamespace: '10',
-		rdlimit: 'max',
-	})) {
-		for (const page of Object.values(data?.query?.pages || {}) as QueryPage[]) {
-			for (const rd of page.redirects || []) {
-				if (rd.title) {
-					titles.add(rd.title);
-				}
-			}
-		}
-	}
-	return [...titles];
-}
-
-/**
  * Fetch Wiki redirects pointing to CGroup pages and return `redirectGroupName -> targetGroupName`.
  */
 export async function fetchCGroupRedirects(
@@ -180,7 +163,8 @@ export async function fetchCGroupRedirects(
 		for await (const data of paginate(api, {
 			prop: 'redirects',
 			titles: batch,
-			rdprop: 'title|ns',
+			rdprop: 'title',
+			rdshow: '!fragment',
 			rdnamespace: '10|828',
 			rdlimit: 'max',
 		})) {
@@ -230,7 +214,8 @@ function parseSingleConversionPage(
 	let redirectTo: string | null;
 	let error: string | null = null;
 	if (meta.ns === 8) {
-		({ rules, vocabularies, transclusions, redirectTo } = parseSystemConversionTable(content));
+		const variant = title.split('/')[1] ?? '';
+		({ rules, vocabularies, transclusions, redirectTo } = parseSystemConversionTable(content, variant));
 	} else if (meta.ns === 828) {
 		({ rules, transclusions, redirectTo, error } = parseLuaCGroup(content));
 		vocabularies = extractVocabularies(rules);
@@ -260,7 +245,9 @@ function parseSingleConversionPage(
 		conversionOfPage[title].error = error;
 	}
 	if (meta.ns !== 8) {
-		rawGroupData[getGroupNameFromTitle(title)] = { rules, transclusions, redirectTo, pageTitle: title };
+		rawGroupData[getGroupNameFromTitle(title)] = error
+			? { rules: [], transclusions: [], redirectTo, pageTitle: title, error }
+			: { rules, transclusions, redirectTo, pageTitle: title };
 	}
 
 	for (const vocab of vocabularies) {
@@ -286,14 +273,19 @@ export async function parseAllConversionPages(
 
 	const convTitleBatches = splitAndJoin(allConversionPages.map((p) => p.title), 50);
 	await mapLimit(convTitleBatches, 2, async (titlesBatch) => {
-		const { data } = await api.post<{
-			query?: { pages?: Record<string, QueryPage> };
-		}>({
+		const pages = new Map<string, QueryPage>();
+		for await (const data of paginate<ConversionQueryResult>(api, {
 			prop: 'revisions',
 			titles: titlesBatch,
 			rvprop: 'content',
-		}, { retry: 25 });
-		for (const page of Object.values(data?.query?.pages || {})) {
+		})) {
+			for (const page of Object.values(data?.query?.pages || {})) {
+				if (page.title && (page.revisions?.length || !pages.has(page.title))) {
+					pages.set(page.title, page);
+				}
+			}
+		}
+		for (const page of pages.values()) {
 			parseSingleConversionPage(page, pageMetaByTitle, conversionOfPage, rawGroupData, vocabOwners, activeCategoryTitles);
 		}
 	});
@@ -301,57 +293,78 @@ export async function parseAllConversionPages(
 	return { conversionOfPage, rawGroupData, vocabOwners };
 }
 
-function resolveGroupTarget(rawGroupData: Record<string, RawGroupEntry>, groupName: string): string {
+function resolveGroupTarget(
+	rawGroupData: Record<string, RawGroupEntry>,
+	targets: Record<string, string>,
+	groupName: string,
+): string | null {
 	let curr = groupName;
 	const seen = new Set<string>();
-	for (let hop = 0; hop < 5 && rawGroupData[curr]?.redirectTo; hop++) {
+	while (Object.hasOwn(targets, curr)) {
 		if (seen.has(curr)) {
-			break;
+			return null;
 		}
 		seen.add(curr);
-		curr = getGroupNameFromTitle(rawGroupData[curr].redirectTo!);
+		curr = targets[curr];
 	}
-	return curr;
+	return Object.hasOwn(rawGroupData, curr) ? curr : null;
 }
 
 function collectTranscludedRules(
 	rawGroupData: Record<string, RawGroupEntry>,
+	redirectAliases: Record<string, string>,
 	groupName: string,
 	visited: Set<string>,
 	merged: Set<string>,
 ): void {
-	const canonical = resolveGroupTarget(rawGroupData, groupName);
-	if (visited.has(canonical)) {
+	const canonical = redirectAliases[groupName] ?? groupName;
+	if (visited.has(canonical) || !Object.hasOwn(rawGroupData, canonical)) {
 		return;
 	}
 	visited.add(canonical);
 	const info = rawGroupData[canonical];
-	if (!info) {
+	if (info.redirectTo) {
 		return;
 	}
 	for (const r of info.rules) {
 		merged.add(r);
 	}
 	for (const inc of info.transclusions) {
-		collectTranscludedRules(rawGroupData, inc, visited, merged);
+		collectTranscludedRules(rawGroupData, redirectAliases, inc, visited, merged);
 	}
 }
 
-export function resolveGroupRules(rawGroupData: Record<string, RawGroupEntry>): {
+export function resolveGroupRules(
+	rawGroupData: Record<string, RawGroupEntry>,
+	wikiRedirects: Record<string, string> = {},
+): {
 	groupRules: Record<string, string[]>;
 	redirectAliases: Record<string, string>;
 } {
 	const groupRules = Object.create(null) as Record<string, string[]>;
 	const redirectAliases = Object.create(null) as Record<string, string>;
 
+	const targets = Object.assign(Object.create(null) as Record<string, string>, wikiRedirects);
+	for (const [groupName, page] of Object.entries(rawGroupData)) {
+		if (page.redirectTo) {
+			targets[groupName] = getGroupNameFromTitle(page.redirectTo);
+		} else if (!page.error) {
+			delete targets[groupName];
+		}
+	}
+	for (const alias of Object.keys(targets)) {
+		const canonical = resolveGroupTarget(rawGroupData, targets, alias);
+		if (canonical) {
+			redirectAliases[alias] = canonical;
+		}
+	}
+
 	for (const groupName of Object.keys(rawGroupData)) {
-		const canonical = resolveGroupTarget(rawGroupData, groupName);
-		if (canonical !== groupName && canonical in rawGroupData) {
-			redirectAliases[groupName] = canonical;
+		if (Object.hasOwn(targets, groupName)) {
 			continue;
 		}
 		const merged = new Set<string>();
-		collectTranscludedRules(rawGroupData, canonical, new Set<string>(), merged);
+		collectTranscludedRules(rawGroupData, redirectAliases, groupName, new Set<string>(), merged);
 		groupRules[groupName] = [...merged];
 	}
 

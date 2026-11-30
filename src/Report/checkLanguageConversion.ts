@@ -1,3 +1,6 @@
+import { writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import process from 'process';
 import Parser from 'wikiparser-node';
 import mapLimit from '../utils/common/concurrency.ts';
@@ -9,19 +12,19 @@ import {
 	fetchCGroupPrefix,
 	fetchCGroupRedirects,
 	fetchSystemConversionPages,
-	fetchTemplateRedirects,
 	parseAllConversionPages,
 	resolveGroupRules,
 	type ConversionPageMeta,
+	type ConversionQueryResult,
 	type QueryPage,
 } from '../utils/conversion/collect.ts';
 import {
 	fetchSystemConversionIndex,
 	getGroupNameFromTitle,
-	normalizeGroupName,
 } from '../utils/conversion/index.ts';
 import {
 	buildConversionListReport,
+	buildConversionTable,
 	buildDuplicatedVocabReport,
 	processSingleNoteTAPage,
 	updateConversionReport,
@@ -37,38 +40,15 @@ const DUPLICATED_REPORT_PAGE = '萌娘百科:字词转换处理报告/重复字�
 const UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
 const TOUCHED_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
 
-function resolveCanonicalTargets(
-	rawRedirectMap: Record<string, string>,
-	groupRules: Record<string, string[]>,
-): Record<string, string> {
-	const resolved = Object.create(null) as Record<string, string>;
-	for (const oldGroup of Object.keys(rawRedirectMap)) {
-		let curr = oldGroup;
-		const seen = new Set<string>();
-		for (let hop = 0; hop < 5 && curr in rawRedirectMap; hop++) {
-			if (seen.has(curr)) {
-				break;
-			}
-			seen.add(curr);
-			curr = rawRedirectMap[curr];
-		}
-		if (curr !== oldGroup && curr in groupRules) {
-			resolved[oldGroup] = curr;
-		}
-	}
-	return resolved;
-}
-
 await runTask('Report/checkLanguageConversion', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 
-	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages, systemConversion, noteTATemplates] = await Promise.all([
+	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages, systemConversion] = await Promise.all([
 		collectCategoryTree(api, MAIN_CATEGORY),
 		fetchCGroupPrefix(api, 828),
 		fetchCGroupPrefix(api, 10),
 		fetchSystemConversionPages(api),
 		fetchSystemConversionIndex(),
-		fetchTemplateRedirects(api, 'Template:NoteTA'),
 	]);
 
 	const IGNORED_GROUPS = new Set(['core', 'sandbox', 'preload']);
@@ -97,8 +77,6 @@ await runTask('Report/checkLanguageConversion', async () => {
 		allConversionPages,
 		activeCategoryTitles,
 	);
-	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData);
-
 	const redirectQueryTitles = [
 		...cgroupPages.map((p) => p.title),
 		...cgroupPages
@@ -106,20 +84,17 @@ await runTask('Report/checkLanguageConversion', async () => {
 			.map((p) => `Template:CGroup/${getGroupNameFromTitle(p.title)}`),
 	];
 	const wikiRedirects = await fetchCGroupRedirects(api, redirectQueryTitles);
-	const targetMap = resolveCanonicalTargets({ ...wikiRedirects, ...redirectAliases }, groupRules);
+	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData, wikiRedirects);
 
 	const groupAlias = await buildConversionAliases(
 		api,
-		[...Object.keys(groupRules), ...Object.keys(targetMap)],
-		targetMap,
+		[...Object.keys(groupRules), ...Object.keys(redirectAliases)],
+		redirectAliases,
 	);
-	for (const [oldGroup, targetGroup] of Object.entries(targetMap)) {
-		groupAlias[oldGroup] = targetGroup;
-		const normOld = normalizeGroupName(oldGroup);
-		if (normOld) {
-			groupAlias[normOld] = targetGroup;
-		}
-	}
+
+	const tablePath = join(process.env.RUNNER_TEMP ?? tmpdir(), 'conversion_table.zh.json');
+	await writeFile(tablePath, `${JSON.stringify(buildConversionTable(conversionOfPage), null, '\t') }\n`, 'utf8');
+	console.log(`Exported conversion table to ${ tablePath}`);
 
 	const listReport = buildConversionListReport(conversionOfPage);
 	await updateConversionReport(api, CONVERSION_LIST_PAGE, listReport.wikitext, listReport.introduction, listReport.summary);
@@ -150,9 +125,7 @@ await runTask('Report/checkLanguageConversion', async () => {
 	const activeNoteTAPages: string[] = [];
 	await mapLimit(splitAndJoin(noteTAPages, 500), 3, async (titlesBatch) => {
 		try {
-			const { data } = await api.post<{
-				query?: { pages?: Record<string, QueryPage> };
-			}>({ prop: 'info', titles: titlesBatch }, { retry: 25 });
+			const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles: titlesBatch }, { retry: 25 });
 			for (const page of Object.values(data?.query?.pages || {})) {
 				if (!page?.title || page.missing) {
 					continue;
@@ -173,11 +146,19 @@ await runTask('Report/checkLanguageConversion', async () => {
 
 	await mapLimit(splitAndJoin(activeNoteTAPages, 100), 2, async (titlesBatch) => {
 		try {
-			const { data } = await api.post<{
-				query?: { pages?: Record<string, QueryPage> };
-			}>({ prop: 'revisions', titles: titlesBatch, rvprop: 'content' }, { retry: 25 });
+			const pages = new Map<string, QueryPage>();
+			for await (const data of paginate<ConversionQueryResult>(
+				api,
+				{ prop: 'revisions', titles: titlesBatch, rvprop: 'ids|content' },
+			)) {
+				for (const page of Object.values(data?.query?.pages || {})) {
+					if (page.title && page.revisions?.length) {
+						pages.set(page.title, page);
+					}
+				}
+			}
 			await mapLimit(
-				Object.values(data?.query?.pages || {}),
+				[...pages.values()],
 				5,
 				(page) => processSingleNoteTAPage(
 					api,
@@ -185,7 +166,6 @@ await runTask('Report/checkLanguageConversion', async () => {
 					groupRules,
 					groupAlias,
 					invalidTalkPages,
-					noteTATemplates,
 					systemConversion,
 				),
 			);

@@ -4,6 +4,8 @@ export interface NormalizedConversionRule {
 	normalized: string;
 	map: Record<string, string>;
 	unidirectional: boolean;
+	sourceMappings?: Map<string, Record<string, string>>;
+	bidirectionalMap?: Record<string, string>;
 	singleTerm: string | null;
 	terms: string[];
 }
@@ -62,6 +64,8 @@ function parseLangWordPair(segment: string): { lang: string; word: string } | nu
 
 function normalizeUnidirectionalRule(segments: string[]): NormalizedConversionRule | null {
 	const map = Object.create(null) as Record<string, string>;
+	const sourceMappings = new Map<string, Record<string, string>>();
+	const bidirectionalMap = Object.create(null) as Record<string, string>;
 	const canonicalSegments = new Set<string>();
 	const terms = new Set<string>();
 	let hasUnidirectional = false;
@@ -83,6 +87,9 @@ function normalizeUnidirectionalRule(segments: string[]): NormalizedConversionRu
 			}
 			canonicalSegments.add(`${normLhs}=>${rhsPair.lang}:${rhsPair.word}`);
 			map[rhsPair.lang] = rhsPair.word;
+			const targets = sourceMappings.get(srcWord) ?? Object.create(null) as Record<string, string>;
+			targets[rhsPair.lang] = rhsPair.word;
+			sourceMappings.set(srcWord, targets);
 			terms.add(srcWord);
 			terms.add(rhsPair.word);
 			hasUnidirectional = true;
@@ -92,6 +99,7 @@ function normalizeUnidirectionalRule(segments: string[]): NormalizedConversionRu
 		if (pair) {
 			canonicalSegments.add(`${pair.lang}:${pair.word}`);
 			map[pair.lang] = pair.word;
+			bidirectionalMap[pair.lang] = pair.word;
 			terms.add(pair.word);
 		}
 	}
@@ -104,6 +112,8 @@ function normalizeUnidirectionalRule(segments: string[]): NormalizedConversionRu
 		normalized: `${sorted.join(';')};`,
 		map,
 		unidirectional: true,
+		sourceMappings,
+		bidirectionalMap,
 		singleTerm: null,
 		terms: [...terms],
 	};
