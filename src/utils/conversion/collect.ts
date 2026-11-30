@@ -214,6 +214,8 @@ export async function fetchRevisionPages(
 	rvprop = 'ids|content',
 ): Promise<QueryPage[]> {
 	const pages = new Map<string, QueryPage>();
+	let skippedCount = 0;
+	let lastPermissionError: unknown = null;
 
 	async function fetchBatch(batch: string[]): Promise<void> {
 		if (!batch.length) {
@@ -234,17 +236,31 @@ export async function fetchRevisionPages(
 			if (!isReadPermissionError(err)) {
 				throw err;
 			}
+			lastPermissionError = err;
 			if (batch.length === 1) {
+				skippedCount++;
 				console.warn(`Skipping unreadable page ${batch[0]}: ${err instanceof Error ? err.message : String(err)}`);
 				return;
 			}
-			const mid = Math.ceil(batch.length / 2);
-			await fetchBatch(batch.slice(0, mid));
-			await fetchBatch(batch.slice(mid));
+			const remaining = batch.filter((title) => !pages.has(title));
+			if (!remaining.length) {
+				return;
+			}
+			if (remaining.length === 1) {
+				skippedCount++;
+				console.warn(`Skipping unreadable page ${remaining[0]}: ${err instanceof Error ? err.message : String(err)}`);
+				return;
+			}
+			const mid = Math.ceil(remaining.length / 2);
+			await fetchBatch(remaining.slice(0, mid));
+			await fetchBatch(remaining.slice(mid));
 		}
 	}
 
 	await fetchBatch(titles);
+	if (titles.length >= 5 && pages.size === 0 && skippedCount === titles.length && lastPermissionError) {
+		throw lastPermissionError;
+	}
 	return [...pages.values()];
 }
 
