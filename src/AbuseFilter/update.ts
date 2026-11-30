@@ -40,18 +40,29 @@ async function getAbuseFilter(id: number) {
 		return;
 	}
 	
-	const { formSnippet, action } = await getAbuseFilterDetails(api, 18);
-	if (!action) {
-		throw new Error('Missing form action for AbuseFilter 18');
+	const targetMarker = /\/\*\s*下方内容由机器人同步自滥用过滤器70\s*\*\//.exec(af18);
+	const sourceMarker = /\/\*\s*下方内容会被机器人同步到滥用过滤器18\s*\*\//.exec(af70);
+	if (!targetMarker || !sourceMarker) {
+		throw new Error('Missing expected synchronization marker in AbuseFilter 18 or 70');
 	}
-	formSnippet.wpFilterRules = af18.replace(/(\/\*\s*下方内容由机器人同步自滥用过滤器70\s*\*\/).+$/s, '$1') + af70.replace(/^.+?\/\*\s*下方内容会被机器人同步到滥用过滤器18\s*\*\//s, '');
+	const pattern = af18.slice(0, targetMarker.index + targetMarker[0].length)
+		+ af70.slice(sourceMarker.index + sourceMarker[0].length);
+	if (pattern === af18) {
+		console.log('AbuseFilter 18 is already up to date.');
+		return;
+	}
+	const { formSnippet, action } = await getAbuseFilterDetails(api, 18);
+	if (formSnippet.wpFilterRules !== af18) {
+		throw new Error('AbuseFilter 18 changed during synchronization');
+	}
+	formSnippet.wpFilterRules = pattern;
 
 	try {
-		await submitAbuseFilterForm(api, action, formSnippet, { label: 'AbuseFilter 18' });
+		await submitAbuseFilterForm(api, action, formSnippet, 'AbuseFilter 18');
 	} catch (error) {
 		console.error('Failed to update AbuseFilter 18!');
-		console.error(error);
-		process.exit(1);
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exitCode = 1;
 	}
 
 	console.log(`End time: ${new Date().toISOString()}`);

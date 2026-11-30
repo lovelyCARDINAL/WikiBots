@@ -1,7 +1,10 @@
+import process from 'process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwPageContentResponse } from '../types/mediawiki.d.ts';
+import mapLimit from '../utils/common/concurrency.ts';
 import { getTimeData, editTimeData } from '../utils/common/lastTime.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
+import paginate from '../utils/core/paginate.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
 async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summary: string, sectiontitle: string): Promise<void> {
@@ -23,7 +26,7 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 
 interface FileInfoPage {
 	title: string;
-	revisions: Array<{ parentid: number; content: string; user: string }>;
+	revisions?: Array<{ parentid: number; content?: string; user?: string }>;
 	categories?: Array<{ title: string }>;
 }
 
@@ -79,7 +82,12 @@ async function notifyAndLog(
 }
 
 async function processFilePage(page: FileInfoPage, ctx: FileCheckContext): Promise<string> {
-	const { title, revisions: [{ content, user }], categories } = page;
+	const { title, revisions, categories } = page;
+	const user = revisions?.[0]?.user;
+	if (!user || revisions?.[0]?.parentid !== 0) {
+		return '';
+	}
+	const content = revisions[0].content ?? '';
 	const hasNoBots = ctx.noBotsUser.has(user);
 	let log = '';
 
@@ -164,9 +172,11 @@ async function loadFileInfoConfig(zhapi: MediaWikiApi) {
 }
 
 async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
-	const { data } = await zhapi.post<{
+	const users = new Set<string>();
+	const regex = /{{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=.*?机娘星海酱|optout=(?:all|.*?fileInfo)|deny=all))}}/;
+	for await (const data of paginate<{
 		query?: { pages?: Array<{ title: string; revisions?: Array<{ content?: string }> }> };
-	}>({
+	}>(zhapi, {
 		prop: 'revisions',
 		titles: 'Template:Bots',
 		generator: 'transcludedin',
@@ -174,15 +184,14 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 		gtiprop: 'title',
 		gtinamespace: '3',
 		gtilimit: 'max',
-	}, {
-		retry: 15,
-	});
-	const regex = /{{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=.*?机娘星海酱|optout=(?:all|.*?fileInfo)|deny=all))}}/;
-	return new Set(
-		(data?.query?.pages ?? [])
-			.filter((page) => regex.test((page.revisions?.[0]?.content ?? '').replace(/\s\n/g, '')))
-			.map((page) => page.title.slice('User talk:'.length)),
-	);
+	})) {
+		for (const { title, revisions } of data.query?.pages ?? []) {
+			if (title.startsWith('User talk:') && regex.test((revisions?.[0]?.content ?? '').replace(/\s\n/g, ''))) {
+				users.add(title.slice('User talk:'.length));
+			}
+		}
+	}
+	return users;
 }
 
 (async () => {
@@ -201,8 +210,12 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 
 	const gaistart = lastTime['file-info'],
 		gaiend = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+	if (Date.parse(gaiend) <= Date.parse(gaistart)) {
+		return;
+	}
 
-	const fileData = await cmapi.post({
+	const fileData = new Map<string, FileInfoPage>();
+	for await (const { query } of paginate<{ query?: { pages?: FileInfoPage[] } }>(cmapi, {
 		prop: 'revisions|categories',
 		generator: 'allimages',
 		rvprop: 'user|content|timestamp|ids',
@@ -213,11 +226,18 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 		gaiend,
 		gaifilterbots: 'nobots',
 		gailimit: '500',
-	}, {
-		retry: 15,
-	}).then(({ data }) => (data?.query?.pages as FileInfoPage[] | undefined)?.filter((page) => page.revisions?.[0]?.parentid === 0));
+	})) {
+		for (const { title, revisions, categories } of query?.pages ?? []) {
+			const existing = fileData.get(title);
+			fileData.set(title, {
+				title,
+				revisions: revisions?.length ? revisions : existing?.revisions,
+				categories: [...existing?.categories ?? [], ...categories ?? []],
+			});
+		}
+	}
 
-	if (fileData) {
+	if (fileData.size) {
 		const ctx: FileCheckContext = {
 			zhapi,
 			badCatSet,
@@ -229,7 +249,7 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 			linkUser: new Set<string>(),
 			noCatUser: new Set<string>(),
 		};
-		const appendtext = (await Promise.all(fileData.map((page) => processFilePage(page, ctx)))).join('');
+		const appendtext = (await mapLimit([...fileData.values()], 3, (page) => processFilePage(page, ctx))).join('');
 		if (appendtext) {
 			await safePostWithToken(zhapi, 'csrf', {
 				action: 'edit',
@@ -247,7 +267,9 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 		}
 	}
 
-	await editTimeData(lastTime, 'file-info', gaiend);
+	if (!process.exitCode) {
+		await editTimeData('file-info', gaiend);
+	}
 
 	console.log(`End time: ${new Date().toISOString()}`);
 })();

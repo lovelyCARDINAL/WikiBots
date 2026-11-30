@@ -23,6 +23,7 @@ import { editTimeData, getTimeData } from '../utils/common/lastTime.ts';
 import logger, { c } from '../utils/common/logger.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
+import { assertEditSuccess } from '../utils/core/retry.ts';
 
 Parser.config = 'moegirl';
 
@@ -72,7 +73,7 @@ async function processCandidatePage({
 	const latestContent = result.changed ? result.content : content;
 
 	if (result.changed) {
-		await api.postWithToken('csrf', {
+		const { data } = await api.postWithToken('csrf', {
 			action: 'edit',
 			title: pageTitle,
 			text: latestContent,
@@ -82,7 +83,9 @@ async function processCandidatePage({
 			nocreate: true,
 			tags: 'Bot',
 			watchlist: 'nochange',
-		}, { retry: 25, noCache: true }).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
+		}, { retry: 25, noCache: true });
+		assertEditSuccess(data);
+		console.log(JSON.stringify(data));
 	}
 
 	const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf);
@@ -258,8 +261,10 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi): Promise<void> {
 	logger.step('Sweeping {{Broken anchors}}...');
 	await cleanupResolvedBrokenAnchors(api);
 
-	logger.step(`Updating data/time.yaml (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
-	await editTimeData(timeData, TIME_KEY, nowIso);
+	if (!process.exitCode) {
+		logger.step(`Updating data/time.yaml (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
+		await editTimeData(TIME_KEY, nowIso);
+	}
 
 	logger.end('fix-anchor');
 })().catch((err) => {

@@ -109,8 +109,7 @@ async function collect(zhapi_: MediaWikiApi, imgData: Record<string, string>, ca
 
 	for (;;) {
 		if (++round > MAX_ROUNDS) {
-			console.warn(`WARN: 分页超过 ${MAX_ROUNDS} 轮，提前终止`);
-			break;
+			throw new Error(`分页超过 ${MAX_ROUNDS} 轮`);
 		}
 		const { data } = await safePost<{
 			query?: { pages?: Record<string, CollectPage> };
@@ -137,8 +136,7 @@ async function collect(zhapi_: MediaWikiApi, imgData: Record<string, string>, ca
 		}
 		const token = JSON.stringify(nextCont);
 		if (token === lastToken) {
-			console.warn(`WARN: continue 令牌未变化，终止翻页：${token}`);
-			break;
+			throw new Error('受损文件查询返回重复的分页令牌');
 		}
 		lastToken = token;
 		cont = nextCont;
@@ -222,7 +220,7 @@ async function collect(zhapi_: MediaWikiApi, imgData: Record<string, string>, ca
 		await sleep(EDIT_INTERVAL);
 	}
 
-	if (!await editPage({
+	if (!failures && !await editPage({
 		pageid: REPORT_PAGEID,
 		text: buildIndexText({ stats, totalPages, totalFiles }),
 		summary: '更新受损文件报告索引',

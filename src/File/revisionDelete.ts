@@ -1,8 +1,10 @@
+import process from 'process';
 import mapLimit from '../utils/common/concurrency.ts';
 import { getTimeData, editTimeData } from '../utils/common/lastTime.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
+import { assertRevisionDeleteSuccess } from '../utils/core/retry.ts';
 
 (async () => {
 	console.log(`Start time: ${new Date().toISOString()}`);
@@ -12,6 +14,9 @@ import paginate from '../utils/core/paginate.ts';
 	const lastTime = await getTimeData('file-revision-deletion');
 	const leend = lastTime['file-revision-deletion'],
 		lestart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+	if (Date.parse(lestart) <= Date.parse(leend)) {
+		return;
+	}
 
 	const idlist = await (async () => {
 		const result: Array<{ pageid?: number }> = [];
@@ -35,58 +40,69 @@ import paginate from '../utils/core/paginate.ts';
 		title: string;
 		imageinfo?: Array<{ filehidden?: boolean; archivename?: string }>;
 	}
-	const archivelist = await mapLimit(idslist, 3, async (ids): Promise<Array<[string, string[]]>> => {
-		const { data } = await api.post<{
+	const archiveBatches = await mapLimit(idslist, 3, async (ids) => {
+		const archives: Array<[string, string]> = [];
+		for await (const { query } of paginate<{
 			query?: { pages?: ArchivePage[] };
-		}>({
+		}>(api, {
 			prop: 'imageinfo',
 			pageids: ids,
 			iiprop: 'archivename',
 			iilimit: 'max',
 			redirects: true,
-		}, {
-			retry: 15,
-		});
-		const pages = data?.query?.pages || [];
-		return pages.map((page): [string, string[]] | null => {
-			const archiveIds = (page.imageinfo || [])
-				.filter((item) => !item?.filehidden && item?.archivename)
-				.map((item) => /^\d+/.exec(item.archivename!)?.[0])
-				.filter((id): id is string => Boolean(id));
-			return archiveIds.length > 0 ? [page.title, archiveIds] : null;
-		}).filter((entry): entry is [string, string[]] => Boolean(entry));
-	}).then((result) => result.flat());
-
-	await mapLimit(archivelist, 5, async ([target, ids]) => {
-		try {
-			const { data } = await api.postWithToken<{
-				revisiondelete?: {
-					items?: Array<{ status: string; archivename: string; timestamp: string }>;
-				};
-			}>('csrf', {
-				action: 'revisiondelete',
-				target,
-				ids,
-				type: 'oldimage',
-				hide: 'content',
-				reason: '删除长期未使用的旧版本文件',
-				tags: 'Bot',
-			}, {
-				retry: 50,
-				noCache: true,
-			});
-			if (data?.revisiondelete?.items) {
-				data.revisiondelete.items = data.revisiondelete.items
-					.map(({ status, archivename, timestamp }) => ({ status, archivename, timestamp }));
+		})) {
+			for (const { title, imageinfo } of query?.pages ?? []) {
+				for (const { filehidden, archivename } of imageinfo ?? []) {
+					const archiveId = /^\d+/.exec(archivename ?? '')?.[0];
+					if (!filehidden && archiveId) {
+						archives.push([title, archiveId]);
+					}
+				}
 			}
-			console.log(JSON.stringify(data));
-		} catch (error) {
-			console.error(`revisiondelete(${target}) 执行失败:`, error instanceof Error ? error.message : String(error));
-			process.exitCode = 1;
+		}
+		return archives;
+	});
+	const archivesByTitle = new Map<string, Set<string>>();
+	for (const batch of archiveBatches) {
+		for (const [title, archiveId] of batch) {
+			const ids = archivesByTitle.get(title) ?? new Set<string>();
+			ids.add(archiveId);
+			archivesByTitle.set(title, ids);
+		}
+	}
+	await mapLimit([...archivesByTitle], 5, async ([target, archiveIds]) => {
+		for (const ids of splitAndJoin([...archiveIds], 500)) {
+			try {
+				const { data } = await api.postWithToken<{
+					revisiondelete?: {
+						status?: string;
+						items?: Array<{ status: string; archivename: string; timestamp: string }>;
+					};
+				}>('csrf', {
+					action: 'revisiondelete',
+					target,
+					ids,
+					type: 'oldimage',
+					hide: 'content',
+					reason: '删除长期未使用的旧版本文件',
+					tags: 'Bot',
+				}, {
+					retry: 50,
+					noCache: true,
+				});
+				console.log(JSON.stringify(data.revisiondelete?.items
+					?.map(({ status, archivename, timestamp }) => ({ status, archivename, timestamp }))));
+				assertRevisionDeleteSuccess(data, ids.split('|').length);
+			} catch (error) {
+				console.error(`revisiondelete(${target}) 执行失败:`, error instanceof Error ? error.message : String(error));
+				process.exitCode = 1;
+			}
 		}
 	});
 
-	await editTimeData(lastTime, 'file-revision-deletion', lestart);
+	if (!process.exitCode) {
+		await editTimeData('file-revision-deletion', lestart);
+	}
 
 	console.log(`End time: ${new Date().toISOString()}`);
 })();

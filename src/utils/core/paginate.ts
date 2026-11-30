@@ -10,10 +10,22 @@ async function* paginate<T = MediaWikiQueryData>(
 	options: Parameters<MediaWikiApi['post']>[1] = { retry: 25 },
 ): AsyncGenerator<MwApiResponse<T>> {
 	let cont: MwApiParams | null = {};
+	const seen = new Set<string>();
 	while (cont) {
 		const res: FexiosFinalContext<MwApiResponse<T>> = await api.post<T>({ ...params, ...cont }, options);
+		if (!res.data || typeof res.data !== 'object' || Array.isArray(res.data)) {
+			throw new Error('Invalid MediaWiki pagination response');
+		}
+		const next = res.data.continue ?? null;
+		if (next) {
+			const token = JSON.stringify(Object.entries(next).sort(([a], [b]) => a.localeCompare(b)));
+			if (seen.has(token)) {
+				throw new Error(`Repeated continuation for ${String(params.list ?? params.generator ?? params.prop ?? 'query')}`);
+			}
+			seen.add(token);
+		}
 		yield res.data;
-		cont = res.data?.continue ?? null;
+		cont = next;
 	}
 }
 

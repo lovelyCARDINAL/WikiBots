@@ -1,7 +1,7 @@
 import { load } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import logger from '../common/logger.ts';
-import { shouldRetryMediaWikiError } from '../core/createApi.ts';
+import { isRetryableReadError } from '../core/mediaWikiApi.ts';
 import { withRetry } from '../core/retry.ts';
 
 export interface AbuseFilterFormDetails {
@@ -67,15 +67,20 @@ export function parseAbuseFilterForm(html: string): AbuseFilterFormDetails {
 export async function getAbuseFilterDetails(api: MediaWikiApi, id: number): Promise<AbuseFilterFormDetails> {
 	const { response: { data } } = await withRetry(
 		() => api.request.get('/index.php', {
+			responseType: 'text',
 			query: {
 				title: `Special:AbuseFilter/${id}`,
 			},
 		}),
 		10,
 		`getAbuseFilterDetails(${id})`,
-		(err) => err instanceof Error && shouldRetryMediaWikiError(err),
+		isRetryableReadError,
 	);
-	return parseAbuseFilterForm(typeof data === 'string' ? data : '');
+	const form = parseAbuseFilterForm(typeof data === 'string' ? data : '');
+	if (!form.action || !Object.hasOwn(form.formSnippet, 'wpFilterRules')) {
+		throw new Error(`Missing edit form for AbuseFilter ${id}`);
+	}
+	return form;
 }
 
 /**
@@ -85,15 +90,14 @@ export async function submitAbuseFilterForm(
 	api: MediaWikiApi,
 	action: string,
 	formSnippet: Record<string, unknown>,
-	options?: { retry?: number; label?: string },
+	label = 'AbuseFilter',
 ): Promise<void> {
-	const label = options?.label || 'AbuseFilter';
-	const { response: { status, data } } = await withRetry(
-		() => api.request.post(action, formSnippet),
-		options?.retry ?? 10,
-		`submitAbuseFilterForm(${label})`,
-		(err) => err instanceof Error && shouldRetryMediaWikiError(err),
-	);
+	const endpoint = new URL(api.config.baseURL);
+	const target = new URL(action, endpoint);
+	if (target.origin !== endpoint.origin) {
+		throw new Error(`Unexpected form destination for ${label}`);
+	}
+	const { response: { status, data } } = await api.request.post(target.href, formSnippet, { responseType: 'text' });
 
 	const $ = load(typeof data === 'string' ? data : '');
 	const errorMsg = $('.cdx-message--error, .cdx-message--warning, .mw-message-box-error, .mw-message-box-warning, .errorbox, .warningbox, .error').text().trim();
@@ -101,8 +105,8 @@ export async function submitAbuseFilterForm(
 	const successMsg = $('.cdx-message--success, .mw-message-box-success, .successbox').text().trim();
 	const pageTitle = $('title').text().trim();
 
-	if (errorMsg || stillEditing) {
-		throw new Error(`Failed to save ${label} (HTTP ${status}, title="${pageTitle}"): ${errorMsg || 'still on editing form'}`);
+	if (errorMsg || stillEditing || !successMsg) {
+		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}, title="${pageTitle}"): ${errorMsg || (stillEditing ? 'still on editing form' : 'no success message')}`);
 	}
-	logger.success(`Updated ${label}${successMsg ? `: ${successMsg}` : '!'}`);
+	logger.success(`Updated ${label}: ${successMsg}`);
 }

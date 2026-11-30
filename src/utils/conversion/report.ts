@@ -1,6 +1,6 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { withRetry } from '../core/retry.ts';
+import { assertEditSuccess } from '../core/retry.ts';
 import type { ConversionEntry, QueryPage } from './collect.ts';
 import { processNoteTAArticle, updateInvalidCGroupTalkPage } from './index.ts';
 
@@ -9,19 +9,10 @@ const MAX_VOCAB_LIST = 500;
 const UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
 const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-interfacebot|all)))\}\}/;
 
-export function editWithRetry(api: MediaWikiApi, params: MwApiParams) {
-	return withRetry(
-		async () => {
-			const res = await api.postWithToken<{ edit?: { result?: string } }>('csrf', params, { retry: 25, noCache: true });
-			if (res?.data?.edit?.result && res.data.edit.result !== 'Success') {
-				throw new Error(`Edit failed: ${JSON.stringify(res.data)}`);
-			}
-			return res;
-		},
-		5,
-		'api.postWithToken(edit)',
-		(err) => err instanceof Error && err.message.startsWith('Edit failed:'),
-	);
+async function editPage(api: MediaWikiApi, params: MwApiParams) {
+	const res = await api.postWithToken('csrf', params, { retry: 25, noCache: true });
+	assertEditSuccess(res.data);
+	return res;
 }
 
 export async function updateConversionReport(
@@ -41,7 +32,7 @@ ${reportWikitext}
 
 [[Category:萌娘百科数据报告]]`;
 
-	await editWithRetry(api, {
+	await editPage(api, {
 		action: 'edit',
 		title,
 		text,
@@ -119,7 +110,7 @@ export async function processSingleNoteTAPage(
 
 	const result = processNoteTAArticle(content, { groupRules, groupAlias });
 	if (result.changed) {
-		await editWithRetry(api, {
+		await editPage(api, {
 			action: 'edit',
 			title: pageTitle,
 			text: result.content,
@@ -150,7 +141,7 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
-	await editWithRetry(api, {
+	await editPage(api, {
 		action: 'edit',
 		title: talkTitle,
 		text: talkRes.content,

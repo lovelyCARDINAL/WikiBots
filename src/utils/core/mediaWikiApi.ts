@@ -1,0 +1,69 @@
+import {
+	MediaWikiApi,
+	MediaWikiApiError,
+	createRetryDelay,
+	isRetryableTransportError,
+	type MediaWikiNodeInitConfig,
+	type MwApiParams,
+	type WikiSaikouRequestOptions,
+} from 'wiki-saikou';
+
+const READ_ACTIONS = new Set<unknown>(['query', 'parse']);
+const RETRYABLE_API_ERRORS = new Set(['maxlag', 'ratelimited', 'internal_api_error']);
+
+export const readRetryDelay = createRetryDelay({ baseDelayMs: 1_000, maxDelayMs: 15_000, jitter: true });
+
+export function isRetryableReadError(error: unknown): boolean {
+	if (!(error instanceof Error)) {
+		return false;
+	}
+	if (isRetryableTransportError(error)) {
+		return true;
+	}
+	return MediaWikiApiError.is(error)
+		&& (error.cause?.response?.status ?? error.cause?.rawResponse?.status ?? 200) < 400
+		&& error.errors.length > 0
+		&& error.errors.every(({ code }) => RETRYABLE_API_ERRORS.has(code));
+}
+
+function getAction(params?: WikiSaikouRequestOptions['query'] | MwApiParams | FormData): unknown {
+	if (params instanceof URLSearchParams || params instanceof FormData) {
+		const actions = params.getAll('action');
+		return actions.length <= 1 ? actions[0] : actions;
+	}
+	return params?.action;
+}
+
+export class BotMediaWikiApi extends MediaWikiApi {
+	constructor(config: MediaWikiNodeInitConfig) {
+		super({ throwOnApiError: true, ...config });
+	}
+
+	override get<T = unknown>(query: MwApiParams, options?: WikiSaikouRequestOptions) {
+		return super.get<T>(query, this.readOptions(getAction(query), options));
+	}
+
+	override post<T = unknown>(data: MwApiParams | URLSearchParams | FormData, options?: WikiSaikouRequestOptions) {
+		return super.post<T>(data, this.readOptions(getAction(data), options));
+	}
+
+	// Attach transport retries to individual reads so token-authenticated writes cannot inherit them.
+	private readOptions(action: unknown, options?: WikiSaikouRequestOptions): WikiSaikouRequestOptions | undefined {
+		const queryAction = getAction(options?.query);
+		if (!READ_ACTIONS.has(action ?? queryAction ?? this.config.defaultParams.action)
+			|| queryAction !== undefined && !READ_ACTIONS.has(queryAction)) {
+			return options;
+		}
+		return {
+			retry: 15,
+			shouldRetry: isRetryableReadError,
+			retryDelay: readRetryDelay,
+			onRetry: (error, retryCount) => {
+				if (retryCount === 0 || (retryCount + 1) % 5 === 0) {
+					console.warn(`API request failed (attempt ${retryCount + 1}), retrying: ${error.message}`);
+				}
+			},
+			...options,
+		};
+	}
+}

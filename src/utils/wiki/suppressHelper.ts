@@ -1,7 +1,8 @@
 import { load } from 'cheerio';
-import type { MediaWikiApi } from 'wiki-saikou';
+import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
+import mapLimit from '../common/concurrency.ts';
 import logger, { c } from '../common/logger.ts';
-import { shouldRetryMediaWikiError } from '../core/createApi.ts';
+import { isRetryableReadError } from '../core/mediaWikiApi.ts';
 import paginate from '../core/paginate.ts';
 import { withRetry } from '../core/retry.ts';
 
@@ -26,61 +27,60 @@ export const queryLogs = async (api: MediaWikiApi, leaction: string, leend: stri
 };
 
 const queryPages = async (zhapi: MediaWikiApi, apprefix: string, apnamespace: string): Promise<string[]> => {
-	const { data: { query: { allpages } } } = await zhapi.post<{
-		query: { allpages: Array<{ title: string }> };
-	}>({ list: 'allpages', apprefix, apnamespace }, { retry: 15 });
 	const user = apprefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 	const prefixRegex = new RegExp(`^User(?: talk)?:(${user}|${user}/.*)$`);
-	return allpages.map((page) => page.title).filter((title) => prefixRegex.test(title));
+	const titles: string[] = [];
+	for await (const data of paginate(zhapi, { list: 'allpages', apprefix, apnamespace, aplimit: 'max' })) {
+		for (const { title } of data.query?.allpages ?? []) {
+			if (title && prefixRegex.test(title)) {
+				titles.push(title);
+			}
+		}
+	}
+	return titles;
 };
 
-const tryDeleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<boolean> => {
-	const isTransient = (err: unknown): boolean => err instanceof Error && shouldRetryMediaWikiError(err);
+const deleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<void> => {
 	const { response: { data: htmlString } } = await withRetry(
 		() => zhapi.request.get('/index.php', {
 			query: { title, action: 'delete' },
+			responseType: 'text',
 		}),
 		10,
-		`tryDeleteUserPage:get(${title})`,
-		isTransient,
+		`deleteUserPage:get(${title})`,
+		isRetryableReadError,
 	);
-	if (htmlString.includes('<title>无法删除页面')) {
-		console.warn('The page could not be deleted. It may have already been deleted by someone else.');
-		return true;
-	}
 	const $ = load(htmlString);
 	const wpEditToken = $('[name="wpEditToken"]').get(0)?.attribs.value;
 	if (!wpEditToken) {
-		return false;
+		const { data } = await zhapi.post<{ query?: { pages?: Array<{ missing?: boolean }> } }>({ titles: title });
+		if (data.query?.pages?.[0]?.missing === true) {
+			return;
+		}
+		throw new Error(`Missing delete form for ${title}`);
 	}
 	const wpConfirmationRevId = $('[name="wpConfirmationRevId"]').attr('value');
-	const { response: { status, data } } = await withRetry(
-		() => zhapi.request.post('/index.php', {
-			title,
-			action: 'delete',
-			wpDeleteReasonList: 'other',
-			wpReason: '被隐藏的用户',
-			wpSuppress: '1',
-			wpConfirmB: '删除页面',
-			wpEditToken,
-			...wpConfirmationRevId ? { wpConfirmationRevId } : {},
-		}, {
-			query: { title, action: 'delete' },
-		}),
-		10,
-		`tryDeleteUserPage:post(${title})`,
-		isTransient,
-	);
+	const { response: { status, data } } = await zhapi.request.post('/index.php', {
+		title,
+		action: 'delete',
+		wpDeleteReasonList: 'other',
+		wpReason: '被隐藏的用户',
+		wpSuppress: '1',
+		wpConfirmB: '删除页面',
+		wpEditToken,
+		...wpConfirmationRevId ? { wpConfirmationRevId } : {},
+	}, {
+		query: { title, action: 'delete' },
+		responseType: 'text',
+	});
 	const resHtml = typeof data === 'string' ? data : '';
 	if (!resHtml.includes('<title>操作完成')) {
 		const $res = load(resHtml);
 		const pageTitle = $res('title').text().trim();
 		const errorMsg = $res('.cdx-message--error, .cdx-message--warning, .mw-message-box-error, .errorbox, .error').text().trim();
-		logger.warn(`Failed to delete ${c.page(title)} (HTTP ${status}, title="${pageTitle}"): ${errorMsg || 'unexpected response'}`);
-		return false;
+		throw new Error(`Failed to confirm deletion of ${title} (HTTP ${status}, title="${pageTitle}"): ${errorMsg || 'unexpected response'}`);
 	}
 	logger.success(`Deleted ${c.page(title)}`);
-	return true;
 };
 
 export const hidePages = async (zhapi: MediaWikiApi, user: string): Promise<void> => {
@@ -89,57 +89,52 @@ export const hidePages = async (zhapi: MediaWikiApi, user: string): Promise<void
 		queryPages(zhapi, user, '3'),
 	]).then((result) => result.flat());
 
-	await Promise.all(pagelist.map(async (title) => {
-		for (let retry = 0; retry < 30; retry++) {
-			if (await tryDeleteUserPage(zhapi, title)) {
-				return;
-			}
-			console.warn(`删除页面失败。重试第 ${retry} 次...`);
-		}
-	}));
+	await mapLimit([...new Set(pagelist)], 3, (title) => deleteUserPage(zhapi, title));
 };
 
 export const hideAbuseLogIds = async (api: MediaWikiApi, ids: number[], reason: string): Promise<void> => {
-	const isTransient = (err: unknown): boolean => err instanceof Error && shouldRetryMediaWikiError(err);
+	if (!ids.length) {
+		return;
+	}
+	const wpEditToken = await withRetry(() => api.getToken('csrf'), 10, 'hideAbuseLogIds:getToken', isRetryableReadError);
+	if (!wpEditToken) {
+		throw new Error('Missing token for hiding abuse logs');
+	}
 	for (let i = 0; i < ids.length; i += 50) {
 		const chunk = ids.slice(i, i + 50);
 		const hideIdsQuery = Object.fromEntries(chunk.map((id) => [`hideids[${id}]`, '1']));
-		const { response: { status, data } } = await withRetry(
-			async () => {
-				const wpEditToken = await api.token('csrf');
-				return api.request.post('/index.php', {
-					title: 'Special:滥用日志/hide',
-					wpshoworhide: 'hide',
-					wpdropdownreason: 'other',
-					wpreason: reason,
-					wpEditToken,
-				}, {
-					query: {
-						title: 'Special:滥用日志/hide',
-						...hideIdsQuery,
-					},
-				});
+		const { response: { status, data } } = await api.request.post('/index.php', {
+			title: 'Special:滥用日志/hide',
+			wpshoworhide: 'hide',
+			wpdropdownreason: 'other',
+			wpreason: reason,
+			wpEditToken,
+		}, {
+			query: {
+				title: 'Special:滥用日志/hide',
+				...hideIdsQuery,
 			},
-			10,
-			`hideAbuseLogIds(${chunk.length})`,
-			isTransient,
-		);
+			responseType: 'text',
+		});
 
 		const $ = load(typeof data === 'string' ? data : '');
 		const pageTitle = $('title').text().trim();
 		const successMsg = $('.cdx-message--success, .mw-message-box-success, .successbox').text().trim();
 		const errorMsg = $('.cdx-message--error, .mw-message-box-error, .errorbox, .error').text().trim();
+		if (errorMsg) {
+			throw new Error(`Failed to hide ${chunk.length} abuse log(s) (HTTP ${status}, title="${pageTitle}"): ${errorMsg}`);
+		}
 		if (successMsg) {
 			logger.success(`Hid ${c.num(chunk.length)} abuse log(s) [${chunk.map((id) => c.id(id)).join(', ')}]: ${successMsg}`);
 		} else {
-			logger.warn(`Unexpected response hiding [${chunk.map((id) => c.id(id)).join(', ')}] (HTTP ${status}, title="${pageTitle}"): ${errorMsg || 'no success message'}`);
+			logger.warn(`Unexpected response hiding [${chunk.map((id) => c.id(id)).join(', ')}] (HTTP ${status}, title="${pageTitle}"): no success message`);
 		}
 	}
 };
 
 export const hideAbuseLog = async (zhapi: MediaWikiApi, afluser: string): Promise<void> => {
-	let retry = 0;
-	while (retry < 30) {
+	const maxAttempts = 30;
+	for (let attempt = 0; ; attempt++) {
 		const result: Array<{ id: number; hidden?: boolean }> = [];
 		for await (const data of paginate(zhapi, {
 			list: 'abuselog',
@@ -153,13 +148,14 @@ export const hideAbuseLog = async (zhapi: MediaWikiApi, afluser: string): Promis
 		}
 		const ids = result.filter(({ hidden }) => !hidden).map(({ id }) => id);
 		if (!ids.length) {
-			break;
+			return;
 		}
-		logger.info(`Retry: ${c.num(retry)}, ids: ${c.num(ids.length)}`);
+		if (attempt === maxAttempts) {
+			throw new Error(`Could not hide ${ids.length} abuse log(s) for ${afluser} after ${maxAttempts} attempts`);
+		}
+		logger.info(`Retry: ${c.num(attempt)}, ids: ${c.num(ids.length)}`);
 
 		await hideAbuseLogIds(zhapi, ids, '被隐藏的用户');
-
-		retry++;
 	}
 };
 
@@ -172,8 +168,7 @@ export const deleteAvatar = async (cmapi: MediaWikiApi, username: string): Promi
 		}, { retry: 50, noCache: true });
 		console.log(JSON.stringify(data));
 	} catch (error) {
-		const errorCode = (error as { response?: { data?: { errors?: Array<{ code?: string }> } } } | undefined)?.response?.data?.errors?.[0]?.code;
-		if (errorCode === 'viewavatar-noavatar') {
+		if (MediaWikiApiError.is(error) && error.errors.every(({ code }) => code === 'viewavatar-noavatar')) {
 			return;
 		}
 		throw error;

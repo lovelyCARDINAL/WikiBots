@@ -1,33 +1,18 @@
-import {
-	MediaWikiApi,
-	defaultTransportRetryDelay,
-	isRetryableTransportError,
-} from 'wiki-saikou';
+import type { MediaWikiApi } from 'wiki-saikou';
 import config from './config.ts';
+import { BotMediaWikiApi } from './mediaWikiApi.ts';
 
 type SiteKey = 'zh' | 'cm' | 'lb' | 'en' | 'ja' | 'meta';
 type AccountKey = 'bot' | 'abot' | 'ibot' | 'main';
 
-function shouldRetryMediaWikiError(error: Error): boolean {
-	return isRetryableTransportError(error) || /Failed to transform response body to json/i.test(error.message);
-}
-
 /**
- * Create a MediaWikiApi instance with the shared bot User-Agent and transport retry policy.
+ * Create a MediaWikiApi instance with the shared bot User-Agent and read retry policy.
  */
 function createApi(site: SiteKey = 'zh'): MediaWikiApi {
-	return new MediaWikiApi({
+	return new BotMediaWikiApi({
 		baseURL: config[site].api,
 		fexiosConfigs: {
 			headers: { 'user-agent': config.useragent },
-		},
-		retry: 15,
-		shouldRetry: shouldRetryMediaWikiError,
-		retryDelay: defaultTransportRetryDelay,
-		onRetry: (error, retryCount) => {
-			if (retryCount === 0 || (retryCount + 1) % 5 === 0) {
-				console.warn(`API request failed (attempt ${retryCount + 1}), retrying: ${error.message}`);
-			}
 		},
 	});
 }
@@ -74,7 +59,6 @@ async function createAndLogin(
 export {
 	createApi,
 	createAndLogin,
-	shouldRetryMediaWikiError,
 };
 
 export type { SiteKey, AccountKey };

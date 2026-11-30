@@ -1,7 +1,9 @@
-import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import { MediaWikiApiError, WikiSaikouError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
 import mapLimit from '../common/concurrency.ts';
 import readData from '../common/readData.ts';
 import { createApi } from '../core/createApi.ts';
+import { isRetryableReadError } from '../core/mediaWikiApi.ts';
+import { withRetry } from '../core/retry.ts';
 
 export const DETAIL_CONCURRENCY = 3;
 export const MAX_RETRIES = 8;
@@ -10,7 +12,6 @@ export const REPORT_PAGEID = '555599';
 export const SIZE_LIMIT = 500_000;
 
 const RESTORE_PREFIX = 'https://commons.moegirl.org.cn/Special:恢复被删页面/';
-const RETRYABLE_CODES = new Set(['maxlag', 'ratelimited', 'internal_api_error']);
 
 export const zhapi = createApi('zh');
 export const cmapi = createApi('cm');
@@ -22,54 +23,30 @@ export interface CacheEntry {
 	time: string | null;
 }
 
-function validateApiResponse(data: { error?: { code?: string; info?: string; text?: string }; query?: unknown } | undefined, requireQuery: boolean): Error | null {
-	if (data?.error) {
-		const { code = '' } = data.error;
-		const info = data.error.info ?? data.error.text ?? '';
-		const err = new Error(`API error [${code}] ${info}`);
-		if (!RETRYABLE_CODES.has(code)) {
-			throw err;
-		}
-		return err;
-	}
-	if (requireQuery && !data?.query) {
-		return new Error(`响应缺少 query 字段: ${JSON.stringify(data).slice(0, 200)}`);
-	}
-	return null;
-}
+class MissingQueryError extends Error {}
 
 /**
  * 统一的 POST 封装：捕获网关纯文本错误、网络抖动、5xx 与可重试 API error，做指数退避。
  */
-export async function safePost<T = Record<string, unknown>>(
+export function safePost<T = Record<string, unknown>>(
 	api: MediaWikiApi,
 	params: MwApiParams,
 	{ requireQuery = true, retries = MAX_RETRIES, label = '' }: { requireQuery?: boolean; retries?: number; label?: string } = {},
 ) {
-	let lastError: unknown;
-	for (let attempt = 0; attempt <= retries; attempt++) {
-		try {
-			const res = await api.post<T>(params, { retry: 3, noCache: true });
-			const retryableErr = validateApiResponse(res?.data, requireQuery);
-			if (!retryableErr) {
-				return res;
-			}
-			lastError = retryableErr;
-		} catch (error) {
-			const errMsg = error instanceof Error ? error.message : String(error);
-			if (errMsg.startsWith('API error [') && !Array.from(RETRYABLE_CODES).some((c) => errMsg.includes(`[${c}]`))) {
-				throw error;
-			}
-			lastError = error;
+	return withRetry(async () => {
+		const res = await api.post<T>(params, { retry: 1, noCache: true });
+		if (!res.data || typeof res.data !== 'object' || Array.isArray(res.data)) {
+			throw new Error('Invalid MediaWiki query response');
 		}
-		if (attempt === retries) {
-			break;
+		const errors = WikiSaikouError.extractMediaWikiApiErrors(res.data);
+		if (errors.length) {
+			throw new MediaWikiApiError(errors, res);
 		}
-		const wait = Math.min(2 ** attempt * 1000 + Math.random() * 500, 30_000);
-		console.warn(`  ! ${label} 第 ${attempt + 1}/${retries} 次重试，${Math.round(wait)}ms 后：${lastError instanceof Error ? lastError.message : String(lastError)}`);
-		await sleep(wait);
-	}
-	throw lastError;
+		if (requireQuery && !(res.data as { query?: unknown }).query) {
+			throw new MissingQueryError('响应缺少 query 字段');
+		}
+		return res;
+	}, retries + 1, label || 'MediaWiki query', (error) => error instanceof MissingQueryError || isRetryableReadError(error));
 }
 
 const restoreLink = (title: string): string => `${RESTORE_PREFIX}${encodeURIComponent(title.replaceAll(' ', '_'))}`;
@@ -85,9 +62,16 @@ export async function loadCache(): Promise<Record<string, CacheEntry>> {
 	}
 	try {
 		const parsed = JSON.parse(raw) as Record<string, string | CacheEntry> | null;
+		if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+			throw new Error('Expected an object');
+		}
 		const cache: Record<string, CacheEntry> = {};
-		for (const [title, value] of Object.entries(parsed ?? {})) {
-			cache[title] = typeof value === 'string' ? { status: value, time: null } : value;
+		for (const [title, value] of Object.entries(parsed)) {
+			if (typeof value === 'string') {
+				cache[title] = { status: value, time: null };
+			} else if (typeof value?.status === 'string') {
+				cache[title] = { status: value.status, time: typeof value.time === 'string' ? value.time : null };
+			}
 		}
 		return cache;
 	} catch {
