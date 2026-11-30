@@ -13,6 +13,8 @@ import {
 
 export { buildConversionAliases } from './aliases.ts';
 
+const CGROUP_PAGE_TITLE = /^(?:Module|Template):CGroup\/[^/#]+$/i;
+
 export interface ConversionPageMeta {
 	title: string;
 	ns: number;
@@ -119,7 +121,7 @@ export async function fetchCGroupPrefix(api: MediaWikiApi, ns: number): Promise<
 		aplimit: 'max',
 	})) {
 		for (const item of data?.query?.allpages || []) {
-			if (item.title && typeof item.ns === 'number' && /^(?:Module|Template):CGroup\/[^/]+$/i.test(item.title)) {
+			if (item.title && typeof item.ns === 'number' && CGROUP_PAGE_TITLE.test(item.title)) {
 				pages.push({ title: item.title, ns: item.ns });
 			}
 		}
@@ -171,6 +173,25 @@ export async function fetchTemplateRedirects(api: MediaWikiApi, templateTitle: s
 	return [...titles];
 }
 
+export async function fetchNoteTAArticles(api: MediaWikiApi, templateTitles: Iterable<string>): Promise<string[]> {
+	const articleTitles = new Set<string>();
+	for (const templateTitle of templateTitles) {
+		for await (const data of paginate(api, {
+			list: 'embeddedin',
+			eititle: templateTitle,
+			einamespace: '0',
+			eilimit: 'max',
+		})) {
+			for (const item of data?.query?.embeddedin || []) {
+				if (item.title) {
+					articleTitles.add(item.title);
+				}
+			}
+		}
+	}
+	return [...articleTitles];
+}
+
 /**
  * Fetch Wiki redirects pointing to CGroup pages and return `redirectGroupName -> targetGroupName`.
  */
@@ -193,12 +214,12 @@ export async function fetchCGroupRedirects(
 			rdlimit: 'max',
 		})) {
 			for (const page of Object.values(data?.query?.pages || {}) as QueryPage[]) {
-				if (!page.title || !page.redirects?.length) {
+				if (!page.title || !CGROUP_PAGE_TITLE.test(page.title) || !page.redirects?.length) {
 					continue;
 				}
 				const targetGroup = getGroupNameFromTitle(page.title);
 				for (const rd of page.redirects) {
-					if (!rd.title || !/^(?:Module|Template):CGroup\/[^/]+$/i.test(rd.title)) {
+					if (!rd.title || !CGROUP_PAGE_TITLE.test(rd.title)) {
 						continue;
 					}
 					const redirectGroup = getGroupNameFromTitle(rd.title);
@@ -319,17 +340,18 @@ export async function parseAllConversionPages(
 
 function resolveGroupTarget(
 	rawGroupData: Record<string, RawGroupEntry>,
-	targets: Record<string, string>,
+	targets: Record<string, string | null>,
 	groupName: string,
 ): string | null {
 	let curr = groupName;
 	const seen = new Set<string>();
 	while (Object.hasOwn(targets, curr)) {
-		if (seen.has(curr)) {
+		const next = targets[curr];
+		if (!next || seen.has(curr)) {
 			return null;
 		}
 		seen.add(curr);
-		curr = targets[curr];
+		curr = next;
 	}
 	return Object.hasOwn(rawGroupData, curr) ? curr : null;
 }
@@ -368,10 +390,11 @@ export function resolveGroupRules(
 	const groupRules = Object.create(null) as Record<string, string[]>;
 	const redirectAliases = Object.create(null) as Record<string, string>;
 
-	const targets = Object.assign(Object.create(null) as Record<string, string>, wikiRedirects);
+	const targets: Record<string, string | null> = Object.assign(Object.create(null), wikiRedirects);
 	for (const [groupName, page] of Object.entries(rawGroupData)) {
 		if (page.redirectTo) {
-			targets[groupName] = getGroupNameFromTitle(page.redirectTo);
+			const target = Parser.normalizeTitle(page.redirectTo).toString();
+			targets[groupName] = CGROUP_PAGE_TITLE.test(target) ? getGroupNameFromTitle(target) : null;
 		} else if (!page.error) {
 			delete targets[groupName];
 		}

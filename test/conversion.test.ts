@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { fetchCGroupRedirects, parseAllConversionPages, resolveGroupRules } from '../src/utils/conversion/collect.ts';
+import { fetchCGroupRedirects, fetchNoteTAArticles, fetchTemplateRedirects, parseAllConversionPages, resolveGroupRules } from '../src/utils/conversion/collect.ts';
 import {
 	normalizeConversionRule,
 	parseLuaCGroup,
@@ -255,14 +255,19 @@ test('Lua collection recognizes legacy redirects and multiline Items without int
 	assert.equal(group.redirectTo, null);
 	assert.ok(parseLuaCGroup('return false').error);
 
-	const concatKvLua = "return { { type = 'item', ['zh-cn'] = '甲' .. '乙', ['zh-tw'] = '丙' .. [[丁]] } }";
+	const concatKvLua = [
+		"return { { type = 'item', ['zh-cn'] = '甲' .. '乙', ['zh-tw'] = '丙' .. [[丁]],",
+		"note = [[ ['zh-cn'] = '假', ['zh-tw'] = '錯' ]] } }",
+	].join('\n');
 	assert.deepEqual(parseLuaCGroup(concatKvLua).rules, ['zh-cn:甲乙;zh-tw:丙丁;']);
+	const dynamicKvLua = "return { { type = 'item', ['zh-cn'] = '甲' .. suffix, ['zh-tw'] = '乙', ['zh-hk'] = '丙' } }";
+	assert.deepEqual(parseLuaCGroup(dynamicKvLua).rules, []);
 });
 
 test('Wiki module redirects and aliases resolve before expanding included CGroup rules', async () => {
 	const luaPage = (title: string, content: string) => ({ title, ns: 828, revisions: [{ content }] });
-	const moduleTitles = ['Target', 'Old', 'Top', 'CycleA', 'CycleB'].map((name) => `Module:CGroup/${ name}`);
-	const [target, old, top, cycleA, cycleB] = moduleTitles;
+	const moduleTitles = ['Target', 'Old', 'Top', 'CycleA', 'CycleB', 'Fragment', 'OutsideGroup'].map((name) => `Module:CGroup/${ name}`);
+	const [target, old, top, cycleA, cycleB, fragment, outsideGroup] = moduleTitles;
 	const api = {
 		post: (params: MwApiParams) => {
 			if (params.prop === 'redirects') {
@@ -282,6 +287,8 @@ test('Wiki module redirects and aliases resolve before expanding included CGroup
 				luaPage(top, "import('Older')\nreturn {}"),
 				luaPage(cycleA, "return { name = 'CycleB' }"),
 				luaPage(cycleB, "return { name = 'CycleA' }"),
+				luaPage(fragment, '#REDIRECT [[Module:CGroup/Target#说明]]'),
+				luaPage(outsideGroup, '#REDIRECT [[Template:Target]]'),
 			] } } });
 		},
 	} as unknown as MediaWikiApi;
@@ -291,29 +298,51 @@ test('Wiki module redirects and aliases resolve before expanding included CGroup
 	assert.deepEqual({ ...groupRules }, { Target: ['甲'], Top: ['甲'] });
 	assert.deepEqual({ ...redirectAliases }, { Old: 'Target', Older: 'Target' });
 	assert.equal(parsed.conversionOfPage[old].redirectTo, target);
+	assert.equal(parsed.conversionOfPage[fragment].redirectTo, 'Module:CGroup/Target#说明');
 	assert.equal(processNoteTAArticle('{{NoteTA|G1=Old}}', { groupRules, groupAlias: redirectAliases }).content, '{{NoteTA|G1=Target}}');
 });
 
-test('processNoteTAArticle matches lowercase/redirect NoteTA templates and skips nested converters', () => {
-	const systemConversion: SystemConversionIndex = { keys: new Set(['测试']), maxKeyLength: 2 };
-	const res = processNoteTAArticle(
-		'{{noteta|G1=ACG|1=zh-cn:软件;zh-tw:軟體}}\n{{NoteTA-lite|1=zh-hans:测试;zh-hant:測試}}\n-{zh-hans:测试;zh-hant:測試}-',
-		{
-			groupRules: { ACG: ['zh-cn:软件;zh-tw:軟體;'] },
-			groupAlias: {},
-			noteTATemplates: ['Template:NoteTA', 'Template:NoteTA-lite'],
-			systemConversion,
+test('NoteTA scans each registered template and deduplicates pages across templates and pagination', async () => {
+	const canonical = 'Template:NoteTA';
+	const alias = 'Template:Noteta';
+	const queries: MwApiParams[] = [];
+	const api = {
+		post: (params: MwApiParams) => {
+			queries.push(params);
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: canonical, redirects: [{ title: alias }] }] } } });
+			}
+			const titles = params.eititle === alias ? ['Shared', 'Alias only'] : params.eicontinue ? ['Shared', 'Page two'] : ['Shared'];
+			return Promise.resolve({ data: {
+				query: { embeddedin: titles.map((title) => ({ title })) },
+				...params.eititle === canonical && !params.eicontinue ? { 'continue': { eicontinue: 'next' } } : {},
+			} });
 		},
-	);
-	assert.equal(res.changed, true);
-	assert.match(res.content, /\{\{noteta\|G1=ACG\}\}/);
-	assert.match(res.content, /\{\{NoteTA-lite\|1=zh-hans:测试;zh-hant:測試\}\}\n測試$/);
+	} as unknown as MediaWikiApi;
+	const templates = await fetchTemplateRedirects(api, canonical);
+	assert.deepEqual(await fetchNoteTAArticles(api, templates), ['Shared', 'Page two', 'Alias only']);
+	assert.deepEqual(queries.slice(1).map((q) => q.eititle), [canonical, canonical, alias]);
+});
 
-	const nestedConv = '-{A|zh-cn:-{H|甲}-;zh-tw:乙}-';
-	assert.equal(
-		processNoteTAArticle(nestedConv, { groupRules: {}, groupAlias: {}, systemConversion }).content,
-		'{{NoteTA\n|1=zh-cn:-{H|甲}-;zh-tw:乙}}\n乙',
-	);
+test('processNoteTAArticle uses canonical and registered template titles without folding the entire name', () => {
+	const systemConversion: SystemConversionIndex = { keys: new Set(['测试']), maxKeyLength: 2 };
+	const options = { groupRules: { ACG: ['zh-cn:软件;zh-tw:軟體;'] }, groupAlias: {}, systemConversion };
+	const unregistered = '{{noteta|G1=ACG|1=zh-cn:软件;zh-tw:軟體}}';
+	assert.equal(processNoteTAArticle(unregistered, options).content, unregistered);
+	assert.equal(processNoteTAArticle('{{noteTA|G1=ACG|1=zh-cn:软件;zh-tw:軟體}}', options).content, '{{noteTA|G1=ACG}}');
+	const res = processNoteTAArticle('{{noteta|1=zh-hans:测试;zh-hant:測試}}\n-{zh-hans:测试;zh-hant:測試}-', {
+		...options,
+		noteTATemplates: ['Template:NoteTA', 'Template:Noteta'],
+	});
+	assert.equal(res.content, '{{noteta|1=zh-hans:测试;zh-hant:測試}}\n測試');
+});
+
+test('nested converters stay intact and never count as CGroup coverage', () => {
+	const systemConversion: SystemConversionIndex = { keys: new Set(['无关']), maxKeyLength: 2 };
+	for (const nestedConv of ['-{A|zh-cn:-{H|甲}-;zh-tw:乙}-', '-{H|zh-cn:甲;zh-tw:-{R|乙}-}-']) {
+		assert.equal(processNoteTAArticle(nestedConv, { groupRules: {}, groupAlias: {}, systemConversion }).content, nestedConv);
+		assert.deepEqual(parseWikitextCGroup(nestedConv).rules, []);
+	}
 });
 
 test('project table parsing strips comments and preserves per-language rules and vocabulary', () => {

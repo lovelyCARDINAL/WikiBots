@@ -144,24 +144,28 @@ function isLuaItemTable(body: string): boolean {
 }
 
 function parseLuaItemBody(body: string): string | null {
-	const ruleAssignRe = /\brule\s*=\s*/g;
-	for (const match of maskLuaStrings(body).matchAll(ruleAssignRe)) {
+	const code = maskLuaStrings(body);
+	const match = /\brule\s*=\s*/.exec(code);
+	if (match) {
 		const valStart = skipWhitespace(body, match.index + match[0].length);
 		const str = readLuaStringExpression(body, valStart);
-		if (str?.value) {
-			return normalizeConversionRule(str.value)?.normalized ?? null;
-		}
+		return str && (str.end === body.length || /[,;]/.test(body[str.end]))
+			? normalizeConversionRule(str.value)?.normalized ?? null
+			: null;
 	}
 
 	const parts: string[] = [];
 	const keyRe = /\[\s*(['"])([^'"]+)\1\s*\]\s*=\s*/g;
 	for (const kv of body.matchAll(keyRe)) {
-		if (!LANG_CODE_RE.test(kv[2])) {
+		if (code[kv.index] !== '[' || !LANG_CODE_RE.test(kv[2])) {
 			continue;
 		}
 		const valStart = skipWhitespace(body, kv.index + kv[0].length);
 		const str = readLuaStringExpression(body, valStart);
-		if (str?.value) {
+		if (!str || str.end < body.length && !/[,;]/.test(body[str.end])) {
+			return null;
+		}
+		if (str.value) {
 			parts.push(`${kv[2]}:${str.value}`);
 		}
 	}
@@ -223,7 +227,7 @@ function extractLuaImports(cleaned: string, code: string): string[] {
 }
 
 function getWikiRedirect(root: Parser.Token): string | null {
-	return root.querySelector<Parser.RedirectTargetToken>('redirect-target')?.name ?? null;
+	return root.querySelector<Parser.RedirectTargetToken>('redirect-target')?.link.toString() ?? null;
 }
 
 function getLuaRedirect(cleaned: string): string | null {
@@ -358,7 +362,7 @@ function parseWikitextCGroup(wikitext: string, transcluded = true): {
 	for (const conv of root.querySelectorAll<Parser.ConverterToken>('converter')) {
 		if (!(conv.flags.has('A') || conv.flags.has('H'))
 			|| [...conv.flags].some((flag) => !['A', 'H', 'S'].includes(flag))
-			|| conv.closest('converter')) {
+			|| conv.closest('converter') || conv.querySelector('converter')) {
 			continue;
 		}
 		const rawRules = conv.childNodes
