@@ -38,24 +38,37 @@ export async function fetchPageContent(api: MediaWikiApi, title: string, redirec
 	return Object.values(data?.query?.pages || {})[0]?.revisions?.[0]?.content;
 }
 
-export async function getBacklinks(api: MediaWikiApi, targetTitles: Set<string>, namespaces: string): Promise<string[]> {
+export interface GetBacklinksResult {
+	titles: string[];
+	exceededLimit: boolean;
+}
+
+export async function getBacklinks(
+	api: MediaWikiApi,
+	targetTitles: Set<string>,
+	options?: { namespaces?: string; maxBacklinks?: number },
+): Promise<GetBacklinksResult> {
 	const backlinks = new Set<string>();
+	const { namespaces, maxBacklinks } = options ?? {};
 	for (const targetTitle of targetTitles) {
 		for await (const data of paginate(api, {
 			list: 'backlinks',
 			bltitle: targetTitle,
-			blnamespace: namespaces,
+			...namespaces !== undefined && { blnamespace: namespaces },
 			blfilterredir: 'nonredirects',
 			bllimit: 'max',
 		})) {
 			for (const item of data?.query?.backlinks || []) {
 				if (item.title) {
 					backlinks.add(item.title);
+					if (maxBacklinks !== undefined && backlinks.size > maxBacklinks) {
+						return { titles: [], exceededLimit: true };
+					}
 				}
 			}
 		}
 	}
-	return [...backlinks];
+	return { titles: [...backlinks], exceededLimit: false };
 }
 
 export interface PageAnchorState {
@@ -64,31 +77,65 @@ export interface PageAnchorState {
 	finalAnchors: Set<string>;
 }
 
+interface RevisionItem {
+	revid?: number;
+	timestamp: string;
+	content: string;
+}
+
+const MAX_REVISIONS_SCAN = 200;
+
+async function fetchPageRevisions(
+	api: MediaWikiApi,
+	title: string,
+	maxRevisions: number,
+	sinceMs?: number,
+): Promise<RevisionItem[]> {
+	const revs: RevisionItem[] = [];
+	for await (const data of paginate<{
+		query?: { pages?: Record<string, { revisions?: Array<{ revid?: number; timestamp: string; content?: string }> }> };
+	}>(api, {
+		prop: 'revisions',
+		titles: title,
+		rvprop: 'ids|timestamp|content',
+		rvlimit: '50',
+		rvdir: 'older',
+	}, { retry: 15 })) {
+		const page = Object.values(data?.query?.pages || {})[0];
+		const batch = (page?.revisions || []).filter(
+			(r): r is RevisionItem => typeof r.content === 'string',
+		);
+		if (!batch.length) {
+			break;
+		}
+		let stop = false;
+		for (const rev of batch) {
+			revs.push(rev);
+			if (sinceMs !== undefined && Date.parse(rev.timestamp) < sinceMs || revs.length >= maxRevisions) {
+				stop = true;
+				break;
+			}
+		}
+		if (stop) {
+			break;
+		}
+	}
+	return revs;
+}
+
 export async function computePageAnchorState(
 	api: MediaWikiApi,
 	title: string,
 	sinceIso: string,
 ): Promise<PageAnchorState> {
-	const { data } = await api.post<{
-		query?: { pages?: Record<string, { revisions?: Array<{ revid?: number; timestamp: string; content?: string }> }> };
-	}>({
-		prop: 'revisions',
-		titles: title,
-		rvprop: 'ids|timestamp|content',
-		rvlimit: '15',
-		rvdir: 'older',
-	}, { retry: 15 });
+	const sinceMs = Date.parse(sinceIso);
+	const revs = await fetchPageRevisions(api, title, MAX_REVISIONS_SCAN, sinceMs);
 
-	const page = Object.values(data?.query?.pages || {})[0];
-	const revs = (page?.revisions || []).filter(
-		(r): r is { revid?: number; timestamp: string; content: string } => typeof r.content === 'string',
-	);
 	if (revs.length < 2) {
 		return { renameMap: new Map(), brokenAnchors: new Map(), finalAnchors: new Set() };
 	}
 
 	const chronological = [...revs].reverse();
-	const sinceMs = Date.parse(sinceIso);
 	const firstInWindowIdx = chronological.findIndex((r) => Date.parse(r.timestamp) >= sinceMs);
 	const startIdx = firstInWindowIdx > 0 ? firstInWindowIdx - 1 : 0;
 	const relevant = chronological.slice(startIdx);
@@ -118,6 +165,48 @@ export async function computePageAnchorState(
 		}
 	}
 	return { renameMap, brokenAnchors, finalAnchors };
+}
+
+/**
+ * Lazily walk older revisions of `title` to resolve historical section renames
+ * for specific `missingAnchors` into `finalAnchors`.
+ */
+export async function resolveHistoricalRenames(
+	api: MediaWikiApi,
+	title: string,
+	missingAnchors: Set<string> | undefined,
+	finalAnchors: Set<string>,
+	maxRevisions = MAX_REVISIONS_SCAN,
+): Promise<Map<string, string>> {
+	if (missingAnchors && !missingAnchors.size || !finalAnchors.size) {
+		return new Map();
+	}
+	const revs = await fetchPageRevisions(api, title, maxRevisions);
+	if (revs.length < 2) {
+		return new Map();
+	}
+
+	const chronological = [...revs].reverse();
+	const anchorSnapshots = chronological.map((r) => extractAnchors(r.content));
+	const stepRenames: Array<Map<string, string>> = [];
+	for (let i = 1; i < anchorSnapshots.length; i++) {
+		const { renames } = detectSectionChanges(anchorSnapshots[i - 1], anchorSnapshots[i]);
+		if (renames.size) {
+			stepRenames.push(renames);
+		}
+	}
+	const fullMap = buildRenameMap(stepRenames, finalAnchors);
+	if (!missingAnchors) {
+		return fullMap;
+	}
+	const resolved = new Map<string, string>();
+	for (const anchor of missingAnchors) {
+		const target = fullMap.get(anchor);
+		if (target) {
+			resolved.set(anchor, target);
+		}
+	}
+	return resolved;
 }
 
 export async function saveOrDeleteTalkPage(

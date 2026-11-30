@@ -15,6 +15,7 @@ import {
 	fetchPageContent,
 	getBacklinks,
 	getTargetTitleSet,
+	resolveHistoricalRenames,
 	saveOrDeleteTalkPage,
 	type PageAnchorState,
 } from '../utils/anchor/wiki.ts';
@@ -30,7 +31,8 @@ Parser.config = 'moegirl';
 
 const TIME_KEY = 'fix-anchor';
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
-const TARGET_NAMESPACES = '0|4|10|12|14';
+const MAX_LINK_FROM = 800;
+const SKIP_EDIT_NAMESPACES = new Set([8, 828]);
 const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-adminbot|all)))\}\}/;
 
 function pageHasLinkTo(content: string, targetTitle: string, targetAnchor: string, pageTitle?: string): boolean {
@@ -47,6 +49,34 @@ function pageHasLinkTo(content: string, targetTitle: string, targetAnchor: strin
 	});
 }
 
+function collectUnresolvedAnchors(
+	content: string,
+	normalizedTargetTitles: Set<string>,
+	finalAnchors: Set<string>,
+	isTargetPage: boolean,
+): Set<string> {
+	const unresolved = new Set<string>();
+	if (!finalAnchors.size) {
+		return unresolved;
+	}
+	const root = Parser.parse(content);
+	for (const link of root.querySelectorAll('link')) {
+		if (!link.fragment) {
+			continue;
+		}
+		const isSelfSection = !link.name && isTargetPage;
+		const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).title : '';
+		if (!isSelfSection && !normalizedTargetTitles.has(normalizedLinkName)) {
+			continue;
+		}
+		const normFragment = normalizeAnchor(link.fragment);
+		if (normFragment && !finalAnchors.has(normFragment)) {
+			unresolved.add(normFragment);
+		}
+	}
+	return unresolved;
+}
+
 interface ProcessCandidateOptions {
 	api: MediaWikiApi;
 	pageTitle: string;
@@ -54,6 +84,7 @@ interface ProcessCandidateOptions {
 	normalizedTarget: string;
 	targetTitles: Set<string>;
 	state: PageAnchorState;
+	getHistoricalRenames: (missingAnchors: Set<string>) => Promise<Map<string, string>>;
 }
 
 async function processCandidatePage({
@@ -63,22 +94,41 @@ async function processCandidatePage({
 	normalizedTarget,
 	targetTitles,
 	state: { renameMap, brokenAnchors, finalAnchors },
+	getHistoricalRenames,
 }: ProcessCandidateOptions): Promise<void> {
+	const parsedPageTitle = Parser.normalizeTitle(pageTitle);
+	if (SKIP_EDIT_NAMESPACES.has(parsedPageTitle.ns)) {
+		return;
+	}
 	const content = await fetchPageContent(api, pageTitle);
 	if (!content || NOBOTS_REGEX.test(content.replace(/\s+/g, ''))) {
 		return;
 	}
 
-	const isSelf = Parser.normalizeTitle(pageTitle).title === normalizedTarget;
-	const result = rewriteAnchorLinks(content, targetTitles, renameMap, isSelf);
-	const latestContent = result.changed ? result.content : content;
+	const isSelf = parsedPageTitle.title === normalizedTarget;
+	const initialResult = rewriteAnchorLinks(content, targetTitles, renameMap, isSelf, finalAnchors);
+	let latestContent = initialResult.changed ? initialResult.content : content;
+	const replacements = [...initialResult.replacements];
 
-	if (result.changed) {
+	const unresolved = collectUnresolvedAnchors(latestContent, targetTitles, finalAnchors, isSelf);
+	if (unresolved.size) {
+		const historicalRenames = await getHistoricalRenames(unresolved);
+		if (historicalRenames.size) {
+			const historicalResult = rewriteAnchorLinks(latestContent, targetTitles, historicalRenames, isSelf);
+			if (historicalResult.changed) {
+				latestContent = historicalResult.content;
+				replacements.push(...historicalResult.replacements);
+			}
+		}
+	}
+
+	const changed = replacements.length > 0;
+	if (changed) {
 		const { data } = await api.postWithToken('csrf', {
 			action: 'edit',
 			title: pageTitle,
 			text: latestContent,
-			summary: `修复指向[[${targetTitle}]]的失效章节锚点（${result.replacements.length}处）`,
+			summary: `修复指向[[${targetTitle}]]的失效章节锚点（${replacements.length}处）`,
 			bot: true,
 			minor: true,
 			nocreate: true,
@@ -90,8 +140,7 @@ async function processCandidatePage({
 	}
 
 	const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf);
-	const parsedPageTitle = Parser.normalizeTitle(pageTitle);
-	if (parsedPageTitle.isTalkPage() || !remainingBroken.length && !result.changed) {
+	if (parsedPageTitle.isTalkPage() || !remainingBroken.length && !changed) {
 		return;
 	}
 
@@ -119,11 +168,28 @@ async function processTargetPage(
 	state: PageAnchorState,
 ): Promise<void> {
 	const targetTitles = await getTargetTitleSet(api, targetTitle);
-	const backlinks = await getBacklinks(api, targetTitles, TARGET_NAMESPACES);
+	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, { maxBacklinks: MAX_LINK_FROM });
+	if (exceededLimit) {
+		logger.warn(`${c.page(targetTitle)} has more than ${c.num(MAX_LINK_FROM)} backlinks; skipping backlinks.`);
+	}
 	const candidates = Array.from(new Set([targetTitle, ...backlinks]));
 	if (!candidates.length) {
 		return;
 	}
+
+	let historicalPromise: Promise<Map<string, string>> | undefined;
+	const getHistoricalRenames = async (missingAnchors: Set<string>): Promise<Map<string, string>> => {
+		historicalPromise ??= resolveHistoricalRenames(api, targetTitle, undefined, state.finalAnchors);
+		const fullResolved = await historicalPromise;
+		const filtered = new Map<string, string>();
+		for (const a of missingAnchors) {
+			const target = fullResolved.get(a);
+			if (target) {
+				filtered.set(a, target);
+			}
+		}
+		return filtered;
+	};
 
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
 	await mapLimit(candidates, 5, (pageTitle) => processCandidatePage({
@@ -133,6 +199,7 @@ async function processTargetPage(
 		normalizedTarget,
 		targetTitles,
 		state,
+		getHistoricalRenames,
 	}));
 }
 
@@ -223,7 +290,6 @@ await runTask('Clean/fixAnchor', async () => {
 	for await (const data of paginate(api, {
 		list: 'recentchanges',
 		rctype: 'edit',
-		rcnamespace: TARGET_NAMESPACES,
 		rcshow: '!bot',
 		rcprop: 'title|timestamp',
 		rcstart: nowIso,
