@@ -2,11 +2,13 @@ import process from 'process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import {
+	buildFuzzyAnchorMap,
 	extractAnchors,
 	findBrokenAnchorLinks,
 	loadFixAnchorConfig,
 	normalizeAnchor,
 	parseBrokenAnchorLine,
+	reduceSectionTitle,
 	rewriteAnchorLinks,
 	SECTION_LINK_SELECTOR,
 	updateBrokenAnchorsTalkPage,
@@ -21,6 +23,7 @@ import {
 	getTargetLinks,
 	isEditableAnchorPage,
 	resolveHistoricalRenames,
+	resolveVariantRenames,
 	saveTalkPage,
 	type PageAnchorState,
 } from '../utils/anchor/wiki.ts';
@@ -89,6 +92,8 @@ interface ProcessCandidateOptions {
 	normalizedTarget: string;
 	targetTitles: Set<string>;
 	state: PageAnchorState;
+	fuzzyMap: Map<string, string>;
+	variantCache: Map<string, string>;
 	getHistoricalRenames: () => Promise<Map<string, string>>;
 }
 
@@ -99,6 +104,8 @@ async function processCandidatePage({
 	normalizedTarget,
 	targetTitles,
 	state: { renameMap, brokenAnchors, finalAnchors },
+	fuzzyMap,
+	variantCache,
 	getHistoricalRenames,
 }: ProcessCandidateOptions): Promise<void> {
 	const revision = await fetchPageRevision(api, pageTitle);
@@ -116,6 +123,15 @@ async function processCandidatePage({
 		for (const anchor of unresolved) {
 			const replacement = historicalRenames.get(anchor);
 			if (replacement) {
+				resolved.set(anchor, replacement);
+			}
+		}
+		const stillUnresolved = new Set(
+			[...unresolved].filter((anchor) => !resolved.has(anchor) && !fuzzyMap.has(reduceSectionTitle(anchor))),
+		);
+		if (stillUnresolved.size) {
+			const variantRenames = await resolveVariantRenames(api, stillUnresolved, finalAnchors, variantCache);
+			for (const [anchor, replacement] of variantRenames) {
 				resolved.set(anchor, replacement);
 			}
 		}
@@ -173,6 +189,7 @@ async function processTargetPage(
 	targetTitle: string,
 	state: PageAnchorState,
 	ignoredPages: Set<string>,
+	variantCache: Map<string, string>,
 	force = false,
 ): Promise<void> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
@@ -186,6 +203,7 @@ async function processTargetPage(
 		logger.warn(`${c.page(targetTitle)} has more than ${c.num(MAX_LINK_FROM)} backlinks. Run with this target page to check them explicitly.`);
 	}
 	const candidates = new Set([normalizedTarget, ...sectionRedirects, ...backlinks]);
+	const fuzzyMap = buildFuzzyAnchorMap(state.finalAnchors);
 
 	let historicalPromise: Promise<Map<string, string>> | undefined;
 	const getHistoricalRenames = (): Promise<Map<string, string>> => historicalPromise ??= resolveHistoricalRenames(
@@ -199,6 +217,8 @@ async function processTargetPage(
 		normalizedTarget,
 		targetTitles,
 		state,
+		fuzzyMap,
+		variantCache,
 		getHistoricalRenames,
 	}));
 }
@@ -279,6 +299,7 @@ await runTask('Clean/fixAnchor', async () => {
 	const api = await createAndLogin('zh', 'abot');
 	const botConfig = await loadFixAnchorConfig(api);
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
+	const variantCache = new Map<string, string>();
 
 	const nowMs = Date.now();
 	const minSinceMs = nowMs - MAX_LOOKBACK_MS;
@@ -289,7 +310,7 @@ await runTask('Clean/fixAnchor', async () => {
 		}
 		const state = await computePageAnchorState(api, targetTitle, new Date(minSinceMs).toISOString());
 		if (state.finalAnchors.size || state.brokenAnchors.size) {
-			await processTargetPage(api, targetTitle, state, ignoredPages, true);
+			await processTargetPage(api, targetTitle, state, ignoredPages, variantCache, true);
 		}
 		return;
 	}
@@ -330,7 +351,7 @@ await runTask('Clean/fixAnchor', async () => {
 				renames: Object.fromEntries(state.renameMap),
 				removed: Object.fromEntries(state.brokenAnchors),
 			});
-			await processTargetPage(api, targetTitle, state, ignoredPages);
+			await processTargetPage(api, targetTitle, state, ignoredPages, variantCache);
 		} catch (err) {
 			logger.error(`Error processing ${c.page(targetTitle)}:`, err instanceof Error ? err.message : String(err));
 			process.exitCode = 1;
