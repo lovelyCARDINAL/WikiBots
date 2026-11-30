@@ -2,7 +2,7 @@ import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { assertEditSuccess } from '../core/retry.ts';
 import type { ConversionEntry, ConversionQueryResult, QueryPage } from './collect.ts';
-import { normalizeConversionRule, processNoteTAArticle, updateInvalidCGroupTalkPage, type SystemConversionIndex } from './index.ts';
+import { processNoteTAArticle, updateInvalidCGroupTalkPage, type SystemConversionIndex } from './index.ts';
 
 const TAGS = 'Bot';
 const MAX_VOCAB_LIST = 500;
@@ -80,39 +80,6 @@ ${reportWikitext}
 		tags: TAGS,
 		watchlist: 'nochange',
 	}).then(({ data }) => console.log(JSON.stringify(data)));
-}
-
-export function buildConversionTable(conversionOfPage: Record<string, ConversionEntry>): Record<string, Record<string, string>> {
-	const table = Object.create(null) as Record<string, Record<string, string>>;
-	const pages = Object.entries(conversionOfPage).sort(([a], [b]) => {
-		const projectA = a.startsWith('MediaWiki:');
-		const projectB = b.startsWith('MediaWiki:');
-		return Number(projectB) - Number(projectA) || a.localeCompare(b);
-	});
-	for (const [, { rules, error }] of pages) {
-		if (error) {
-			continue;
-		}
-		for (const rule of rules) {
-			const normalized = normalizeConversionRule(rule);
-			if (!normalized) {
-				continue;
-			}
-			if (normalized.singleTerm) {
-				table[normalized.singleTerm] = { converted: normalized.singleTerm };
-				continue;
-			}
-			const mappings = normalized.bidirectionalMap ?? normalized.map;
-			for (const term of Object.values(mappings)) {
-				table[term] = mappings;
-			}
-			for (const [source, targets] of normalized.sourceMappings ?? []) {
-				const current = table[source];
-				table[source] = current && !current.converted ? { ...current, ...targets } : targets;
-			}
-		}
-	}
-	return table;
 }
 
 export function buildConversionListReport(conversionOfPage: Record<string, ConversionEntry>): {

@@ -12,7 +12,7 @@ import {
 	updateInvalidCGroupTalkPage,
 	type SystemConversionIndex,
 } from '../src/utils/conversion/index.ts';
-import { buildConversionTable, processSingleNoteTAPage, updateConversionReport } from '../src/utils/conversion/report.ts';
+import { processSingleNoteTAPage, updateConversionReport } from '../src/utils/conversion/report.ts';
 
 test('normalizeConversionRule handles bidirectional, unidirectional, single-term, and excludes zh-sg/zh-mo/zh-my', () => {
 	const bidir = normalizeConversionRule('zh-tw:測試; zh-cn:测试; zh-sg:测试SG; zh-mo:測試MO; zh-my:测试MY;');
@@ -24,6 +24,7 @@ test('normalizeConversionRule handles bidirectional, unidirectional, single-term
 	const uni = normalizeConversionRule('foo=>zh-tw:bar; zh-cn:baz=>zh-hk:qux');
 	assert.equal(uni?.unidirectional, true);
 	assert.equal(uni?.normalized, 'foo=>zh-tw:bar;zh-cn:baz=>zh-hk:qux;');
+	assert.deepEqual(uni?.sourceTerms, ['foo', 'baz']);
 	assert.deepEqual(uni?.terms.sort(), ['bar', 'baz', 'foo', 'qux']);
 
 	const single = normalizeConversionRule('反重力');
@@ -286,23 +287,13 @@ test('Wiki module redirects and aliases resolve before expanding included CGroup
 	assert.equal(processNoteTAArticle('{{NoteTA|G1=Old}}', { groupRules, groupAlias: redirectAliases }).content, '{{NoteTA|G1=Target}}');
 });
 
-test('project table parsing strips comments and exports one-way source mappings per language', () => {
+test('project table parsing strips comments and preserves per-language rules and vocabulary', () => {
 	const body = '-{\n* 甲 => 乙 // 說明 ;\n* 丙 => 丁// 說明 ;\n}-';
 	const traditional = parseSystemConversionTable(body, 'zh-tw');
 	assert.deepEqual(traditional.vocabularies, ['丁', '丙', '乙', '甲']);
+	assert.deepEqual(traditional.rules, ['甲=>zh-tw:乙;', '丙=>zh-tw:丁;']);
 	const simplified = parseSystemConversionTable('* 甲 => 戊;', 'zh-cn');
-	const table = buildConversionTable({
-		'MediaWiki:Conversiontable/zh-tw': traditional,
-		'MediaWiki:Conversiontable/zh-cn': simplified,
-		'Module:CGroup/Test': { rules: ['庚', '辛=>zh-tw:壬;癸=>zh-tw:子;'], vocabularies: [], transclusions: [], redirectTo: null },
-	});
-	assert.deepEqual(JSON.parse(JSON.stringify(table)), {
-		甲: { 'zh-cn': '戊', 'zh-tw': '乙' },
-		丙: { 'zh-tw': '丁' },
-		庚: { converted: '庚' },
-		辛: { 'zh-tw': '壬' },
-		癸: { 'zh-tw': '子' },
-	});
+	assert.deepEqual(simplified.rules, ['甲=>zh-cn:戊;']);
 });
 
 test('NoteTA deduplication uses all groups and preserves effective overrides and deleted conversions', () => {

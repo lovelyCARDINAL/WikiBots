@@ -269,9 +269,3 @@ jobs:
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
         run: npm start src/Report/checkLanguageConversion.ts
-      - name: Upload conversion table
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: conversion-table-zh
-          path: ${{ runner.temp }}/conversion_table.zh.json
-          if-no-files-found: error

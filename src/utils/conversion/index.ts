@@ -4,8 +4,7 @@ export interface NormalizedConversionRule {
 	normalized: string;
 	map: Record<string, string>;
 	unidirectional: boolean;
-	sourceMappings?: Map<string, Record<string, string>>;
-	bidirectionalMap?: Record<string, string>;
+	sourceTerms?: string[];
 	singleTerm: string | null;
 	terms: string[];
 }
@@ -64,11 +63,9 @@ function parseLangWordPair(segment: string): { lang: string; word: string } | nu
 
 function normalizeUnidirectionalRule(segments: string[]): NormalizedConversionRule | null {
 	const map = Object.create(null) as Record<string, string>;
-	const sourceMappings = new Map<string, Record<string, string>>();
-	const bidirectionalMap = Object.create(null) as Record<string, string>;
+	const sourceTerms = new Set<string>();
 	const canonicalSegments = new Set<string>();
 	const terms = new Set<string>();
-	let hasUnidirectional = false;
 
 	for (const segment of segments) {
 		const arrowIdx = segment.indexOf('=>');
@@ -87,24 +84,20 @@ function normalizeUnidirectionalRule(segments: string[]): NormalizedConversionRu
 			}
 			canonicalSegments.add(`${normLhs}=>${rhsPair.lang}:${rhsPair.word}`);
 			map[rhsPair.lang] = rhsPair.word;
-			const targets = sourceMappings.get(srcWord) ?? Object.create(null) as Record<string, string>;
-			targets[rhsPair.lang] = rhsPair.word;
-			sourceMappings.set(srcWord, targets);
+			sourceTerms.add(srcWord);
 			terms.add(srcWord);
 			terms.add(rhsPair.word);
-			hasUnidirectional = true;
 			continue;
 		}
 		const pair = parseLangWordPair(segment);
 		if (pair) {
 			canonicalSegments.add(`${pair.lang}:${pair.word}`);
 			map[pair.lang] = pair.word;
-			bidirectionalMap[pair.lang] = pair.word;
 			terms.add(pair.word);
 		}
 	}
 
-	if (!hasUnidirectional) {
+	if (!sourceTerms.size) {
 		return null;
 	}
 	const sorted = [...canonicalSegments].sort();
@@ -112,8 +105,7 @@ function normalizeUnidirectionalRule(segments: string[]): NormalizedConversionRu
 		normalized: `${sorted.join(';')};`,
 		map,
 		unidirectional: true,
-		sourceMappings,
-		bidirectionalMap,
+		sourceTerms: [...sourceTerms],
 		singleTerm: null,
 		terms: [...terms],
 	};
