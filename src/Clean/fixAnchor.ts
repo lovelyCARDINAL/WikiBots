@@ -39,7 +39,7 @@ Parser.config = 'moegirl';
 
 const TIME_KEY = 'fix-anchor';
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
-const MAX_LINK_FROM = 800;
+const MAX_LINK_FROM = 2000;
 const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-adminbot|all)))\}\}/;
 
 function pageHasLinkTo(content: string, targetTitle: string, targetAnchor: string, pageTitle?: string): boolean {
