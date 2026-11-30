@@ -140,6 +140,7 @@ export async function processSingleNoteTAPage(
 	groupAlias: Record<string, string>,
 	invalidTalkPages: Set<string>,
 	systemConversion: SystemConversionIndex | null = null,
+	noteTATemplates: Iterable<string> = ['Template:NoteTA'],
 ): Promise<void> {
 	const pageTitle = page.title;
 	const content = page?.revisions?.[0]?.content;
@@ -150,6 +151,7 @@ export async function processSingleNoteTAPage(
 	const result = processNoteTAArticle(content, {
 		groupRules,
 		groupAlias,
+		noteTATemplates,
 		systemConversion,
 	});
 	if (result.changed) {

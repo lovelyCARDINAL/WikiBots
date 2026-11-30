@@ -254,6 +254,9 @@ test('Lua collection recognizes legacy redirects and multiline Items without int
 	assert.deepEqual(group.transclusions, []);
 	assert.equal(group.redirectTo, null);
 	assert.ok(parseLuaCGroup('return false').error);
+
+	const concatKvLua = "return { { type = 'item', ['zh-cn'] = '甲' .. '乙', ['zh-tw'] = '丙' .. [[丁]] } }";
+	assert.deepEqual(parseLuaCGroup(concatKvLua).rules, ['zh-cn:甲乙;zh-tw:丙丁;']);
 });
 
 test('Wiki module redirects and aliases resolve before expanding included CGroup rules', async () => {
@@ -264,7 +267,11 @@ test('Wiki module redirects and aliases resolve before expanding included CGroup
 		post: (params: MwApiParams) => {
 			if (params.prop === 'redirects') {
 				assert.equal(params.rdprop, 'title');
-				return Promise.resolve({ data: { query: { pages: [{ title: old, redirects: [{ title: 'Module:CGroup/Older' }] }] } } });
+				return Promise.resolve({ data: { query: { pages: [{ title: old, redirects: [
+					{ title: 'Module:CGroup/Older' },
+					{ title: 'Template:Other' },
+					{ title: 'Module:CGroup/Old/doc' },
+				] }] } } });
 			}
 			if (!params.rvcontinue) {
 				return Promise.resolve({ data: { query: { pages: [luaPage(target, "return { Item(nil, '甲') }")] }, 'continue': { rvcontinue: 'next' } } });
@@ -285,6 +292,28 @@ test('Wiki module redirects and aliases resolve before expanding included CGroup
 	assert.deepEqual({ ...redirectAliases }, { Old: 'Target', Older: 'Target' });
 	assert.equal(parsed.conversionOfPage[old].redirectTo, target);
 	assert.equal(processNoteTAArticle('{{NoteTA|G1=Old}}', { groupRules, groupAlias: redirectAliases }).content, '{{NoteTA|G1=Target}}');
+});
+
+test('processNoteTAArticle matches lowercase/redirect NoteTA templates and skips nested converters', () => {
+	const systemConversion: SystemConversionIndex = { keys: new Set(['测试']), maxKeyLength: 2 };
+	const res = processNoteTAArticle(
+		'{{noteta|G1=ACG|1=zh-cn:软件;zh-tw:軟體}}\n{{NoteTA-lite|1=zh-hans:测试;zh-hant:測試}}\n-{zh-hans:测试;zh-hant:測試}-',
+		{
+			groupRules: { ACG: ['zh-cn:软件;zh-tw:軟體;'] },
+			groupAlias: {},
+			noteTATemplates: ['Template:NoteTA', 'Template:NoteTA-lite'],
+			systemConversion,
+		},
+	);
+	assert.equal(res.changed, true);
+	assert.match(res.content, /\{\{noteta\|G1=ACG\}\}/);
+	assert.match(res.content, /\{\{NoteTA-lite\|1=zh-hans:测试;zh-hant:測試\}\}\n測試$/);
+
+	const nestedConv = '-{A|zh-cn:-{H|甲}-;zh-tw:乙}-';
+	assert.equal(
+		processNoteTAArticle(nestedConv, { groupRules: {}, groupAlias: {}, systemConversion }).content,
+		'{{NoteTA\n|1=zh-cn:-{H|甲}-;zh-tw:乙}}\n乙',
+	);
 });
 
 test('project table parsing strips comments and preserves per-language rules and vocabulary', () => {

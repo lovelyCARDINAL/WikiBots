@@ -9,6 +9,7 @@ import {
 	fetchCGroupPrefix,
 	fetchCGroupRedirects,
 	fetchSystemConversionPages,
+	fetchTemplateRedirects,
 	parseAllConversionPages,
 	resolveGroupRules,
 	type ConversionPageMeta,
@@ -39,12 +40,13 @@ const TOUCHED_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
 await runTask('Report/checkLanguageConversion', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 
-	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages, systemConversion] = await Promise.all([
+	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages, systemConversion, noteTATemplates] = await Promise.all([
 		collectCategoryTree(api, MAIN_CATEGORY),
 		fetchCGroupPrefix(api, 828),
 		fetchCGroupPrefix(api, 10),
 		fetchSystemConversionPages(api),
 		fetchSystemConversionIndex(),
+		fetchTemplateRedirects(api, 'Template:NoteTA'),
 	]);
 
 	const IGNORED_GROUPS = new Set(['core', 'sandbox', 'preload']);
@@ -103,14 +105,15 @@ await runTask('Report/checkLanguageConversion', async () => {
 		}
 	}
 
-	const noteTAPages: string[] = [];
+	const noteTAPageSet = new Set<string>();
 	for await (const data of paginate(api, { list: 'embeddedin', eititle: 'Template:NoteTA', einamespace: '0', eilimit: 'max' })) {
 		for (const item of data?.query?.embeddedin || []) {
 			if (item.title) {
-				noteTAPages.push(item.title);
+				noteTAPageSet.add(item.title);
 			}
 		}
 	}
+	const noteTAPages = [...noteTAPageSet];
 	console.log(`Found ${noteTAPages.length} NoteTA article(s), filtering by touched >= 90 days...`);
 
 	const cutoffMs = Date.now() - TOUCHED_LOOKBACK_MS;
@@ -159,6 +162,7 @@ await runTask('Report/checkLanguageConversion', async () => {
 					groupAlias,
 					invalidTalkPages,
 					systemConversion,
+					noteTATemplates,
 				),
 			);
 		} catch (err) {

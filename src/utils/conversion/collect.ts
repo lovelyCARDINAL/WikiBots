@@ -148,6 +148,30 @@ export async function fetchSystemConversionPages(api: MediaWikiApi): Promise<Con
 }
 
 /**
+ * Fetch all Template-namespace redirects pointing to `templateTitle` (inclusive of `templateTitle`).
+ */
+export async function fetchTemplateRedirects(api: MediaWikiApi, templateTitle: string): Promise<string[]> {
+	const titles = new Set<string>([templateTitle]);
+	for await (const data of paginate<ConversionQueryResult>(api, {
+		prop: 'redirects',
+		titles: templateTitle,
+		rdprop: 'title',
+		rdshow: '!fragment',
+		rdnamespace: '10',
+		rdlimit: 'max',
+	})) {
+		for (const page of Object.values(data?.query?.pages || {}) as QueryPage[]) {
+			for (const rd of page.redirects || []) {
+				if (rd.title) {
+					titles.add(rd.title);
+				}
+			}
+		}
+	}
+	return [...titles];
+}
+
+/**
  * Fetch Wiki redirects pointing to CGroup pages and return `redirectGroupName -> targetGroupName`.
  */
 export async function fetchCGroupRedirects(
@@ -174,7 +198,7 @@ export async function fetchCGroupRedirects(
 				}
 				const targetGroup = getGroupNameFromTitle(page.title);
 				for (const rd of page.redirects) {
-					if (!rd.title) {
+					if (!rd.title || !/^(?:Module|Template):CGroup\/[^/]+$/i.test(rd.title)) {
 						continue;
 					}
 					const redirectGroup = getGroupNameFromTitle(rd.title);

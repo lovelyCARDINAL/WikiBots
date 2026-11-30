@@ -160,7 +160,7 @@ function parseLuaItemBody(body: string): string | null {
 			continue;
 		}
 		const valStart = skipWhitespace(body, kv.index + kv[0].length);
-		const str = readLuaStringAt(body, valStart);
+		const str = readLuaStringExpression(body, valStart);
 		if (str?.value) {
 			parts.push(`${kv[2]}:${str.value}`);
 		}
