@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isArchiveSubpagePath } from '../src/Clean/fixArchiveAnchor.ts';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '../src/utils/anchor/index.ts';
 import {
 	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames,
@@ -176,4 +177,17 @@ test('extractAnchors handles Moegirlpedia Template:Anchor, Template:锚, and Tem
 	assert.equal(all.has('多锚2'), true);
 	assert.equal(all.has('连续1'), true);
 	assert.equal(all.has('中断后'), false);
+});
+
+test('isArchiveSubpagePath matches date and prefixed archive paths while excluding drafts and normal subpages', () => {
+	assert.equal(isArchiveSubpagePath('存档/2026年1月'), true);
+	assert.equal(isArchiveSubpagePath('2024年存档'), true);
+	assert.equal(isArchiveSubpagePath('Archive 1'), true);
+	assert.equal(isArchiveSubpagePath('2025年1月'), true);
+	assert.equal(isArchiveSubpagePath('2025/01'), true);
+
+	assert.equal(isArchiveSubpagePath('提问求助'), false);
+	assert.equal(isArchiveSubpagePath('doc'), false);
+	assert.equal(isArchiveSubpagePath('沙盒/2025年存档'), false);
+	assert.equal(isArchiveSubpagePath('草稿'), false);
 });

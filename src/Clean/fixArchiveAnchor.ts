@@ -13,9 +13,14 @@ import { assertEditSuccess } from '../utils/core/retry.ts';
 
 Parser.config = 'moegirl';
 
-const ARCHIVE_PATH = /(?:^|\/)(?:Archives?|存[档檔]|[归歸][档檔]|[档檔]案[馆館])(?:[ _-]*\d[^/]*)?(?=\/|$)/i;
+const MAX_LINK_FROM = 800;
+const ARCHIVE_PATH = /(?:^|\/)(?:[^/]*(?:Archives?|存[档檔]|[归歸][档檔]|[档檔]案[馆館])[^/]*|\d{4}(?:年\d{0,2}月?|\b[^/]*))(?=\/|$)/i;
 const DRAFT_PATH = /(?:^|\/)(?:draft|sandbox|testcases|草稿|沙盒)(?=[ _/\d]|$)/i;
 const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-adminbot|all)))\}\}/;
+
+export function isArchiveSubpagePath(path: string): boolean {
+	return ARCHIVE_PATH.test(path) && !DRAFT_PATH.test(path);
+}
 
 async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set<string>): Promise<void> {
 	const eititle = tpl.startsWith('Template:') ? tpl : `Template:${tpl}`;
@@ -72,7 +77,7 @@ async function listArchiveSubpages(
 				continue;
 			}
 			const path = title.slice(prefix.length);
-			if (configuredSubpages.has(title) || ARCHIVE_PATH.test(path) && !DRAFT_PATH.test(path)) {
+			if (configuredSubpages.has(title) || isArchiveSubpagePath(path)) {
 				subpages.push(title);
 			}
 		}
@@ -128,6 +133,7 @@ async function processArchiveBoard(
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
+	force = false,
 ): Promise<void> {
 	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages);
 	if (!archiveMap.size) {
@@ -139,7 +145,13 @@ async function processArchiveBoard(
 		const normalized = Parser.normalizeTitle(title).title;
 		return isEditableAnchorPage(title) && !ignoredPages.has(normalized) && !normalized.startsWith(`${boardTitle}/`);
 	};
-	const { titles: backlinks } = await getBacklinks(api, targetTitles, { includeTitle });
+	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, {
+		maxBacklinks: force ? undefined : MAX_LINK_FROM,
+		includeTitle,
+	});
+	if (exceededLimit) {
+		console.warn(`[[${boardTitle}]]: has more than ${MAX_LINK_FROM} backlinks. Run with this target page to check them explicitly.`);
+	}
 	const candidates = new Set([boardTitle, ...sectionRedirects, ...backlinks]);
 
 	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${candidates.size} page(s)...`);
@@ -173,25 +185,26 @@ async function processArchiveBoard(
 	});
 }
 
-await runTask('Clean/fixArchiveAnchor', async () => {
-	const requestedTitle = getRequestedAnchorPage(process.argv[2]);
-	const api = await createAndLogin('zh', 'abot');
-	const botConfig = await loadFixAnchorConfig(api);
-	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
-	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));
-	const boards = requestedTitle
-		? [requestedTitle].filter((title) => !ignoredPages.has(title))
-		: await collectArchiveBoards(api, botConfig, ignoredPages);
+if (import.meta.main) {
+	await runTask('Clean/fixArchiveAnchor', async () => {
+		const requestedTitle = getRequestedAnchorPage(process.argv[2]);
+		const api = await createAndLogin('zh', 'abot');
+		const botConfig = await loadFixAnchorConfig(api);
+		const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
+		const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));
+		const boards = requestedTitle
+			? [requestedTitle].filter((title) => !ignoredPages.has(title))
+			: await collectArchiveBoards(api, botConfig, ignoredPages);
 
-	console.log(`Checking ${boards.length} archive board(s)...`);
+		console.log(`Checking ${boards.length} archive board(s)...`);
 
-	await mapLimit(boards, 2, async (boardTitle) => {
-		try {
-			await processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages);
-		} catch (err) {
-			console.error(`Error processing archive board [[${boardTitle}]]:`, err instanceof Error ? err.message : String(err));
-			process.exitCode = 1;
-		}
+		await mapLimit(boards, 2, async (boardTitle) => {
+			try {
+				await processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages, Boolean(requestedTitle));
+			} catch (err) {
+				console.error(`Error processing archive board [[${boardTitle}]]:`, err instanceof Error ? err.message : String(err));
+				process.exitCode = 1;
+			}
+		});
 	});
-
-});
+}
