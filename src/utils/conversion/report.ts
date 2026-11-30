@@ -2,7 +2,7 @@ import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { assertEditSuccess } from '../core/retry.ts';
 import type { ConversionEntry, QueryPage } from './collect.ts';
-import { processNoteTAArticle, updateInvalidCGroupTalkPage } from './index.ts';
+import { processNoteTAArticle, updateInvalidCGroupTalkPage, type SystemConversionIndex } from './index.ts';
 
 const TAGS = 'Bot';
 const MAX_VOCAB_LIST = 500;
@@ -13,6 +13,13 @@ async function editPage(api: MediaWikiApi, params: MwApiParams) {
 	const res = await api.postWithToken('csrf', params, { retry: 25, noCache: true });
 	assertEditSuccess(res.data);
 	return res;
+}
+
+function stripReportTimestampLine(wikitext: string): string {
+	return wikitext
+		.replace(/^\* 生成时间：.*$/m, '')
+		.replace(/\r\n/g, '\n')
+		.trim();
 }
 
 export async function updateConversionReport(
@@ -31,6 +38,22 @@ ${reportWikitext}
 }-
 
 [[Category:萌娘百科数据报告]]`;
+
+	try {
+		const { data: existingData } = await api.post<{
+			query?: { pages?: Record<string, QueryPage> };
+		}>({ prop: 'revisions', titles: title, rvprop: 'content' }, { retry: 25 });
+		const existingContent = Object.values(existingData?.query?.pages || {})[0]?.revisions?.[0]?.content;
+		if (
+			typeof existingContent === 'string'
+			&& stripReportTimestampLine(existingContent) === stripReportTimestampLine(text)
+		) {
+			console.log(`Skipped ${title}: report content unchanged.`);
+			return;
+		}
+	} catch {
+		// Fall through to edit attempt if pre-check fails
+	}
 
 	await editPage(api, {
 		action: 'edit',
@@ -101,6 +124,8 @@ export async function processSingleNoteTAPage(
 	groupRules: Record<string, string[]>,
 	groupAlias: Record<string, string>,
 	invalidTalkPages: Set<string>,
+	noteTATemplates: Iterable<string> = ['Template:NoteTA'],
+	systemConversion: SystemConversionIndex | null = null,
 ): Promise<void> {
 	const pageTitle = page.title;
 	const content = page?.revisions?.[0]?.content;
@@ -108,7 +133,12 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
-	const result = processNoteTAArticle(content, { groupRules, groupAlias });
+	const result = processNoteTAArticle(content, {
+		groupRules,
+		groupAlias,
+		noteTATemplates,
+		systemConversion,
+	});
 	if (result.changed) {
 		await editPage(api, {
 			action: 'edit',

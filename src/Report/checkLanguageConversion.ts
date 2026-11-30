@@ -7,13 +7,19 @@ import {
 	buildConversionAliases,
 	collectCategoryTree,
 	fetchCGroupPrefix,
+	fetchCGroupRedirects,
 	fetchSystemConversionPages,
+	fetchTemplateRedirects,
 	parseAllConversionPages,
 	resolveGroupRules,
 	type ConversionPageMeta,
 	type QueryPage,
 } from '../utils/conversion/collect.ts';
-import { getGroupNameFromTitle, normalizeGroupName } from '../utils/conversion/index.ts';
+import {
+	fetchSystemConversionIndex,
+	getGroupNameFromTitle,
+	normalizeGroupName,
+} from '../utils/conversion/index.ts';
 import {
 	buildConversionListReport,
 	buildDuplicatedVocabReport,
@@ -29,19 +35,43 @@ const MAIN_CATEGORY = 'Category:公共转换组模块';
 const CONVERSION_LIST_PAGE = '萌娘百科:字词转换处理报告/各页面包含字词';
 const DUPLICATED_REPORT_PAGE = '萌娘百科:字词转换处理报告/重复字词报告';
 const UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
-const TOUCHED_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
+const TOUCHED_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
+
+function resolveCanonicalTargets(
+	rawRedirectMap: Record<string, string>,
+	groupRules: Record<string, string[]>,
+): Record<string, string> {
+	const resolved = Object.create(null) as Record<string, string>;
+	for (const oldGroup of Object.keys(rawRedirectMap)) {
+		let curr = oldGroup;
+		const seen = new Set<string>();
+		for (let hop = 0; hop < 5 && curr in rawRedirectMap; hop++) {
+			if (seen.has(curr)) {
+				break;
+			}
+			seen.add(curr);
+			curr = rawRedirectMap[curr];
+		}
+		if (curr !== oldGroup && curr in groupRules) {
+			resolved[oldGroup] = curr;
+		}
+	}
+	return resolved;
+}
 
 await runTask('Report/checkLanguageConversion', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 
-	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages] = await Promise.all([
+	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages, systemConversion, noteTATemplates] = await Promise.all([
 		collectCategoryTree(api, MAIN_CATEGORY),
 		fetchCGroupPrefix(api, 828),
 		fetchCGroupPrefix(api, 10),
 		fetchSystemConversionPages(api),
+		fetchSystemConversionIndex(),
+		fetchTemplateRedirects(api, 'Template:NoteTA'),
 	]);
 
-	const IGNORED_GROUPS = new Set(['core', 'sandbox']);
+	const IGNORED_GROUPS = new Set(['core', 'sandbox', 'preload']);
 	const groupPageMap = new Map<string, ConversionPageMeta>();
 	for (const page of [...active, ...modPrefix, ...tplPrefix]) {
 		if (deprecated.has(page.title)) {
@@ -61,10 +91,29 @@ await runTask('Report/checkLanguageConversion', async () => {
 	const allConversionPages = [...cgroupPages, ...sysPages];
 	console.log(`Discovered ${cgroupPages.length} CGroup pages and ${sysPages.length} system conversion pages.`);
 
-	const { conversionOfPage, rawGroupData, vocabOwners } = await parseAllConversionPages(api, allConversionPages);
+	const activeCategoryTitles = new Set(active.map((p) => Parser.normalizeTitle(p.title).title));
+	const { conversionOfPage, rawGroupData, vocabOwners } = await parseAllConversionPages(
+		api,
+		allConversionPages,
+		activeCategoryTitles,
+	);
 	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData);
-	const groupAlias = await buildConversionAliases(api, Object.keys(groupRules));
-	for (const [oldGroup, targetGroup] of Object.entries(redirectAliases)) {
+
+	const redirectQueryTitles = [
+		...cgroupPages.map((p) => p.title),
+		...cgroupPages
+			.filter((p) => p.ns === 828)
+			.map((p) => `Template:CGroup/${getGroupNameFromTitle(p.title)}`),
+	];
+	const wikiRedirects = await fetchCGroupRedirects(api, redirectQueryTitles);
+	const targetMap = resolveCanonicalTargets({ ...wikiRedirects, ...redirectAliases }, groupRules);
+
+	const groupAlias = await buildConversionAliases(
+		api,
+		[...Object.keys(groupRules), ...Object.keys(targetMap)],
+		targetMap,
+	);
+	for (const [oldGroup, targetGroup] of Object.entries(targetMap)) {
 		groupAlias[oldGroup] = targetGroup;
 		const normOld = normalizeGroupName(oldGroup);
 		if (normOld) {
@@ -95,7 +144,7 @@ await runTask('Report/checkLanguageConversion', async () => {
 			}
 		}
 	}
-	console.log(`Found ${noteTAPages.length} NoteTA article(s), filtering by touched >= 14 days...`);
+	console.log(`Found ${noteTAPages.length} NoteTA article(s), filtering by touched >= 90 days...`);
 
 	const cutoffMs = Date.now() - TOUCHED_LOOKBACK_MS;
 	const activeNoteTAPages: string[] = [];
@@ -130,7 +179,15 @@ await runTask('Report/checkLanguageConversion', async () => {
 			await mapLimit(
 				Object.values(data?.query?.pages || {}),
 				5,
-				(page) => processSingleNoteTAPage(api, page, groupRules, groupAlias, invalidTalkPages),
+				(page) => processSingleNoteTAPage(
+					api,
+					page,
+					groupRules,
+					groupAlias,
+					invalidTalkPages,
+					noteTATemplates,
+					systemConversion,
+				),
 			);
 		} catch (err) {
 			console.error('Error processing NoteTA batch:', err instanceof Error ? err.message : String(err));

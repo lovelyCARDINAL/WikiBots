@@ -2,12 +2,18 @@ import { load as loadHtml } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { normalizeGroupName } from './index.ts';
 
-function applyVariantHtmlAliases(html: string, chunk: string[], aliases: Record<string, string>): void {
+function applyVariantHtmlAliases(
+	html: string,
+	chunk: string[],
+	aliases: Record<string, string>,
+	targetMap?: Record<string, string>,
+): void {
 	const $ = loadHtml(html);
 	$('[data-idx]').each((_, el) => {
 		const idx = Number.parseInt($(el).attr('data-idx') || '', 10);
 		const converted = $(el).text().trim();
-		const canonical = chunk[idx];
+		const inputName = chunk[idx];
+		const canonical = inputName && targetMap?.[inputName] || inputName;
 		if (!canonical || !converted) {
 			return;
 		}
@@ -27,6 +33,7 @@ async function fetchVariantAliasesForChunk(
 	text: string,
 	variant: string,
 	aliases: Record<string, string>,
+	targetMap?: Record<string, string>,
 ): Promise<void> {
 	try {
 		const { data } = await api.post<{
@@ -42,7 +49,7 @@ async function fetchVariantAliasesForChunk(
 		const parseText = data?.parse?.text;
 		const html = typeof parseText === 'string' ? parseText : parseText?.['*'] || '';
 		if (typeof html === 'string') {
-			applyVariantHtmlAliases(html, chunk, aliases);
+			applyVariantHtmlAliases(html, chunk, aliases, targetMap);
 		}
 	} catch (err) {
 		console.warn(`Failed to generate aliases for variant ${variant}:`, err instanceof Error ? err.message : String(err));
@@ -54,12 +61,20 @@ async function fetchVariantAliasesForChunk(
  * Use MediaWiki `action=parse` across zh variants to build simplified/traditional
  * alias mappings for all canonical CGroup names.
  */
-export async function buildConversionAliases(api: MediaWikiApi, groupNames: string[]): Promise<Record<string, string>> {
+export async function buildConversionAliases(
+	api: MediaWikiApi,
+	groupNames: string[],
+	targetMap?: Record<string, string>,
+): Promise<Record<string, string>> {
 	const aliases = Object.create(null) as Record<string, string>;
 	for (const groupName of groupNames) {
+		const canonical = targetMap?.[groupName] || groupName;
+		if (canonical !== groupName && !(groupName in aliases)) {
+			aliases[groupName] = canonical;
+		}
 		const norm = normalizeGroupName(groupName);
 		if (norm && !(norm in aliases)) {
-			aliases[norm] = groupName;
+			aliases[norm] = canonical;
 		}
 	}
 	if (!groupNames.length) {
@@ -71,7 +86,7 @@ export async function buildConversionAliases(api: MediaWikiApi, groupNames: stri
 		const chunk = groupNames.slice(i, i + 100);
 		const text = chunk.map((name, idx) => `<div data-idx="${idx}">${name}</div>`).join('\n');
 		for (const variant of variants) {
-			await fetchVariantAliasesForChunk(api, chunk, text, variant, aliases);
+			await fetchVariantAliasesForChunk(api, chunk, text, variant, aliases, targetMap);
 		}
 	}
 
