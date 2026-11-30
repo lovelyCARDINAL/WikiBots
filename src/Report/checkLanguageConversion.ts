@@ -132,9 +132,13 @@ await runTask('Report/checkLanguageConversion', async () => {
 
 	console.log(`Checking ${activeNoteTAPages.length} recently touched NoteTA article(s) in batches of 100...`);
 
-	await mapLimit(splitAndJoin(activeNoteTAPages, 100), 2, async (titlesBatch) => {
+	const revisionChunks = Array.from(
+		{ length: Math.ceil(activeNoteTAPages.length / 100) },
+		(_, idx) => activeNoteTAPages.slice(idx * 100, (idx + 1) * 100),
+	);
+	await mapLimit(revisionChunks, 2, async (titlesBatch) => {
 		try {
-			const pages = await fetchRevisionPages(api, titlesBatch.split('|'), 'ids|content');
+			const pages = await fetchRevisionPages(api, titlesBatch, 'ids|content');
 			await mapLimit(
 				pages,
 				5,

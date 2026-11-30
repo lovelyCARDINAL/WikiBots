@@ -445,4 +445,41 @@ test('fetchRevisionPages isolates and skips unreadable pages without dropping re
 	assert.deepEqual(pages.map((p) => p.title), ['A', 'B', 'C']);
 
 	await assert.rejects(fetchRevisionPages(api, ['A', 'Broken']), /unexpected failure/);
+
+	const allDeniedApi = {
+		post: () => Promise.reject(new MediaWikiApiError([{ code: 'readapidenied', text: 'Not logged in' }])),
+	} as unknown as MediaWikiApi;
+	await assert.rejects(
+		fetchRevisionPages(allDeniedApi, ['P1', 'P2', 'P3', 'P4', 'P5']),
+		(err: unknown) => MediaWikiApiError.is(err) && err.message === 'Not logged in',
+	);
+
+	const requestedBatches: string[][] = [];
+	const partialContinueApi = {
+		post: (params: MwApiParams) => {
+			const titles = params.titles as string[];
+			requestedBatches.push(titles);
+			if (!params.rvcontinue && titles.includes('A') && titles.includes('瘟疫公司')) {
+				return Promise.resolve({
+					data: {
+						query: { pages: [{ title: 'A', revisions: [{ revid: 1, content: 'body:A' }] }] },
+						'continue': { rvcontinue: 'next' },
+					},
+				});
+			}
+			if (titles.includes('瘟疫公司')) {
+				return Promise.reject(new Error('您不被允许查看瘟疫公司。'));
+			}
+			return Promise.resolve({
+				data: {
+					query: {
+						pages: titles.map((title) => ({ title, revisions: [{ revid: 1, content: `body:${title}` }] })),
+					},
+				},
+			});
+		},
+	} as unknown as MediaWikiApi;
+	const partialPages = await fetchRevisionPages(partialContinueApi, ['A', '瘟疫公司', 'B']);
+	assert.deepEqual(partialPages.map((p) => p.title), ['A', 'B']);
+	assert.equal(requestedBatches.slice(2).some((batch) => batch.includes('A')), false);
 });
