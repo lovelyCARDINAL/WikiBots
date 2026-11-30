@@ -1,4 +1,5 @@
 import type { MediaWikiApi } from 'wiki-saikou';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
@@ -44,9 +45,7 @@ async function protect(site: Site, title: string, protections: string | Protecti
 	});
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Interface/protect', async () => {
 	console.groupCollapsed('LOGIN');
 	await Promise.all(SITE_LIST.map(async (site) => {
 		api[site] = await createAndLogin(site, 'abot');
@@ -96,5 +95,4 @@ async function protect(site: Site, title: string, protections: string | Protecti
 		});
 	}));
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

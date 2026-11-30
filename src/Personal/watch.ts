@@ -1,5 +1,6 @@
 import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -15,9 +16,7 @@ async function watch(api: MediaWikiApi, titles: string, unwatch = false) {
 	});
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Personal/watch', async () => {
 	const api = await createAndLogin('zh', 'main');
 
 	let watchlist = await (async () => {
@@ -77,5 +76,4 @@ async function watch(api: MediaWikiApi, titles: string, unwatch = false) {
 			),
 		);
 	}
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

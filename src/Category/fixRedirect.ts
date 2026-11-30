@@ -2,6 +2,7 @@ import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import parserConfig from '../utils/core/parserConfig.ts';
 import {
@@ -130,8 +131,7 @@ async function processSite(
 	await applyRedirectEdits(api, site, contentData);
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
+await runTask('Category/fixRedirect', async () => {
 	const zhapi = await createAndLogin('zh', 'bot', 75);
 
 	const { data } = await zhapi.post<MwQueryResponse<{ allusers?: MwAllUser[] }>>({
@@ -151,5 +151,4 @@ async function processSite(
 		}
 	}));
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

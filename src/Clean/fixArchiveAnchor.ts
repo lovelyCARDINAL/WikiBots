@@ -4,6 +4,7 @@ import Parser from 'wikiparser-node';
 import { extractAnchors, loadFixAnchorConfig, rewriteAnchorLinks } from '../utils/anchor/index.ts';
 import { fetchPageContent, getTargetTitleSet } from '../utils/anchor/wiki.ts';
 import mapLimit from '../utils/common/concurrency.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 import { assertEditSuccess } from '../utils/core/retry.ts';
@@ -168,9 +169,7 @@ async function processArchiveBoard(api: MediaWikiApi, boardTitle: string): Promi
 	});
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Clean/fixArchiveAnchor', async () => {
 	const api = await createAndLogin('zh', 'abot');
 	const botConfig = await loadFixAnchorConfig(api);
 	const boards = await collectArchiveBoards(api, botConfig);
@@ -186,8 +185,4 @@ async function processArchiveBoard(api: MediaWikiApi, boardTitle: string): Promi
 		}
 	});
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})().catch((err) => {
-	console.error(err);
-	process.exit(1);
 });

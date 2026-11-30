@@ -18,6 +18,21 @@ function timestamp(): string {
 	return paint('gray', `[${new Date().toISOString().slice(11, 19)}]`);
 }
 
+function formatDuration(ms: number): string {
+	if (ms < 1000) {
+		return `${Math.round(ms)}ms`;
+	}
+	const sec = ms / 1000;
+	if (ms < 60_000) {
+		return `${sec.toFixed(2)}s`;
+	}
+	const min = Math.floor(sec / 60);
+	if (ms < 3_600_000) {
+		return `${min}m ${(sec % 60).toFixed(1)}s`;
+	}
+	return `${Math.floor(min / 60)}h ${min % 60}m ${(sec % 60).toFixed(1)}s`;
+}
+
 function formatExtra(args: unknown[]): string[] {
 	return args.map((arg) => typeof arg === 'string'
 		? arg
@@ -58,8 +73,13 @@ const logger = {
 	start(label = 'Start'): void {
 		console.log(`${timestamp()} ${paint(['bold', 'bgMagenta', 'white'], ' START ')} ${paint('magentaBright', label)} ${paint('cyan', new Date().toISOString())}`);
 	},
-	end(label = 'End'): void {
-		console.log(`${timestamp()} ${paint(['bold', 'bgGreen', 'black'], ' DONE ')} ${paint('greenBright', label)} ${paint('cyan', new Date().toISOString())}`);
+	end(label = 'End', durationMs?: number): void {
+		const suffix = durationMs !== undefined ? ` ${paint('dim', `(${formatDuration(durationMs)})`)}` : '';
+		console.log(`${timestamp()} ${paint(['bold', 'bgGreen', 'black'], ' DONE ')} ${paint('greenBright', label)} ${paint('cyan', new Date().toISOString())}${suffix}`);
+	},
+	fail(label = 'Fail', durationMs?: number): void {
+		const suffix = durationMs !== undefined ? ` ${paint('dim', `(${formatDuration(durationMs)})`)}` : '';
+		console.error(`${timestamp()} ${paint(['bold', 'bgRed', 'white'], ' FAIL ')} ${paint('redBright', label)} ${paint('cyan', new Date().toISOString())}${suffix}`);
 	},
 	info(msg: string, ...args: unknown[]): void {
 		console.log(`${timestamp()} ${paint(['bold', 'cyan'], '[INFO]')} ${msg}`, ...formatExtra(args));
@@ -97,6 +117,7 @@ const logger = {
 
 export {
 	c,
+	formatDuration,
 	logger,
 	paint,
 	timestamp,

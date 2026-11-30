@@ -2,6 +2,7 @@ import { Buffer } from 'buffer';
 import process, { env } from 'process';
 import { Octokit } from '@octokit/core';
 import type { MediaWikiApi } from 'wiki-saikou';
+import { runTask } from '../utils/common/runTask.ts';
 import config from '../utils/core/config.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 
@@ -34,9 +35,7 @@ async function fetchSubcategories(api: MediaWikiApi, cat: string): Promise<strin
 	return (data.query?.categorymembers ?? []).map(({ title }) => title);
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Internal/updateOverrideCategory', async () => {
 	if (!config.zh.ibot.password) {
 		throw new Error('ZH_IBOT is not set');
 	}
@@ -87,5 +86,4 @@ async function fetchSubcategories(api: MediaWikiApi, cat: string): Promise<strin
 		console.error('ERROR:', error instanceof Error ? error.message : String(error));
 		process.exitCode = 1;
 	}
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

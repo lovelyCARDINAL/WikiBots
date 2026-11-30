@@ -1,4 +1,5 @@
 import Parser from 'wikiparser-node';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
@@ -22,8 +23,7 @@ const PAGE_LIST = [
 	'MediaWiki:Bad_image_list',
 ];
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
+await runTask('Interface/visibility', async () => {
 	await Promise.all(SITE_LIST.map(async (site) => {
 		const api = await createAndLogin(site, 'abot');
 
@@ -66,5 +66,4 @@ const PAGE_LIST = [
 		);
 	}));
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

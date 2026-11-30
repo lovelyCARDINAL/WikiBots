@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -23,9 +24,7 @@ async function querySearch(api: MediaWikiApi, srsearch: string): Promise<Array<{
 	return data?.query?.search ?? [];
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Navbox/article', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 
 	const pageids = await Promise.all([
@@ -36,7 +35,6 @@ async function querySearch(api: MediaWikiApi, srsearch: string): Promise<Array<{
 
 	if (!pageids.length) {
 		console.log('No navbox pages found.');
-		console.log(`End time: ${new Date().toISOString()}`);
 		return;
 	}
 
@@ -99,6 +97,4 @@ async function querySearch(api: MediaWikiApi, srsearch: string): Promise<Array<{
 			noCache: true,
 		});
 	}));
-
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

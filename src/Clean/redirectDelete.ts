@@ -1,5 +1,6 @@
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
 import mapLimit from '../utils/common/concurrency.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
@@ -31,9 +32,7 @@ function shouldDeleteMoveLog({ pageid, ns, comment, params, commenthidden }: Mov
 	return !/(?:!nobot!|[暫暂]留)/i.test(comment);
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Clean/redirectDelete', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const { data } = await api.post<{
@@ -88,5 +87,4 @@ function shouldDeleteMoveLog({ pageid, ns, comment, params, commenthidden }: Mov
 		}
 	});
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

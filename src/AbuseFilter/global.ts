@@ -1,6 +1,7 @@
 import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
 import { createApi } from '../utils/core/createApi.ts';
@@ -27,9 +28,7 @@ async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 	return abusefilters;
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('AbuseFilter/global', async () => {
 	await clientLogin(zhapi, config.zh.abot.account, config.password);
 
 	const setData = await (async () => {
@@ -116,5 +115,4 @@ async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 		console.log(`${e} error(s) occurred (ignored for ${SITE_LIST.join(', ')}).`);
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

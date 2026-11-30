@@ -1,4 +1,5 @@
 import type { MediaWikiApi } from 'wiki-saikou';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { fetchJson } from '../utils/core/fetchJson.ts';
@@ -91,8 +92,6 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 }
 
 export async function main(): Promise<void> {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
 	const partlist = ['banner-slider', 'topics-acgn', 'topics-weekly-bangumi', 'topics-vtubers', 'topics-music', 'topics-memes', 'topics-others', 'topics-weekly-bangumi-30'];
 	const imgSrcGroup = await Promise.all(
 		partlist.map((part) => getMainpageJson(part)),
@@ -186,11 +185,9 @@ export async function main(): Promise<void> {
 			);
 		}
 	}
-
-	console.log(`End time: ${new Date().toISOString()}`);
 	
 }
 
 if (import.meta.main) {
-	await main();
+	await runTask('File/mainpageImages', main);
 }

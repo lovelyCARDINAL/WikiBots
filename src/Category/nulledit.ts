@@ -1,12 +1,12 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwPageContentResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
+await runTask('Category/nulledit', async () => {
 	const zhapi = await createAndLogin('zh', 'bot');
 
 	const { data: { query: { pages: [{ revisions: [{ content }] }] } } } = await zhapi.post<MwPageContentResponse>({
@@ -81,5 +81,4 @@ const SITE_LIST = ['zh', 'cm'] as const;
 			);
 		}),
 	);
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

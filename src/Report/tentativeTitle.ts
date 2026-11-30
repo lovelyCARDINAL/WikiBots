@@ -1,6 +1,7 @@
 import moment from 'moment';
 import Parser from 'wikiparser-node';
 import readData from '../utils/common/readData.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -28,9 +29,7 @@ function parseTentativeReason(content: string): string {
 		|| (template ? 'data-sort-value="*" | <i style="color:red;">无</i>' : 'data-sort-value="*" | <i style="color:red;">找不到目标模板</i>');
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Report/tentativeTitle', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 
 	const overrideSet = await (async () => {
@@ -100,5 +99,4 @@ function parseTentativeReason(content: string): string {
 		noCache: true,
 	});
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

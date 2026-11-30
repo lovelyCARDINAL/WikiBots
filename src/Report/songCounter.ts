@@ -1,4 +1,5 @@
 import Parser from 'wikiparser-node';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -19,9 +20,7 @@ function sectionCount(parsed: Parser.Token, setData: Record<string, Record<strin
 		});
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Report/songCounter', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 
 	const { data: configRes } = await api.post<{
@@ -128,5 +127,4 @@ function sectionCount(parsed: Parser.Token, setData: Record<string, Record<strin
 		noCache: true,
 	});
 	
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

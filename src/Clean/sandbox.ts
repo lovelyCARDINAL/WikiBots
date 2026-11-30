@@ -1,5 +1,6 @@
 import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -43,9 +44,7 @@ async function pageEdit(api: MediaWikiApi, title: string) {
 	});
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Clean/sandbox', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	if (moment().utc().format('dddd') === 'Sunday') {
@@ -160,5 +159,4 @@ async function pageEdit(api: MediaWikiApi, title: string) {
 		}
 	}));
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

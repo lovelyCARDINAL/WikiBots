@@ -21,6 +21,7 @@ import {
 import mapLimit from '../utils/common/concurrency.ts';
 import { editTimeData, getTimeData } from '../utils/common/lastTime.ts';
 import logger, { c } from '../utils/common/logger.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 import { assertEditSuccess } from '../utils/core/retry.ts';
@@ -205,9 +206,7 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi): Promise<void> {
 	await mapLimit(talkPages, 3, (talkTitle) => sweepTalkPage(api, talkTitle, anchorCache, getTargetAnchors));
 }
 
-(async () => {
-	logger.start('fix-anchor');
-
+await runTask('Clean/fixAnchor', async () => {
 	const api = await createAndLogin('zh', 'abot');
 	const botConfig = await loadFixAnchorConfig(api);
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
@@ -265,9 +264,4 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi): Promise<void> {
 		logger.step(`Updating data/time.yaml (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
 		await editTimeData(TIME_KEY, nowIso);
 	}
-
-	logger.end('fix-anchor');
-})().catch((err) => {
-	logger.error('Unhandled error in fix-anchor', err);
-	process.exit(1);
 });

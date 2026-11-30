@@ -1,5 +1,6 @@
 import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
@@ -70,9 +71,7 @@ function buildPageMap(data: { query?: { normalized?: Array<{ from: string; to: s
 	return pageMap;
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Interface/messages', async () => {
 	console.groupCollapsed('LOGIN');
 	await Promise.all(SITE_LIST.map(async (site) => {
 		api[site] = await createAndLogin(site, 'ibot');
@@ -212,5 +211,4 @@ function buildPageMap(data: { query?: { normalized?: Array<{ from: string; to: s
 		console.groupEnd();
 	}));
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

@@ -1,6 +1,7 @@
 import process from 'process';
 import moment from 'moment';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
 import { createApi } from '../utils/core/createApi.ts';
@@ -23,9 +24,7 @@ async function getAbuseFilter(id: number) {
 	return abusefilters[0];
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('AbuseFilter/update', async () => {
 	await clientLogin(api, config.zh.abot.account, config.password);
 
 	const { pattern: af70, lastedittime: time70 } = await getAbuseFilter(70);
@@ -65,5 +64,4 @@ async function getAbuseFilter(id: number) {
 		process.exitCode = 1;
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

@@ -1,5 +1,5 @@
-import process from 'process';
 import mapLimit from '../utils/common/concurrency.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import {
 	fetchGhiaHistory,
@@ -15,9 +15,7 @@ import {
 
 const FILTER_BOTS = new Set(['滥用过滤器', 'Abuse filter', '不正利用フィルター', 'Delete page script', '重定向修复器', '萌娘百科·注销管理员']);
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Activity/maintainer', async () => {
 	const [zhapi, cmapi] = await Promise.all([
 		createAndLogin('zh', 'ibot'),
 		createAndLogin('cm', 'ibot'),
@@ -124,8 +122,4 @@ const FILTER_BOTS = new Set(['滥用过滤器', 'Abuse filter', '不正利用フ
 		throw new Error(`${failures}/${tasks.length} maintainer task(s) failed`);
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})().catch((err) => {
-	console.error(err);
-	process.exit(1);
 });

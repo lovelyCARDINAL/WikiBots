@@ -1,8 +1,8 @@
 import type { MwPageContentResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
+await runTask('Clean/purge', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const { data: { query: { pages: [{ revisions: [{ content }] }] } } } = await api.post<MwPageContentResponse>({
@@ -37,5 +37,4 @@ import { createAndLogin } from '../utils/core/createApi.ts';
 		}).then(({ data }) => console.log(JSON.stringify(data))),
 	]);
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

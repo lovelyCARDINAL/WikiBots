@@ -1,14 +1,13 @@
 import process from 'process';
 import mapLimit from '../utils/common/concurrency.ts';
 import { getTimeData, editTimeData } from '../utils/common/lastTime.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 import { assertRevisionDeleteSuccess } from '../utils/core/retry.ts';
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('File/revisionDelete', async () => {
 	const api = await createAndLogin('cm', 'abot');
 
 	const lastTime = await getTimeData('file-revision-deletion');
@@ -104,5 +103,4 @@ import { assertRevisionDeleteSuccess } from '../utils/core/retry.ts';
 		await editTimeData('file-revision-deletion', lestart);
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

@@ -1,4 +1,5 @@
 import { MediaWikiApi } from 'wiki-saikou';
+import { runTask } from '../utils/common/runTask.ts';
 import config from '../utils/core/config.ts';
 
 const api = new MediaWikiApi({
@@ -8,9 +9,7 @@ const api = new MediaWikiApi({
 	},
 });
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Personal/test', async () => {
 	await api.login(
 		config.zh.bot.name,
 		config.zh.bot.password,
@@ -30,4 +29,4 @@ const api = new MediaWikiApi({
 		retry: 5,
 		noCache: true,
 	}).then(({ data }) => console.log(JSON.stringify(data)));
-})();
+});

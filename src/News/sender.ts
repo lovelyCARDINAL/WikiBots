@@ -2,6 +2,7 @@ import { env } from 'process';
 import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwPageContentResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
@@ -46,9 +47,7 @@ async function getPagelist(api: MediaWikiApi) {
 	return matches.map((match) => match[1]);
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('News/sender', async () => {
 	const api = await createAndLogin('zh', 'bot');
 
 	const sectiontitle = getSectionTitle();
@@ -82,5 +81,4 @@ async function getPagelist(api: MediaWikiApi) {
 			break;
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});
