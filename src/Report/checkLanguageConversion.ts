@@ -9,13 +9,13 @@ import {
 	fetchCGroupPrefix,
 	fetchCGroupRedirects,
 	fetchNoteTAArticles,
+	fetchRevisionPages,
 	fetchSystemConversionPages,
 	fetchTemplateRedirects,
 	parseAllConversionPages,
 	resolveGroupRules,
 	type ConversionPageMeta,
 	type ConversionQueryResult,
-	type QueryPage,
 } from '../utils/conversion/collect.ts';
 import {
 	fetchSystemConversionIndex,
@@ -134,19 +134,9 @@ await runTask('Report/checkLanguageConversion', async () => {
 
 	await mapLimit(splitAndJoin(activeNoteTAPages, 100), 2, async (titlesBatch) => {
 		try {
-			const pages = new Map<string, QueryPage>();
-			for await (const data of paginate<ConversionQueryResult>(
-				api,
-				{ prop: 'revisions', titles: titlesBatch, rvprop: 'ids|content' },
-			)) {
-				for (const page of Object.values(data?.query?.pages || {})) {
-					if (page.title && page.revisions?.length) {
-						pages.set(page.title, page);
-					}
-				}
-			}
+			const pages = await fetchRevisionPages(api, titlesBatch.split('|'), 'ids|content');
 			await mapLimit(
-				[...pages.values()],
+				pages,
 				5,
 				(page) => processSingleNoteTAPage(
 					api,
