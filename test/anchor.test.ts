@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '../src/utils/anchor/index.ts';
+import { computePageAnchorState, getBacklinks, resolveHistoricalRenames } from '../src/utils/anchor/wiki.ts';
+import { BotMediaWikiApi } from '../src/utils/core/mediaWikiApi.ts';
+
+function json(data: object): Response {
+	return Response.json(data, { headers: { 'retry-after': '0' } });
+}
+
+function client(fetch: typeof globalThis.fetch): BotMediaWikiApi {
+	return new BotMediaWikiApi({ baseURL: 'https://wiki.example.invalid/api.php', fexiosConfigs: { fetch } });
+}
+
+test('reduceSectionTitle and fuzzy rewriteAnchorLinks fix case, punctuation, and NFKC mismatches while skipping ambiguous collisions', () => {
+	assert.equal(reduceSectionTitle('火花 -Reloaded-'), '火花reloaded');
+	assert.equal(reduceSectionTitle('Ｆｏｏ（Bar）'), 'foobar');
+
+	const targets = new Set(['Roselia翻唱歌曲', 'Roselia翻唱歌曲2']);
+	const finalAnchors = new Set(['This_game', '火花-Reloaded-', 'Section_A', 'SectionA']);
+	const fuzzyMap = buildFuzzyAnchorMap(finalAnchors);
+	assert.equal(fuzzyMap.has('sectiona'), false);
+
+	const result = rewriteAnchorLinks(
+		'[[Roselia翻唱歌曲#This Game]] [[Roselia翻唱歌曲2#火花 -Reloaded-]] [[Roselia翻唱歌曲#Section_a]]',
+		targets,
+		new Map(),
+		false,
+		finalAnchors,
+	);
+	assert.equal(result.changed, true);
+	assert.equal(
+		result.content,
+		'[[Roselia翻唱歌曲#This_game]] [[Roselia翻唱歌曲2#火花-Reloaded-]] [[Roselia翻唱歌曲#Section_a]]',
+	);
+});
+
+test('getBacklinks stops pagination and returns exceededLimit when backlinks exceed maxBacklinks', async () => {
+	let calls = 0;
+	const api = client(() => {
+		calls++;
+		return Promise.resolve(json({
+			'continue': { blcontinue: '0|100', 'continue': '-||' },
+			query: {
+				backlinks: [
+					{ title: 'Page 1' },
+					{ title: 'Page 2' },
+					{ title: 'Page 3' },
+				],
+			},
+		}));
+	});
+
+	const res = await getBacklinks(api, new Set(['Target']), { maxBacklinks: 2 });
+	assert.equal(res.exceededLimit, true);
+	assert.deepEqual(res.titles, []);
+	assert.equal(calls, 1);
+});
+
+test('computePageAnchorState paginates beyond 15 revisions to cover the full sinceIso window', async () => {
+	const sinceIso = '2026-11-29T00:00:00Z';
+	const totalRevs = 25;
+	const allRevs = Array.from({ length: totalRevs }, (_, idx) => {
+		const revIndexFromNewest = idx;
+		const ts = new Date(Date.parse('2026-11-30T10:00:00Z') - revIndexFromNewest * 3600_000).toISOString();
+		// Oldest revision (idx === 24) is before sinceIso; rename happens at idx === 22 (within window, > 15 revs ago).
+		const heading = revIndexFromNewest >= 23 ? '== Old Title ==' : '== New Title ==';
+		return { revid: 1000 - idx, timestamp: ts, content: heading };
+	});
+
+	let calls = 0;
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		const form = await input.formData();
+		calls++;
+		if (!form.get('rvcontinue')) {
+			return json({
+				'continue': { rvcontinue: '15', 'continue': '||' },
+				query: { pages: { 1: { revisions: allRevs.slice(0, 15) } } },
+			});
+		}
+		return json({
+			query: { pages: { 1: { revisions: allRevs.slice(15) } } },
+		});
+	});
+
+	const state = await computePageAnchorState(api, 'Target', sinceIso);
+	assert.equal(calls, 2);
+	assert.equal(state.renameMap.get('Old_Title'), 'New_Title');
+});
+
+test('resolveHistoricalRenames resolves older section renames to current anchors', async () => {
+	const api = client(() => Promise.resolve(json({
+		query: {
+			pages: {
+				1: {
+					revisions: [
+						{ revid: 3, timestamp: '2026-11-30T00:00:00Z', content: '== 最终章节名 ==' },
+						{ revid: 2, timestamp: '2026-08-01T00:00:00Z', content: '== 中间章节名 ==' },
+						{ revid: 1, timestamp: '2026-05-01T00:00:00Z', content: '== 初始章节名 ==' },
+					],
+				},
+			},
+		},
+	})));
+
+	const resolved = await resolveHistoricalRenames(
+		api,
+		'Target',
+		new Set(['初始章节名']),
+		new Set(['最终章节名']),
+	);
+	assert.equal(resolved.get('初始章节名'), '最终章节名');
+});
+
+test('extractAnchors handles Moegirlpedia Template:Anchor, Template:锚, and Template:MultiAnchor accurately', () => {
+	const { all } = extractAnchors([
+		'{{Anchor|锚点一|显示文本}}',
+		'{{锚|锚点二|展示}}',
+		'{{MultiAnchor|多锚1|多锚2}}',
+		'{{Multianchor|连续1||中断后}}',
+	].join('\n'));
+
+	assert.equal(all.has('锚点一'), true);
+	assert.equal(all.has('显示文本'), false);
+	assert.equal(all.has('锚点二'), true);
+	assert.equal(all.has('展示'), false);
+	assert.equal(all.has('多锚1'), true);
+	assert.equal(all.has('多锚2'), true);
+	assert.equal(all.has('连续1'), true);
+	assert.equal(all.has('中断后'), false);
+});

@@ -36,6 +36,39 @@ function normalizeAnchor(anchor: string): string {
 		.replace(/[\s_]+/g, '_');
 }
 
+/**
+ * Reduce a section title to a case-, NFKC-, and punctuation-insensitive key for fuzzy matching.
+ */
+function reduceSectionTitle(anchor: string): string {
+	return normalizeAnchor(anchor)
+		.normalize('NFKC')
+		.toLowerCase()
+		.replace(/[\s_\p{P}\p{S}]+/gu, '');
+}
+
+/**
+ * Build an unambiguous reduced-key -> anchor map from the current page anchors.
+ * Keys with collisions across distinct anchors are excluded.
+ */
+function buildFuzzyAnchorMap(finalAnchors: Set<string>): Map<string, string> {
+	const result = new Map<string, string>();
+	const ambiguous = new Set<string>();
+	for (const anchor of finalAnchors) {
+		const reduced = reduceSectionTitle(anchor);
+		if (reduced.length < 2 || ambiguous.has(reduced)) {
+			continue;
+		}
+		const existing = result.get(reduced);
+		if (existing && existing !== anchor) {
+			result.delete(reduced);
+			ambiguous.add(reduced);
+		} else {
+			result.set(reduced, anchor);
+		}
+	}
+	return result;
+}
+
 function extractHeadingAnchors(root: Parser.Token, all: Set<string>): string[] {
 	const headings: string[] = [];
 	const seenHeadingCount = new Map<string, number>();
@@ -55,16 +88,28 @@ function extractHeadingAnchors(root: Parser.Token, all: Set<string>): string[] {
 	return headings;
 }
 
+const SINGLE_ANCHOR_TEMPLATE_RE = /^Template:(?:anchor|锚)$/i;
+const MULTI_ANCHOR_TEMPLATE_RE = /^Template:multianchor$/i;
+
 function extractTemplateAnchors(root: Parser.Token, all: Set<string>): void {
-	const ANCHOR_TEMPLATE_RE = /^Template:anchor$/i;
 	for (const temp of root.querySelectorAll<Parser.TranscludeToken>('template')) {
-		if (!ANCHOR_TEMPLATE_RE.test(temp.name)) {
-			continue;
-		}
-		for (const arg of temp.getAllArgs()) {
-			const val = normalizeAnchor(arg.value || '');
+		if (SINGLE_ANCHOR_TEMPLATE_RE.test(temp.name)) {
+			const val = normalizeAnchor(temp.getValue('1') || '');
 			if (val) {
 				all.add(val);
+			}
+			continue;
+		}
+		if (MULTI_ANCHOR_TEMPLATE_RE.test(temp.name)) {
+			for (let i = 1; ; i++) {
+				const raw = temp.getValue(String(i))?.trim();
+				if (!raw) {
+					break;
+				}
+				const val = normalizeAnchor(raw);
+				if (val) {
+					all.add(val);
+				}
 			}
 		}
 	}
@@ -99,22 +144,47 @@ export {
 	type AnchorSet,
 } from './diff.ts';
 
+function resolveAnchorMapping(
+	rawAnchor: string,
+	renameMap: Map<string, RenameTarget>,
+	finalAnchors?: Set<string>,
+	fuzzyMap?: Map<string, string>,
+): RenameTarget | null {
+	const norm = normalizeAnchor(rawAnchor);
+	if (!norm) {
+		return null;
+	}
+	const direct = renameMap.get(norm);
+	if (direct) {
+		return direct;
+	}
+	if (finalAnchors && fuzzyMap && !finalAnchors.has(norm)) {
+		const fuzzy = fuzzyMap.get(reduceSectionTitle(norm));
+		if (fuzzy && fuzzy !== norm) {
+			return fuzzy;
+		}
+	}
+	return null;
+}
+
 function resolveLinkRewriteTarget(
 	link: Parser.LinkToken,
 	normalizedTargetTitles: Set<string>,
 	renameMap: Map<string, RenameTarget>,
 	isTargetPage: boolean,
+	finalAnchors?: Set<string>,
+	fuzzyMap?: Map<string, string>,
 ): string | null {
 	if (!link.fragment) {
-		return null;
-	}
-	const mapping = renameMap.get(normalizeAnchor(link.fragment));
-	if (!mapping) {
 		return null;
 	}
 	const isSelfSection = !link.name && isTargetPage;
 	const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).title : '';
 	if (!isSelfSection && !normalizedTargetTitles.has(normalizedLinkName)) {
+		return null;
+	}
+	const mapping = resolveAnchorMapping(link.fragment, renameMap, finalAnchors, fuzzyMap);
+	if (!mapping) {
 		return null;
 	}
 	if (typeof mapping === 'string') {
@@ -125,23 +195,25 @@ function resolveLinkRewriteTarget(
 
 /**
  * Rewrite broken section links on a page that point to any of targetTitles
- * (the target page itself and its redirects) using renameMap.
+ * (the target page itself and its redirects) using renameMap and optional fuzzy matching against finalAnchors.
  */
 function rewriteAnchorLinks(
 	content: string,
 	normalizedTargetTitles: Set<string>,
 	renameMap: Map<string, RenameTarget>,
 	isTargetPage = false,
+	finalAnchors?: Set<string>,
 ): { changed: boolean; content: string; replacements: Array<{ from: string; to: string }> } {
-	if (!renameMap.size) {
+	if (!renameMap.size && !finalAnchors?.size) {
 		return { changed: false, content, replacements: [] };
 	}
 
+	const fuzzyMap = finalAnchors?.size ? buildFuzzyAnchorMap(finalAnchors) : undefined;
 	const root = Parser.parse(content);
 	const replacements: Array<{ from: string; to: string }> = [];
 
 	for (const link of root.querySelectorAll<Parser.LinkToken>('link')) {
-		const newTarget = resolveLinkRewriteTarget(link, normalizedTargetTitles, renameMap, isTargetPage);
+		const newTarget = resolveLinkRewriteTarget(link, normalizedTargetTitles, renameMap, isTargetPage, finalAnchors, fuzzyMap);
 		if (!newTarget) {
 			continue;
 		}
@@ -158,6 +230,24 @@ function rewriteAnchorLinks(
 		content: replacements.length > 0 ? root.toString() : content,
 		replacements,
 	};
+}
+
+function recordBrokenAnchorEntry(
+	found: Map<string, string>,
+	titlePart: string,
+	normFragment: string,
+	rawLink: string,
+	brokenAnchors: Map<string, number | undefined> | Set<string>,
+): void {
+	const key = `[[${titlePart}#${normFragment}]]`;
+	if (!found.has(key)) {
+		const displayAnchor = normFragment.replace(/_/g, ' ');
+		const revid = brokenAnchors instanceof Map ? brokenAnchors.get(normFragment) : undefined;
+		const entry = revid !== undefined
+			? `<nowiki>${rawLink}</nowiki> 锚点（${displayAnchor}）[[Special:Diff/${revid}|已被删除]]。`
+			: `<nowiki>${rawLink}</nowiki> 锚点（${displayAnchor}）已失效。`;
+		found.set(key, entry);
+	}
 }
 
 /**
@@ -191,16 +281,7 @@ function findBrokenAnchorLinks(
 			continue;
 		}
 		const titlePart = link.name ? normalizedLinkName : primaryTitle;
-		const key = `[[${titlePart}#${normFragment}]]`;
-		if (!found.has(key)) {
-			const rawLink = link.toString();
-			const displayAnchor = normFragment.replace(/_/g, ' ');
-			const revid = brokenAnchors instanceof Map ? brokenAnchors.get(normFragment) : undefined;
-			const entry = revid !== undefined
-				? `<nowiki>${rawLink}</nowiki> 锚点（${displayAnchor}）[[Special:Diff/${revid}|已被删除]]。`
-				: `<nowiki>${rawLink}</nowiki> 锚点（${displayAnchor}）已失效。`;
-			found.set(key, entry);
-		}
+		recordBrokenAnchorEntry(found, titlePart, normFragment, link.toString(), brokenAnchors);
 	}
 	return [...found.values()];
 }
@@ -213,6 +294,8 @@ export {
 
 export {
 	normalizeAnchor,
+	reduceSectionTitle,
+	buildFuzzyAnchorMap,
 	extractAnchors,
 	rewriteAnchorLinks,
 	findBrokenAnchorLinks,

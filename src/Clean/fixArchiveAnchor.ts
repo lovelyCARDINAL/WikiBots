@@ -11,8 +11,8 @@ import { assertEditSuccess } from '../utils/core/retry.ts';
 
 Parser.config = 'moegirl';
 
-const BACKLINK_NAMESPACES = '0|4|10|12|14';
-const ARCHIVE_DISCOVERY_NAMESPACES = '4|12';
+const MAX_LINK_FROM = 800;
+const SKIP_EDIT_NAMESPACES = new Set([8, 828]);
 const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-adminbot|all)))\}\}/;
 
 async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set<string>): Promise<void> {
@@ -20,7 +20,6 @@ async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set
 	for await (const data of paginate(api, {
 		list: 'embeddedin',
 		eititle,
-		einamespace: ARCHIVE_DISCOVERY_NAMESPACES,
 		eifilterredir: 'nonredirects',
 		eilimit: 'max',
 	})) {
@@ -114,13 +113,16 @@ async function collectBoardBacklinks(api: MediaWikiApi, boardTitle: string, targ
 		for await (const data of paginate(api, {
 			list: 'backlinks',
 			bltitle: targetTitle,
-			blnamespace: BACKLINK_NAMESPACES,
 			blfilterredir: 'nonredirects',
 			bllimit: 'max',
 		})) {
 			for (const item of data?.query?.backlinks || []) {
 				if (item.title && !item.title.startsWith(`${boardTitle}/`)) {
 					backlinks.add(item.title);
+					if (backlinks.size > MAX_LINK_FROM) {
+						console.warn(`[[${boardTitle}]]: backlinks exceed MAX_LINK_FROM (${MAX_LINK_FROM}), skipping backlink edits.`);
+						return new Set();
+					}
 				}
 			}
 		}
@@ -143,6 +145,9 @@ async function processArchiveBoard(api: MediaWikiApi, boardTitle: string): Promi
 	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${backlinks.size} backlink(s)...`);
 
 	await mapLimit([...backlinks], 5, async (pageTitle) => {
+		if (SKIP_EDIT_NAMESPACES.has(Parser.normalizeTitle(pageTitle).ns)) {
+			return;
+		}
 		const content = await fetchPageContent(api, pageTitle);
 		if (!content || NOBOTS_REGEX.test(content.replace(/\s+/g, ''))) {
 			return;
