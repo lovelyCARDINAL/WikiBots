@@ -1,8 +1,8 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { assertEditSuccess } from '../core/retry.ts';
-import type { ConversionEntry, QueryPage } from './collect.ts';
-import { processNoteTAArticle, updateInvalidCGroupTalkPage, type SystemConversionIndex } from './index.ts';
+import type { ConversionEntry, ConversionQueryResult, QueryPage } from './collect.ts';
+import { normalizeConversionRule, processNoteTAArticle, updateInvalidCGroupTalkPage, type SystemConversionIndex } from './index.ts';
 
 const TAGS = 'Bot';
 const MAX_VOCAB_LIST = 500;
@@ -13,6 +13,26 @@ async function editPage(api: MediaWikiApi, params: MwApiParams) {
 	const res = await api.postWithToken('csrf', params, { retry: 25, noCache: true });
 	assertEditSuccess(res.data);
 	return res;
+}
+
+async function fetchRevisionPage(api: MediaWikiApi, title: string): Promise<QueryPage> {
+	const { data } = await api.post<ConversionQueryResult>(
+		{ prop: 'revisions', titles: title, rvprop: 'ids|content' },
+		{ retry: 25 },
+	);
+	const page = Object.values(data?.query?.pages || {})[0];
+	if (!page?.title) {
+		throw new Error(`无法读取页面：${ title}`);
+	}
+	return page;
+}
+
+function requireBaseRevision(page: QueryPage): number {
+	const revid = page.revisions?.[0]?.revid;
+	if (typeof revid !== 'number' || !Number.isSafeInteger(revid) || revid <= 0) {
+		throw new Error(`缺少编辑基准版本：${ page.title}`);
+	}
+	return revid;
 }
 
 function stripReportTimestampLine(wikitext: string): string {
@@ -39,20 +59,14 @@ ${reportWikitext}
 
 [[Category:萌娘百科数据报告]]`;
 
-	try {
-		const { data: existingData } = await api.post<{
-			query?: { pages?: Record<string, QueryPage> };
-		}>({ prop: 'revisions', titles: title, rvprop: 'content' }, { retry: 25 });
-		const existingContent = Object.values(existingData?.query?.pages || {})[0]?.revisions?.[0]?.content;
-		if (
-			typeof existingContent === 'string'
-			&& stripReportTimestampLine(existingContent) === stripReportTimestampLine(text)
-		) {
-			console.log(`Skipped ${title}: report content unchanged.`);
-			return;
-		}
-	} catch {
-		// Fall through to edit attempt if pre-check fails
+	const page = await fetchRevisionPage(api, title);
+	const existingContent = page.revisions?.[0]?.content;
+	if (typeof existingContent !== 'string') {
+		throw new Error(`无法读取报告内容：${ title}`);
+	}
+	if (stripReportTimestampLine(existingContent) === stripReportTimestampLine(text)) {
+		console.log(`Skipped ${title}: report content unchanged.`);
+		return;
 	}
 
 	await editPage(api, {
@@ -61,10 +75,44 @@ ${reportWikitext}
 		text,
 		summary,
 		bot: true,
+		baserevid: requireBaseRevision(page),
 		nocreate: true,
 		tags: TAGS,
 		watchlist: 'nochange',
 	}).then(({ data }) => console.log(JSON.stringify(data)));
+}
+
+export function buildConversionTable(conversionOfPage: Record<string, ConversionEntry>): Record<string, Record<string, string>> {
+	const table = Object.create(null) as Record<string, Record<string, string>>;
+	const pages = Object.entries(conversionOfPage).sort(([a], [b]) => {
+		const projectA = a.startsWith('MediaWiki:');
+		const projectB = b.startsWith('MediaWiki:');
+		return Number(projectB) - Number(projectA) || a.localeCompare(b);
+	});
+	for (const [, { rules, error }] of pages) {
+		if (error) {
+			continue;
+		}
+		for (const rule of rules) {
+			const normalized = normalizeConversionRule(rule);
+			if (!normalized) {
+				continue;
+			}
+			if (normalized.singleTerm) {
+				table[normalized.singleTerm] = { converted: normalized.singleTerm };
+				continue;
+			}
+			const mappings = normalized.bidirectionalMap ?? normalized.map;
+			for (const term of Object.values(mappings)) {
+				table[term] = mappings;
+			}
+			for (const [source, targets] of normalized.sourceMappings ?? []) {
+				const current = table[source];
+				table[source] = current && !current.converted ? { ...current, ...targets } : targets;
+			}
+		}
+	}
+	return table;
 }
 
 export function buildConversionListReport(conversionOfPage: Record<string, ConversionEntry>): {
@@ -124,7 +172,6 @@ export async function processSingleNoteTAPage(
 	groupRules: Record<string, string[]>,
 	groupAlias: Record<string, string>,
 	invalidTalkPages: Set<string>,
-	noteTATemplates: Iterable<string> = ['Template:NoteTA'],
 	systemConversion: SystemConversionIndex | null = null,
 ): Promise<void> {
 	const pageTitle = page.title;
@@ -136,7 +183,6 @@ export async function processSingleNoteTAPage(
 	const result = processNoteTAArticle(content, {
 		groupRules,
 		groupAlias,
-		noteTATemplates,
 		systemConversion,
 	});
 	if (result.changed) {
@@ -147,6 +193,7 @@ export async function processSingleNoteTAPage(
 			summary: result.summaryParts.join('；'),
 			bot: true,
 			minor: true,
+			baserevid: requireBaseRevision(page),
 			nocreate: true,
 			tags: TAGS,
 			watchlist: 'nochange',
@@ -158,10 +205,11 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
-	const { data: talkData } = await api.post<{
-		query?: { pages?: Record<string, QueryPage> };
-	}>({ prop: 'revisions', titles: talkTitle, rvprop: 'content' }, { retry: 25 });
-	const talkContent = Object.values(talkData?.query?.pages || {})[0]?.revisions?.[0]?.content || '';
+	const talkPage = await fetchRevisionPage(api, talkTitle);
+	const talkContent = talkPage.missing ? '' : talkPage.revisions?.[0]?.content;
+	if (typeof talkContent !== 'string') {
+		throw new Error(`无法读取讨论页内容：${ talkTitle}`);
+	}
 	if (!talkContent && !result.unregisteredGroups.length) {
 		return;
 	}
@@ -180,6 +228,7 @@ export async function processSingleNoteTAPage(
 			: `标记未登记的公共转换组：${result.unregisteredGroups.join('、')}`,
 		bot: true,
 		minor: true,
+		...talkPage.missing ? { createonly: true } : { baserevid: requireBaseRevision(talkPage), nocreate: true },
 		tags: TAGS,
 		watchlist: 'nochange',
 	}).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));

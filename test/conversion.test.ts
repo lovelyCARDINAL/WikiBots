@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resolveGroupRules } from '../src/utils/conversion/collect.ts';
+import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import { fetchCGroupRedirects, parseAllConversionPages, resolveGroupRules } from '../src/utils/conversion/collect.ts';
 import {
 	normalizeConversionRule,
 	parseLuaCGroup,
+	parseSystemConversionTable,
+	parseWikitextCGroup,
 	parseZhConversionPhp,
 	processNoteTAArticle,
 	updateInvalidCGroupTalkPage,
 	type SystemConversionIndex,
 } from '../src/utils/conversion/index.ts';
+import { buildConversionTable, processSingleNoteTAPage, updateConversionReport } from '../src/utils/conversion/report.ts';
 
 test('normalizeConversionRule handles bidirectional, unidirectional, single-term, and excludes zh-sg/zh-mo/zh-my', () => {
 	const bidir = normalizeConversionRule('zh-tw:測試; zh-cn:测试; zh-sg:测试SG; zh-mo:測試MO; zh-my:测试MY;');
@@ -105,7 +109,7 @@ test('resolveGroupRules excludes redirected groups from groupRules and expands t
 	].sort());
 });
 
-test('processNoteTAArticle rewrites redirected group, recognizes NoteTA redirects, and strips safe inline conversions', () => {
+test('processNoteTAArticle rewrites redirected groups and strips safe inline conversions', () => {
 	const systemConversion: SystemConversionIndex = {
 		keys: new Set(['里', '子里', '余思']),
 		maxKeyLength: 2,
@@ -118,7 +122,7 @@ test('processNoteTAArticle rewrites redirected group, recognizes NoteTA redirect
 	};
 
 	const input = [
-		'{{NoteTA-lite|G1=OldACG|1=zh-tw:軟體;zh-cn:软件}}',
+		'{{NoteTA|G1=OldACG|1=zh-tw:軟體;zh-cn:软件}}',
 		'这是-{zh-hans:测试;zh-hant:測試}-文本。',
 		'这里有-{zh-hans:里;zh-hant:里}-危险。',
 		'-{T|zh-hans:测试;zh-hant:測試}-',
@@ -128,12 +132,11 @@ test('processNoteTAArticle rewrites redirected group, recognizes NoteTA redirect
 	const res = processNoteTAArticle(input, {
 		groupRules,
 		groupAlias,
-		noteTATemplates: ['Template:NoteTA', 'Template:NoteTA-lite'],
 		systemConversion,
 	});
 
 	assert.equal(res.changed, true);
-	assert.match(res.content, /\{\{NoteTA-lite\|G1=ACG\}\}/);
+	assert.match(res.content, /\{\{NoteTA\|G1=ACG\}\}/);
 	assert.match(res.content, /这是測試文本。/);
 	assert.match(res.content, /这里有-\{zh-hans:里;zh-hant:里\}-危险。/);
 	assert.match(res.content, /-\{T\|zh-hans:测试;zh-hant:測試\}-/);
@@ -208,4 +211,153 @@ test('updateInvalidCGroupTalkPage adds, updates, and removes Invalid CGroup temp
 	assert.equal(removed.changed, true);
 	assert.equal(removed.removed, true);
 	assert.equal(removed.content, '== 讨论 ==\n内容');
+	assert.equal(updateInvalidCGroupTalkPage(`${added.content }\n{{Invalid CGroup|Other}}`, []).content, '== 讨论 ==\n内容\n');
+});
+
+test('group collection ignores display conversions but keeps real CItems and global conversion tags', () => {
+	const display = 'zh-cn:甲;zh-tw:乙';
+	const group = parseWikitextCGroup([
+		`-{T|${ display }}-`,
+		`-{${ display }}-`,
+		`-{-|${ display }}-`,
+		'{{CItem|ignored|display=yes}}',
+		'<noinclude>-{H|页面示例}-</noinclude>',
+		'<includeonly>-{H|仅嵌入}-</includeonly>',
+		'{{CItem|余思{{=}}>zh-tw:餘思|original=ignored}}',
+		'-{A|zh-cn:丙;zh-tw:丁}-',
+		'-{H|戊}-',
+	].join('\n'));
+	assert.deepEqual(group.rules, ['余思=>zh-tw:餘思;', '仅嵌入', 'zh-cn:丙;zh-tw:丁;', '戊']);
+	const article = `{{NoteTA|G1=Group|1=${ display }}}`;
+	assert.equal(processNoteTAArticle(article, { groupRules: { Group: group.rules }, groupAlias: {} }).content, article);
+});
+
+test('Lua collection recognizes legacy redirects and multiline Items without interpreting strings as code', () => {
+	for (const input of [
+		'return require [[Module:CGroup/Target]]',
+		'return { name = "Target" }',
+		'return--[[comment]]require "Module:CGroup/Target"',
+		'\n #重新導向 [[Module:CGroup/Target]]',
+	]) {
+		assert.equal(parseLuaCGroup(input).redirectTo, 'Module:CGroup/Target', input);
+	}
+	const group = parseLuaCGroup([
+		"local dummy = [[return require('Module:CGroup/Bogus'); import('Bogus'); Item(nil, 'Other')]]",
+		'return { content = {',
+		'Item(nil, "zh-cn:甲;" .. -- explanation',
+		'  [=[zh-tw:乙]=]),',
+		'{ type = "item", rule = "zh-cn:丙;" .. "zh-tw:丁" },',
+		'} }',
+	].join('\n'));
+	assert.deepEqual(group.rules.sort(), ['zh-cn:丙;zh-tw:丁;', 'zh-cn:甲;zh-tw:乙;'].sort());
+	assert.deepEqual(group.transclusions, []);
+	assert.equal(group.redirectTo, null);
+	assert.ok(parseLuaCGroup('return false').error);
+});
+
+test('Wiki module redirects and aliases resolve before expanding included CGroup rules', async () => {
+	const luaPage = (title: string, content: string) => ({ title, ns: 828, revisions: [{ content }] });
+	const moduleTitles = ['Target', 'Old', 'Top', 'CycleA', 'CycleB'].map((name) => `Module:CGroup/${ name}`);
+	const [target, old, top, cycleA, cycleB] = moduleTitles;
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.prop === 'redirects') {
+				assert.equal(params.rdprop, 'title');
+				return Promise.resolve({ data: { query: { pages: [{ title: old, redirects: [{ title: 'Module:CGroup/Older' }] }] } } });
+			}
+			if (!params.rvcontinue) {
+				return Promise.resolve({ data: { query: { pages: [luaPage(target, "return { Item(nil, '甲') }")] }, 'continue': { rvcontinue: 'next' } } });
+			}
+			return Promise.resolve({ data: { query: { pages: [
+				{ title: target, ns: 828 },
+				luaPage(old, `#REDIRECT [[${ target }]]`),
+				luaPage(top, "import('Older')\nreturn {}"),
+				luaPage(cycleA, "return { name = 'CycleB' }"),
+				luaPage(cycleB, "return { name = 'CycleA' }"),
+			] } } });
+		},
+	} as unknown as MediaWikiApi;
+	const parsed = await parseAllConversionPages(api, moduleTitles.map((title) => ({ title, ns: 828 })));
+	const wikiRedirects = await fetchCGroupRedirects(api, moduleTitles);
+	const { groupRules, redirectAliases } = resolveGroupRules(parsed.rawGroupData, wikiRedirects);
+	assert.deepEqual({ ...groupRules }, { Target: ['甲'], Top: ['甲'] });
+	assert.deepEqual({ ...redirectAliases }, { Old: 'Target', Older: 'Target' });
+	assert.equal(parsed.conversionOfPage[old].redirectTo, target);
+	assert.equal(processNoteTAArticle('{{NoteTA|G1=Old}}', { groupRules, groupAlias: redirectAliases }).content, '{{NoteTA|G1=Target}}');
+});
+
+test('project table parsing strips comments and exports one-way source mappings per language', () => {
+	const body = '-{\n* 甲 => 乙 // 說明 ;\n* 丙 => 丁// 說明 ;\n}-';
+	const traditional = parseSystemConversionTable(body, 'zh-tw');
+	assert.deepEqual(traditional.vocabularies, ['丁', '丙', '乙', '甲']);
+	const simplified = parseSystemConversionTable('* 甲 => 戊;', 'zh-cn');
+	const table = buildConversionTable({
+		'MediaWiki:Conversiontable/zh-tw': traditional,
+		'MediaWiki:Conversiontable/zh-cn': simplified,
+		'Module:CGroup/Test': { rules: ['庚', '辛=>zh-tw:壬;癸=>zh-tw:子;'], vocabularies: [], transclusions: [], redirectTo: null },
+	});
+	assert.deepEqual(JSON.parse(JSON.stringify(table)), {
+		甲: { 'zh-cn': '戊', 'zh-tw': '乙' },
+		丙: { 'zh-tw': '丁' },
+		庚: { converted: '庚' },
+		辛: { 'zh-tw': '壬' },
+		癸: { 'zh-tw': '子' },
+	});
+});
+
+test('NoteTA deduplication uses all groups and preserves effective overrides and deleted conversions', () => {
+	const rule = 'zh-cn:甲;zh-tw:乙';
+	const other = 'zh-cn:甲;zh-tw:丙';
+	const options = {
+		groupRules: { Group: [`${rule };`] },
+		groupAlias: {},
+		systemConversion: { keys: new Set(['無關']), maxKeyLength: 2 },
+	};
+	const dedup = processNoteTAArticle(`{{NoteTA|1=${ rule }}}\n{{NoteTA|G1=Group}}`, options);
+	assert.equal(dedup.content.trim(), '{{NoteTA|G1=Group}}');
+	for (const input of [
+		`{{NoteTA|1=${ rule }|1=${ rule }}}`,
+		`{{NoteTA|G1=Group|1=${ rule }|2=${ other }|3=${ rule }}}`,
+		`{{NoteTA|1=${ rule }}}\n-{-|${ rule }}-\n-{${ rule }}-`,
+		`{{NoteTA|31=${ rule }}}\n-{${ rule }}-`,
+	]) {
+		assert.equal(processNoteTAArticle(input, options).content, input);
+	}
+});
+
+test('conversion edits protect existing revisions and create only explicitly missing talk pages', async () => {
+	const edits: MwApiParams[] = [];
+	let talkPage: object = { title: 'Talk:Demo', revisions: [{ revid: 21, content: '討論' }] };
+	let reportContent = '舊報表';
+	const api = {
+		post: (params: MwApiParams) => {
+			assert.equal(params.rvprop, 'ids|content');
+			const page = params.titles === 'Talk:Demo' ? talkPage : { title: params.titles, revisions: [{ revid: 31, content: reportContent }] };
+			return Promise.resolve({ data: { query: { pages: [page] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			edits.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	const article = { title: 'Demo', revisions: [{ revid: 11, content: '{{NoteTA|G1=Old|G2=Missing|1=甲}}' }] };
+	await processSingleNoteTAPage(api, article, { Group: ['甲'] }, { Old: 'Group' }, new Set());
+	assert.equal(edits[0].baserevid, 11);
+	assert.equal(edits[1].baserevid, 21);
+	assert.equal(edits[1].nocreate, true);
+
+	talkPage = { title: 'Talk:Demo', missing: true };
+	await processSingleNoteTAPage(api, article, { Group: ['甲'] }, { Old: 'Group' }, new Set());
+	assert.equal(edits[3].baserevid, undefined);
+	assert.equal(edits[3].createonly, true);
+
+	await updateConversionReport(api, 'Report', '新報表', '簡介', '更新');
+	assert.equal(edits[4].baserevid, 31);
+	reportContent = String(edits[4].text).replace(/^\* 生成时间：.*$/m, '* 生成时间：上一次运行');
+	await updateConversionReport(api, 'Report', '新報表', '簡介', '更新');
+	talkPage = { title: 'Talk:Demo', revisions: [{ revid: 21 }] };
+	await assert.rejects(processSingleNoteTAPage(api, {
+		title: 'Demo', revisions: [{ revid: 11, content: '{{NoteTA|G1=Missing}}' }],
+	}, {}, {}, new Set()), /无法读取讨论页内容/);
+	assert.equal(edits.length, 5);
 });

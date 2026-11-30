@@ -14,7 +14,6 @@ const PREFERRED_TRADITIONAL_VARIANTS = ['zh-tw', 'zh-hant', 'zh-hk'];
 export interface ProcessNoteTAOptions {
 	groupRules: Record<string, string[]>;
 	groupAlias: Record<string, string>;
-	noteTATemplates?: Iterable<string>;
 	systemConversion?: SystemConversionIndex | null;
 }
 
@@ -27,20 +26,21 @@ interface NoteTAContext {
 	activeGroupRules: Set<string>;
 	seenNoteTARules: Set<string>;
 	activeTerms: Set<string>;
+	ruleByTerm: Map<string, string | null>;
 	usedNumericArgs: WeakMap<Parser.TranscludeToken, Set<number>>;
 	changed: boolean;
 }
 
-function normalizeTemplateTitle(title: string): string {
-	return Parser.normalizeTitle(title).title.replace(/_/g, ' ').toLowerCase();
+function registerRuleTerms(norm: NormalizedConversionRule, ctx: NoteTAContext): void {
+	for (const term of norm.terms) {
+		const previous = ctx.ruleByTerm.get(term);
+		ctx.ruleByTerm.set(term, previous === undefined || previous === norm.normalized ? norm.normalized : null);
+		ctx.activeTerms.add(term);
+	}
 }
 
-function addRuleTermsToSet(norm: NormalizedConversionRule, activeTerms: Set<string>): void {
-	for (const term of norm.terms) {
-		if (term) {
-			activeTerms.add(term);
-		}
-	}
+function hasConflictingRule(norm: NormalizedConversionRule, ctx: NoteTAContext): boolean {
+	return norm.terms.some((term) => ctx.ruleByTerm.has(term) && ctx.ruleByTerm.get(term) !== norm.normalized);
 }
 
 function resolveGroupParam(
@@ -50,15 +50,15 @@ function resolveGroupParam(
 	ctx: NoteTAContext,
 ): void {
 	let targetGroup = rawVal;
-	if (!(targetGroup in ctx.groupRules)) {
+	if (!Object.hasOwn(ctx.groupRules, targetGroup)) {
 		const resolved = ctx.groupAlias[targetGroup] || ctx.groupAlias[normalizeGroupName(targetGroup)];
 		const bracketMatch = targetGroup.match(/^\[\[([^\][\n]+)\]\]$/);
-		if (resolved && resolved in ctx.groupRules) {
+		if (resolved && Object.hasOwn(ctx.groupRules, resolved)) {
 			tpl.setValue(paramName, resolved);
 			ctx.summaryParts.push(`修正公共转换组名：${rawVal}→${resolved}`);
 			targetGroup = resolved;
 			ctx.changed = true;
-		} else if (bracketMatch && bracketMatch[1] in ctx.groupRules) {
+		} else if (bracketMatch && Object.hasOwn(ctx.groupRules, bracketMatch[1])) {
 			tpl.setValue(paramName, bracketMatch[1]);
 			ctx.summaryParts.push(`修正公共转换组格式：${rawVal}→${bracketMatch[1]}`);
 			targetGroup = bracketMatch[1];
@@ -71,42 +71,6 @@ function resolveGroupParam(
 	for (const rule of ctx.groupRules[targetGroup] || []) {
 		ctx.activeGroupRules.add(rule);
 	}
-}
-
-function pruneRedundantNumericRules(tpl: Parser.TranscludeToken, ctx: NoteTAContext): void {
-	for (const arg of tpl.getAllArgs()) {
-		const paramName = String(arg.name || '').trim();
-		if (!/^\d+$/.test(paramName)) {
-			continue;
-		}
-		const norm = normalizeConversionRule(arg.value || '');
-		if (!norm) {
-			continue;
-		}
-		if (!ctx.activeGroupRules.has(norm.normalized) && !ctx.seenNoteTARules.has(norm.normalized)) {
-			ctx.seenNoteTARules.add(norm.normalized);
-			addRuleTermsToSet(norm, ctx.activeTerms);
-			continue;
-		}
-		tpl.removeArg?.(paramName);
-		tpl.removeArg?.(`d${paramName}`);
-		if (tpl.hasArg?.(paramName)) {
-			tpl.setValue(paramName, '');
-		}
-		ctx.summaryParts.push('移除与公共转换组重复的NoteTA规则');
-		ctx.changed = true;
-	}
-}
-
-function processSingleNoteTA(tpl: Parser.TranscludeToken, ctx: NoteTAContext): void {
-	for (const arg of tpl.getAllArgs()) {
-		const paramName = String(arg.name || '').trim();
-		const rawVal = (arg.value || '').trim();
-		if (rawVal && /^G\d+$/i.test(paramName)) {
-			resolveGroupParam(tpl, paramName, rawVal, ctx);
-		}
-	}
-	pruneRedundantNumericRules(tpl, ctx);
 }
 
 function getNormalizedConverterRule(conv: Parser.Token): NormalizedConversionRule | null {
@@ -144,21 +108,8 @@ function getReplacementCandidates(norm: NormalizedConversionRule): string[] {
 	if (norm.singleTerm) {
 		return [norm.singleTerm];
 	}
-	if (norm.unidirectional) {
-		const sources = new Set<string>();
-		for (const seg of norm.normalized.split(';').filter(Boolean)) {
-			const arrowIdx = seg.indexOf('=>');
-			if (arrowIdx === -1) {
-				continue;
-			}
-			const lhs = seg.slice(0, arrowIdx).trim();
-			const colonIdx = lhs.indexOf(':');
-			const src = colonIdx > 0 ? lhs.slice(colonIdx + 1).trim() : lhs;
-			if (src) {
-				sources.add(src);
-			}
-		}
-		return sources.size === 1 ? [...sources] : [];
+	if (norm.sourceMappings) {
+		return norm.sourceMappings.size === 1 ? [...norm.sourceMappings.keys()] : [];
 	}
 
 	const candidates: string[] = [];
@@ -293,7 +244,7 @@ function appendRuleToNoteTA(
 	targetTpl.setValue(String(nextIdx), norm.normalized.replace(/;$/, ''));
 	getUsedNumericArgs(targetTpl, ctx).add(nextIdx);
 	ctx.seenNoteTARules.add(norm.normalized);
-	addRuleTermsToSet(norm, ctx.activeTerms);
+	registerRuleTerms(norm, ctx);
 	ctx.summaryParts.push('将全文转换规则移入NoteTA');
 	ctx.changed = true;
 }
@@ -313,16 +264,13 @@ function hoistOrDeduplicateConverter(
 	}
 
 	const norm = getNormalizedConverterRule(conv);
-	if (!norm) {
+	if (!norm || deletedRules.has(norm.normalized) || hasConflictingRule(norm, ctx)) {
 		return;
 	}
 
 	const isH = flags.has('H');
 	const isA = flags.has('A');
 	if (isH || isA) {
-		if (deletedRules.has(norm.normalized)) {
-			return;
-		}
 		const alreadyCovered = ctx.activeGroupRules.has(norm.normalized) || ctx.seenNoteTARules.has(norm.normalized);
 		if (!alreadyCovered) {
 			appendRuleToNoteTA(root, noteTATokens, norm, ctx);
@@ -357,12 +305,8 @@ function hoistOrDeduplicateConverter(
  */
 function processNoteTAArticle(
 	content: string,
-	{ groupRules, groupAlias, noteTATemplates, systemConversion = null }: ProcessNoteTAOptions,
+	{ groupRules, groupAlias, systemConversion = null }: ProcessNoteTAOptions,
 ): { changed: boolean; content: string; summaryParts: string[]; unregisteredGroups: string[] } {
-	const templateList = noteTATemplates ?? ['Template:NoteTA'];
-	const noteTATemplateSet = new Set(
-		[...templateList].map(normalizeTemplateTitle),
-	);
 	const root = Parser.parse(content);
 	const ctx: NoteTAContext = {
 		groupRules,
@@ -373,27 +317,53 @@ function processNoteTAArticle(
 		activeGroupRules: new Set<string>(),
 		seenNoteTARules: new Set<string>(),
 		activeTerms: new Set<string>(),
+		ruleByTerm: new Map<string, string | null>(),
 		usedNumericArgs: new WeakMap<Parser.TranscludeToken, Set<number>>(),
 		changed: false,
 	};
 
 	const noteTATokens: Parser.TranscludeToken[] = [];
+	const localRules: Array<{ tpl: Parser.TranscludeToken; param: string; rule: NormalizedConversionRule }> = [];
 	for (const tpl of root.querySelectorAll<Parser.TranscludeToken>('template')) {
-		if (!noteTATemplateSet.has(normalizeTemplateTitle(tpl.name))) {
+		if (tpl.name !== 'Template:NoteTA') {
 			continue;
 		}
-		processSingleNoteTA(tpl, ctx);
 		noteTATokens.push(tpl);
+		for (const param of tpl.getKeys()) {
+			const value = tpl.getArg(param)?.value.trim();
+			if (!value) {
+				continue;
+			}
+			if (/^G[1-9]\d*$/.test(param)) {
+				resolveGroupParam(tpl, param, value, ctx);
+			} else if (/^(?:[1-9]|[12]\d|30)$/.test(param)) {
+				const rule = normalizeConversionRule(value);
+				if (rule) {
+					localRules.push({ tpl, param, rule });
+					ctx.seenNoteTARules.add(rule.normalized);
+					registerRuleTerms(rule, ctx);
+				}
+			}
+		}
 	}
 
 	for (const rule of ctx.activeGroupRules) {
 		const norm = normalizeConversionRule(rule);
 		if (norm) {
-			addRuleTermsToSet(norm, ctx.activeTerms);
+			registerRuleTerms(norm, ctx);
 		}
 	}
 
 	const deletedRules = collectDeletedConverterRules(root);
+	for (const { tpl, param, rule } of localRules) {
+		if (ctx.activeGroupRules.has(rule.normalized) && !deletedRules.has(rule.normalized) && !hasConflictingRule(rule, ctx)) {
+			tpl.removeArg(param);
+			tpl.removeArg(`d${param}`);
+			ctx.summaryParts.push('移除与公共转换组重复的NoteTA规则');
+			ctx.changed = true;
+		}
+	}
+
 	for (const conv of root.querySelectorAll<Parser.ConverterToken>('converter')) {
 		hoistOrDeduplicateConverter(conv, root, deletedRules, noteTATokens, ctx);
 	}
@@ -401,6 +371,7 @@ function processNoteTAArticle(
 	for (const tpl of noteTATokens) {
 		if (!tpl.getAllArgs().length) {
 			tpl.remove();
+			ctx.summaryParts.push('移除空的NoteTA模板');
 			ctx.changed = true;
 		}
 	}
