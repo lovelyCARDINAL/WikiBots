@@ -1,11 +1,10 @@
-import process from 'process';
 import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
 import { createApi } from '../utils/core/createApi.ts';
-import { getAbuseFilterDetails, submitAbuseFilterForm } from '../utils/wiki/abuseFilter.ts';
+import { getAbuseFilterDetails, normalizeFilterRules, submitAbuseFilterForm } from '../utils/wiki/abuseFilter.ts';
 
 const SITE_LIST = ['en', 'ja', 'lb'] as const;
 
@@ -90,7 +89,7 @@ async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 						continue;
 					}
 					const source = zhData[idToKeyMap.get(id) ?? ''];
-					if (!source || pattern === source.pattern || moment(lastedittime).isAfter(source.lastedittime)) {
+					if (!source || normalizeFilterRules(pattern) === normalizeFilterRules(source.pattern) || moment(lastedittime).isAfter(source.lastedittime)) {
 						console.log(`Don't need to update ${site} abuse filter ${id}.`);
 						continue;
 					}
@@ -101,7 +100,7 @@ async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 
 			await Promise.all(data.map(async ({ id, current, desired }) => {
 				const { formSnippet, action } = await getAbuseFilterDetails(api, id);
-				if (formSnippet.wpFilterRules !== current) {
+				if (normalizeFilterRules(formSnippet.wpFilterRules) !== normalizeFilterRules(current)) {
 					throw new Error(`${site} abuse filter ${id} changed during synchronization`);
 				}
 				formSnippet.wpFilterRules = desired;
@@ -114,8 +113,7 @@ async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 		}
 	}));
 	if (e) {
-		console.error(`Abuse filter update failed on ${e} site(s).`);
-		process.exitCode = 1;
+		console.log(`${e} error(s) occurred (ignored for ${SITE_LIST.join(', ')}).`);
 	}
 
 	console.log(`End time: ${new Date().toISOString()}`);

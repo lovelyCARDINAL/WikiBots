@@ -4,7 +4,7 @@ import type { MwQueryResponse } from '../types/mediawiki.d.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
 import { createApi } from '../utils/core/createApi.ts';
-import { getAbuseFilterDetails, submitAbuseFilterForm } from '../utils/wiki/abuseFilter.ts';
+import { getAbuseFilterDetails, normalizeFilterRules, submitAbuseFilterForm } from '../utils/wiki/abuseFilter.ts';
 
 const api = createApi('zh');
 
@@ -47,12 +47,12 @@ async function getAbuseFilter(id: number) {
 	}
 	const pattern = af18.slice(0, targetMarker.index + targetMarker[0].length)
 		+ af70.slice(sourceMarker.index + sourceMarker[0].length);
-	if (pattern === af18) {
+	if (normalizeFilterRules(pattern) === normalizeFilterRules(af18)) {
 		console.log('AbuseFilter 18 is already up to date.');
 		return;
 	}
 	const { formSnippet, action } = await getAbuseFilterDetails(api, 18);
-	if (formSnippet.wpFilterRules !== af18) {
+	if (normalizeFilterRules(formSnippet.wpFilterRules) !== normalizeFilterRules(af18)) {
 		throw new Error('AbuseFilter 18 changed during synchronization');
 	}
 	formSnippet.wpFilterRules = pattern;

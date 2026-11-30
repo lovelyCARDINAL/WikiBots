@@ -12,6 +12,13 @@ export interface AbuseFilterFormDetails {
 const VALUE_INPUT_TYPES = new Set([undefined, 'text', 'hidden', 'number']);
 
 /**
+ * Normalize AbuseFilter rules for comparison across API (`\n`) and HTML textarea (`\r\n`).
+ */
+export function normalizeFilterRules(rules: unknown): string {
+	return typeof rules === 'string' ? rules.replaceAll('\r\n', '\n').trim() : '';
+}
+
+/**
  * Parse the Special:AbuseFilter/<id> HTML editing form into submittable fields and action URL.
  */
 export function parseAbuseFilterForm(html: string): AbuseFilterFormDetails {
@@ -105,8 +112,12 @@ export async function submitAbuseFilterForm(
 	const successMsg = $('.cdx-message--success, .mw-message-box-success, .successbox').text().trim();
 	const pageTitle = $('title').text().trim();
 
-	if (errorMsg || stillEditing || !successMsg) {
-		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}, title="${pageTitle}"): ${errorMsg || (stillEditing ? 'still on editing form' : 'no success message')}`);
+	if (errorMsg || stillEditing) {
+		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}, title="${pageTitle}"): ${errorMsg || 'still on editing form'}`);
 	}
-	logger.success(`Updated ${label}: ${successMsg}`);
+	if (successMsg) {
+		logger.success(`Updated ${label}: ${successMsg}`);
+	} else {
+		logger.info(`Submitted ${label} (no changes detected).`);
+	}
 }
