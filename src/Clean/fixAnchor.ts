@@ -14,6 +14,7 @@ import {
 	updateBrokenAnchorsTalkPage,
 	type SectionLinkToken,
 } from '../utils/anchor/index.ts';
+import { createVariantRenameResolver, type ResolveVariantRenames } from '../utils/anchor/variant.ts';
 import {
 	computePageAnchorState,
 	fetchPageContent,
@@ -23,7 +24,6 @@ import {
 	getTargetLinks,
 	isEditableAnchorPage,
 	resolveHistoricalRenames,
-	resolveVariantRenames,
 	saveTalkPage,
 	type PageAnchorState,
 } from '../utils/anchor/wiki.ts';
@@ -93,7 +93,7 @@ interface ProcessCandidateOptions {
 	targetTitles: Set<string>;
 	state: PageAnchorState;
 	fuzzyMap: Map<string, string>;
-	variantCache: Map<string, string>;
+	resolveVariantRenames: ResolveVariantRenames;
 	getHistoricalRenames: () => Promise<Map<string, string>>;
 }
 
@@ -105,7 +105,7 @@ async function processCandidatePage({
 	targetTitles,
 	state: { renameMap, brokenAnchors, finalAnchors },
 	fuzzyMap,
-	variantCache,
+	resolveVariantRenames,
 	getHistoricalRenames,
 }: ProcessCandidateOptions): Promise<void> {
 	const revision = await fetchPageRevision(api, pageTitle);
@@ -130,7 +130,7 @@ async function processCandidatePage({
 			[...unresolved].filter((anchor) => !resolved.has(anchor) && !fuzzyMap.has(reduceSectionTitle(anchor))),
 		);
 		if (stillUnresolved.size) {
-			const variantRenames = await resolveVariantRenames(api, stillUnresolved, finalAnchors, variantCache);
+			const variantRenames = await resolveVariantRenames(stillUnresolved, finalAnchors);
 			for (const [anchor, replacement] of variantRenames) {
 				resolved.set(anchor, replacement);
 			}
@@ -189,7 +189,7 @@ async function processTargetPage(
 	targetTitle: string,
 	state: PageAnchorState,
 	ignoredPages: Set<string>,
-	variantCache: Map<string, string>,
+	resolveVariantRenames: ResolveVariantRenames,
 	force = false,
 ): Promise<void> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
@@ -218,7 +218,7 @@ async function processTargetPage(
 		targetTitles,
 		state,
 		fuzzyMap,
-		variantCache,
+		resolveVariantRenames,
 		getHistoricalRenames,
 	}));
 }
@@ -299,7 +299,7 @@ await runTask('Clean/fixAnchor', async () => {
 	const api = await createAndLogin('zh', 'abot');
 	const botConfig = await loadFixAnchorConfig(api);
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
-	const variantCache = new Map<string, string>();
+	const resolveVariantRenames = createVariantRenameResolver(api);
 
 	const nowMs = Date.now();
 	const minSinceMs = nowMs - MAX_LOOKBACK_MS;
@@ -310,7 +310,7 @@ await runTask('Clean/fixAnchor', async () => {
 		}
 		const state = await computePageAnchorState(api, targetTitle, new Date(minSinceMs).toISOString());
 		if (state.finalAnchors.size || state.brokenAnchors.size) {
-			await processTargetPage(api, targetTitle, state, ignoredPages, variantCache, true);
+			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames, true);
 		}
 		return;
 	}
@@ -351,7 +351,7 @@ await runTask('Clean/fixAnchor', async () => {
 				renames: Object.fromEntries(state.renameMap),
 				removed: Object.fromEntries(state.brokenAnchors),
 			});
-			await processTargetPage(api, targetTitle, state, ignoredPages, variantCache);
+			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames);
 		} catch (err) {
 			logger.error(`Error processing ${c.page(targetTitle)}:`, err instanceof Error ? err.message : String(err));
 			process.exitCode = 1;
