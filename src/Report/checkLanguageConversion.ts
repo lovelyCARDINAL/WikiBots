@@ -8,6 +8,7 @@ import {
 	collectCategoryTree,
 	fetchCGroupPrefix,
 	fetchCGroupRedirects,
+	fetchNoteTAArticles,
 	fetchSystemConversionPages,
 	fetchTemplateRedirects,
 	parseAllConversionPages,
@@ -105,15 +106,7 @@ await runTask('Report/checkLanguageConversion', async () => {
 		}
 	}
 
-	const noteTAPageSet = new Set<string>();
-	for await (const data of paginate(api, { list: 'embeddedin', eititle: 'Template:NoteTA', einamespace: '0', eilimit: 'max' })) {
-		for (const item of data?.query?.embeddedin || []) {
-			if (item.title) {
-				noteTAPageSet.add(item.title);
-			}
-		}
-	}
-	const noteTAPages = [...noteTAPageSet];
+	const noteTAPages = await fetchNoteTAArticles(api, noteTATemplates);
 	console.log(`Found ${noteTAPages.length} NoteTA article(s), filtering by touched >= 90 days...`);
 
 	const cutoffMs = Date.now() - TOUCHED_LOOKBACK_MS;

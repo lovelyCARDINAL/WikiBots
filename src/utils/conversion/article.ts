@@ -18,10 +18,6 @@ export interface ProcessNoteTAOptions {
 	systemConversion?: SystemConversionIndex | null;
 }
 
-function normalizeTemplateTitle(title: string): string {
-	return Parser.normalizeTitle(title).title.replace(/_/g, ' ').toLowerCase();
-}
-
 interface NoteTAContext {
 	groupRules: Record<string, string[]>;
 	groupAlias: Record<string, string>;
@@ -261,7 +257,7 @@ function hoistOrDeduplicateConverter(
 	noteTATokens: Parser.TranscludeToken[],
 	ctx: NoteTAContext,
 ): void {
-	if (!conv.parentNode || conv.closest('converter')) {
+	if (!conv.parentNode || conv.closest('converter') || conv.querySelector('converter')) {
 		return;
 	}
 	const flags = conv.flags ?? new Set<string>();
@@ -315,8 +311,7 @@ function processNoteTAArticle(
 	content: string,
 	{ groupRules, groupAlias, noteTATemplates, systemConversion = null }: ProcessNoteTAOptions,
 ): { changed: boolean; content: string; summaryParts: string[]; unregisteredGroups: string[] } {
-	const templateList = noteTATemplates ?? ['Template:NoteTA'];
-	const noteTATemplateSet = new Set([...templateList].map(normalizeTemplateTitle));
+	const noteTATemplateSet = new Set(Array.from(noteTATemplates ?? ['Template:NoteTA'], (title) => Parser.normalizeTitle(title).title));
 	const root = Parser.parse(content);
 	const ctx: NoteTAContext = {
 		groupRules,
@@ -335,7 +330,7 @@ function processNoteTAArticle(
 	const noteTATokens: Parser.TranscludeToken[] = [];
 	const localRules: Array<{ tpl: Parser.TranscludeToken; param: string; rule: NormalizedConversionRule }> = [];
 	for (const tpl of root.querySelectorAll<Parser.TranscludeToken>('template')) {
-		if (!noteTATemplateSet.has(normalizeTemplateTitle(tpl.name))) {
+		if (!noteTATemplateSet.has(tpl.name)) {
 			continue;
 		}
 		noteTATokens.push(tpl);
