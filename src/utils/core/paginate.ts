@@ -1,9 +1,8 @@
 import type { FexiosFinalContext, MediaWikiApi, MwApiParams, MwApiResponse } from 'wiki-saikou';
-import { withRetry, type MediaWikiQueryData } from './retry.ts';
+import type { MediaWikiQueryData } from './retry.ts';
 
 /**
- * Paginate through a MediaWiki API query while preserving all `data.continue` tokens,
- * with high-count exponential backoff on transient transport/gateway errors.
+ * Paginate through a MediaWiki API query while preserving all `data.continue` tokens.
  */
 async function* paginate<T = MediaWikiQueryData>(
 	api: MediaWikiApi,
@@ -12,12 +11,7 @@ async function* paginate<T = MediaWikiQueryData>(
 ): AsyncGenerator<MwApiResponse<T>> {
 	let cont: MwApiParams | null = {};
 	while (cont) {
-		const currentCont = cont;
-		const res: FexiosFinalContext<MwApiResponse<T>> = await withRetry(
-			() => api.post<T>({ ...params, ...currentCont }, options),
-			25,
-			`api.post(${String(params.action || params.prop || params.list || 'query')})`,
-		);
+		const res: FexiosFinalContext<MwApiResponse<T>> = await api.post<T>({ ...params, ...cont }, options);
 		yield res.data;
 		cont = res.data?.continue ?? null;
 	}

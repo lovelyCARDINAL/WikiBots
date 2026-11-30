@@ -1,14 +1,9 @@
-import { MediaWikiApi } from 'wiki-saikou';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
+import { createApi } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
-const api = new MediaWikiApi({
-	baseURL: config.zh.api,
-	fexiosConfigs: {
-		headers: { 'user-agent': config.useragent },
-	},
-});
+const api = createApi('zh');
 
 (async () => {
 	console.log(`Start time: ${new Date().toISOString()}`);

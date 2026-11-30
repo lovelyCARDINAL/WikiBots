@@ -10,13 +10,18 @@ const UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
 const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-interfacebot|all)))\}\}/;
 
 export function editWithRetry(api: MediaWikiApi, params: MwApiParams) {
-	return withRetry(async () => {
-		const res = await api.postWithToken<{ edit?: { result?: string } }>('csrf', params, { retry: 25, noCache: true });
-		if (res?.data?.edit?.result && res.data.edit.result !== 'Success') {
-			throw new Error(`Edit failed: ${JSON.stringify(res.data)}`);
-		}
-		return res;
-	}, 25, 'api.postWithToken(edit)');
+	return withRetry(
+		async () => {
+			const res = await api.postWithToken<{ edit?: { result?: string } }>('csrf', params, { retry: 25, noCache: true });
+			if (res?.data?.edit?.result && res.data.edit.result !== 'Success') {
+				throw new Error(`Edit failed: ${JSON.stringify(res.data)}`);
+			}
+			return res;
+		},
+		5,
+		'api.postWithToken(edit)',
+		(err) => err instanceof Error && err.message.startsWith('Edit failed:'),
+	);
 }
 
 export async function updateConversionReport(
@@ -132,9 +137,9 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
-	const { data: talkData } = await withRetry(() => api.post<{
+	const { data: talkData } = await api.post<{
 		query?: { pages?: Record<string, QueryPage> };
-	}>({ prop: 'revisions', titles: talkTitle, rvprop: 'content' }, { retry: 25 }), 25, 'api.post(revisions)');
+	}>({ prop: 'revisions', titles: talkTitle, rvprop: 'content' }, { retry: 25 });
 	const talkContent = Object.values(talkData?.query?.pages || {})[0]?.revisions?.[0]?.content || '';
 	if (!talkContent && !result.unregisteredGroups.length) {
 		return;

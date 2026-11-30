@@ -21,7 +21,6 @@ import {
 } from '../utils/conversion/report.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
-import { withRetry } from '../utils/core/retry.ts';
 
 Parser.config = 'moegirl';
 
@@ -103,9 +102,9 @@ const TOUCHED_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 	const activeNoteTAPages: string[] = [];
 	await mapLimit(splitAndJoin(noteTAPages, 500), 3, async (titlesBatch) => {
 		try {
-			const { data } = await withRetry(() => api.post<{
+			const { data } = await api.post<{
 				query?: { pages?: Record<string, QueryPage> };
-			}>({ prop: 'info', titles: titlesBatch }, { retry: 25 }), 25, 'api.post(info)');
+			}>({ prop: 'info', titles: titlesBatch }, { retry: 25 });
 			for (const page of Object.values(data?.query?.pages || {})) {
 				if (!page?.title || page.missing) {
 					continue;
@@ -126,9 +125,9 @@ const TOUCHED_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
 	await mapLimit(splitAndJoin(activeNoteTAPages, 100), 2, async (titlesBatch) => {
 		try {
-			const { data } = await withRetry(() => api.post<{
+			const { data } = await api.post<{
 				query?: { pages?: Record<string, QueryPage> };
-			}>({ prop: 'revisions', titles: titlesBatch, rvprop: 'content' }, { retry: 25 }), 25, 'api.post(revisions)');
+			}>({ prop: 'revisions', titles: titlesBatch, rvprop: 'content' }, { retry: 25 });
 			await mapLimit(
 				Object.values(data?.query?.pages || {}),
 				5,

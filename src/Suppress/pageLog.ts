@@ -1,18 +1,13 @@
 import process from 'process';
-import { MediaWikiApi } from 'wiki-saikou';
 import { getTimeData, editTimeData } from '../utils/common/lastTime.ts';
 import logger, { c } from '../utils/common/logger.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
+import { createApi } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 import { hideAbuseLogIds } from '../utils/wiki/suppressHelper.ts';
 
-const api = new MediaWikiApi({
-	baseURL: config.zh.api,
-	fexiosConfigs: {
-		headers: { 'user-agent': config.useragent },
-	},
-});
+const api = createApi('zh');
 
 (async () => {
 	logger.start('hide-page-log');

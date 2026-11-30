@@ -1,7 +1,7 @@
-import { MediaWikiApi, type MwApiParams } from 'wiki-saikou';
+import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import mapLimit from '../common/concurrency.ts';
 import readData from '../common/readData.ts';
-import config from '../core/config.ts';
+import { createApi } from '../core/createApi.ts';
 
 export const DETAIL_CONCURRENCY = 3;
 export const MAX_RETRIES = 8;
@@ -12,15 +12,8 @@ export const SIZE_LIMIT = 500_000;
 const RESTORE_PREFIX = 'https://commons.moegirl.org.cn/Special:恢复被删页面/';
 const RETRYABLE_CODES = new Set(['maxlag', 'ratelimited', 'internal_api_error']);
 
-export const zhapi = new MediaWikiApi({
-	baseURL: config.zh.api,
-	fexiosConfigs: { headers: { 'user-agent': config.useragent } },
-});
-
-export const cmapi = new MediaWikiApi({
-	baseURL: config.cm.api,
-	fexiosConfigs: { headers: { 'user-agent': config.useragent } },
-});
+export const zhapi = createApi('zh');
+export const cmapi = createApi('cm');
 
 export const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 

@@ -1,7 +1,8 @@
 import { load } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import logger from '../common/logger.ts';
-import config from '../core/config.ts';
+import { shouldRetryMediaWikiError } from '../core/createApi.ts';
+import { withRetry } from '../core/retry.ts';
 
 export interface AbuseFilterFormDetails {
 	formSnippet: Record<string, unknown>;
@@ -64,12 +65,16 @@ export function parseAbuseFilterForm(html: string): AbuseFilterFormDetails {
  * Fetch and parse the Special:AbuseFilter/<id> edit form fields and action URL.
  */
 export async function getAbuseFilterDetails(api: MediaWikiApi, id: number): Promise<AbuseFilterFormDetails> {
-	const { response: { data } } = await api.request.get('/index.php', {
-		query: {
-			title: `Special:AbuseFilter/${id}`,
-		},
-		headers: { 'user-agent': config.indexUseragent },
-	});
+	const { response: { data } } = await withRetry(
+		() => api.request.get('/index.php', {
+			query: {
+				title: `Special:AbuseFilter/${id}`,
+			},
+		}),
+		10,
+		`getAbuseFilterDetails(${id})`,
+		(err) => err instanceof Error && shouldRetryMediaWikiError(err),
+	);
 	return parseAbuseFilterForm(typeof data === 'string' ? data : '');
 }
 
@@ -83,10 +88,12 @@ export async function submitAbuseFilterForm(
 	options?: { retry?: number; label?: string },
 ): Promise<void> {
 	const label = options?.label || 'AbuseFilter';
-	const { response: { status, data } } = await api.request.post(action, formSnippet, {
-		...options?.retry ? { retry: options.retry } : {},
-		headers: { 'user-agent': config.indexUseragent },
-	});
+	const { response: { status, data } } = await withRetry(
+		() => api.request.post(action, formSnippet),
+		options?.retry ?? 10,
+		`submitAbuseFilterForm(${label})`,
+		(err) => err instanceof Error && shouldRetryMediaWikiError(err),
+	);
 
 	const $ = load(typeof data === 'string' ? data : '');
 	const errorMsg = $('.cdx-message--error, .cdx-message--warning, .mw-message-box-error, .mw-message-box-warning, .errorbox, .warningbox, .error').text().trim();
