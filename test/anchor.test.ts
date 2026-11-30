@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { load } from 'cheerio';
 import { isArchiveSubpagePath } from '../src/Clean/fixArchiveAnchor.ts';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '../src/utils/anchor/index.ts';
+import { createVariantRenameResolver } from '../src/utils/anchor/variant.ts';
 import {
-	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, resolveVariantRenames, saveTalkPage,
+	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, saveTalkPage,
 } from '../src/utils/anchor/wiki.ts';
 import { BotMediaWikiApi } from '../src/utils/core/mediaWikiApi.ts';
 
@@ -224,7 +226,29 @@ test('talk notice writes require the read revision or create a new page without 
 	assert.ok(!writes[1].has('nocreate'));
 });
 
-test('resolveVariantRenames matches zh-hant/zh-hans/mixed anchors in one parse call, reuses cache, and skips non-Han or ambiguous anchors', async () => {
+function variantClient(convert: (anchor: string) => string | undefined, onRequest: (text: string) => void): BotMediaWikiApi {
+	return client(async (input) => {
+		assert.ok(input instanceof Request);
+		const form = await input.formData();
+		assert.equal(form.get('action'), 'parse');
+		assert.equal(form.get('variant'), 'zh-hans');
+		const text = String(form.get('text'));
+		onRequest(text);
+		const $ = load(text, null, false);
+		$('span').each((_, element) => {
+			const span = $(element);
+			const converted = convert(span.text());
+			if (converted === undefined) {
+				span.remove();
+			} else {
+				span.text(converted);
+			}
+		});
+		return json({ parse: { text: $.html() } });
+	});
+}
+
+test('variant matching resolves direct conversions and skips ambiguous or unrelated aliases', async () => {
 	const dict: Record<string, string> = {
 		活动解锁歌曲: '活动解锁歌曲',
 		活動解鎖歌曲: '活动解锁歌曲',
@@ -234,81 +258,71 @@ test('resolveVariantRenames matches zh-hant/zh-hans/mixed anchors in one parse c
 		'歌曲(Special)': '歌曲(Special)',
 		舊章節: '旧章节',
 		旧章節: '旧章节',
+		乾麵: '干面',
+		幹麵: '干面',
 	};
 
 	let parseCalls = 0;
-	const api = client(async (input) => {
-		assert.ok(input instanceof Request);
-		const form = await input.formData();
-		assert.equal(form.get('action'), 'parse');
-		assert.equal(form.get('variant'), 'zh-hans');
-		parseCalls++;
+	const resolve = createVariantRenameResolver(variantClient(
+		(anchor) => dict[anchor] ?? anchor, () => { parseCalls++; },
+	));
 
-		const text = String(form.get('text') || '');
-		const rendered = text.replace(/<span id="(wbv-\d+)">([^<]*)<\/span>/g, (_, id: string, raw: string) => {
-			const unescaped = raw
-				.replaceAll('&#91;', '[')
-				.replaceAll('&#93;', ']')
-				.replaceAll('&amp;', '&');
-			return `<span id="${id}">${dict[unescaped] ?? unescaped}</span>`;
-		});
-		return json({ parse: { text: `<div class="mw-parser-output">${rendered}</div>` } });
-	});
-
-	const cache = new Map<string, string>();
-
-	// Non-Han anchors trigger 0 API calls.
-	const nonHan = await resolveVariantRenames(api, new Set(['English_Section']), new Set(['English_section']), cache);
+	const nonHan = await resolve(new Set(['English_Section']), new Set(['English_section']));
 	assert.equal(nonHan.size, 0);
 	assert.equal(parseCalls, 0);
 
-	// Resolves Traditional -> Simplified, Simplified -> Traditional, and punctuation+variant in 1 call;
-	// skips ambiguous collision where both '舊章節' and '旧章節' convert to '旧章节'.
-	const finalAnchors = new Set(['活动解锁歌曲', '樂曲列表', '歌曲（Special）', '舊章節', '旧章節']);
-	const missing = new Set(['活動解鎖歌曲', '乐曲列表', '歌曲(Special)', '旧章节']);
-	const resolved = await resolveVariantRenames(api, missing, finalAnchors, cache);
+	const finalAnchors = new Set(['活动解锁歌曲', '樂曲列表', '歌曲（Special）', '舊章節', '旧章節', '乾麵']);
+	const missing = new Set(['活動解鎖歌曲', '乐曲列表', '歌曲(Special)', '旧章节', '幹麵']);
+	const resolved = await resolve(missing, finalAnchors);
 
 	assert.equal(parseCalls, 1);
 	assert.equal(resolved.get('活動解鎖歌曲'), '活动解锁歌曲');
 	assert.equal(resolved.get('乐曲列表'), '樂曲列表');
 	assert.equal(resolved.get('歌曲(Special)'), '歌曲（Special）');
 	assert.equal(resolved.has('旧章节'), false);
+	assert.equal(resolved.has('幹麵'), false);
 
-	// Reusing cache for the same anchors triggers 0 additional API calls.
-	const cachedResolved = await resolveVariantRenames(api, new Set(['活動解鎖歌曲']), finalAnchors, cache);
+	const cachedResolved = await resolve(new Set(['活動解鎖歌曲']), finalAnchors);
 	assert.equal(parseCalls, 1);
 	assert.equal(cachedResolved.get('活動解鎖歌曲'), '活动解锁歌曲');
 });
 
-test('resolveVariantRenames coalesces concurrent calls and escapes magic words/wikitext', async () => {
+test('variant matching batches distinct concurrent calls and escapes magic words/wikitext', async () => {
 	let parseCalls = 0;
 	let sentText = '';
-	const api = client(async (input) => {
-		assert.ok(input instanceof Request);
-		const form = await input.formData();
+	const resolve = createVariantRenameResolver(variantClient((anchor) => anchor.replaceAll('繁', '简'), (text) => {
 		parseCalls++;
-		sentText = String(form.get('text') || '');
-		const rendered = sentText.replace(/<span id="(wbv-\d+)">([^<]*)<\/span>/g, (_, id: string, raw: string) => {
-			const unescaped = raw
-				.replaceAll('&#95;', '_')
-				.replaceAll('&#91;', '[')
-				.replaceAll('&#93;', ']')
-				.replaceAll('繁', '简');
-			return `<span id="${id}">${unescaped}</span>`;
-		});
-		return json({ parse: { text: `<div class="mw-parser-output">${rendered}</div>` } });
-	});
+		sentText = text;
+	}));
 
-	const cache = new Map<string, string>();
-	const finalAnchors = new Set(['__NOTOC__[简]']);
-	const missing = new Set(['__NOTOC__[繁]']);
+	const finalAnchors = new Set(['__NOTOC__[简]', '测试简']);
 	const [res1, res2] = await Promise.all([
-		resolveVariantRenames(api, missing, finalAnchors, cache),
-		resolveVariantRenames(api, missing, finalAnchors, cache),
+		resolve(new Set(['__NOTOC__[繁]']), finalAnchors),
+		resolve(new Set(['测试繁']), finalAnchors),
 	]);
 
 	assert.equal(parseCalls, 1);
 	assert.match(sentText, /&#95;&#95;NOTOC&#95;&#95;&#91;繁&#93;/);
 	assert.equal(res1.get('__NOTOC__[繁]'), '__NOTOC__[简]');
-	assert.equal(res2.get('__NOTOC__[繁]'), '__NOTOC__[简]');
+	assert.equal(res2.get('测试繁'), '测试简');
+});
+
+test('variant matching caches incomplete replies without inferring missing conversions', async () => {
+	let parseCalls = 0;
+	const resolve = createVariantRenameResolver(variantClient((anchor) => ({
+		簡体章: '简体章',
+		簡體章: undefined,
+		'臺灣，要聞': '台湾，要闻',
+		台湾要闻: undefined,
+	})[anchor as '簡体章'] ?? (['簡體章', '台湾要闻'].includes(anchor) ? undefined : anchor), () => { parseCalls++; }));
+	const collision = new Set(['简体章', '簡體章']);
+	const missingResult = new Set(['台湾要闻']);
+	const current = new Set(['臺灣，要聞']);
+	const results = await Promise.all([
+		resolve(new Set(['簡体章']), collision),
+		resolve(missingResult, current),
+	]);
+	assert.ok(results.every((result) => result.size === 0));
+	assert.equal((await resolve(missingResult, current)).size, 0);
+	assert.equal(parseCalls, 1);
 });
