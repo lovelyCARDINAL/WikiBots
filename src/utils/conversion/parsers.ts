@@ -10,23 +10,194 @@ Parser.config = 'moegirl';
 
 function stripLuaComments(source: string): string {
 	return source.replace(
-		/(['"])(?:\\.|(?!\1)[^\\\r\n])*\1|--\[(=*)\[[\s\S]*?\]\2\]|--[^\r\n]*/g,
-		(match: string, quote?: string) => quote ? match : '',
+		/(\[(=*)\[[\s\S]*?\]\2\]|(['"])(?:\\.|(?!\3)[^\\\r\n])*\3)|--\[(=*)\[[\s\S]*?\]\4\]|--[^\r\n]*/g,
+		(match: string, literal?: string) => literal ?? '',
 	);
 }
 
-function parseLuaItemBody(body: string): string | null {
-	const ruleMatch = body.match(/\brule\s*=\s*(['"])([\s\S]*?)\1/);
-	if (ruleMatch?.[2]) {
-		return normalizeConversionRule(ruleMatch[2])?.normalized ?? null;
+function unescapeLuaQuoted(raw: string): string {
+	return raw.replace(/\\(.)/g, (_, ch: string) => {
+		switch (ch) {
+			case 'n':
+				return '\n';
+			case 'r':
+				return '\r';
+			case 't':
+				return '\t';
+			default:
+				return ch;
+		}
+	});
+}
+
+function readLuaStringAt(source: string, start: number): { value: string; end: number } | null {
+	const ch = source[start];
+	if (ch === '\'' || ch === '"') {
+		let i = start + 1;
+		while (i < source.length) {
+			const c = source[i];
+			if (c === '\\') {
+				i += 2;
+				continue;
+			}
+			if (c === ch) {
+				return { value: unescapeLuaQuoted(source.slice(start + 1, i)), end: i + 1 };
+			}
+			if (c === '\r' || c === '\n') {
+				return null;
+			}
+			i++;
+		}
+		return null;
 	}
+	if (ch === '[') {
+		const openMatch = source.slice(start).match(/^\[(=*)\[/);
+		if (!openMatch) {
+			return null;
+		}
+		const eq = openMatch[1];
+		const closeTag = `]${eq}]`;
+		const contentStart = start + openMatch[0].length;
+		const closeIdx = source.indexOf(closeTag, contentStart);
+		if (closeIdx === -1) {
+			return null;
+		}
+		return {
+			value: source.slice(contentStart, closeIdx).replace(/^\r?\n/, ''),
+			end: closeIdx + closeTag.length,
+		};
+	}
+	return null;
+}
+
+function skipWhitespace(source: string, idx: number): number {
+	let i = idx;
+	while (i < source.length && /\s/.test(source[i])) {
+		i++;
+	}
+	return i;
+}
+
+function collectLuaTableBlocks(source: string): string[] {
+	const blocks: string[] = [];
+	const stack: Array<{ start: number; hasNested: boolean }> = [];
+	let i = 0;
+
+	while (i < source.length) {
+		const ch = source[i];
+		if (ch === '\'' || ch === '"' || ch === '[' && /^\[=*\[/.test(source.slice(i))) {
+			const str = readLuaStringAt(source, i);
+			if (str) {
+				i = str.end;
+				continue;
+			}
+		}
+		if (ch === '{') {
+			if (stack.length > 0) {
+				stack[stack.length - 1].hasNested = true;
+			}
+			stack.push({ start: i, hasNested: false });
+		} else if (ch === '}' && stack.length > 0) {
+			const open = stack.pop()!;
+			if (!open.hasNested) {
+				blocks.push(source.slice(open.start + 1, i));
+			}
+		}
+		i++;
+	}
+
+	return blocks;
+}
+
+function isLuaItemTable(body: string): boolean {
+	const typeAssignRe = /\btype\s*=\s*/g;
+	for (const match of body.matchAll(typeAssignRe)) {
+		const valStart = skipWhitespace(body, match.index + match[0].length);
+		const str = readLuaStringAt(body, valStart);
+		if (str?.value === 'item') {
+			return true;
+		}
+	}
+	return false;
+}
+
+function parseLuaItemBody(body: string): string | null {
+	const ruleAssignRe = /\brule\s*=\s*/g;
+	for (const match of body.matchAll(ruleAssignRe)) {
+		const valStart = skipWhitespace(body, match.index + match[0].length);
+		const str = readLuaStringAt(body, valStart);
+		if (str?.value) {
+			return normalizeConversionRule(str.value)?.normalized ?? null;
+		}
+	}
+
 	const parts: string[] = [];
-	for (const kv of body.matchAll(/\[\s*['"]([^'"]+)['"]\s*\]\s*=\s*(['"])([\s\S]*?)\2/g)) {
-		if (LANG_CODE_RE.test(kv[1])) {
-			parts.push(`${kv[1]}:${kv[3]}`);
+	const keyRe = /\[\s*(['"])([^'"]+)\1\s*\]\s*=\s*/g;
+	for (const kv of body.matchAll(keyRe)) {
+		if (!LANG_CODE_RE.test(kv[2])) {
+			continue;
+		}
+		const valStart = skipWhitespace(body, kv.index + kv[0].length);
+		const str = readLuaStringAt(body, valStart);
+		if (str?.value) {
+			parts.push(`${kv[2]}:${str.value}`);
 		}
 	}
 	return parts.length >= 2 ? normalizeConversionRule(parts.join(';'))?.normalized ?? null : null;
+}
+
+function parseLuaShortItems(cleaned: string): string[] {
+	const rules: string[] = [];
+	const itemCallRe = /\bItem\s*\(/g;
+	for (const match of cleaned.matchAll(itemCallRe)) {
+		let pos = skipWhitespace(cleaned, match.index + match[0].length);
+		if (cleaned.startsWith('nil', pos)) {
+			pos += 3;
+		} else if (cleaned.startsWith('false', pos)) {
+			pos += 5;
+		} else {
+			const firstArg = readLuaStringAt(cleaned, pos);
+			if (!firstArg) {
+				continue;
+			}
+			pos = firstArg.end;
+		}
+
+		pos = skipWhitespace(cleaned, pos);
+		if (cleaned[pos] !== ',') {
+			continue;
+		}
+		pos = skipWhitespace(cleaned, pos + 1);
+		const secondArg = readLuaStringAt(cleaned, pos);
+		if (!secondArg) {
+			continue;
+		}
+		pos = skipWhitespace(cleaned, secondArg.end);
+		if (cleaned[pos] !== ')' && cleaned[pos] !== ',') {
+			continue;
+		}
+		const norm = normalizeConversionRule(secondArg.value);
+		if (norm) {
+			rules.push(norm.normalized);
+		}
+	}
+	return rules;
+}
+
+function extractLuaStringCallArgs(cleaned: string, callPrefixRe: RegExp): string[] {
+	const results: string[] = [];
+	for (const match of cleaned.matchAll(callPrefixRe)) {
+		const argStart = skipWhitespace(cleaned, match.index + match[0].length);
+		const str = readLuaStringAt(cleaned, argStart);
+		if (!str) {
+			continue;
+		}
+		const after = skipWhitespace(cleaned, str.end);
+		if (cleaned[after] === ')') {
+			results.push(str.value.trim());
+		}
+	}
+	return results;
 }
 
 /**
@@ -44,31 +215,28 @@ function parseLuaCGroup(luaSource: string): {
 	}
 
 	const cleaned = stripLuaComments(luaSource);
-	const redirectMatch = cleaned.match(/return\s+require\s*\(\s*['"](Module:CGroup\/[^'"]+)['"]\s*\)/);
-	if (redirectMatch) {
-		return { rules: [], transclusions: [], redirectTo: redirectMatch[1], error: null };
+	const redirects = extractLuaStringCallArgs(cleaned, /\breturn\s+require\s*\(/g)
+		.filter((target) => /^Module:CGroup\//i.test(target));
+	if (redirects.length > 0) {
+		return { rules: [], transclusions: [], redirectTo: redirects[0], error: null };
 	}
 
-	const transclusions = Array.from(
-		cleaned.matchAll(/import\s*\(\s*['"](?:Module:CGroup\/)?([^'"]+)['"]\s*\)/g),
-		(m) => m[1]?.trim(),
-	).filter((s): s is string => Boolean(s));
+	const transclusions = extractLuaStringCallArgs(cleaned, /\bimport\s*\(/g)
+		.map((s) => s.replace(/^Module:CGroup\//i, '').trim())
+		.filter(Boolean);
 
 	const rules: string[] = [];
-	for (const match of cleaned.matchAll(/\{\s*type\s*=\s*['"]item['"]\s*,([\s\S]*?)\}/g)) {
-		const normalized = parseLuaItemBody(match[1]);
+	for (const body of collectLuaTableBlocks(cleaned)) {
+		if (!isLuaItemTable(body)) {
+			continue;
+		}
+		const normalized = parseLuaItemBody(body);
 		if (normalized) {
 			rules.push(normalized);
 		}
 	}
 
-	const shortItemRe = /\bItem\s*\(\s*(?:nil|false|(['"])(?:\\.|(?!\1)[^\\])*\1)\s*,\s*(['"])([\s\S]*?)\2\s*\)/g;
-	for (const match of cleaned.matchAll(shortItemRe)) {
-		const norm = normalizeConversionRule(match[3]);
-		if (norm) {
-			rules.push(norm.normalized);
-		}
-	}
+	rules.push(...parseLuaShortItems(cleaned));
 
 	return {
 		rules: [...new Set(rules)],
@@ -152,7 +320,7 @@ function extractVocabularies(rules: string[]): string[] {
 		if (!norm) {
 			continue;
 		}
-		for (const word of Object.values(norm.map)) {
+		for (const word of norm.terms) {
 			if (word) {
 				words.add(word);
 			}
