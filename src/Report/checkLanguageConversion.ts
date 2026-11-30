@@ -28,6 +28,7 @@ import {
 	updateConversionReport,
 } from '../utils/conversion/report.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
+import { isGlobalReadDenied } from '../utils/core/mediaWikiApi.ts';
 import paginate from '../utils/core/paginate.ts';
 
 Parser.config = 'moegirl';
@@ -125,6 +126,9 @@ await runTask('Report/checkLanguageConversion', async () => {
 				}
 			}
 		} catch (err) {
+			if (isGlobalReadDenied(err)) {
+				throw err;
+			}
 			console.warn('Error fetching info batch:', err instanceof Error ? err.message : String(err));
 			process.exitCode = 1;
 		}
@@ -153,6 +157,9 @@ await runTask('Report/checkLanguageConversion', async () => {
 				),
 			);
 		} catch (err) {
+			if (isGlobalReadDenied(err)) {
+				throw err;
+			}
 			console.error('Error processing NoteTA batch:', err instanceof Error ? err.message : String(err));
 			process.exitCode = 1;
 		}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { load } from 'cheerio';
+import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { isArchiveSubpagePath } from '../src/Clean/fixArchiveAnchor.ts';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '../src/utils/anchor/index.ts';
 import { createVariantRenameResolver } from '../src/utils/anchor/variant.ts';
@@ -325,4 +326,34 @@ test('variant matching caches incomplete replies without inferring missing conve
 	assert.ok(results.every((result) => result.size === 0));
 	assert.equal((await resolve(missingResult, current)).size, 0);
 	assert.equal(parseCalls, 1);
+});
+
+test('variant matching propagates exhausted retries without a new request for each candidate', async () => {
+	const error = new MediaWikiApiError([{ code: 'maxlag', text: 'Database lag after retry budget' }]);
+	let attempts = 0;
+	const api = {
+		post: () => {
+			attempts++;
+			return Promise.reject(error);
+		},
+	} as unknown as MediaWikiApi;
+	const resolve = createVariantRenameResolver(api);
+	const results = await Promise.allSettled([
+		resolve(new Set(['繁體']), new Set(['繁体'])),
+		resolve(new Set(['樂曲']), new Set(['乐曲'])),
+	]);
+	assert.ok(results.every((result) => result.status === 'rejected' && result.reason === error));
+	await assert.rejects(resolve(new Set(['舊章節']), new Set(['旧章节'])), (reason) => reason === error);
+	assert.equal(attempts, 1);
+});
+
+test('an explicitly disabled parse action degrades without repeated conversion requests', async () => {
+	let attempts = 0;
+	const resolve = createVariantRenameResolver(client(() => {
+		attempts++;
+		return Promise.resolve(json({ error: { code: 'action-notallowed', info: 'Unauthorized API call' } }));
+	}));
+	assert.equal((await resolve(new Set(['繁體']), new Set(['繁体']))).size, 0);
+	assert.equal((await resolve(new Set(['樂曲']), new Set(['乐曲']))).size, 0);
+	assert.equal(attempts, 1);
 });

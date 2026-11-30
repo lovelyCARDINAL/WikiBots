@@ -12,8 +12,26 @@ import {
 
 const READ_ACTIONS = new Set<unknown>(['query', 'parse']);
 const RETRYABLE_API_ERRORS = new Set(['maxlag', 'ratelimited', 'internal_api_error']);
+const GLOBAL_READ_DENIAL_CODES = new Set(['readapidenied', 'action-notallowed', 'notloggedin', 'assertuserfailed', 'assertbotfailed']);
 
 export const readRetryDelay = createRetryDelay({ baseDelayMs: 1_000, maxDelayMs: 15_000, jitter: true });
+
+function getHttpStatus(error: Error): number | undefined {
+	const err = error as {
+		response?: { status?: number };
+		rawResponse?: { status?: number };
+		context?: { response?: { status?: number }; rawResponse?: { status?: number } };
+	};
+	return err.response?.status ?? err.rawResponse?.status ?? err.context?.response?.status ?? err.context?.rawResponse?.status;
+}
+
+export function isGlobalReadDenied(error: unknown): boolean {
+	if (MediaWikiApiError.is(error)) {
+		return error.errors.some(({ code }) => GLOBAL_READ_DENIAL_CODES.has(code));
+	}
+	const status = error instanceof Error ? getHttpStatus(error) : undefined;
+	return status === 401 || status === 403;
+}
 
 export function isRetryableReadError(error: unknown): boolean {
 	if (!(error instanceof Error)) {
@@ -22,15 +40,7 @@ export function isRetryableReadError(error: unknown): boolean {
 	if (isRetryableTransportError(error)) {
 		return true;
 	}
-	const errObj = error as {
-		response?: { status?: number };
-		rawResponse?: { status?: number };
-		context?: { response?: { status?: number }; rawResponse?: { status?: number } };
-	};
-	const status = errObj.response?.status
-		?? errObj.rawResponse?.status
-		?? errObj.context?.response?.status
-		?? errObj.context?.rawResponse?.status;
+	const status = getHttpStatus(error);
 	if (status !== undefined && status >= 200 && status < 300
 		&& FexiosError.is(error, FexiosErrorCodes.BODY_TRANSFORM_ERROR)) {
 		return true;

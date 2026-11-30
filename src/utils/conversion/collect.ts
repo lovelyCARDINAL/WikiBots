@@ -2,6 +2,7 @@ import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import mapLimit from '../common/concurrency.ts';
 import splitAndJoin from '../common/splitAndJoin.ts';
+import { isGlobalReadDenied } from '../core/mediaWikiApi.ts';
 import paginate from '../core/paginate.ts';
 import {
 	getGroupNameFromTitle,
@@ -14,7 +15,8 @@ import {
 export { buildConversionAliases } from './aliases.ts';
 
 const CGROUP_PAGE_TITLE = /^(?:Module|Template):CGroup\/[^/#]+$/i;
-const READ_PERMISSION_ERROR_CODES = new Set(['readapidenied', 'permissiondenied', 'cantread', 'accessdenied']);
+const PAGE_READ_DENIAL_CODES = new Set(['permissiondenied', 'cantread', 'accessdenied']);
+const PAGE_READ_DENIAL_MESSAGE = /您不被允[许許]查看|not allowed to (?:view|read)/i;
 
 export interface ConversionPageMeta {
 	title: string;
@@ -193,15 +195,15 @@ export async function fetchNoteTAArticles(api: MediaWikiApi, templateTitles: Ite
 	return [...articleTitles];
 }
 
-function isReadPermissionError(err: unknown): boolean {
-	if (
-		MediaWikiApiError.is(err)
-		&& err.errors.length > 0
-		&& err.errors.every(({ code }) => READ_PERMISSION_ERROR_CODES.has(code))
-	) {
-		return true;
+function isPageReadDenied(error: unknown): boolean {
+	if (isGlobalReadDenied(error)) {
+		return false;
 	}
-	return err instanceof Error && /您不被允许查看|not allowed to (?:view|read)/i.test(err.message);
+	if (MediaWikiApiError.is(error)) {
+		const { errors } = error;
+		return errors.length > 0 && errors.every(({ code, text }) => PAGE_READ_DENIAL_CODES.has(code) || PAGE_READ_DENIAL_MESSAGE.test(text ?? ''));
+	}
+	return error instanceof Error && PAGE_READ_DENIAL_MESSAGE.test(error.message);
 }
 
 /**
@@ -214,8 +216,6 @@ export async function fetchRevisionPages(
 	rvprop = 'ids|content',
 ): Promise<QueryPage[]> {
 	const pages = new Map<string, QueryPage>();
-	let skippedCount = 0;
-	let lastPermissionError: unknown = null;
 
 	async function fetchBatch(batch: string[]): Promise<void> {
 		if (!batch.length) {
@@ -233,22 +233,15 @@ export async function fetchRevisionPages(
 				}
 			}
 		} catch (err) {
-			if (!isReadPermissionError(err)) {
+			if (!isPageReadDenied(err)) {
 				throw err;
-			}
-			lastPermissionError = err;
-			if (batch.length === 1) {
-				skippedCount++;
-				console.warn(`Skipping unreadable page ${batch[0]}: ${err instanceof Error ? err.message : String(err)}`);
-				return;
 			}
 			const remaining = batch.filter((title) => !pages.has(title));
 			if (!remaining.length) {
 				return;
 			}
-			if (remaining.length === 1) {
-				skippedCount++;
-				console.warn(`Skipping unreadable page ${remaining[0]}: ${err instanceof Error ? err.message : String(err)}`);
+			if (batch.length === 1) {
+				console.warn(`Skipping unreadable page ${batch[0]}: ${err instanceof Error ? err.message : String(err)}`);
 				return;
 			}
 			const mid = Math.ceil(remaining.length / 2);
@@ -258,9 +251,6 @@ export async function fetchRevisionPages(
 	}
 
 	await fetchBatch(titles);
-	if (titles.length >= 5 && pages.size === 0 && skippedCount === titles.length && lastPermissionError) {
-		throw lastPermissionError;
-	}
 	return [...pages.values()];
 }
 

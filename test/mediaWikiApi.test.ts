@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FexiosResponseError } from 'fexios';
 import { fetchJson } from '../src/utils/core/fetchJson.ts';
-import { BotMediaWikiApi } from '../src/utils/core/mediaWikiApi.ts';
+import { BotMediaWikiApi, isGlobalReadDenied } from '../src/utils/core/mediaWikiApi.ts';
 import paginate from '../src/utils/core/paginate.ts';
 import { safePost } from '../src/utils/report/brokenFileClient.ts';
 import { getAbuseFilterDetails, submitAbuseFilterForm } from '../src/utils/wiki/abuseFilter.ts';
@@ -42,7 +42,7 @@ test('read-only queries retry gateway, invalid and empty JSON, and maxlag errors
 		requests++;
 		return Promise.resolve(html('<h1>Forbidden</h1>', 403));
 	});
-	await assert.rejects(() => denied.get({ prop: 'info' }, retryOptions));
+	await assert.rejects(() => denied.get({ prop: 'info' }, retryOptions), isGlobalReadDenied);
 	assert.equal(requests, 1);
 });
 
