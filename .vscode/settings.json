@@ -3,5 +3,9 @@
     "editor.tabSize": 4,
     "editor.insertSpaces": false,
     "editor.detectIndentation": false
+  },
+  "code-runner.runInTerminal": true,
+  "code-runner.executorMap": {
+    "typescript": "node --import ./src/utils/core/colorConsole.ts --tls-cipher-list=DEFAULT@SECLEVEL=1"
   }
 }
