@@ -13,7 +13,7 @@ import { assertEditSuccess } from '../utils/core/retry.ts';
 
 Parser.config = 'moegirl';
 
-const MAX_LINK_FROM = 800;
+const MAX_LINK_FROM = 2000;
 const ARCHIVE_NAME = /^(?:(?:\d{4}年?|[历歷]史|[旧舊]|往期|讨论|討論)[ _-]*)?(?:Archives?|存[档檔]|[归歸][档檔]|[档檔]案[馆館])(?:[ _-]*\d+)?$/i;
 const YEAR = /^\d{4}年?$/;
 const MONTH = /^(?:0?[1-9]|1[0-2])月?$/;
