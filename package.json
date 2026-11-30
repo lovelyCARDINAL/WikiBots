@@ -20,7 +20,7 @@
     "fexios": "^6.4.1",
     "js-yaml": "^5.5.0",
     "moment": "^2.31.0",
-    "wiki-saikou": "^7.8.0",
+    "wiki-saikou": "^7.8.1",
     "wikiparser-node": "^2.1.0"
   },
   "type": "module",
