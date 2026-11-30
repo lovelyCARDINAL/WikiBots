@@ -14,8 +14,14 @@ function findImageSrc(data: unknown): string[] {
 			throw new Error('Expected a pages array in each homepage group');
 		}
 		for (const page of group.pages as unknown[]) {
-			if (!page || typeof page !== 'object' || !('imageSrc' in page) || typeof page.imageSrc !== 'string') {
-				throw new Error('Expected an image source on each homepage entry');
+			if (!page || typeof page !== 'object' || Array.isArray(page)) {
+				throw new Error('Expected a page object in each homepage group');
+			}
+			if (!('imageSrc' in page) || page.imageSrc === undefined) {
+				continue;
+			}
+			if (typeof page.imageSrc !== 'string') {
+				throw new Error('Expected a string imageSrc on each homepage entry');
 			}
 			matches.push(page.imageSrc);
 		}
@@ -93,8 +99,8 @@ export async function main(): Promise<void> {
 	);
 	const imgSrcList = imgSrcGroup.flat();
 
-	const imgNameList: string[] = [],
-		badImageInfo = '';
+	const imgNameList: string[] = [];
+	let badImageInfo = '';
 	await Promise.all(
 		imgSrcList.map((imgSrc) => findImageName(imgSrc)),
 	).then((results) => {
@@ -102,7 +108,7 @@ export async function main(): Promise<void> {
 			if (result.image_name) {
 				imgNameList.push(`File:${result.image_name}`);
 			} else {
-				badImageInfo.concat(result.bad_image_info);
+				badImageInfo += result.bad_image_info;
 			}
 		});
 	});
@@ -136,9 +142,9 @@ export async function main(): Promise<void> {
 			await Promise.all(
 				Object.values(pages).map(async (item) => {
 					if (item.missing) {
-						badImageInfo.concat(`* 页面不存在：${item.title}\n`);
+						badImageInfo += `* 页面不存在：${item.title}\n`;
 					} else if (item.redirect) {
-						badImageInfo.concat(`* 重定向页面：${item.title}\n`);
+						badImageInfo += `* 重定向页面：${item.title}\n`;
 					} else if (!item.protection.length) {
 						await pageProtect(cmapi, item.title, 'edit=patrolleredit|move=sysop|upload=sysop', '首页图片');
 					}
