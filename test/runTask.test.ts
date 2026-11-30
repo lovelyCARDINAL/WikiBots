@@ -86,3 +86,20 @@ test('runTask catches thrown errors, sets exitCode = 1, and logs FAIL', async (t
 	assert.match(errors[1], /FAIL/);
 	assert.match(errors[1], /Demo\/throws/);
 });
+
+test('runTask logs the error message without inspecting request context or causes', async (t) => {
+	const errors: string[] = [];
+	t.mock.method(console, 'log', () => {});
+	t.mock.method(console, 'error', (...args: unknown[]) => errors.push(args.map(String).join(' ')));
+	const error = Object.assign(new Error('Request failed', { cause: new Error('mock credentials in cause') }), {
+		context: { request: { headers: { cookie: 'mock session cookie' } } },
+	});
+
+	await runTask('Demo/request', () => {
+		throw error;
+	});
+
+	assert.match(errors[0], /Request failed/);
+	assert.doesNotMatch(errors.join('\n'), /mock credentials in cause|mock session cookie/);
+	assert.equal(process.exitCode, 1);
+});

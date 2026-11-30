@@ -12,7 +12,8 @@ export async function runTask(name: string, fn: () => Promise<void> | void): Pro
 	try {
 		await fn();
 	} catch (error) {
-		logger.error(`Unhandled error in ${name}:`, error);
+		const detail = error instanceof Error ? error.message : 'A non-Error value was thrown';
+		logger.error(`Unhandled error in ${name}:`, detail);
 		process.exitCode = 1;
 		logger.fail(name, performance.now() - startedAt);
 		return;

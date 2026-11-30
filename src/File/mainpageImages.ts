@@ -19,6 +19,9 @@ function findImageSrc(data: unknown): string[] {
 				throw new Error('Expected a page object in each homepage group');
 			}
 			if (!('imageSrc' in page) || page.imageSrc === undefined) {
+				if (!('title' in page) || typeof page.title !== 'string' || !page.title.trim()) {
+					throw new Error('Expected a title for a homepage entry without imageSrc');
+				}
 				continue;
 			}
 			if (typeof page.imageSrc !== 'string') {
@@ -28,7 +31,9 @@ function findImageSrc(data: unknown): string[] {
 		}
 	}
 	const regex = /(?:(?:app)\.moegirl\.org|aojiaostudio\.com|storage\.moegirl\.org(?=.*\/moegirl\/(?!commons\/|en\/|ja\/|library\/)))/i;
-	return matches.filter((match) => match.trim() && !regex.test(match));
+	// Homepage uploads are served directly and have no Commons file page to protect.
+	const directUpload = /^https:\/\/storage\.moegirl\.org\.cn\/console-plus\/uploads\//i;
+	return matches.filter((match) => match.trim() && !regex.test(match) && !directUpload.test(match));
 }
 
 function getMainpageJson(part: string): Promise<string[]> {
@@ -53,7 +58,8 @@ function findImageName(imgSrc: string): { bad_image_info: string; image_name: st
 		}
 		return result;
 	}
-	result.bad_image_info = `* 非法图片：<code><nowiki>${imgSrc}</nowiki></code>\n`;
+	const safeSrc = imgSrc.replace(/[\r\n]/g, ' ').replaceAll('<', '&lt;');
+	result.bad_image_info = `* 非法图片：<code><nowiki>${safeSrc}</nowiki></code>\n`;
 	return result;
 }
 
@@ -76,13 +82,12 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 	const result = await safePostWithToken(zhapi, 'csrf', {
 		action: 'edit',
 		title,
-		...sectiontitle && { section: 'new', sectiontitle },
+		...sectiontitle ? { section: 'new', sectiontitle } : { nocreate: true },
 		text,
 		tags: 'Bot',
 		summary,
 		watchlist: 'nochange',
 		bot: true,
-		nocreate: true,
 		notminor: true,
 	}, {
 		retry: 50,
@@ -91,7 +96,7 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 	return Boolean(result);
 }
 
-export async function main(): Promise<void> {
+export async function main(login = createAndLogin): Promise<void> {
 	const partlist = ['banner-slider', 'topics-acgn', 'topics-weekly-bangumi', 'topics-vtubers', 'topics-music', 'topics-memes', 'topics-others', 'topics-weekly-bangumi-30'];
 	const imgSrcGroup = await Promise.all(
 		partlist.map((part) => getMainpageJson(part)),
@@ -118,8 +123,8 @@ export async function main(): Promise<void> {
 	}
 
 	const [cmapi, zhapi] = await Promise.all([
-		createAndLogin('cm', 'abot'),
-		createAndLogin('zh', 'abot'),
+		login('cm', 'abot'),
+		login('zh', 'abot'),
 	]);
 	
 	const imgNameLists = splitAndJoin(newImgList, 500);

@@ -1,5 +1,6 @@
 import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
+import mapLimit from '../utils/common/concurrency.ts';
 import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
@@ -28,8 +29,8 @@ const PAGE_MAP: Record<string, { content: string; summary: string }> = {
 	},
 };
 
-async function pageEdit(api: MediaWikiApi, title: string) {
-	await safePostWithToken(api, 'csrf', {
+function pageEdit(api: MediaWikiApi, title: string) {
+	return safePostWithToken(api, 'csrf', {
 		action: 'edit',
 		title,
 		text: PAGE_MAP[title].content,
@@ -44,11 +45,10 @@ async function pageEdit(api: MediaWikiApi, title: string) {
 	});
 }
 
-await runTask('Clean/sandbox', async () => {
-	const api = await createAndLogin('zh', 'abot');
-
+export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 	if (moment().utc().format('dddd') === 'Sunday') {
-		await Promise.all(['Draft:沙盒', 'Template:沙盒'].map(async (title) => {
+		const sandboxTitles = ['Draft:沙盒', 'Template:沙盒'];
+		const sandboxRevisions = await mapLimit(sandboxTitles, 2, async (title) => {
 			const { data } = await api.post<{
 				query?: { pages?: Array<{ revisions?: Array<unknown> }> };
 			}>({
@@ -59,25 +59,17 @@ await runTask('Clean/sandbox', async () => {
 			}, {
 				retry: 15,
 			});
-			const length = data?.query?.pages?.[0]?.revisions?.length ?? 0;
-			console.info(`${title} has ${length} revisions.`);
-			if (length > 2000) {
-				await safePostWithToken(api, 'csrf', {
-					action: 'delete',
-					title,
-					reason: '沙盒清理作业：删除并重建版本过多的公共沙盒。',
-					tags: 'Bot',
-					watchlist: 'nochange',
-				}, {
-					retry: 50,
-					noCache: true,
-				});
-				await pageEdit(api, title);
+			const page = data.query?.pages?.[0];
+			if (!page) {
+				throw new Error(`Missing revision count response for ${title}`);
 			}
-		}));
+			const count = page.revisions?.length ?? 0;
+			console.info(`${title} has ${count} revisions.`);
+			return { title, count };
+		});
 
 		const prefix = ['沙盒/', 'Sandbox/'];
-		const deletePages = await Promise.all(prefix.map(async (gapprefix) => {
+		const deletePages = (await mapLimit(prefix, 2, async (gapprefix) => {
 			const result: Array<[string, string]> = [];
 			for await (const data of paginate<{
 				query?: { pages?: Array<{ title: string; revisions?: Array<{ timestamp?: string }> }> };
@@ -97,7 +89,29 @@ await runTask('Clean/sandbox', async () => {
 				}
 			}
 			return result;
-		})).then((result) => result.flat());
+		})).flat();
+
+		for (const { title, count } of sandboxRevisions) {
+			if (count > 2000) {
+				const deletion = await safePostWithToken<{ delete?: { title?: string } }>(api, 'csrf', {
+					action: 'delete',
+					title,
+					reason: '沙盒清理作业：删除并重建版本过多的公共沙盒。',
+					tags: 'Bot',
+					watchlist: 'nochange',
+				}, {
+					retry: 50,
+					noCache: true,
+				});
+				if (!deletion?.data.delete?.title) {
+					throw new Error(`Could not confirm deletion of ${title}`);
+				}
+				if (!await pageEdit(api, title)) {
+					throw new Error(`Could not confirm recreation of ${title}`);
+				}
+			}
+		}
+
 		console.info(`There are ${deletePages.length} pages to delete.`);
 		await Promise.all(deletePages.map(async ([title, timestamp]) => {
 			await safePostWithToken(api, 'csrf', {
@@ -159,4 +173,8 @@ await runTask('Clean/sandbox', async () => {
 		}
 	}));
 
-});
+}
+
+if (import.meta.main) {
+	await runTask('Clean/sandbox', async () => cleanSandboxes(await createAndLogin('zh', 'abot')));
+}
