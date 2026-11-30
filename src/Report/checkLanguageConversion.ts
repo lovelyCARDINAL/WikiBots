@@ -1,6 +1,3 @@
-import { writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import process from 'process';
 import Parser from 'wikiparser-node';
 import mapLimit from '../utils/common/concurrency.ts';
@@ -24,7 +21,6 @@ import {
 } from '../utils/conversion/index.ts';
 import {
 	buildConversionListReport,
-	buildConversionTable,
 	buildDuplicatedVocabReport,
 	processSingleNoteTAPage,
 	updateConversionReport,
@@ -91,10 +87,6 @@ await runTask('Report/checkLanguageConversion', async () => {
 		[...Object.keys(groupRules), ...Object.keys(redirectAliases)],
 		redirectAliases,
 	);
-
-	const tablePath = join(process.env.RUNNER_TEMP ?? tmpdir(), 'conversion_table.zh.json');
-	await writeFile(tablePath, `${JSON.stringify(buildConversionTable(conversionOfPage), null, '\t') }\n`, 'utf8');
-	console.log(`Exported conversion table to ${ tablePath}`);
 
 	const listReport = buildConversionListReport(conversionOfPage);
 	await updateConversionReport(api, CONVERSION_LIST_PAGE, listReport.wikitext, listReport.introduction, listReport.summary);

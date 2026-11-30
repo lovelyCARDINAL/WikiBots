@@ -108,8 +108,8 @@ function getReplacementCandidates(norm: NormalizedConversionRule): string[] {
 	if (norm.singleTerm) {
 		return [norm.singleTerm];
 	}
-	if (norm.sourceMappings) {
-		return norm.sourceMappings.size === 1 ? [...norm.sourceMappings.keys()] : [];
+	if (norm.sourceTerms) {
+		return norm.sourceTerms.length === 1 ? norm.sourceTerms : [];
 	}
 
 	const candidates: string[] = [];
