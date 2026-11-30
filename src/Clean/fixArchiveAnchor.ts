@@ -14,12 +14,24 @@ import { assertEditSuccess } from '../utils/core/retry.ts';
 Parser.config = 'moegirl';
 
 const MAX_LINK_FROM = 800;
-const ARCHIVE_PATH = /(?:^|\/)(?:[^/]*(?:Archives?|存[档檔]|[归歸][档檔]|[档檔]案[馆館])[^/]*|\d{4}(?:年\d{0,2}月?|\b[^/]*))(?=\/|$)/i;
-const DRAFT_PATH = /(?:^|\/)(?:draft|sandbox|testcases|草稿|沙盒)(?=[ _/\d]|$)/i;
+const ARCHIVE_NAME = /^(?:(?:\d{4}年?|[历歷]史|[旧舊]|往期|讨论|討論)[ _-]*)?(?:Archives?|存[档檔]|[归歸][档檔]|[档檔]案[馆館])(?:[ _-]*\d+)?$/i;
+const YEAR = /^\d{4}年?$/;
+const MONTH = /^(?:0?[1-9]|1[0-2])月?$/;
+const YEAR_MONTH = /^\d{4}(?:年(?:0?[1-9]|1[0-2])月|[ _-](?:0?[1-9]|1[0-2]))$/;
+const AUXILIARY_PATH = /(?:^|\/)(?:draft|sandbox|testcases|doc(?:umentation)?|草稿|沙盒|[说說]明|文[档檔])(?=[ _/\d]|$)/i;
 const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-adminbot|all)))\}\}/;
 
 export function isArchiveSubpagePath(path: string): boolean {
-	return ARCHIVE_PATH.test(path) && !DRAFT_PATH.test(path);
+	if (AUXILIARY_PATH.test(path)) {
+		return false;
+	}
+	const segments = path.split('/');
+	const archiveRoot = segments.length > 1 && ARCHIVE_NAME.test(segments[0]);
+	const [name, month, ...rest] = archiveRoot ? segments.slice(1) : segments;
+	if (month === undefined) {
+		return ARCHIVE_NAME.test(name) || YEAR.test(name) || YEAR_MONTH.test(name) || archiveRoot && /^\d{1,3}$/.test(name);
+	}
+	return rest.length === 0 && YEAR.test(name) && MONTH.test(month);
 }
 
 async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set<string>): Promise<void> {
@@ -35,8 +47,11 @@ async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set
 				continue;
 			}
 			const norm = Parser.normalizeTitle(item.title).title;
-			const subpagePath = norm.slice(norm.indexOf('/') + 1);
-			if (!norm.includes('/') || !ARCHIVE_PATH.test(subpagePath) && !DRAFT_PATH.test(subpagePath)) {
+			const subpagePath = norm.split('/').slice(1);
+			const path = subpagePath.join('/');
+			const lastSegments = subpagePath.slice(-2);
+			if (!AUXILIARY_PATH.test(path) && !subpagePath.some((part) => ARCHIVE_NAME.test(part))
+				&& !isArchiveSubpagePath(lastSegments.join('/')) && !isArchiveSubpagePath(lastSegments.at(-1) ?? '')) {
 				boards.add(norm);
 			}
 		}
@@ -47,12 +62,13 @@ async function collectArchiveBoards(
 	api: MediaWikiApi,
 	botConfig: Awaited<ReturnType<typeof loadFixAnchorConfig>>,
 	ignored: Set<string>,
+	configuredSubpages: Set<string>,
 ): Promise<string[]> {
 	const boards = new Set(botConfig.archivePages.map((t) => Parser.normalizeTitle(t).title));
 	for (const tpl of botConfig.archiveTemplates) {
 		await collectTemplateBoards(api, tpl, boards);
 	}
-	return [...boards].filter((t) => !ignored.has(t));
+	return [...boards].filter((t) => !ignored.has(t) && !configuredSubpages.has(t));
 }
 
 async function listArchiveSubpages(
@@ -145,21 +161,32 @@ async function processArchiveBoard(
 		const normalized = Parser.normalizeTitle(title).title;
 		return isEditableAnchorPage(title) && !ignoredPages.has(normalized) && !normalized.startsWith(`${boardTitle}/`);
 	};
+	const redirectCandidates = [...sectionRedirects].filter(includeTitle);
+	const remainingBudget = MAX_LINK_FROM - redirectCandidates.length;
+	const limitWarning = `[[${boardTitle}]]: more than ${MAX_LINK_FROM} incoming pages. Specify this board to check it explicitly.`;
+	if (!force && remainingBudget < 0) {
+		console.warn(limitWarning);
+		return;
+	}
 	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, {
-		maxBacklinks: force ? undefined : MAX_LINK_FROM,
-		includeTitle,
+		maxBacklinks: force ? undefined : remainingBudget,
+		includeTitle: (title) => Parser.normalizeTitle(title).title !== boardTitle && includeTitle(title),
 	});
 	if (exceededLimit) {
-		console.warn(`[[${boardTitle}]]: has more than ${MAX_LINK_FROM} backlinks. Run with this target page to check them explicitly.`);
+		console.warn(limitWarning);
+		return;
 	}
-	const candidates = new Set([boardTitle, ...sectionRedirects, ...backlinks]);
+	const candidates = new Set([...redirectCandidates, ...backlinks]);
+	if (includeTitle(boardTitle)) {
+		candidates.add(boardTitle);
+	}
 
 	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${candidates.size} page(s)...`);
 
-	await mapLimit([...candidates].filter(includeTitle), 5, async (pageTitle) => {
+	await mapLimit([...candidates], 5, async (pageTitle) => {
 		const revision = await fetchPageRevision(api, pageTitle);
 		const content = revision?.content;
-		if (!content || NOBOTS_REGEX.test(content.replace(/\s+/g, ''))) {
+		if (!revision?.revid || !content || NOBOTS_REGEX.test(content.replace(/\s+/g, ''))) {
 			return;
 		}
 
@@ -194,7 +221,7 @@ if (import.meta.main) {
 		const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));
 		const boards = requestedTitle
 			? [requestedTitle].filter((title) => !ignoredPages.has(title))
-			: await collectArchiveBoards(api, botConfig, ignoredPages);
+			: await collectArchiveBoards(api, botConfig, ignoredPages, configuredSubpages);
 
 		console.log(`Checking ${boards.length} archive board(s)...`);
 

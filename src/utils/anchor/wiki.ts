@@ -1,4 +1,4 @@
-import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '../core/paginate.ts';
 import { assertEditSuccess } from '../core/retry.ts';
@@ -229,28 +229,17 @@ export async function resolveHistoricalRenames(
 	return resolved;
 }
 
-export async function saveOrDeleteTalkPage(
+export async function saveTalkPage(
 	api: MediaWikiApi,
 	talkTitle: string,
 	talkResult: { content: string; addedCount: number; removedCount: number; templateRemoved: boolean },
-	nocreate = false,
+	baseRevisionId?: number,
 ): Promise<void> {
-	if (talkResult.templateRemoved && !talkResult.content.trim()) {
-		await api.postWithToken('csrf', {
-			action: 'delete',
-			title: talkTitle,
-			reason: '失效锚点已全部修复，移除{{Broken anchors}}后讨论页为空',
-			tags: 'Bot',
-			watchlist: 'nochange',
-		}, { retry: 25, noCache: true }).then(({ data: delRes }) => console.log(JSON.stringify(delRes)));
-		return;
-	}
-
 	const summary = talkResult.templateRemoved
 		? '失效锚点已全部修复，移除{{Broken anchors}}提醒'
 		: `更新{{Broken anchors}}提醒（新增${talkResult.addedCount}处，移除${talkResult.removedCount}处）`;
 
-	const editParams: MwApiParams = {
+	const { data } = await api.postWithToken('csrf', {
 		action: 'edit',
 		title: talkTitle,
 		text: talkResult.content,
@@ -259,12 +248,9 @@ export async function saveOrDeleteTalkPage(
 		minor: true,
 		tags: 'Bot',
 		watchlist: 'nochange',
-	};
-	if (nocreate) {
-		editParams.nocreate = true;
-	}
-
-	const { data } = await api.postWithToken('csrf', editParams, { retry: 25, noCache: true });
+		// A blank edit can be guarded by revision ID even when the notice was the only content.
+		...baseRevisionId === undefined ? { createonly: true } : { baserevid: baseRevisionId, nocreate: true },
+	}, { retry: 25, noCache: true });
 	assertEditSuccess(data);
 	console.log(JSON.stringify(data));
 }
