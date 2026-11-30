@@ -1,8 +1,9 @@
+import { load } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '../core/paginate.ts';
 import { assertEditSuccess } from '../core/retry.ts';
-import { buildRenameMap, detectSectionChanges, extractAnchors } from './index.ts';
+import { buildRenameMap, detectSectionChanges, extractAnchors, normalizeAnchor, reduceSectionTitle } from './index.ts';
 
 const SKIP_EDIT_NAMESPACES = new Set([8, 828]);
 
@@ -224,6 +225,178 @@ export async function resolveHistoricalRenames(
 		const target = fullMap.get(anchor);
 		if (target) {
 			resolved.set(anchor, target);
+		}
+	}
+	return resolved;
+}
+
+const HAS_HAN_RE = /\p{Script=Han}/u;
+const IN_FLIGHT_CONVERSIONS = new WeakMap<Map<string, string>, Map<string, Promise<void>>>();
+const WIKITEXT_ESCAPE_MAP: Record<string, string> = {
+	'&': '&amp;',
+	'<': '&lt;',
+	'>': '&gt;',
+	'[': '&#91;',
+	']': '&#93;',
+	'{': '&#123;',
+	'}': '&#125;',
+	"'": '&#39;',
+	'=': '&#61;',
+	'*': '&#42;',
+	'#': '&#35;',
+	':': '&#58;',
+	';': '&#59;',
+	'|': '&#124;',
+	'~': '&#126;',
+	_: '&#95;',
+};
+
+function escapeWikitextText(text: string): string {
+	return text.replace(/[&<>[\]{}'=*#:;|~_]/g, (ch) => WIKITEXT_ESCAPE_MAP[ch]);
+}
+
+function addUnambiguousKey(
+	map: Map<string, string>,
+	ambiguous: Set<string>,
+	key: string,
+	value: string,
+): void {
+	if (!key || ambiguous.has(key)) {
+		return;
+	}
+	const existing = map.get(key);
+	if (existing && existing !== value) {
+		map.delete(key);
+		ambiguous.add(key);
+	} else {
+		map.set(key, value);
+	}
+}
+
+/**
+ * Batch-convert uncached Han-containing anchors to `zh-hans` using MediaWiki `action=parse`.
+ */
+export async function convertAnchorsToZhHans(
+	api: MediaWikiApi,
+	anchors: Iterable<string>,
+	cache: Map<string, string>,
+): Promise<void> {
+	let pending = IN_FLIGHT_CONVERSIONS.get(cache);
+	if (!pending) {
+		pending = new Map<string, Promise<void>>();
+		IN_FLIGHT_CONVERSIONS.set(cache, pending);
+	}
+
+	const toFetch: string[] = [];
+	const waitFor = new Set<Promise<void>>();
+	const seen = new Set<string>();
+	for (const raw of anchors) {
+		if (!raw || cache.has(raw) || seen.has(raw)) {
+			continue;
+		}
+		seen.add(raw);
+		if (!HAS_HAN_RE.test(raw)) {
+			cache.set(raw, raw);
+			continue;
+		}
+		const existing = pending.get(raw);
+		if (existing) {
+			waitFor.add(existing);
+			continue;
+		}
+		toFetch.push(raw);
+	}
+
+	let batchPromise: Promise<void> | undefined;
+	if (toFetch.length) {
+		batchPromise = (async () => {
+			const CHUNK_SIZE = 100;
+			for (let i = 0; i < toFetch.length; i += CHUNK_SIZE) {
+				const chunk = toFetch.slice(i, i + CHUNK_SIZE);
+				const wikitext = chunk.map((item, idx) => `<span id="wbv-${idx}">${escapeWikitextText(item)}</span>`).join('\n');
+				const { data } = await api.post<{ parse?: { text?: string } }>({
+					action: 'parse',
+					text: wikitext,
+					contentmodel: 'wikitext',
+					prop: 'text',
+					disablelimitreport: true,
+					disableeditsection: true,
+					disabletoc: true,
+					variant: 'zh-hans',
+				}, { retry: 15 });
+				const html = data?.parse?.text;
+				if (typeof html !== 'string') {
+					continue;
+				}
+				const $ = load(html);
+				for (let idx = 0; idx < chunk.length; idx++) {
+					const el = $(`#wbv-${idx}`);
+					const converted = el.text();
+					if (el.length > 0 && converted) {
+						cache.set(chunk[idx], converted);
+					}
+				}
+			}
+		})().finally(() => {
+			for (const item of toFetch) {
+				if (pending.get(item) === batchPromise) {
+					pending.delete(item);
+				}
+			}
+		});
+		for (const item of toFetch) {
+			pending.set(item, batchPromise);
+		}
+	}
+
+	if (waitFor.size || batchPromise) {
+		await Promise.all([...waitFor, ...batchPromise ? [batchPromise] : []]);
+	}
+}
+
+/**
+ * Resolve unresolved Han-script anchors against `finalAnchors` by normalizing both sides
+ * to `zh-hans` in a single cached MediaWiki `action=parse` batch.
+ */
+export async function resolveVariantRenames(
+	api: MediaWikiApi,
+	missingAnchors: Set<string>,
+	finalAnchors: Set<string>,
+	cache: Map<string, string>,
+): Promise<Map<string, string>> {
+	const hanMissing = [...missingAnchors].filter((a) => HAS_HAN_RE.test(a));
+	const hanFinal = [...finalAnchors].filter((a) => HAS_HAN_RE.test(a));
+	if (!hanMissing.length || !hanFinal.length) {
+		return new Map();
+	}
+
+	try {
+		await convertAnchorsToZhHans(api, [...hanFinal, ...hanMissing], cache);
+	} catch (err) {
+		console.warn('Failed to convert anchors to zh-hans:', err instanceof Error ? err.message : String(err));
+		return new Map();
+	}
+
+	const exactMap = new Map<string, string>();
+	const exactAmbiguous = new Set<string>();
+	const reducedMap = new Map<string, string>();
+	const reducedAmbiguous = new Set<string>();
+	for (const anchor of hanFinal) {
+		const converted = cache.get(anchor) ?? anchor;
+		addUnambiguousKey(exactMap, exactAmbiguous, normalizeAnchor(converted), anchor);
+		const reduced = reduceSectionTitle(converted);
+		if (reduced.length >= 2) {
+			addUnambiguousKey(reducedMap, reducedAmbiguous, reduced, anchor);
+		}
+	}
+
+	const resolved = new Map<string, string>();
+	for (const missing of hanMissing) {
+		const converted = cache.get(missing) ?? missing;
+		const match = exactMap.get(normalizeAnchor(converted))
+			?? reducedMap.get(reduceSectionTitle(converted));
+		if (match && match !== missing) {
+			resolved.set(missing, match);
 		}
 	}
 	return resolved;
