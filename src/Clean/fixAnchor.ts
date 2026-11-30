@@ -21,7 +21,7 @@ import {
 	getTargetLinks,
 	isEditableAnchorPage,
 	resolveHistoricalRenames,
-	saveOrDeleteTalkPage,
+	saveTalkPage,
 	type PageAnchorState,
 } from '../utils/anchor/wiki.ts';
 import mapLimit from '../utils/common/concurrency.ts';
@@ -103,7 +103,7 @@ async function processCandidatePage({
 }: ProcessCandidateOptions): Promise<void> {
 	const revision = await fetchPageRevision(api, pageTitle);
 	const content = revision?.content;
-	if (!content || NOBOTS_REGEX.test(content.replace(/\s+/g, ''))) {
+	if (!revision?.revid || !content || NOBOTS_REGEX.test(content.replace(/\s+/g, ''))) {
 		return;
 	}
 
@@ -147,7 +147,11 @@ async function processCandidatePage({
 	}
 
 	const talkTitle = parsedPageTitle.toTalkPage().title;
-	const talkContent = await fetchPageContent(api, talkTitle) ?? '';
+	const talkRevision = await fetchPageRevision(api, talkTitle);
+	if (talkRevision && (!talkRevision.revid || typeof talkRevision.content !== 'string')) {
+		return;
+	}
+	const talkContent = talkRevision?.content ?? '';
 	if (!talkContent && !remainingBroken.length) {
 		return;
 	}
@@ -160,7 +164,7 @@ async function processCandidatePage({
 			|| !finalAnchors.has(linkAnchor) && pageHasLinkTo(latestContent, linkTitle, linkAnchor, pageTitle),
 	});
 	if (talkResult.changed) {
-		await saveOrDeleteTalkPage(api, talkTitle, talkResult, false);
+		await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid);
 	}
 }
 
@@ -206,11 +210,12 @@ async function sweepTalkPage(
 	getTargetAnchors: (targetTitle: string) => Promise<Set<string>>,
 ): Promise<void> {
 	const subjectTitle = Parser.normalizeTitle(talkTitle).toSubjectPage().title;
-	const [talkContent, subjectContent] = await Promise.all([
-		fetchPageContent(api, talkTitle),
+	const [talkRevision, subjectContent] = await Promise.all([
+		fetchPageRevision(api, talkTitle),
 		fetchPageContent(api, subjectTitle),
 	]);
-	if (!talkContent || !subjectContent) {
+	const talkContent = talkRevision?.content;
+	if (!talkRevision?.revid || !talkContent || !subjectContent) {
 		return;
 	}
 
@@ -237,7 +242,7 @@ async function sweepTalkPage(
 			&& !anchorCache.get(linkTitle)?.has(linkAnchor),
 	});
 	if (talkResult.changed) {
-		await saveOrDeleteTalkPage(api, talkTitle, talkResult, true);
+		await saveTalkPage(api, talkTitle, talkResult, talkRevision.revid);
 	}
 }
 

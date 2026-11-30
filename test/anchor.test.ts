@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { isArchiveSubpagePath } from '../src/Clean/fixArchiveAnchor.ts';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '../src/utils/anchor/index.ts';
 import {
-	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames,
+	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, saveTalkPage,
 } from '../src/utils/anchor/wiki.ts';
 import { BotMediaWikiApi } from '../src/utils/core/mediaWikiApi.ts';
 
@@ -185,9 +185,41 @@ test('isArchiveSubpagePath matches date and prefixed archive paths while excludi
 	assert.equal(isArchiveSubpagePath('Archive 1'), true);
 	assert.equal(isArchiveSubpagePath('2025年1月'), true);
 	assert.equal(isArchiveSubpagePath('2025/01'), true);
+	assert.equal(isArchiveSubpagePath('存檔/2025/01'), true);
 
 	assert.equal(isArchiveSubpagePath('提问求助'), false);
 	assert.equal(isArchiveSubpagePath('doc'), false);
 	assert.equal(isArchiveSubpagePath('沙盒/2025年存档'), false);
 	assert.equal(isArchiveSubpagePath('草稿'), false);
+	assert.equal(isArchiveSubpagePath('未归档'), false);
+	assert.equal(isArchiveSubpagePath('ArchivesMetadata'), false);
+	assert.equal(isArchiveSubpagePath('2025-年度报告'), false);
+	assert.equal(isArchiveSubpagePath('2025/13'), false);
+	assert.equal(isArchiveSubpagePath('2025年13月'), false);
+	assert.equal(isArchiveSubpagePath('存档/说明'), false);
+	assert.equal(isArchiveSubpagePath('子版/存档'), false);
+});
+
+test('talk notice writes require the read revision or create a new page without overwriting it', async () => {
+	const writes: FormData[] = [];
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			return json({ query: { tokens: { csrftoken: 'test-token' } } });
+		}
+		const form = await input.formData();
+		assert.equal(form.get('action'), 'edit');
+		writes.push(form);
+		return json({ edit: { result: 'Success' } });
+	});
+	await saveTalkPage(api, 'Talk:Example', { content: '', addedCount: 0, removedCount: 1, templateRemoved: true }, 42);
+	await saveTalkPage(api, 'Talk:New', { content: '{{Broken anchors}}', addedCount: 1, removedCount: 0, templateRemoved: false });
+
+	assert.equal(writes.length, 2);
+	assert.equal(writes[0].get('baserevid'), '42');
+	assert.equal(writes[0].get('text'), '');
+	assert.ok(writes[0].has('nocreate'));
+	assert.ok(!writes[0].has('createonly'));
+	assert.ok(writes[1].has('createonly'));
+	assert.ok(!writes[1].has('nocreate'));
 });
