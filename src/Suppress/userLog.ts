@@ -1,8 +1,8 @@
-import { MediaWikiApi } from 'wiki-saikou';
 import { editTimeData, getTimeData } from '../utils/common/lastTime.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
+import { createApi } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 import {
 	deleteAvatar,
@@ -11,15 +11,8 @@ import {
 	queryLogs,
 } from '../utils/wiki/suppressHelper.ts';
 
-const zhapi = new MediaWikiApi({
-	baseURL: config.zh.api,
-	fexiosConfigs: { headers: { 'user-agent': config.useragent } },
-});
-
-const cmapi = new MediaWikiApi({
-	baseURL: config.cm.api,
-	fexiosConfigs: { headers: { 'user-agent': config.useragent } },
-});
+const zhapi = createApi('zh');
+const cmapi = createApi('cm');
 
 (async () => {
 	console.log(`Start time: ${new Date().toISOString()}`);

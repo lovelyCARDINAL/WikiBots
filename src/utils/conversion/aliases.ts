@@ -1,6 +1,5 @@
 import { load as loadHtml } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
-import { withRetry } from '../core/retry.ts';
 import { normalizeGroupName } from './index.ts';
 
 function applyVariantHtmlAliases(html: string, chunk: string[], aliases: Record<string, string>): void {
@@ -30,7 +29,7 @@ async function fetchVariantAliasesForChunk(
 	aliases: Record<string, string>,
 ): Promise<void> {
 	try {
-		const { data } = await withRetry(() => api.post<{
+		const { data } = await api.post<{
 			parse?: { text?: string | { '*'?: string } };
 		}>({
 			action: 'parse',
@@ -39,7 +38,7 @@ async function fetchVariantAliasesForChunk(
 			prop: 'text',
 			uselang: variant,
 			variant,
-		}, { retry: 25 }), 25, 'api.post(parse)');
+		}, { retry: 25 });
 		const parseText = data?.parse?.text;
 		const html = typeof parseText === 'string' ? parseText : parseText?.['*'] || '';
 		if (typeof html === 'string') {

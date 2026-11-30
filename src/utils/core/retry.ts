@@ -12,6 +12,7 @@ async function withRetry<T>(
 	fn: () => Promise<T>,
 	attempts = 25,
 	label = 'API request',
+	shouldRetry?: (err: unknown) => boolean,
 ): Promise<T> {
 	let lastErr: unknown;
 	for (let i = 1; i <= attempts; i++) {
@@ -19,6 +20,9 @@ async function withRetry<T>(
 			return await fn();
 		} catch (err) {
 			lastErr = err;
+			if (shouldRetry && !shouldRetry(err)) {
+				throw err;
+			}
 			if (i >= attempts) {
 				continue;
 			}

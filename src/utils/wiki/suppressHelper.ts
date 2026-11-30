@@ -1,8 +1,9 @@
 import { load } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import logger, { c } from '../common/logger.ts';
-import config from '../core/config.ts';
+import { shouldRetryMediaWikiError } from '../core/createApi.ts';
 import paginate from '../core/paginate.ts';
+import { withRetry } from '../core/retry.ts';
 
 export const queryLogs = async (api: MediaWikiApi, leaction: string, leend: string, lestart?: string): Promise<Array<number | string>> => {
 	const result: Array<{ logid?: number; title?: string; comment?: string; suppressed?: boolean }> = [];
@@ -34,10 +35,15 @@ const queryPages = async (zhapi: MediaWikiApi, apprefix: string, apnamespace: st
 };
 
 const tryDeleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<boolean> => {
-	const { response: { data: htmlString } } = await zhapi.request.get('/index.php', {
-		query: { title, action: 'delete' },
-		headers: { 'user-agent': config.indexUseragent },
-	});
+	const isTransient = (err: unknown): boolean => err instanceof Error && shouldRetryMediaWikiError(err);
+	const { response: { data: htmlString } } = await withRetry(
+		() => zhapi.request.get('/index.php', {
+			query: { title, action: 'delete' },
+		}),
+		10,
+		`tryDeleteUserPage:get(${title})`,
+		isTransient,
+	);
 	if (htmlString.includes('<title>无法删除页面')) {
 		console.warn('The page could not be deleted. It may have already been deleted by someone else.');
 		return true;
@@ -48,19 +54,23 @@ const tryDeleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<bo
 		return false;
 	}
 	const wpConfirmationRevId = $('[name="wpConfirmationRevId"]').attr('value');
-	const { response: { status, data } } = await zhapi.request.post('/index.php', {
-		title,
-		action: 'delete',
-		wpDeleteReasonList: 'other',
-		wpReason: '被隐藏的用户',
-		wpSuppress: '1',
-		wpConfirmB: '删除页面',
-		wpEditToken,
-		...wpConfirmationRevId ? { wpConfirmationRevId } : {},
-	}, {
-		query: { title, action: 'delete' },
-		headers: { 'user-agent': config.indexUseragent },
-	});
+	const { response: { status, data } } = await withRetry(
+		() => zhapi.request.post('/index.php', {
+			title,
+			action: 'delete',
+			wpDeleteReasonList: 'other',
+			wpReason: '被隐藏的用户',
+			wpSuppress: '1',
+			wpConfirmB: '删除页面',
+			wpEditToken,
+			...wpConfirmationRevId ? { wpConfirmationRevId } : {},
+		}, {
+			query: { title, action: 'delete' },
+		}),
+		10,
+		`tryDeleteUserPage:post(${title})`,
+		isTransient,
+	);
 	const resHtml = typeof data === 'string' ? data : '';
 	if (!resHtml.includes('<title>操作完成')) {
 		const $res = load(resHtml);
@@ -90,23 +100,30 @@ export const hidePages = async (zhapi: MediaWikiApi, user: string): Promise<void
 };
 
 export const hideAbuseLogIds = async (api: MediaWikiApi, ids: number[], reason: string): Promise<void> => {
+	const isTransient = (err: unknown): boolean => err instanceof Error && shouldRetryMediaWikiError(err);
 	for (let i = 0; i < ids.length; i += 50) {
 		const chunk = ids.slice(i, i + 50);
 		const hideIdsQuery = Object.fromEntries(chunk.map((id) => [`hideids[${id}]`, '1']));
-		const wpEditToken = await api.token('csrf');
-		const { response: { status, data } } = await api.request.post('/index.php', {
-			title: 'Special:滥用日志/hide',
-			wpshoworhide: 'hide',
-			wpdropdownreason: 'other',
-			wpreason: reason,
-			wpEditToken,
-		}, {
-			query: {
-				title: 'Special:滥用日志/hide',
-				...hideIdsQuery,
+		const { response: { status, data } } = await withRetry(
+			async () => {
+				const wpEditToken = await api.token('csrf');
+				return api.request.post('/index.php', {
+					title: 'Special:滥用日志/hide',
+					wpshoworhide: 'hide',
+					wpdropdownreason: 'other',
+					wpreason: reason,
+					wpEditToken,
+				}, {
+					query: {
+						title: 'Special:滥用日志/hide',
+						...hideIdsQuery,
+					},
+				});
 			},
-			headers: { 'user-agent': config.indexUseragent },
-		});
+			10,
+			`hideAbuseLogIds(${chunk.length})`,
+			isTransient,
+		);
 
 		const $ = load(typeof data === 'string' ? data : '');
 		const pageTitle = $('title').text().trim();

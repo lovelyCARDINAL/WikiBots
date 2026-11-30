@@ -3,7 +3,6 @@ import Parser from 'wikiparser-node';
 import mapLimit from '../common/concurrency.ts';
 import splitAndJoin from '../common/splitAndJoin.ts';
 import paginate from '../core/paginate.ts';
-import { withRetry } from '../core/retry.ts';
 import {
 	getGroupNameFromTitle,
 	extractVocabularies,
@@ -198,13 +197,13 @@ export async function parseAllConversionPages(
 
 	const convTitleBatches = splitAndJoin(allConversionPages.map((p) => p.title), 50);
 	await mapLimit(convTitleBatches, 2, async (titlesBatch) => {
-		const { data } = await withRetry(() => api.post<{
+		const { data } = await api.post<{
 			query?: { pages?: Record<string, QueryPage> };
 		}>({
 			prop: 'revisions',
 			titles: titlesBatch,
 			rvprop: 'content',
-		}, { retry: 25 }), 25, 'api.post(revisions)');
+		}, { retry: 25 });
 		for (const page of Object.values(data?.query?.pages || {})) {
 			parseSingleConversionPage(page, pageMetaByTitle, conversionOfPage, rawGroupData, vocabOwners);
 		}

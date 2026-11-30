@@ -1,5 +1,9 @@
 import process from 'process';
-import { MediaWikiApi } from 'wiki-saikou';
+import {
+	MediaWikiApi,
+	defaultTransportRetryDelay,
+	isRetryableTransportError,
+} from 'wiki-saikou';
 import config from '../utils/config.ts';
 
 const api = new MediaWikiApi({
@@ -10,6 +14,9 @@ const api = new MediaWikiApi({
 			'user-agent': config.useragent,
 		},
 	},
+	retry: 15,
+	shouldRetry: (err) => isRetryableTransportError(err) || /Failed to transform response body to json/i.test(err.message),
+	retryDelay: defaultTransportRetryDelay,
 });
 
 async function pageDelete(pageid: number): Promise<void> {

@@ -1,8 +1,9 @@
 import moment from 'moment';
-import { MediaWikiApi } from 'wiki-saikou';
+import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
+import { createApi } from '../utils/core/createApi.ts';
 import { getAbuseFilterDetails, submitAbuseFilterForm } from '../utils/wiki/abuseFilter.ts';
 
 const SITE_LIST = ['en', 'ja', 'lb'] as const;
@@ -13,12 +14,7 @@ interface AbuseFilterEntry {
 	lastedittime: string;
 }
 
-const zhapi = new MediaWikiApi({
-	baseURL: config.zh.api,
-	fexiosConfigs: {
-		headers: { 'user-agent': config.useragent },
-	},
-});
+const zhapi = createApi('zh');
 
 async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 	const { data: { query: { abusefilters } } } = await api.post<MwQueryResponse<{ abusefilters: AbuseFilterEntry[] }>>({
@@ -74,12 +70,7 @@ async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 	let e = 0;
 	await Promise.all(SITE_LIST.map(async (site) => {
 		try {
-			const api = new MediaWikiApi({
-				baseURL: config[site].api,
-				fexiosConfigs: {
-					headers: { 'user-agent': config.useragent },
-				},
-			});
+			const api = createApi(site);
 			await clientLogin(api, config[site].abot.account, config.password);
 
 			const ids = new Set(
