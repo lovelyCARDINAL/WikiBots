@@ -1,10 +1,10 @@
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
+await runTask('Category/redirectTemplate', async () => {
 	await Promise.all(SITE_LIST.map(async (site) => {
 		const api = await createAndLogin(site, 'bot');
 
@@ -99,5 +99,4 @@ const SITE_LIST = ['zh', 'cm'] as const;
 			}),
 		);
 	}));
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

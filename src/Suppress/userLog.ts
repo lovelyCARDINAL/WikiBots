@@ -1,6 +1,7 @@
 import process from 'process';
 import mapLimit from '../utils/common/concurrency.ts';
 import { editTimeData, getTimeData } from '../utils/common/lastTime.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
@@ -17,9 +18,7 @@ import {
 const zhapi = createApi('zh');
 const cmapi = createApi('cm');
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Suppress/userLog', async () => {
 	await Promise.all([
 		clientLogin(zhapi, config.cm.sbot.account, config.password),
 		clientLogin(cmapi, config.cm.sbot.account, config.password),
@@ -97,5 +96,4 @@ const cmapi = createApi('cm');
 		await editTimeData('hide-user-log', lestart);
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

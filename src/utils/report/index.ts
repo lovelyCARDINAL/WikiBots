@@ -159,7 +159,6 @@ async function runImproveReport({
 	emptyReason,
 	targetPageId,
 }: RunImproveReportOptions): Promise<void> {
-	console.log(`Start time: ${new Date().toISOString()}`);
 	const api = await createAndLogin('zh', 'ibot');
 	const overrideSet = new Set(parseOverrideCategories(await readData('overrideCategory.json')));
 	const pages = await collectPages(
@@ -177,7 +176,6 @@ async function runImproveReport({
 	);
 	const text = buildImproveReport({ pages, header });
 	await publishReport(api, targetPageId, text);
-	console.log(`End time: ${new Date().toISOString()}`);
 }
 
 export {

@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
@@ -40,9 +41,7 @@ async function edit(api: MediaWikiApi, pageid: string, text: string): Promise<vo
 	});
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Activity/groupMember', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const pageids: { signature: string[]; template: string[] } = {
@@ -144,5 +143,4 @@ async function edit(api: MediaWikiApi, pageid: string, text: string): Promise<vo
 		await edit(api, pageid, text);
 	}));
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

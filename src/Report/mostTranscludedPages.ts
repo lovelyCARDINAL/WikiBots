@@ -1,9 +1,8 @@
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Report/mostTranscludedPages', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 
 	const { data: { query: { pages } } } = await api.post<{
@@ -58,5 +57,4 @@ import { safePostWithToken } from '../utils/core/retry.ts';
 		noCache: true,
 	});
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

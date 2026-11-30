@@ -1,3 +1,4 @@
+import { runTask } from '../utils/common/runTask.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
 import { createApi } from '../utils/core/createApi.ts';
@@ -5,9 +6,7 @@ import { safePostWithToken } from '../utils/core/retry.ts';
 
 const api = createApi('zh');
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Suppress/revokeUser', async () => {
 	await clientLogin(api, config.cm.sbot.account, config.password);
 
 	const avatarLogs = await api.post<{
@@ -70,5 +69,4 @@ const api = createApi('zh');
 		noCache: true,
 	});
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

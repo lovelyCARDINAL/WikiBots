@@ -1,11 +1,11 @@
 import moment from 'moment';
 import type { MwAllUser, MwQueryResponse } from '../types/mediawiki.d.ts';
 import mapLimit from '../utils/common/concurrency.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
+await runTask('Blocked/removeUserrights', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const { data: { query: { allusers } } } = await api.post<MwQueryResponse<{
@@ -37,5 +37,4 @@ import { safePostWithToken } from '../utils/core/retry.ts';
 		});
 	});
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

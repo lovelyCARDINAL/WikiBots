@@ -1,14 +1,13 @@
 import Parser from 'wikiparser-node';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
 import mapLimit from '../utils/common/concurrency.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
 Parser.config = 'moegirl';
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Blocked/markAbuserStatus', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const { data: { query: { pages: [{ revisions: [{ content }] }] } } } = await api.post<MwQueryResponse<{
@@ -68,5 +67,4 @@ Parser.config = 'moegirl';
 		noCache: true,
 	});
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

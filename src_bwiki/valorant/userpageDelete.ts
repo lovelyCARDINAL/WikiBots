@@ -1,5 +1,6 @@
 import process from 'process';
 import mapLimit from '../../src/utils/common/concurrency.ts';
+import { runTask } from '../../src/utils/common/runTask.ts';
 import { BotMediaWikiApi } from '../../src/utils/core/mediaWikiApi.ts';
 import paginate from '../../src/utils/core/paginate.ts';
 import config from '../utils/config.ts';
@@ -28,9 +29,7 @@ async function pageDelete(pageid: number): Promise<void> {
 	console.log(JSON.stringify(data));
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('bwiki/valorant/userpageDelete', async () => {
 	if (!config.valorant.bot.password) {
 		throw new Error('Missing BWIKI_VALORANT_BOT');
 	}
@@ -71,5 +70,4 @@ async function pageDelete(pageid: number): Promise<void> {
 		});
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

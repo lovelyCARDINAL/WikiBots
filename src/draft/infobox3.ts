@@ -1,10 +1,9 @@
 import Parser from 'wikiparser-node';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { collectEmbeddedPages } from '../utils/wiki/embeddedIn.ts';
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('draft/infobox3', async () => {
 	const api = await createAndLogin('zh', 'abot');
 	const pages = await collectEmbeddedPages(api, 'Template:信息栏2.0');
 
@@ -53,5 +52,4 @@ import { collectEmbeddedPages } from '../utils/wiki/embeddedIn.ts';
 		}).then(({ data }) => console.log(JSON.stringify(data)));
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

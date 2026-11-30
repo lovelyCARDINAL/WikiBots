@@ -1,6 +1,7 @@
 
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwAllUser, MwQueryResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { deletePageById, removeDeletionTemplate } from '../utils/wiki/deletePage.ts';
 
@@ -42,9 +43,7 @@ async function cannotDelete(api: MediaWikiApi, pageid: number) {
 	);
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Clean/userpageDelete', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const maintainlist = await (async () => {
@@ -85,5 +84,4 @@ async function cannotDelete(api: MediaWikiApi, pageid: number) {
 		console.log('The pages that embed the {{ns2d}} do not exist currently.');
 	}
 	
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

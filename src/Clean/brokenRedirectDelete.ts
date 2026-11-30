@@ -1,11 +1,10 @@
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
 import mapLimit from '../utils/common/concurrency.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Clean/brokenRedirectDelete', async () => {
 	const api = await createAndLogin('zh', 'abot');
 		
 	const { data } = await api.post<MwQueryResponse<{
@@ -36,5 +35,4 @@ import { safePostWithToken } from '../utils/core/retry.ts';
 	} else {
 		console.log('No broken redirect.');
 	}
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

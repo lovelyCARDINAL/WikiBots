@@ -1,5 +1,6 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import mapLimit from '../utils/common/concurrency.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import config from '../utils/core/config.ts';
 import {
@@ -146,9 +147,7 @@ async function collect(zhapi_: MediaWikiApi, imgData: Record<string, string>, ca
 	return pageData;
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Report/brokenFileLinks', async () => {
 	await Promise.all([
 		zhapi.login(config.zh.ibot.name, config.zh.ibot.password, undefined, { retry: 25, noCache: true })
 			.then((r) => console.log('zh login:', r)),
@@ -235,8 +234,4 @@ async function collect(zhapi_: MediaWikiApi, imgData: Record<string, string>, ca
 		console.log('\n全部页面写入成功');
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})().catch((error) => {
-	console.error('FATAL:', error);
-	process.exitCode = 1;
 });

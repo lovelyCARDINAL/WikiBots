@@ -1,6 +1,7 @@
 import process from 'process';
 import { getTimeData, editTimeData } from '../utils/common/lastTime.ts';
 import logger, { c } from '../utils/common/logger.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import clientLogin from '../utils/core/clientLogin.ts';
 import config from '../utils/core/config.ts';
 import { createApi } from '../utils/core/createApi.ts';
@@ -9,9 +10,7 @@ import { hideAbuseLogIds } from '../utils/wiki/suppressHelper.ts';
 
 const api = createApi('zh');
 
-(async () => {
-	logger.start('hide-page-log');
-
+await runTask('Suppress/pageLog', async () => {
 	await clientLogin(api, config.zh.sbot.account, config.password);
 
 	const lastTime = await getTimeData('hide-page-log');
@@ -75,6 +74,4 @@ const api = createApi('zh');
 	} else {
 		await editTimeData('hide-page-log', lestart);
 	}
-
-	logger.end('hide-page-log');
-})();
+});

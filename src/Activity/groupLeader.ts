@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -46,9 +47,7 @@ async function updateData(zhapi: MediaWikiApi, text: string): Promise<void> {
 	});
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Activity/groupLeader', async () => {
 	const [zhapi, cmapi] = await Promise.all([
 		createAndLogin('zh', 'ibot'),
 		createAndLogin('cm', 'ibot'),
@@ -129,4 +128,4 @@ async function updateData(zhapi: MediaWikiApi, text: string): Promise<void> {
 	await updateData(zhapi, text);
 	
 	console.log(new Date().toISOString());
-})();
+});

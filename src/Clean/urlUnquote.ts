@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwPageContentResponse } from '../types/mediawiki.d.ts';
 import mapLimit from '../utils/common/concurrency.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
@@ -21,9 +22,7 @@ async function edit(api: MediaWikiApi, title: string, text: string, summary?: st
 	});
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Clean/urlUnquote', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 	
 	const { data } = await api.post<MwPageContentResponse>({
@@ -95,5 +94,4 @@ async function edit(api: MediaWikiApi, title: string, text: string, summary?: st
 		console.log('No pages found.');
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -23,9 +24,7 @@ async function querySearch(api: MediaWikiApi, srsearch: string) {
 	return search;
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Navbox/fixName', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 
 	const search = await Promise.all([
@@ -77,5 +76,4 @@ async function querySearch(api: MediaWikiApi, srsearch: string) {
 		}));
 	}));
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

@@ -3,6 +3,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwPageContentResponse } from '../types/mediawiki.d.ts';
 import mapLimit from '../utils/common/concurrency.ts';
 import { getTimeData, editTimeData } from '../utils/common/lastTime.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import paginate from '../utils/core/paginate.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -194,9 +195,7 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 	return users;
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('File/info', async () => {
 	const [zhapi, cmapi] = await Promise.all([
 		createAndLogin('zh', 'bot'),
 		createAndLogin('cm', 'bot'),
@@ -271,5 +270,4 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 		await editTimeData('file-info', gaiend);
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

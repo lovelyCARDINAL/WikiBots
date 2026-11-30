@@ -1,6 +1,7 @@
 import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
@@ -20,9 +21,7 @@ async function queryPages(api: MediaWikiApi, apprefix: string, apprtype?: string
 	return allpages;
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('News/protect', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const prefixlist = ['萌娘百科月报/20', '萌娘百科月报/月饼/20'];
@@ -59,5 +58,4 @@ async function queryPages(api: MediaWikiApi, apprefix: string, apprtype?: string
 		console.log('No page to protect.');
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

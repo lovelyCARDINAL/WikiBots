@@ -1,6 +1,7 @@
 import process from 'process';
 import Parser from 'wikiparser-node';
 import mapLimit from '../utils/common/concurrency.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import {
 	buildConversionAliases,
@@ -30,9 +31,7 @@ const DUPLICATED_REPORT_PAGE = '萌娘百科:字词转换处理报告/重复字�
 const UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
 const TOUCHED_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-
+await runTask('Report/checkLanguageConversion', async () => {
 	const api = await createAndLogin('zh', 'ibot');
 
 	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages] = await Promise.all([
@@ -139,8 +138,4 @@ const TOUCHED_LOOKBACK_MS = 14 * 24 * 60 * 60 * 1000;
 		}
 	});
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})().catch((err) => {
-	console.error(err?.message || err);
-	process.exit(1);
 });

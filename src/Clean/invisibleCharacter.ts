@@ -1,4 +1,5 @@
 import { env } from 'process';
+import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import { createAndLogin, type SiteKey } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -22,9 +23,7 @@ const replaceSpecialCharacters = (wikitext: string, pageid: number, setting: Rec
 	}
 };
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('Clean/invisibleCharacter', async () => {
 	const api = await createAndLogin(site, 'bot');
         
 	const { data: { query: { recentchanges, pages: [{ revisions: [{ content }] }] } } } = await api.post<{
@@ -88,5 +87,4 @@ const replaceSpecialCharacters = (wikitext: string, pageid: number, setting: Rec
 		console.log('No pages has invisible characters.');
 	}
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});

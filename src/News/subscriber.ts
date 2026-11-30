@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
+import { runTask } from '../utils/common/runTask.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
 
@@ -20,9 +21,7 @@ async function isActive(api: MediaWikiApi, user: string): Promise<boolean> {
 	return !(data?.query?.usercontribs ?? []).length;
 }
 
-(async () => {
-	console.log(`Start time: ${new Date().toISOString()}`);
-	
+await runTask('News/subscriber', async () => {
 	const api = await createAndLogin('zh', 'bot');
 
 	const pageids = ['488029', '525904'];
@@ -80,5 +79,4 @@ async function isActive(api: MediaWikiApi, user: string): Promise<boolean> {
 		}
 	}));
 
-	console.log(`End time: ${new Date().toISOString()}`);
-})();
+});
