@@ -14,7 +14,12 @@ const PREFERRED_TRADITIONAL_VARIANTS = ['zh-tw', 'zh-hant', 'zh-hk'];
 export interface ProcessNoteTAOptions {
 	groupRules: Record<string, string[]>;
 	groupAlias: Record<string, string>;
+	noteTATemplates?: Iterable<string>;
 	systemConversion?: SystemConversionIndex | null;
+}
+
+function normalizeTemplateTitle(title: string): string {
+	return Parser.normalizeTitle(title).title.replace(/_/g, ' ').toLowerCase();
 }
 
 interface NoteTAContext {
@@ -256,6 +261,9 @@ function hoistOrDeduplicateConverter(
 	noteTATokens: Parser.TranscludeToken[],
 	ctx: NoteTAContext,
 ): void {
+	if (!conv.parentNode || conv.closest('converter')) {
+		return;
+	}
 	const flags = conv.flags ?? new Set<string>();
 	for (const flag of flags) {
 		if (!ALLOWED_CONVERTER_FLAGS.has(flag)) {
@@ -305,8 +313,10 @@ function hoistOrDeduplicateConverter(
  */
 function processNoteTAArticle(
 	content: string,
-	{ groupRules, groupAlias, systemConversion = null }: ProcessNoteTAOptions,
+	{ groupRules, groupAlias, noteTATemplates, systemConversion = null }: ProcessNoteTAOptions,
 ): { changed: boolean; content: string; summaryParts: string[]; unregisteredGroups: string[] } {
+	const templateList = noteTATemplates ?? ['Template:NoteTA'];
+	const noteTATemplateSet = new Set([...templateList].map(normalizeTemplateTitle));
 	const root = Parser.parse(content);
 	const ctx: NoteTAContext = {
 		groupRules,
@@ -325,7 +335,7 @@ function processNoteTAArticle(
 	const noteTATokens: Parser.TranscludeToken[] = [];
 	const localRules: Array<{ tpl: Parser.TranscludeToken; param: string; rule: NormalizedConversionRule }> = [];
 	for (const tpl of root.querySelectorAll<Parser.TranscludeToken>('template')) {
-		if (tpl.name !== 'Template:NoteTA') {
+		if (!noteTATemplateSet.has(normalizeTemplateTitle(tpl.name))) {
 			continue;
 		}
 		noteTATokens.push(tpl);
