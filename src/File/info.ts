@@ -213,6 +213,8 @@ await runTask('File/info', async () => {
 		return;
 	}
 
+	// 萌娘共享的 allimages 查询要求原样使用配置的 User-Agent。
+	const commonsUserAgent = process.env.MOEGIRL_API_USER_AGENT?.trim();
 	const fileData = new Map<string, FileInfoPage>();
 	for await (const { query } of paginate<{ query?: { pages?: FileInfoPage[] } }>(cmapi, {
 		prop: 'revisions|categories',
@@ -225,6 +227,9 @@ await runTask('File/info', async () => {
 		gaiend,
 		gaifilterbots: 'nobots',
 		gailimit: '500',
+	}, {
+		retry: 25,
+		...commonsUserAgent && { headers: { 'user-agent': commonsUserAgent } },
 	})) {
 		for (const { title, revisions, categories } of query?.pages ?? []) {
 			const existing = fileData.get(title);
