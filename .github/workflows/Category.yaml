@@ -1,6 +1,6 @@
 name: "[schedule] Category"
-# src/Category/fixRedirect.ts - 1x evening.yaml
-# src/Category/nulledit.ts - 3x daily.yaml
+# sites/moegirl/tasks/category/fixRedirect.ts - 1x evening.yaml
+# sites/moegirl/tasks/category/nulledit.ts - 3x daily.yaml
 
 on:
   schedule:
@@ -43,4 +43,4 @@ jobs:
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
-        run: npm start src/Category/redirectTemplate.ts
+        run: npm start sites/moegirl/tasks/category/redirectTemplate.ts

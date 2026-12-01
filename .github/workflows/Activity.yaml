@@ -1,5 +1,5 @@
 name: "[schedule] Activity"
-# src/Activity/maintainer.ts - 1x morning.yaml
+# sites/moegirl/tasks/activity/maintainer.ts - 1x morning.yaml
 
 on:
   schedule:
@@ -44,7 +44,7 @@ jobs:
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
-        run: npm start src/Activity/groupLeader.ts
+        run: npm start sites/moegirl/tasks/activity/groupLeader.ts
 
   group-member:
     runs-on: ubuntu-latest
@@ -66,4 +66,4 @@ jobs:
       - name: Run Script
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm start src/Activity/groupMember.ts
+        run: npm start sites/moegirl/tasks/activity/groupMember.ts

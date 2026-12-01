@@ -45,7 +45,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run Script
-        run: npm start src/Suppress/pageLog.ts
+        run: npm start sites/moegirl/tasks/suppress/pageLog.ts
 
   user-log:
     permissions:
@@ -67,7 +67,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run Script
-        run: npm start src/Suppress/userLog.ts
+        run: npm start sites/moegirl/tasks/suppress/userLog.ts
 
   revoke-user:
     if: |
@@ -87,4 +87,4 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run Script
-        run: npm start src/Suppress/revokeUser.ts
+        run: npm start sites/moegirl/tasks/suppress/revokeUser.ts

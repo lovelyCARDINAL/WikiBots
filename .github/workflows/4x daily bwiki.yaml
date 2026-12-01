@@ -37,4 +37,4 @@ jobs:
       - name: Run Script
         env:
           BWIKI_VALORANT_BOT: ${{ secrets.BWIKI_VALORANT_BOT }}
-        run: npm start src_bwiki/valorant/userpageDelete.ts
+        run: npm start sites/bwiki/tasks/valorant/userpageDelete.ts

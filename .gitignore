@@ -197,6 +197,6 @@ dist
 
 
 # Personal
-*/test*
+playground/local/
 localConfig.js
 localConfig.ts

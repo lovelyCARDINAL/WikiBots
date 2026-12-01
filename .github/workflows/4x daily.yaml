@@ -45,7 +45,7 @@ jobs:
       - name: Run Script
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm start src/Clean/userpageDelete.ts
+        run: npm start sites/moegirl/tasks/clean/userpageDelete.ts
 
   redirect-deletion:
     if: |
@@ -67,7 +67,7 @@ jobs:
       - name: Run Script
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm start src/Clean/redirectDelete.ts
+        run: npm start sites/moegirl/tasks/clean/redirectDelete.ts
 
   invisible-character:
     needs: [userpage-deletion, redirect-deletion]
@@ -93,4 +93,4 @@ jobs:
         env:
           SITE: 'zh'
           ZH_BOT: ${{ secrets.ZH_BOT }}
-        run: npm start src/Clean/invisibleCharacter.ts
+        run: npm start sites/moegirl/tasks/clean/invisibleCharacter.ts

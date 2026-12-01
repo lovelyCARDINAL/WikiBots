@@ -1,6 +1,6 @@
 name: "[schedule] Anchor"
-# src/Clean/fixAnchor.ts - 11:35 CST daily
-# src/Clean/fixArchiveAnchor.ts - 05:55 CST Thursday
+# sites/moegirl/tasks/anchor/fixAnchor.ts - 11:35 CST daily
+# sites/moegirl/tasks/anchor/fixArchiveAnchor.ts - 05:55 CST Thursday
 
 on:
   schedule:
@@ -52,7 +52,7 @@ jobs:
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           TARGET_PAGE: ${{ inputs.target_page }}
-        run: npm start src/Clean/fixAnchor.ts -- "$TARGET_PAGE"
+        run: npm start sites/moegirl/tasks/anchor/fixAnchor.ts -- "$TARGET_PAGE"
 
   fix-archive-anchor:
     if: |
@@ -75,4 +75,4 @@ jobs:
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           TARGET_PAGE: ${{ inputs.target_page }}
-        run: npm start src/Clean/fixArchiveAnchor.ts -- "$TARGET_PAGE"
+        run: npm start sites/moegirl/tasks/anchor/fixArchiveAnchor.ts -- "$TARGET_PAGE"

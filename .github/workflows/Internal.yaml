@@ -42,4 +42,4 @@ jobs:
       - name: Run Script
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm start src/Internal/updateOverrideCategory.ts
+        run: npm start sites/moegirl/tasks/internal/updateOverrideCategory.ts

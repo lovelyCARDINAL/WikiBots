@@ -47,7 +47,7 @@ jobs:
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
-        run: npm start src/Category/nulledit.ts
+        run: npm start sites/moegirl/tasks/category/nulledit.ts
 
   file-info:
     permissions:
@@ -72,4 +72,4 @@ jobs:
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
-        run: npm start src/File/info.ts
+        run: npm start sites/moegirl/tasks/file/info.ts
