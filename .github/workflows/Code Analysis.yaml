@@ -2,8 +2,6 @@ name: Code Analysis
 
 on:
   push:
-    branches:
-      - main
   pull_request:
     branches:
       - main
@@ -25,21 +23,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Set Node Version
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
-        with:
-          node-version: 26
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run Typecheck
         run: npm run typecheck
       - name: Run Lint
         run: npm run lint
+      - name: Run Unit Tests
+        run: npm run test:unit
 
   CodeQL:
     needs: Lint
-    if: needs.Lint.result == 'success'
+    if: needs.Lint.result == 'success' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     permissions:
       actions: read
       contents: read
