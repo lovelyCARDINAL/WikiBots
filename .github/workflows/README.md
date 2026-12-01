@@ -44,7 +44,6 @@
 | 15:35 | 1st | [news-subscriber](../../sites/moegirl/tasks/news/subscriber.ts) | [moegirl-scheduled](./moegirl-scheduled.yaml) |
 | 15:35 | 2nd | [internal-override-category](../../sites/moegirl/tasks/internal/updateOverrideCategory.ts) | [moegirl-scheduled](./moegirl-scheduled.yaml) |
 | 15:35 | 4th | [navbox-fix-name](../../sites/moegirl/tasks/navbox/fixName.ts) | [moegirl-scheduled](./moegirl-scheduled.yaml) |
-| 15:35 | 5th (dispatch) | [navbox-article](../../sites/moegirl/tasks/navbox/article.ts) | [moegirl-scheduled](./moegirl-scheduled.yaml) |
 | 15:35 | 6th, 21st | [report-bad-display-title](../../sites/moegirl/tasks/report/badDisplayTitle.ts) | [moegirl-scheduled](./moegirl-scheduled.yaml) |
 | 15:35 | 7th, 22nd | [report-tentative-title](../../sites/moegirl/tasks/report/tentativeTitle.ts) | [moegirl-scheduled](./moegirl-scheduled.yaml) |
 | 15:35 | 8th | [news-protection](../../sites/moegirl/tasks/news/protect.ts) | [moegirl-scheduled](./moegirl-scheduled.yaml) |
@@ -65,5 +64,6 @@
 | --- | --- | --- |
 | Continuous | topiclist | - |
 | Continuous | signature | - |
+| Manual | [navbox-article](../../sites/moegirl/tasks/navbox/article.ts) | [moegirl-scheduled](./moegirl-scheduled.yaml) |
 | Manual | [news-sender](../../sites/moegirl/tasks/news/sender.ts) | [moegirl-manual](./moegirl-manual.yaml) |
 | Manual | [personal-test](../../sites/moegirl/tasks/personal/test.ts) | [moegirl-manual](./moegirl-manual.yaml) |

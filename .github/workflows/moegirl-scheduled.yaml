@@ -319,9 +319,7 @@ jobs:
         run: npm run bot -- navbox/fixName
 
   navbox-article:
-    if: |
-      github.event.schedule == '35 7 5 * *' ||
-      github.event.inputs.task == 'navbox-article'
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-article'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
