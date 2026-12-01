@@ -2,10 +2,11 @@ import { Buffer } from 'buffer';
 import process from 'process';
 import { Octokit } from '@octokit/core';
 import { load, dump } from 'js-yaml';
+import config from '#lib/config/index.ts';
 import logger, { c } from './logger.ts';
 
 const octokit = new Octokit({
-	auth: process.env.GITHUB_TOKEN,
+	auth: config.ghaccess || undefined,
 });
 
 const [owner, repo] = (process.env.GITHUB_REPOSITORY || 'lovelyCARDINAL/WikiBots').split('/');

@@ -34,8 +34,7 @@ function resolveTaskPath(target: string): string {
 	throw new Error(`Task not found for "${target}". Checked:\n  ${candidates.join('\n  ')}`);
 }
 
-const args = process.argv.slice(2);
-const target = args[0];
+const [target, ...taskArgs] = process.argv.slice(2);
 
 if (!target || target === '--help' || target === '-h') {
 	printUsage();
@@ -50,6 +49,7 @@ try {
 	process.exit(1);
 }
 
+const taskArguments = taskArgs[0] === '--' ? taskArgs.slice(1) : taskArgs;
 const result = spawnSync(
 	process.execPath,
 	[
@@ -57,7 +57,7 @@ const result = spawnSync(
 		'./lib/runtime/colorConsole.ts',
 		'--tls-cipher-list=DEFAULT@SECLEVEL=1',
 		scriptPath,
-		...args.slice(1),
+		...taskArguments,
 	],
 	{ stdio: 'inherit' },
 );

@@ -61,7 +61,7 @@ function createSiteBotConfig(api: string, prefix: 'ZH' | 'CM') {
 const defaultUserAgent = 'Hoshimi-bot';
 
 const defaultConfig = {
-	ghaccess: env.GH_TOKEN ?? '',
+	ghaccess: env.GITHUB_TOKEN || env.GH_TOKEN || '',
 	moegirl: {
 		useragent: env.MOEGIRL_API_USER_AGENT || defaultUserAgent, // for WAF
 		password: env.MOEGIRL_PASSWORD ?? '', // for clientLogin

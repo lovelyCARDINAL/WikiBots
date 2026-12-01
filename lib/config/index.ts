@@ -49,7 +49,10 @@ if (!env.NO_LOCAL_CONFIG && existsSync(localUrl)) {
 }
 
 const config: AppConfig = localOverrides
-	? deepMerge<AppConfig>(baseConfig, localOverrides)
+	? deepMerge<AppConfig>(baseConfig, {
+		...localOverrides,
+		ghaccess: localOverrides.ghaccess || baseConfig.ghaccess,
+	})
 	: baseConfig;
 
 type ResolvedSiteConfig = SiteConfig & {

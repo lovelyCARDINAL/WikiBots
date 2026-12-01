@@ -1,19 +1,19 @@
 import { Buffer } from 'buffer';
-import { env } from 'process';
 import { Octokit } from '@octokit/core';
 import { MediaWikiApiError } from 'wiki-saikou';
+import config from '#lib/config/index.ts';
 import { REPORT_PAGEID, safePost, SIZE_LIMIT, sleep, zhapi, type CacheEntry } from './client.ts';
 
 const GH_OWNER = 'lovelyCARDINAL';
 const GH_REPO = 'WikiBots';
 const GH_PATH = 'data/brokenFiles.json';
-const octokit = new Octokit({ auth: env.GITHUB_TOKEN });
+const octokit = new Octokit({ auth: config.ghaccess || undefined });
 
 export const bytes = (s: string): number => Buffer.byteLength(s, 'utf8');
 
 export async function pushData(imgData: Record<string, CacheEntry>): Promise<boolean> {
-	if (!env.GITHUB_TOKEN) {
-		console.warn('WARN: 未设置 GITHUB_TOKEN，跳过数据提交');
+	if (!config.ghaccess) {
+		console.warn('WARN: 未配置 GitHub token，跳过数据提交');
 		return false;
 	}
 	const content = Buffer.from(JSON.stringify(imgData, null, '\t'), 'utf-8').toString('base64');

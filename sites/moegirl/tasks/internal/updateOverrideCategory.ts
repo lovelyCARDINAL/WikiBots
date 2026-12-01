@@ -1,5 +1,5 @@
 import { Buffer } from 'buffer';
-import process, { env } from 'process';
+import process from 'process';
 import { Octokit } from '@octokit/core';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
@@ -20,7 +20,7 @@ interface RevisionPage {
 	revisions?: Array<{ content?: string }>;
 }
 
-const octokit = new Octokit({ auth: env.GITHUB_TOKEN });
+const octokit = new Octokit({ auth: config.ghaccess || undefined });
 
 async function fetchSubcategories(api: MediaWikiApi, cat: string): Promise<string[]> {
 	const { data } = await api.post<{ query?: { categorymembers?: CategoryMember[] } }>({
