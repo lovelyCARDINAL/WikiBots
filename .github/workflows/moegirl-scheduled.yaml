@@ -1,0 +1,566 @@
+name: "[moegirl] Scheduled"
+run-name: >-
+  ${{
+    (inputs.task && format('[moegirl] {0}', inputs.task))
+    || format('[moegirl] Scheduled: {0}',
+      (github.event.schedule == '35 12 * * 2,6' && 'abuse-filter-update')
+      || (github.event.schedule == '35 15 10,25 * *' && 'abuse-filter-global')
+      || (github.event.schedule == '55 21 * * 3' && 'activity-group-leader / fix-archive-anchor')
+      || (github.event.schedule == '35 11 10,25 * *' && 'activity-group-member')
+      || (github.event.schedule == '35 4 * * 1' && 'blocked-mark-abuser-status / remove-userrights')
+      || (github.event.schedule == '35 4 * * 6' && 'category-redirect-template')
+      || (github.event.schedule == '35 4 * * 4' && 'file-revision-deletion')
+      || (github.event.schedule == '35 5 * * 1,5' && 'interface-protect')
+      || (github.event.schedule == '35 0 10,25 * *' && 'interface-messages')
+      || (github.event.schedule == '35 7 2 * *' && 'internal-override-category')
+      || (github.event.schedule == '35 7 4 * *' && 'navbox-fix-name')
+      || (github.event.schedule == '35 7 1 * *' && 'news-subscriber')
+      || (github.event.schedule == '35 7 8 * *' && 'news-protection')
+      || (github.event.schedule == '55 21 * * 0' && 'report-most-transcluded / bad-file-name')
+      || (github.event.schedule == '55 21 * * 1' && 'report-short-pages / broken-file-links')
+      || (github.event.schedule == '55 21 * * 2' && 'report-need-improve / welcome')
+      || (github.event.schedule == '55 21 * * 6' && 'report-language-conversion')
+      || (github.event.schedule == '35 7 6,21 * *' && 'report-bad-display-title')
+      || (github.event.schedule == '35 7 7,22 * *' && 'report-tentative-title')
+      || (github.event.schedule == '35 7 23 * *' && 'report-need-improve-vtuber')
+      || (github.event.schedule == '35 8 * * 1,5' && 'suppress-page-log')
+      || (github.event.schedule == '35 8 * * 2,6' && 'suppress-revoke-user')
+      || (github.event.schedule == '35 8 * * 3,0' && 'suppress-user-log')
+      || github.event_name
+    )
+  }}
+
+on:
+  schedule:
+    - cron: "35 12 * * 2,6" # abuse-filter-update (Tue, Sat 20:35 CST)
+    - cron: "35 15 10,25 * *" # abuse-filter-global (10th, 25th 23:35 CST)
+    - cron: "55 21 * * 3" # activity-group-leader / fix-archive-anchor (Thu 05:55 CST)
+    - cron: "35 11 10,25 * *" # activity-group-member (10th, 25th 19:35 CST)
+    - cron: "35 4 * * 1" # blocked (Mon 12:35 CST)
+    - cron: "35 4 * * 6" # category-redirect-template (Sat 12:35 CST)
+    - cron: "35 4 * * 4" # file-revision-deletion (Thu 12:35 CST)
+    - cron: "35 5 * * 1,5" # interface-protect (Mon, Fri 13:35 CST)
+    - cron: "35 0 10,25 * *" # interface-messages (10th, 25th 08:35 CST)
+    - cron: "35 7 2 * *" # internal-override-category (2nd 15:35 CST)
+    - cron: "35 7 4 * *" # navbox-fix-name (4th 15:35 CST)
+    - cron: "35 7 1 * *" # news-subscriber (1st 15:35 CST)
+    - cron: "35 7 8 * *" # news-protection (8th 15:35 CST)
+    - cron: "55 21 * * 0" # report-most-transcluded / bad-file-name (Mon 05:55 CST)
+    - cron: "55 21 * * 1" # report-short-pages / broken-file-links (Tue 05:55 CST)
+    - cron: "55 21 * * 2" # report-need-improve / welcome (Wed 05:55 CST)
+    - cron: "55 21 * * 6" # report-language-conversion (Sun 05:55 CST)
+    - cron: "35 7 6,21 * *" # report-bad-display-title (6th, 21st 15:35 CST)
+    - cron: "35 7 7,22 * *" # report-tentative-title (7th, 22nd 15:35 CST)
+    - cron: "35 7 23 * *" # report-need-improve-vtuber (23rd 15:35 CST)
+    - cron: "35 8 * * 1,5" # suppress-page-log (Mon, Fri 16:35 CST)
+    - cron: "35 8 * * 2,6" # suppress-revoke-user (Tue, Sat 16:35 CST)
+    - cron: "35 8 * * 3,0" # suppress-user-log (Wed, Sun 16:35 CST)
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Select the task to run"
+        type: choice
+        required: true
+        options:
+          - abuse-filter-update
+          - abuse-filter-global
+          - activity-group-leader
+          - activity-group-member
+          - fix-archive-anchor
+          - blocked-mark-abuser-status
+          - blocked-remove-userrights
+          - category-redirect-template
+          - file-revision-deletion
+          - interface-protect
+          - interface-messages
+          - internal-override-category
+          - navbox-fix-name
+          - navbox-article
+          - news-protection
+          - news-subscriber
+          - report-bad-display-title
+          - report-bad-file-name
+          - report-broken-file-links
+          - report-language-conversion
+          - report-most-transcluded-pages
+          - report-need-improve
+          - report-need-improve-vtuber
+          - report-need-improve-welcome
+          - report-short-pages
+          - report-tentative-title
+          - suppress-page-log
+          - suppress-user-log
+          - suppress-revoke-user
+      target_page:
+        description: "Archive board to check (for fix-archive-anchor). Leave blank to run normally."
+        type: string
+        required: false
+        default: ""
+
+env:
+  MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+permissions:
+  contents: read
+
+jobs:
+  abuse-filter-update:
+    if: |
+      github.event.schedule == '35 12 * * 2,6' ||
+      github.event.inputs.task == 'abuse-filter-update'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run abuse-filter-update
+        env:
+          MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
+        run: npm run bot -- abuse-filter/update
+
+  abuse-filter-global:
+    if: |
+      github.event.schedule == '35 15 10,25 * *' ||
+      github.event.inputs.task == 'abuse-filter-global'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run abuse-filter-global
+        env:
+          MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
+        run: npm run bot -- abuse-filter/global
+
+  thu-0555:
+    if: |
+      github.event.schedule == '55 21 * * 3' ||
+      contains(fromJSON('["activity-group-leader","fix-archive-anchor"]'), github.event.inputs.task)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run activity-group-leader
+        if: github.event_name == 'schedule' || github.event.inputs.task == 'activity-group-leader'
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          CM_IBOT: ${{ secrets.CM_IBOT }}
+        run: npm run bot -- activity/groupLeader
+      - name: Run fix-archive-anchor
+        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'fix-archive-anchor')"
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          TARGET_PAGE: ${{ inputs.target_page }}
+        run: |
+          if [ -n "$TARGET_PAGE" ]; then
+            npm run bot -- anchor/fixArchiveAnchor -- "$TARGET_PAGE"
+          else
+            npm run bot -- anchor/fixArchiveAnchor
+          fi
+
+  activity-group-member:
+    if: |
+      github.event.schedule == '35 11 10,25 * *' ||
+      github.event.inputs.task == 'activity-group-member'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run activity-group-member
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- activity/groupMember
+
+  mon-1235:
+    if: |
+      github.event.schedule == '35 4 * * 1' ||
+      contains(fromJSON('["blocked-mark-abuser-status","blocked-remove-userrights"]'), github.event.inputs.task)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run blocked-mark-abuser-status
+        if: github.event_name == 'schedule' || github.event.inputs.task == 'blocked-mark-abuser-status'
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- blocked/markAbuserStatus
+      - name: Run blocked-remove-userrights
+        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'blocked-remove-userrights')"
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- blocked/removeUserrights
+
+  category-redirect-template:
+    if: |
+      github.event.schedule == '35 4 * * 6' ||
+      github.event.inputs.task == 'category-redirect-template'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run category-redirect-template
+        env:
+          ZH_BOT: ${{ secrets.ZH_BOT }}
+          CM_BOT: ${{ secrets.CM_BOT }}
+        run: npm run bot -- category/redirectTemplate
+
+  file-revision-deletion:
+    permissions:
+      contents: write
+    if: |
+      github.event.schedule == '35 4 * * 4' ||
+      github.event.inputs.task == 'file-revision-deletion'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run file-revision-deletion
+        env:
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- file/revisionDelete
+
+  interface-protect:
+    if: |
+      github.event.schedule == '35 5 * * 1,5' ||
+      github.event.inputs.task == 'interface-protect'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run interface-protect
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- interface/protect
+
+  interface-messages:
+    if: |
+      github.event.schedule == '35 0 10,25 * *' ||
+      github.event.inputs.task == 'interface-messages'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run interface-messages
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          CM_IBOT: ${{ secrets.CM_IBOT }}
+        run: npm run bot -- interface/messages
+
+  internal-override-category:
+    permissions:
+      contents: write
+    if: |
+      github.event.schedule == '35 7 2 * *' ||
+      github.event.inputs.task == 'internal-override-category'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run internal-override-category
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- internal/updateOverrideCategory
+
+  navbox-fix-name:
+    if: |
+      github.event.schedule == '35 7 4 * *' ||
+      github.event.inputs.task == 'navbox-fix-name'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run navbox-fix-name
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- navbox/fixName
+
+  navbox-article:
+    if: |
+      github.event.schedule == '35 7 5 * *' ||
+      github.event.inputs.task == 'navbox-article'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run navbox-article
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- navbox/article
+
+  news-protection:
+    if: |
+      github.event.schedule == '35 7 8 * *' ||
+      github.event.inputs.task == 'news-protection'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run news-protection
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- news/protect
+
+  news-subscriber:
+    if: |
+      github.event.schedule == '35 7 1 * *' ||
+      github.event.inputs.task == 'news-subscriber'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run news-subscriber
+        env:
+          ZH_BOT: ${{ secrets.ZH_BOT }}
+        run: npm run bot -- news/subscriber
+
+  mon-0555:
+    if: |
+      github.event.schedule == '55 21 * * 0' ||
+      contains(fromJSON('["report-most-transcluded-pages","report-bad-file-name"]'), github.event.inputs.task)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run report-most-transcluded-pages
+        if: github.event_name == 'schedule' || github.event.inputs.task == 'report-most-transcluded-pages'
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- report/mostTranscludedPages
+      - name: Run report-bad-file-name
+        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'report-bad-file-name')"
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          CM_IBOT: ${{ secrets.CM_IBOT }}
+        run: npm run bot -- report/badFileName
+
+  tue-0555:
+    permissions:
+      contents: write
+    if: |
+      github.event.schedule == '55 21 * * 1' ||
+      contains(fromJSON('["report-short-pages","report-broken-file-links"]'), github.event.inputs.task)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run report-short-pages
+        if: github.event_name == 'schedule' || github.event.inputs.task == 'report-short-pages'
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- report/shortPages
+      - name: Run report-broken-file-links
+        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'report-broken-file-links')"
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          CM_IBOT: ${{ secrets.CM_IBOT }}
+        run: npm run bot -- report/broken-file-links
+
+  wed-0555:
+    if: |
+      github.event.schedule == '55 21 * * 2' ||
+      contains(fromJSON('["report-need-improve","report-need-improve-welcome"]'), github.event.inputs.task)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run report-need-improve
+        if: github.event_name == 'schedule' || github.event.inputs.task == 'report-need-improve'
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- report/need-improve/needImprove
+      - name: Run report-need-improve-welcome
+        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'report-need-improve-welcome')"
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- report/need-improve/needImproveWelcome
+
+  sun-0555:
+    if: |
+      github.event.schedule == '55 21 * * 6' ||
+      github.event.inputs.task == 'report-language-conversion'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run report-language-conversion
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- report/language-conversion
+
+  report-bad-display-title:
+    if: |
+      github.event.schedule == '35 7 6,21 * *' ||
+      github.event.inputs.task == 'report-bad-display-title'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run report-bad-display-title
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- report/badDisplayTitle
+
+  report-tentative-title:
+    if: |
+      github.event.schedule == '35 7 7,22 * *' ||
+      github.event.inputs.task == 'report-tentative-title'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run report-tentative-title
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- report/tentativeTitle
+
+  report-need-improve-vtuber:
+    if: |
+      github.event.schedule == '35 7 23 * *' ||
+      github.event.inputs.task == 'report-need-improve-vtuber'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run report-need-improve-vtuber
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- report/need-improve/needImproveVtuber
+
+  suppress-page-log:
+    permissions:
+      contents: write
+    if: |
+      github.event.schedule == '35 8 * * 1,5' ||
+      github.event.inputs.task == 'suppress-page-log'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run suppress-page-log
+        env:
+          MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
+        run: npm run bot -- suppress/pageLog
+
+  suppress-revoke-user:
+    if: |
+      github.event.schedule == '35 8 * * 2,6' ||
+      github.event.inputs.task == 'suppress-revoke-user'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run suppress-revoke-user
+        env:
+          MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
+        run: npm run bot -- suppress/revokeUser
+
+  suppress-user-log:
+    permissions:
+      contents: write
+    if: |
+      github.event.schedule == '35 8 * * 3,0' ||
+      github.event.inputs.task == 'suppress-user-log'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run suppress-user-log
+        env:
+          MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
+        run: npm run bot -- suppress/userLog

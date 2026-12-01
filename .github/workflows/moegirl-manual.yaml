@@ -1,0 +1,62 @@
+name: "[moegirl] Manual"
+run-name: >-
+  [moegirl] ${{ inputs.task }}${{ inputs.task == 'news-sender' && format(' (type={0})', inputs.number) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: "Select the task to run"
+        type: choice
+        required: true
+        options:
+          - news-sender
+          - personal-test
+      number:
+        description: "Select a number for news-sender"
+        type: choice
+        required: false
+        default: "0"
+        options:
+          - "0"
+          - "1"
+          - "2"
+
+env:
+  MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+permissions:
+  contents: read
+
+jobs:
+  news-sender:
+    if: github.event.inputs.task == 'news-sender'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run news-sender
+        env:
+          TYPE: ${{ github.event.inputs.number }}
+          ZH_BOT: ${{ secrets.ZH_BOT }}
+        run: npm run bot -- news/sender
+
+  personal-test:
+    if: github.event.inputs.task == 'personal-test'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run personal-test
+        env:
+          ZH_BOT: ${{ secrets.ZH_BOT }}
+        run: npm run bot -- personal/test
