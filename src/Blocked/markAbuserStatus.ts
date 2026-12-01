@@ -33,23 +33,41 @@ await runTask('Blocked/markAbuserStatus', async () => {
 			return;
 		}
 		const endLine = rect.top + rect.height - 1;
-		if (!linesWithTemplate.has(endLine)) {
-			const { data: { query: { abuselog, usercontribs } } } = await api.post<MwQueryResponse<{
-				abuselog: unknown[];
-				usercontribs: unknown[];
-			}>>({
-				list: 'abuselog|usercontribs',
+		if (linesWithTemplate.has(endLine)) {
+			return;
+		}
+
+		const { data: { query: { usercontribs } } } = await api.post<MwQueryResponse<{ usercontribs: unknown[] }>>({
+			list: 'usercontribs',
+			uclimit: '1',
+			ucend: time,
+			ucuser: name,
+		}, {
+			retry: 25,
+		});
+		if (usercontribs.length) {
+			return;
+		}
+
+		let abuselog: unknown[];
+		try {
+			const { data } = await api.post<MwQueryResponse<{ abuselog: unknown[] }>>({
+				list: 'abuselog',
 				afluser: name,
 				afllimit: '1',
-				uclimit: '1',
-				ucend: time,
-				ucuser: name,
 			}, {
 				retry: 25,
 			});
-			if (!abuselog.length && !usercontribs.length) {
-				user.after(' {{No abuselog}}');
+			abuselog = data.query.abuselog;
+		} catch (error) {
+			if (!(error instanceof Error) || !error.message.includes('MediaWiki\\Extension\\AbuseFilter\\Filter\\FilterNotFoundException')) {
+				throw error;
 			}
+			console.warn(`跳过 ${name}：无法确认滥用日志，${error.message}`);
+			return;
+		}
+		if (!abuselog.length) {
+			user.after(' {{No abuselog}}');
 		}
 	});
 
