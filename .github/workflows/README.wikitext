@@ -4,65 +4,71 @@
 ! Job
 ! Config
 |-
-| rowspan="4" colspan="2" | 00:35
-| [[../../src/Personal/watch.ts|watch]]
-| rowspan="4" | [[1x daily.yaml|1x daily]]
+| rowspan="3" colspan="2" | 00:35
+| [[../../sites/moegirl/tasks/clean/purge.ts|purge]]
+| rowspan="3" | [[moegirl-daily.yaml|moegirl-daily]]
 |-
-| [[../../src/Clean/purge.ts|purge]]
+| [[../../sites/moegirl/tasks/file/mainpageImages.ts|mainpage-image-protection]]
 |-
-| [[../../src/File/mainpageImages.ts|mainpage-image-protection]]
+| [[../../sites/moegirl/tasks/category/fixRedirect.ts|fix-redirect-category]]
 |-
-| [[../../src/Category/fixRedirect.ts|fix-redirect-category]]
+| rowspan="3" colspan="2" | 01:35
+| [[../../sites/moegirl/tasks/clean/invisibleCharacter.ts|invisible-character-cm]]
+| rowspan="3" | [[moegirl-daily.yaml|moegirl-daily]]
 |-
-| colspan="2" | 01:35
-| colspan="2" style="background-color:#c0c0c0; color:#656565;" | -
+| [[../../sites/moegirl/tasks/personal/watch.ts|watch]]
+|-
+| [[../../sites/moegirl/tasks/clean/draftDelete.ts|draft-deletion]]
 |-
 | rowspan="2" colspan="2" | 02:35
-| [[../../src/Category/nulledit.ts|nulledit-in-category]]
-| rowspan="2" | [[3x daily.yaml|3x daily]]
+| [[../../sites/moegirl/tasks/file/info.ts|file-info]]
+| rowspan="2" | [[moegirl-daily.yaml|moegirl-daily]]
 |-
-| [[../../src/File/info.ts|file-info]]
+| [[../../sites/moegirl/tasks/category/nulledit.ts|nulledit-in-category]]
 |-
-| rowspan="3" colspan="2" | 03:35
-| [[../../src/Clean/userpageDelete.ts|userpage-deletion]]
-| rowspan="3" | [[4x daily.yaml|4x daily]]
+| rowspan="4" colspan="2" | 03:35
+| [[../../sites/moegirl/tasks/clean/userpageDelete.ts|userpage-deletion]]
+| rowspan="3" | [[moegirl-daily.yaml|moegirl-daily]]
 |-
-| [[../../src/Clean/redirectDelete.ts|redirect-deletion]]
+| [[../../sites/moegirl/tasks/clean/redirectDelete.ts|redirect-deletion]]
 |-
-| [[../../src/Clean/invisibleCharacter.ts|invisible-character]]
+| [[../../sites/moegirl/tasks/clean/invisibleCharacter.ts|invisible-character-zh]]
+|-
+| [[../../sites/bwiki/tasks/valorant/userpageDelete.ts|valorant-userpage-deletion]]
+| [[bwiki.yaml|bwiki]]
 |-
 | rowspan="3" colspan="2" | 04:50
-| [[../../src/Clean/sandbox.ts|clean-sandbox]]
-| rowspan="3" | [[1x daily.yaml|1x daily]]
+| [[../../sites/moegirl/tasks/clean/sandbox.ts|clean-sandbox]]
+| rowspan="3" | [[moegirl-daily.yaml|moegirl-daily]]
 |-
-| [[../../src/Clean/brokenRedirectDelete.ts|broken-redirect-deletion]]
+| [[../../sites/moegirl/tasks/clean/brokenRedirectDelete.ts|broken-redirect-deletion]]
 |-
-| [[../../src/Activity/maintainer.ts|check-activities]]
+| [[../../sites/moegirl/tasks/activity/maintainer.ts|check-activities]]
 |-
 | rowspan="9" | 05:55
 | rowspan="2" | mon
-| [[../../src/Report/badFileName.ts|bad-file-name]]
-| rowspan="9" | [[Activity.yaml|Activity]]<br>[[Anchor.yaml|Anchor]]<br>[[Report.yaml|Report]]
+| [[../../sites/moegirl/tasks/report/mostTranscludedPages.ts|report-most-transcluded-pages]]
+| rowspan="9" | [[moegirl-scheduled.yaml|moegirl-scheduled]]
 |-
-| [[../../src/Report/mostTranscludedPages.ts|most-transcluded-pages]]
+| [[../../sites/moegirl/tasks/report/badFileName.ts|report-bad-file-name]]
 |-
 | rowspan="2" | tue
-| [[../../src/Report/brokenFileLinks.ts|broken-file-links]]
+| [[../../sites/moegirl/tasks/report/shortPages.ts|report-short-pages]]
 |-
-| [[../../src/Report/shortPages.ts|short-pages]]
+| [[../../sites/moegirl/tasks/report/broken-file-links/index.ts|report-broken-file-links]]
 |-
 | rowspan="2" | wed
-| [[../../src/Report/needImprove.ts|need-improve]]
+| [[../../sites/moegirl/tasks/report/need-improve/needImprove.ts|report-need-improve]]
 |-
-| [[../../src/Report/needImproveWelcome.ts|need-improve-welcome]]
+| [[../../sites/moegirl/tasks/report/need-improve/needImproveWelcome.ts|report-need-improve-welcome]]
 |-
 | rowspan="2" | thu
-| [[../../src/Activity/groupLeader.ts|group-leader-activities]]
+| [[../../sites/moegirl/tasks/activity/groupLeader.ts|activity-group-leader]]
 |-
-| [[../../src/Clean/fixArchiveAnchor.ts|fix-archive-anchor]]
+| [[../../sites/moegirl/tasks/anchor/fixArchiveAnchor.ts|fix-archive-anchor]]
 |-
 | sun
-| [[../../src/Report/checkLanguageConversion.ts|check-language-conversion]]
+| [[../../sites/moegirl/tasks/report/language-conversion/index.ts|report-language-conversion]]
 |-
 | rowspan="2" colspan="2" | 06:55
 | log-archive
@@ -70,103 +76,106 @@
 |-
 | talk-archive
 |-
-| colspan="2" | 09:35
-| [[../../src/Clean/urlUnquote.ts|url-unquote]]
-| [[1x daily.yaml|1x daily]]
+| 08:35
+| 10th, 25th
+| [[../../sites/moegirl/tasks/interface/messages.ts|interface-messages]]
+| [[moegirl-scheduled.yaml|moegirl-scheduled]]
+|-
+| rowspan="2" colspan="2" | 09:35
+| [[../../sites/moegirl/tasks/report/songCounter.ts|song-counter]]
+| rowspan="2" | [[moegirl-daily.yaml|moegirl-daily]]
+|-
+| [[../../sites/moegirl/tasks/clean/urlUnquote.ts|url-unquote]]
 |-
 | colspan="2" | 10:35
-| colspan="2" style="background-color:#c0c0c0; color:#656565;" | 同3:35
+| colspan="2" style="background-color:#c0c0c0; color:#656565;" | 同03:35
 |-
-| rowspan="2" | 11:35
+| 11:35
 | daily
-| [[../../src/Clean/fixAnchor.ts|fix-anchor]]
-| [[Anchor.yaml|Anchor]]
-|-
-| 10th, 25th
-| [[../../src/Interface/messages.ts|interface-messages]]
-| [[Interface.yaml|Interface]]
+| [[../../sites/moegirl/tasks/anchor/fixAnchor.ts|fix-anchor]]
+| [[moegirl-daily.yaml|moegirl-daily]]
 |-
 | rowspan="4" | 12:35
 | rowspan="2" | mon
-| [[../../src/Blocked/markAbuserStatus.ts|mark-abuser-status]]
-| rowspan="4" | [[Blocked.yaml|Blocked]]<br>[[Category.yaml|Category]]<br>[[File.yaml|File]]
+| [[../../sites/moegirl/tasks/blocked/markAbuserStatus.ts|blocked-mark-abuser-status]]
+| rowspan="4" | [[moegirl-scheduled.yaml|moegirl-scheduled]]
 |-
-| [[../../src/Blocked/removeUserrights.ts|remove-userrights]]
+| [[../../sites/moegirl/tasks/blocked/removeUserrights.ts|blocked-remove-userrights]]
 |-
 | thu
-| [[../../src/File/revisionDelete.ts|file-revision-deletion]]
+| [[../../sites/moegirl/tasks/file/revisionDelete.ts|file-revision-deletion]]
 |-
 | sat
-| [[../../src/Category/redirectTemplate.ts|add-category-redirect]]
+| [[../../sites/moegirl/tasks/category/redirectTemplate.ts|category-redirect-template]]
 |-
 | 13:35
 | mon, fri
-| [[../../src/Interface/protect.ts|interface-protection]]
-| [[Interface.yaml|Interface]]
+| [[../../sites/moegirl/tasks/interface/protect.ts|interface-protect]]
+| [[moegirl-scheduled.yaml|moegirl-scheduled]]
 |-
 | colspan="2" | 14:35
-| colspan="2" style="background-color:#C0C0C0; color:#656565;" | 同2:35
+| colspan="2" style="background-color:#C0C0C0; color:#656565;" | 同02:35
 |-
 | rowspan="8" | 15:35
 | 1st
-| [[../../src/News/subscriber.ts|news-subscriber]]
-| rowspan="8" | [[Internal.yaml|Internal]]<br>[[Navbox.yaml|Navbox]]<br>[[News.yaml|News]]<br>[[Report.yaml|Report]]
+| [[../../sites/moegirl/tasks/news/subscriber.ts|news-subscriber]]
+| rowspan="8" | [[moegirl-scheduled.yaml|moegirl-scheduled]]
 |-
 | 2nd
-| [[../../src/Internal/updateOverrideCategory.ts|override-category]]
+| [[../../sites/moegirl/tasks/internal/updateOverrideCategory.ts|internal-override-category]]
 |-
 | 4th
-| [[../../src/Navbox/fixName.ts|navbox-fix-name]]
+| [[../../sites/moegirl/tasks/navbox/fixName.ts|navbox-fix-name]]
 |-
 | 5th
-| [[../../src/Navbox/article.ts|navbox-in-article]]
+| [[../../sites/moegirl/tasks/navbox/article.ts|navbox-article]]
 |-
 | 6th, 21st
-| [[../../src/Report/badDisplayTitle.ts|bad-display-title]]
+| [[../../sites/moegirl/tasks/report/badDisplayTitle.ts|report-bad-display-title]]
 |-
 | 7th, 22nd
-| [[../../src/Report/tentativeTitle.ts|tentative-title]]
+| [[../../sites/moegirl/tasks/report/tentativeTitle.ts|report-tentative-title]]
 |-
 | 8th
-| [[../../src/News/protect.ts|news-protection]]
+| [[../../sites/moegirl/tasks/news/protect.ts|news-protection]]
 |-
 | 23rd
-| [[../../src/Report/needImproveVtuber.ts|need-improve-vtuber]]
+| [[../../sites/moegirl/tasks/report/need-improve/needImproveVtuber.ts|report-need-improve-vtuber]]
 |-
 | rowspan="3" | 16:35
 | mon, fri
-| [[../../src/Suppress/pageLog.ts|hide-page-log]]
-| rowspan="3" | [[Suppress.yaml|Suppress]]
+| [[../../sites/moegirl/tasks/suppress/pageLog.ts|suppress-page-log]]
+| rowspan="3" | [[moegirl-scheduled.yaml|moegirl-scheduled]]
 |-
 | tue, sat
-| [[../../src/Suppress/revokeUser.ts|revoke-user]]
+| [[../../sites/moegirl/tasks/suppress/revokeUser.ts|suppress-revoke-user]]
 |-
 | wed, sun
-| [[../../src/Suppress/userLog.ts|hide-user-log]]
+| [[../../sites/moegirl/tasks/suppress/userLog.ts|suppress-user-log]]
 |-
 | colspan="2" | 17:35
-| colspan="2" style="background-color:#C0C0C0; color:#656565;" | 同3:35
+| colspan="2" style="background-color:#C0C0C0; color:#656565;" | 同03:35
 |-
 | 19:35
 | 10th, 25th
-| [[../../src/Activity/groupMember.ts|group-member-activities]]
-| [[Activity.yaml|Activity]]
+| [[../../sites/moegirl/tasks/activity/groupMember.ts|activity-group-member]]
+| [[moegirl-scheduled.yaml|moegirl-scheduled]]
 |-
 | 20:35
 | thu, sun
-| [[../../src/AbuseFilter/update.ts|abusefilter-update]]
-| [[AbuseFilter.yaml|AbuseFilter]]
+| [[../../sites/moegirl/tasks/abuse-filter/update.ts|abuse-filter-update]]
+| [[moegirl-scheduled.yaml|moegirl-scheduled]]
 |-
 | colspan="2" | 21:35
-| colspan="2" style="background-color:#C0C0C0; color:#656565;" | 同2:35
+| colspan="2" style="background-color:#C0C0C0; color:#656565;" | 同02:35
 |-
 | colspan="2" | 22:35
-| colspan="2" style="background-color:#C0C0C0; color:#656565;" | 同3:35
+| colspan="2" style="background-color:#C0C0C0; color:#656565;" | 同03:35
 |-
 | 23:35
 | 10th, 25th
-| [[../../src/AbuseFilter/global.ts|abusefilter-global]]
-| [[AbuseFilter.yaml|AbuseFilter]]
+| [[../../sites/moegirl/tasks/abuse-filter/global.ts|abuse-filter-global]]
+| [[moegirl-scheduled.yaml|moegirl-scheduled]]
 |-
 | rowspan="2" colspan="2" | Continuous
 | topiclist
@@ -176,9 +185,9 @@
 | 
 |-
 | rowspan="2" colspan="2" | Manually
-| [[../../src/News/sender.ts|news-sender]]
-| [[News.yaml|News]]
+| [[../../sites/moegirl/tasks/news/sender.ts|news-sender]]
+| [[moegirl-manual.yaml|moegirl-manual]]
 |-
-| [[../../src/Suppress/revokeUser.ts|revoke-user]]
-| [[Suppress.yaml|Suppress]]
+| [[../../sites/moegirl/tasks/personal/test.ts|personal-test]]
+| [[moegirl-manual.yaml|moegirl-manual]]
 |}
