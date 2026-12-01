@@ -1,7 +1,7 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
-import { localDaysAgo } from '#lib/runtime/date.ts';
+import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -19,7 +19,7 @@ await runTask('Blocked/removeUserrights', async () => {
 		retry: 15,
 	});
 
-	const cutoff = localDaysAgo(7);
+	const cutoff = Date.now() - 7 * DAY_MS;
 	const userids: number[] = allusers
 		.filter(({ blockexpiry, blockedtimestamp }) => blockexpiry === 'infinity' && blockedtimestamp !== undefined && Date.parse(blockedtimestamp) < cutoff)
 		.map(({ userid }) => userid);

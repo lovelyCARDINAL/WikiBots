@@ -2,31 +2,10 @@ import process from 'process';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import logger, { c } from './logger.ts';
 
-// Keep one path and blob SHA so older jobs and new jobs share the same checkpoints.
-const TIME_PATH = 'data/time.yaml';
-
-function parseLegacyTimeData(raw: string): Record<string, string> {
-	const times: Record<string, string> = {};
-	for (const line of raw.split(/\r?\n/)) {
-		if (/^\s*(?:#.*)?$/.test(line)) {
-			continue;
-		}
-		// The old writer emitted a flat mapping of task names to timestamp strings.
-		const entry = /^([a-z][a-z0-9-]*):[ \t]+(?:'([^']+)'|"([^"]+)"|([^\s#]+))[ \t]*(?:#.*)?$/.exec(line);
-		if (!entry || Object.hasOwn(times, entry[1])) {
-			throw new Error(`Invalid legacy entry in ${TIME_PATH}`);
-		}
-		times[entry[1]] = entry[2] ?? entry[3] ?? entry[4];
-	}
-	if (Object.keys(times).length === 0) {
-		throw new Error(`No timestamps in ${TIME_PATH}`);
-	}
-	return times;
-}
+const TIME_PATH = 'data/time.json';
 
 function parseTimeData(raw: string): Record<string, string> {
-	const text = raw.trimStart();
-	const parsed: unknown = text.startsWith('{') ? JSON.parse(text) : parseLegacyTimeData(text);
+	const parsed: unknown = JSON.parse(raw);
 	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
 		throw new Error(`Invalid timestamps in ${TIME_PATH}`);
 	}
@@ -73,7 +52,6 @@ async function editTimeData(
 				return;
 			}
 			const obj = { ...times, [type]: value };
-			// JSON mappings can also be read by the legacy YAML reader.
 			const content = `${JSON.stringify(obj, null, '\t')}\n`;
 			try {
 				await putRepoFile(TIME_PATH, {

@@ -2,7 +2,7 @@ import process from 'process';
 import clientLogin from '#lib/api/clientLogin.ts';
 import { createApi } from '#lib/api/createApi.ts';
 import config from '#lib/config/index.ts';
-import { localDaysAgo } from '#lib/runtime/date.ts';
+import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 import { getAbuseFilterDetails, normalizeFilterRules, submitAbuseFilterForm } from './abuseFilter.ts';
@@ -32,7 +32,7 @@ await runTask('AbuseFilter/update', async () => {
 	if (!Number.isFinite(sourceTimestamp)) {
 		throw new Error('Invalid last edit timestamp for AbuseFilter 70');
 	}
-	if (sourceTimestamp < localDaysAgo(7)) {
+	if (sourceTimestamp < Date.now() - 7 * DAY_MS) {
 		console.log('AbuseFilter 70 is not updated in 7 day.');
 		return;
 	}

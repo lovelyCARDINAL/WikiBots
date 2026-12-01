@@ -10,16 +10,13 @@ test('updating a checkpoint preserves concurrent changes and never moves backwar
 	let version = 1;
 	let writes = 0;
 	t.mock.method(globalThis, 'fetch', (input: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-		assert.ok(input.endsWith('/contents/data/time.yaml'));
+		assert.ok(input.endsWith('/contents/data/time.json'));
 		if (init.method === 'GET') {
-			const data = writes < 2
-				? `file-info: '${times['file-info']}'\nhide-user-log: ${times['hide-user-log']}\n`
-				: JSON.stringify(times);
 			return Response.json({
 				type: 'file',
 				sha: String(version),
 				encoding: 'base64',
-				content: Buffer.from(data).toString('base64'),
+				content: Buffer.from(JSON.stringify(times, null, '\t')).toString('base64'),
 			});
 		}
 		assert.equal(init.method, 'PUT');

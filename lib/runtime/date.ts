@@ -31,22 +31,9 @@ export const formatCST = (input: DateInput, withSeconds = false): string => {
 };
 
 /**
- * Subtract local calendar days, retaining the time of day across offset changes.
+ * Truncated whole days elapsed between `since` and `now`.
  */
-export const localDaysAgo = (days: number, now: DateInput = Date.now()): number => {
-	const date = new Date(toTimestamp(now));
-	return date.setDate(date.getDate() - days);
-};
-
-/**
- * Truncated whole local days elapsed between `since` and `now`.
- */
-export const elapsedDays = (since: DateInput, now: DateInput = Date.now()): number => {
-	const start = new Date(toTimestamp(since));
-	const end = new Date(toTimestamp(now));
-	const offsetDiff = (start.getTimezoneOffset() - end.getTimezoneOffset()) * MINUTE_MS;
-	return Math.trunc((end.getTime() - start.getTime() + offsetDiff) / DAY_MS) + 0;
-};
+export const elapsedDays = (since: DateInput, now: DateInput = Date.now()): number => Math.trunc((toTimestamp(now) - toTimestamp(since)) / DAY_MS) + 0;
 
 /**
  * Truncated whole minutes elapsed between `since` and `now`.
