@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
+import config from '../utils/core/config.ts';
 import { createAndLogin } from '../utils/core/createApi.ts';
 import { fetchJson } from '../utils/core/fetchJson.ts';
 import { safePostWithToken } from '../utils/core/retry.ts';
@@ -38,7 +39,7 @@ function findImageSrc(data: unknown): string[] {
 
 function getMainpageJson(part: string): Promise<string[]> {
 	const url = `https://storage.moegirl.org.cn/homeland/data/${part}.json`;
-	return fetchJson(url, 4, `getMainpageJson(${part})`, findImageSrc);
+	return fetchJson(url, 4, `getMainpageJson(${part})`, findImageSrc, { 'user-agent': config.useragent });
 }
 
 function findImageName(imgSrc: string): { bad_image_info: string; image_name: string } {

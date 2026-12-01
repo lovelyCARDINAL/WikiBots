@@ -14,9 +14,10 @@ export function fetchJson<T>(
 	attempts: number,
 	label: string,
 	decode: (data: unknown) => T,
+	headers?: Record<string, string>,
 ): Promise<T> {
 	return withRetry(async () => {
-		const response = await http.get<string>(url);
+		const response = await http.get<string>(url, { headers });
 		try {
 			return decode(JSON.parse(response.data));
 		} catch (error) {
