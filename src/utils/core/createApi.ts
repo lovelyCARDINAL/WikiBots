@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import config from './config.ts';
+import logger from '../common/logger.ts';
+import config, { getWikiSiteLabel } from './config.ts';
 import { BotMediaWikiApi } from './mediaWikiApi.ts';
 
 type SiteKey = 'zh' | 'cm' | 'lb' | 'en' | 'ja' | 'meta';
@@ -15,6 +16,22 @@ function createApi(site: SiteKey = 'zh'): MediaWikiApi {
 			headers: { 'user-agent': site === 'meta' ? config.meta.useragent : config.useragent },
 		},
 	});
+}
+
+async function loginWithBotPassword(
+	api: MediaWikiApi,
+	username: string,
+	password: string,
+	retry = 25,
+	site = getWikiSiteLabel(api.baseURL),
+): Promise<void> {
+	try {
+		const result = await api.login(username, password, undefined, { retry, noCache: true });
+		logger.success(`[${site}] 登录成功`, result);
+	} catch (error) {
+		logger.error(`[${site}] 登录失败`, error instanceof Error ? error.message : String(error));
+		throw error;
+	}
 }
 
 interface AccountCredentials {
@@ -43,22 +60,17 @@ async function createAndLogin(
 	const siteConfig: SiteConfig = config[site];
 	const account = siteConfig[accountKey];
 	if (!account?.name || !account?.password) {
-		throw new Error(`Missing credentials for ${site}.${accountKey}`);
+		throw new Error(`[${site}] Missing credentials for ${accountKey}`);
 	}
 	const api = createApi(site);
-	const res = await api.login(
-		account.name,
-		account.password,
-		undefined,
-		{ retry, noCache: true },
-	);
-	console.log(res);
+	await loginWithBotPassword(api, account.name, account.password, retry);
 	return api;
 }
 
 export {
 	createApi,
 	createAndLogin,
+	loginWithBotPassword,
 };
 
 export type { SiteKey, AccountKey };

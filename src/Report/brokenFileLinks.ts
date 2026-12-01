@@ -3,6 +3,7 @@ import mapLimit from '../utils/common/concurrency.ts';
 import { runTask } from '../utils/common/runTask.ts';
 import splitAndJoin from '../utils/common/splitAndJoin.ts';
 import config from '../utils/core/config.ts';
+import { loginWithBotPassword } from '../utils/core/createApi.ts';
 import {
 	cmapi,
 	loadCache,
@@ -149,10 +150,8 @@ async function collect(zhapi_: MediaWikiApi, imgData: Record<string, string>, ca
 
 await runTask('Report/brokenFileLinks', async () => {
 	await Promise.all([
-		zhapi.login(config.zh.ibot.name, config.zh.ibot.password, undefined, { retry: 25, noCache: true })
-			.then((r) => console.log('zh login:', r)),
-		cmapi.login(config.cm.ibot.name, config.cm.ibot.password, undefined, { retry: 25, noCache: true })
-			.then((r) => console.log('cm login:', r)),
+		loginWithBotPassword(zhapi, config.zh.ibot.name, config.zh.ibot.password),
+		loginWithBotPassword(cmapi, config.cm.ibot.name, config.cm.ibot.password),
 	]);
 
 	const cache = await loadCache();

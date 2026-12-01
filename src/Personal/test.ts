@@ -1,6 +1,7 @@
 import { MediaWikiApi } from 'wiki-saikou';
 import { runTask } from '../utils/common/runTask.ts';
 import config from '../utils/core/config.ts';
+import { loginWithBotPassword } from '../utils/core/createApi.ts';
 
 const api = new MediaWikiApi({
 	baseURL: config.zh.api,
@@ -10,12 +11,7 @@ const api = new MediaWikiApi({
 });
 
 await runTask('Personal/test', async () => {
-	await api.login(
-		config.zh.bot.name,
-		config.zh.bot.password,
-		undefined,
-		{ retry: 5, noCache: true },
-	).then(console.log);
+	await loginWithBotPassword(api, config.zh.bot.name, config.zh.bot.password, 5);
 
 	await api.postWithToken('csrf', {
 		action: 'edit',

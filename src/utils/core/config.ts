@@ -57,4 +57,10 @@ const config = {
 	},
 };
 
+function getWikiSiteLabel(endpoint: string): string {
+	const site = Object.entries(config).find(([, value]) => typeof value === 'object' && value.api === endpoint);
+	return site?.[0] ?? new URL(endpoint).hostname;
+}
+
+export { getWikiSiteLabel };
 export default config;
