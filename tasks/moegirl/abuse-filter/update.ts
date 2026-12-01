@@ -2,7 +2,7 @@ import process from 'process';
 import clientLogin from '#lib/api/clientLogin.ts';
 import { createApi } from '#lib/api/createApi.ts';
 import config from '#lib/config/index.ts';
-import { DAY_MS } from '#lib/runtime/date.ts';
+import { localDaysAgo } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 import { getAbuseFilterDetails, normalizeFilterRules, submitAbuseFilterForm } from './abuseFilter.ts';
@@ -28,13 +28,21 @@ await runTask('AbuseFilter/update', async () => {
 	await clientLogin(api, config.moegirl.sites.zh.abot.account, config.moegirl.password);
 
 	const { pattern: af70, lastedittime: time70 } = await getAbuseFilter(70);
-	if (Date.parse(time70) < Date.now() - 7 * DAY_MS) {
+	const sourceTimestamp = Date.parse(time70);
+	if (!Number.isFinite(sourceTimestamp)) {
+		throw new Error('Invalid last edit timestamp for AbuseFilter 70');
+	}
+	if (sourceTimestamp < localDaysAgo(7)) {
 		console.log('AbuseFilter 70 is not updated in 7 day.');
 		return;
 	}
 
 	const { pattern: af18, lastedittime: time18 } = await getAbuseFilter(18);
-	if (Date.parse(time18) > Date.parse(time70)) {
+	const targetTimestamp = Date.parse(time18);
+	if (!Number.isFinite(targetTimestamp)) {
+		throw new Error('Invalid last edit timestamp for AbuseFilter 18');
+	}
+	if (targetTimestamp > sourceTimestamp) {
 		console.log('AbuseFilter 18 is updated after AbuseFilter 70.');
 		return;
 	}

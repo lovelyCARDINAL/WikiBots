@@ -1,7 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
-import { DAY_MS } from '#lib/runtime/date.ts';
+import { localDaysAgo } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
@@ -123,7 +123,7 @@ await runTask('Interface/messages', async () => {
 		return [...gadgetPages, ...configPages];
 	})();
 
-	const cutoff = Date.now() - 16 * DAY_MS;
+	const cutoff = localDaysAgo(16);
 
 	const pagelist: Array<[string, string, Site[], string]> = await (async () => {
 		const { data: zhData } = await api.zh.post<{
@@ -172,10 +172,11 @@ await runTask('Interface/messages', async () => {
 			const [title, key, sites] = item;
 			const zhPage = zhPages.get(title);
 			const zhRev = zhPage?.revisions?.[0];
-			if (!zhPage || zhPage.missing || !zhRev) {
+			const timestamp = Date.parse(zhRev?.timestamp ?? '');
+			if (!zhPage || zhPage.missing || !zhRev || !Number.isFinite(timestamp)) {
 				return [];
 			}
-			if (zhRev.timestamp && Date.parse(zhRev.timestamp) > cutoff) {
+			if (timestamp > cutoff) {
 				return [ [...item, zhRev.content] ];
 			}
 			if (key !== 'Gadget') {

@@ -88,7 +88,8 @@ await runTask('AbuseFilter/global', async () => {
 						continue;
 					}
 					const source = zhData[idToKeyMap.get(id) ?? ''];
-					if (!source || normalizeFilterRules(pattern) === normalizeFilterRules(source.pattern) || Date.parse(lastedittime) > Date.parse(source.lastedittime)) {
+					const targetTimestamp = Date.parse(lastedittime);
+					if (!source || !Number.isFinite(targetTimestamp) || targetTimestamp > Date.parse(source.lastedittime) || normalizeFilterRules(pattern) === normalizeFilterRules(source.pattern)) {
 						console.log(`Don't need to update ${site} abuse filter ${id}.`);
 						continue;
 					}
