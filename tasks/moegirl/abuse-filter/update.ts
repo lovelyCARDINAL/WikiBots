@@ -1,8 +1,8 @@
 import process from 'process';
-import moment from 'moment';
 import clientLogin from '#lib/api/clientLogin.ts';
 import { createApi } from '#lib/api/createApi.ts';
 import config from '#lib/config/index.ts';
+import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 import { getAbuseFilterDetails, normalizeFilterRules, submitAbuseFilterForm } from './abuseFilter.ts';
@@ -28,13 +28,13 @@ await runTask('AbuseFilter/update', async () => {
 	await clientLogin(api, config.moegirl.sites.zh.abot.account, config.moegirl.password);
 
 	const { pattern: af70, lastedittime: time70 } = await getAbuseFilter(70);
-	if (moment(time70).isBefore(moment().subtract(7, 'days'))) {
+	if (Date.parse(time70) < Date.now() - 7 * DAY_MS) {
 		console.log('AbuseFilter 70 is not updated in 7 day.');
 		return;
 	}
 
 	const { pattern: af18, lastedittime: time18 } = await getAbuseFilter(18);
-	if (moment(time18).isAfter(moment(time70))) {
+	if (Date.parse(time18) > Date.parse(time70)) {
 		console.log('AbuseFilter 18 is updated after AbuseFilter 70.');
 		return;
 	}

@@ -1,8 +1,8 @@
-import moment from 'moment';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import { formatCST } from '#lib/runtime/date.ts';
 import readData from '#lib/runtime/readData.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -118,7 +118,7 @@ await runTask('Report/needImproveVtuber', async () => {
 				continue;
 			}
 			const category = [...entry.categories].map((catTitle) => `[[:${catTitle}]]`).join('，');
-			const time = `${moment(entry.timestamp).utcOffset('+08:00').format('YYYY-MM-DD HH:mm')} (CST)`;
+			const time = formatCST(entry.timestamp);
 			text += `|-\n| ${count} || [[${entry.title}]] || ${entry.reason} || ${category} || ${entry.size} || ${time}\n`;
 			count++;
 		}

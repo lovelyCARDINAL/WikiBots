@@ -1,9 +1,9 @@
-import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import { elapsedDays, elapsedMinutes, isUtcSunday } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 const PAGE_MAP: Record<string, { content: string; summary: string }> = {
@@ -46,7 +46,7 @@ function pageEdit(api: MediaWikiApi, title: string) {
 }
 
 export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
-	if (moment().utc().format('dddd') === 'Sunday') {
+	if (isUtcSunday()) {
 		const sandboxTitles = ['Draft:沙盒', 'Template:沙盒'];
 		const sandboxRevisions = await mapLimit(sandboxTitles, 2, async (title) => {
 			const { data } = await api.post<{
@@ -83,7 +83,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 			})) {
 				for (const { title, revisions } of data?.query?.pages ?? []) {
 					const timestamp = revisions?.[0]?.timestamp;
-					if (timestamp && moment().diff(moment(timestamp), 'days') > 90 && !Object.keys(PAGE_MAP).includes(title)) {
+					if (timestamp && elapsedDays(timestamp) > 90 && !Object.keys(PAGE_MAP).includes(title)) {
 						result.push([title, timestamp]);
 					}
 				}
@@ -164,7 +164,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 		if (content === undefined) {
 			await pageEdit(api, title);
 		} else if (PAGE_MAP[title].content !== content) {
-			const minutesDiff = moment().diff(moment(touched), 'minutes');
+			const minutesDiff = touched ? elapsedMinutes(touched) : 0;
 			if (minutesDiff > 20) {
 				await pageEdit(api, title);
 			} else {

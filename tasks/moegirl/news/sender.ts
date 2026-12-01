@@ -1,5 +1,4 @@
 import { env } from 'process';
-import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
@@ -9,9 +8,11 @@ import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
 const type = env.TYPE;
 
 const getSectionTitle = () => {
-	const previousMonth = moment().subtract(1, 'month');
-	const year = previousMonth.year();
-	const month = previousMonth.month() + 1;
+	const now = new Date();
+	const currentYear = now.getFullYear();
+	const currentMonth = now.getMonth();
+	const year = currentMonth === 0 ? currentYear - 1 : currentYear;
+	const month = currentMonth === 0 ? 12 : currentMonth;
 
 	const toChineseNumber = (num: number): string => {
 		const chineseNumbers = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];

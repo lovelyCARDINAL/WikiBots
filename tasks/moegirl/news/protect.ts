@@ -1,4 +1,3 @@
-import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
@@ -25,7 +24,8 @@ await runTask('News/protect', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const prefixlist = ['萌娘百科月报/20', '萌娘百科月报/月饼/20'];
-	const currentDate = moment().format('YYYY年M月');
+	const now = new Date();
+	const currentDate = `${now.getFullYear()}年${now.getMonth() + 1}月`;
 	const filteredPagelist = (await Promise.all(
 		prefixlist.map(
 			async (prefix) => {

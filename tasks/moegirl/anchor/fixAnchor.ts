@@ -362,7 +362,7 @@ await runTask('Clean/fixAnchor', async () => {
 	await cleanupResolvedBrokenAnchors(api);
 
 	if (!process.exitCode) {
-		logger.step(`Updating data/time.yaml (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
+		logger.step(`Updating data/time.json (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
 		await editTimeData(TIME_KEY, nowIso);
 	}
 });

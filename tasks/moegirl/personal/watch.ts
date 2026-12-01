@@ -1,7 +1,7 @@
-import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import { isUtcSunday } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 
@@ -52,7 +52,7 @@ await runTask('Personal/watch', async () => {
 		),
 	);
 
-	if (moment().utc().format('dddd') === 'Sunday') {
+	if (isUtcSunday()) {
 		const { data: { watchlistraw: talklist } } = await api.post<{
 			watchlistraw: Array<{ title: string }>;
 		}>({

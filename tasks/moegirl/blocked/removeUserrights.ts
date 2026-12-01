@@ -1,7 +1,7 @@
-import moment from 'moment';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import { WEEK_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -19,9 +19,9 @@ await runTask('Blocked/removeUserrights', async () => {
 		retry: 15,
 	});
 
-	const time = moment().subtract(1, 'week');
+	const cutoff = Date.now() - WEEK_MS;
 	const userids: number[] = allusers
-		.filter(({ blockexpiry, blockedtimestamp }) => blockexpiry === 'infinity' && moment(blockedtimestamp).isBefore(time))
+		.filter(({ blockexpiry, blockedtimestamp }) => blockexpiry === 'infinity' && blockedtimestamp !== undefined && Date.parse(blockedtimestamp) < cutoff)
 		.map(({ userid }) => userid);
 
 	await mapLimit(userids, 5, async (userid) => {

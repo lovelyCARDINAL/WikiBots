@@ -1,8 +1,7 @@
-import { Buffer } from 'buffer';
 import process from 'process';
-import { Octokit } from '@octokit/core';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
@@ -19,8 +18,6 @@ interface CategoryMember {
 interface RevisionPage {
 	revisions?: Array<{ content?: string }>;
 }
-
-const octokit = new Octokit({ auth: config.ghaccess || undefined });
 
 async function fetchSubcategories(api: MediaWikiApi, cat: string): Promise<string[]> {
 	const { data } = await api.post<{ query?: { categorymembers?: CategoryMember[] } }>({
@@ -67,18 +64,15 @@ await runTask('Internal/updateOverrideCategory', async () => {
 	data.vtuber = vtuberCatList.flat().concat(Array.isArray(data.vtuber) ? data.vtuber.filter((item): item is string => typeof item === 'string') : []);
 
 	try {
-		const { data: fileData } = await octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
+		const { sha } = await getRepoFile('data/overrideCategory.json', {
 			owner: 'lovelyCARDINAL',
 			repo: 'WikiBots',
-			path: 'data/overrideCategory.json',
 		});
-		const sha = 'sha' in fileData ? fileData.sha : undefined;
-		await octokit.request('PUT /repos/{owner}/{repo}/contents/{path}', {
+		await putRepoFile('data/overrideCategory.json', {
 			owner: 'lovelyCARDINAL',
 			repo: 'WikiBots',
-			path: 'data/overrideCategory.json',
 			message: 'auto: update override category data',
-			content: Buffer.from(JSON.stringify(data, null, '\t'), 'utf-8').toString('base64'),
+			content: JSON.stringify(data, null, '\t'),
 			sha,
 		});
 		console.log('SUCCESS!');

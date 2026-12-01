@@ -1,13 +1,12 @@
 import { Buffer } from 'buffer';
-import { Octokit } from '@octokit/core';
 import { MediaWikiApiError } from 'wiki-saikou';
+import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import config from '#lib/config/index.ts';
 import { REPORT_PAGEID, safePost, SIZE_LIMIT, sleep, zhapi, type CacheEntry } from './client.ts';
 
 const GH_OWNER = 'lovelyCARDINAL';
 const GH_REPO = 'WikiBots';
 const GH_PATH = 'data/brokenFiles.json';
-const octokit = new Octokit({ auth: config.ghaccess || undefined });
 
 export const bytes = (s: string): number => Buffer.byteLength(s, 'utf8');
 
@@ -16,34 +15,30 @@ export async function pushData(imgData: Record<string, CacheEntry>): Promise<boo
 		console.warn('WARN: 未配置 GitHub token，跳过数据提交');
 		return false;
 	}
-	const content = Buffer.from(JSON.stringify(imgData, null, '\t'), 'utf-8').toString('base64');
+	const content = JSON.stringify(imgData, null, '\t');
 
 	for (let attempt = 0; attempt < 3; attempt++) {
 		let sha: string | undefined;
 		try {
-			const res = await octokit.request('GET /repos/{owner}/{repo}/contents/{path}', {
-				owner: GH_OWNER, repo: GH_REPO, path: GH_PATH,
-			});
-			sha = 'sha' in res.data ? res.data.sha : undefined;
+			({ sha } = await getRepoFile(GH_PATH, { owner: GH_OWNER, repo: GH_REPO }));
 		} catch (error: unknown) {
-			if ((error as { status?: number } | undefined)?.status !== 404) {
+			if (getHttpStatus(error) !== 404) {
 				throw error;
 			}
 			console.log('数据文件不存在，本次将创建');
 		}
 
 		try {
-			await octokit.request('PUT /repos/{owner}/{repo}/contents/{path}', {
+			await putRepoFile(GH_PATH, {
 				owner: GH_OWNER,
 				repo: GH_REPO,
-				path: GH_PATH,
 				message: 'auto: update broken files data',
 				content,
-				...sha && { sha },
+				sha,
 			});
 			return true;
 		} catch (error: unknown) {
-			if ((error as { status?: number } | undefined)?.status === 409 && attempt < 2) {
+			if (getHttpStatus(error) === 409 && attempt < 2) {
 				console.warn('提交冲突，重新获取 sha 后重试');
 				await sleep(2000);
 				continue;
