@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import moment from 'moment';
 import { MediaWikiApiError } from 'wiki-saikou';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
 import { cleanSandboxes } from '#moegirl/clean/sandbox.ts';
@@ -11,7 +10,7 @@ const overLimit = () => Response.json({ query: { pages: [{ revisions: Array.from
 const isLookupError = (error: unknown): boolean => MediaWikiApiError.is(error) && error.code === 'badvalue';
 
 test('Sunday cleanup waits for both sandbox counts and performs no writes after a failed count', async (t) => {
-	t.mock.method(moment, 'now', () => Date.parse('2026-11-29T12:00:00Z'));
+	t.mock.method(Date, 'now', () => Date.parse('2026-11-29T12:00:00Z'));
 	let slowReadCompleted = false;
 	const actions: string[] = [];
 	const api = new BotMediaWikiApi({
@@ -38,7 +37,7 @@ test('Sunday cleanup waits for both sandbox counts and performs no writes after 
 });
 
 test('Sunday cleanup performs no writes when a stale-page lookup fails after the sandbox counts', async (t) => {
-	t.mock.method(moment, 'now', () => Date.parse('2026-11-29T12:00:00Z'));
+	t.mock.method(Date, 'now', () => Date.parse('2026-11-29T12:00:00Z'));
 	const actions: string[] = [];
 	const api = new BotMediaWikiApi({
 		baseURL: 'https://wiki.example.invalid/api.php',

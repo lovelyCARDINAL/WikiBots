@@ -1,34 +1,26 @@
-import moment from 'moment';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import { DAY_MS, formatCST, maxTimestamp, type DateInput } from '#lib/runtime/date.ts';
 
 const GHIA_HISTORY_URL = 'https://raw.githubusercontent.com/MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes/master/src/global/zh/GHIAHistory.json';
 const NO_EDIT_HTML = '<i style="color:red">无相关编辑</i>';
 
-const now = moment().utc();
+const now = Date.now();
 export const maintainerTime = {
-	0: now.toISOString(),
-	30: now.subtract(30, 'days').toISOString(),
-	60: now.subtract(30, 'days').toISOString(),
-	90: now.subtract(30, 'days').toISOString(),
-	180: now.subtract(90, 'days').toISOString(),
-	365: now.subtract(185, 'days').toISOString(),
+	0: new Date(now).toISOString(),
+	30: new Date(now - 30 * DAY_MS).toISOString(),
+	60: new Date(now - 60 * DAY_MS).toISOString(),
+	90: new Date(now - 90 * DAY_MS).toISOString(),
+	180: new Date(now - 180 * DAY_MS).toISOString(),
+	365: new Date(now - 365 * DAY_MS).toISOString(),
 };
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-export const timestampCST = (timestamp: string | number | moment.Moment): string => `${moment(timestamp).utcOffset('+08:00').format('YYYY-MM-DD HH:mm:ss')} (CST)`;
+export const timestampCST = (timestamp: DateInput): string => formatCST(timestamp, true);
 export const userInfo = (user: string): string => `{{#Avatar:${user}|class=userlink-avatar-small}}{{User|${user}}}`;
-
-export const maxMoment = (dates: Array<string | number | moment.Moment | false | null | undefined>): moment.Moment | null => {
-	const valid = dates
-		.filter((d): d is string | number | moment.Moment => d !== null && d !== undefined && d !== false && d !== 0)
-		.map((d) => moment(d))
-		.filter((m) => m.isValid());
-	return valid.length ? moment.max(valid) : null;
-};
 
 export interface MaintainerQueryResponse {
 	query?: {
@@ -189,8 +181,8 @@ export const renderContribRows = (
 ): string => users.map((user) => {
 	const contribsData = contribsList.filter((item) => item.user === user && (!excludeSandbox || !/Sandbox|测试|沙盒/i.test(item.title)));
 	const count = formatContribCount(contribsData.length, minCount);
-	const latest = maxMoment(contribsData.map((item) => item.timestamp));
-	const timestamp = latest ? timestampCST(latest) : NO_EDIT_HTML;
+	const latest = maxTimestamp(contribsData.map((item) => item.timestamp));
+	const timestamp = latest !== null ? timestampCST(latest) : NO_EDIT_HTML;
 	return `|-\n| ${userInfo(user)} || ${count} || ${timestamp}\n`;
 }).join('');
 
@@ -211,29 +203,29 @@ export const renderInterfaceAdminRow = async (
 	const ghiaUserData = ghiaData[`U:${user}`];
 	const ghiaEntries = Array.isArray(ghiaUserData) ? (ghiaUserData as GhiaEntry[]) : [];
 	const ghiaContribsCount = ghiaEntries
-		.filter((item) => moment(item.datetime).isAfter(moment(maintainerTime[180])))
+		.filter((item) => item.datetime !== undefined && Date.parse(item.datetime) > Date.parse(maintainerTime[180]))
 		.reduce((total, item) => total + (item.changedFiles || 0), 0);
 
 	const count = formatContribCount(contribsData.length + ghiaContribsCount, 3);
-	let latestTimestamp: moment.Moment | null;
+	let latestTimestamp: number | null;
 
 	if (nsContribsData.length || ghiaContribsCount) {
-		latestTimestamp = maxMoment([
-			maxMoment(nsContribsData.map((item) => item.timestamp)),
-			maxMoment(ghiaEntries.map((item) => item.datetime)),
+		latestTimestamp = maxTimestamp([
+			maxTimestamp(nsContribsData.map((item) => item.timestamp)),
+			maxTimestamp(ghiaEntries.map((item) => item.datetime)),
 		]);
 	} else {
 		const moreContribs = await Promise.all([
 			queryLatestContribs(zhapi, user, '8|274', maintainerTime[365]),
 			queryLatestContribs(cmapi, user, '8|274', maintainerTime[365]),
 		]).then((result) => result.flat().filter((item) => item !== undefined));
-		const ghiaTimestamp = maxMoment(ghiaEntries.map((item) => item.datetime));
-		latestTimestamp = maxMoment([
-			maxMoment(moreContribs),
-			ghiaTimestamp?.isAfter(moment(maintainerTime[365])) ? ghiaTimestamp : null,
+		const ghiaTimestamp = maxTimestamp(ghiaEntries.map((item) => item.datetime));
+		latestTimestamp = maxTimestamp([
+			maxTimestamp(moreContribs),
+			ghiaTimestamp !== null && ghiaTimestamp > Date.parse(maintainerTime[365]) ? ghiaTimestamp : null,
 		]);
 	}
 
-	const timestamp = latestTimestamp ? timestampCST(latestTimestamp) : NO_EDIT_HTML;
+	const timestamp = latestTimestamp !== null ? timestampCST(latestTimestamp) : NO_EDIT_HTML;
 	return `|-\n| ${userInfo(user)} || ${count} || ${timestamp}\n`;
 };

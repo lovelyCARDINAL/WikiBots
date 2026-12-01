@@ -1,8 +1,8 @@
-import moment from 'moment';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import { formatCST } from '#lib/runtime/date.ts';
 import readData from '#lib/runtime/readData.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
@@ -79,7 +79,7 @@ await runTask('Report/tentativeTitle', async () => {
 		const category = page.categories.size
 			? [...page.categories].map((catTitle) => `[[:${catTitle}]]`).join('，')
 			: 'data-sort-value="*" | <i style="color:red;">无分类！</i>';
-		const time = `${moment(page.timestamp).utcOffset('+08:00').format('YYYY-MM-DD HH:mm')} (CST)`;
+		const time = formatCST(page.timestamp);
 		text += `|-\n| ${count} || -{[[${page.title}]]}- || ${page.reason} || ${category} || ${time}\n`;
 		count++;
 	}

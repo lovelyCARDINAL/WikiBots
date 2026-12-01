@@ -1,8 +1,8 @@
-import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import clientLogin from '#lib/api/clientLogin.ts';
 import { createApi } from '#lib/api/createApi.ts';
 import config from '#lib/config/index.ts';
+import { elapsedDays } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 import { getAbuseFilterDetails, normalizeFilterRules, submitAbuseFilterForm } from './abuseFilter.ts';
@@ -48,7 +48,7 @@ await runTask('AbuseFilter/global', async () => {
 		const result: Record<string, { pattern: string; lastedittime: string }> = {};
 		data.map(({ id, pattern, lastedittime }) => {
 			if (ids.includes(String(id))) {
-				if (moment().diff(moment(lastedittime), 'days') < 31) {
+				if (elapsedDays(lastedittime) < 31) {
 					result[id] = {
 						pattern,
 						lastedittime,
@@ -88,7 +88,7 @@ await runTask('AbuseFilter/global', async () => {
 						continue;
 					}
 					const source = zhData[idToKeyMap.get(id) ?? ''];
-					if (!source || normalizeFilterRules(pattern) === normalizeFilterRules(source.pattern) || moment(lastedittime).isAfter(source.lastedittime)) {
+					if (!source || normalizeFilterRules(pattern) === normalizeFilterRules(source.pattern) || Date.parse(lastedittime) > Date.parse(source.lastedittime)) {
 						console.log(`Don't need to update ${site} abuse filter ${id}.`);
 						continue;
 					}

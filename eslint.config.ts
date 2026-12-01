@@ -102,7 +102,7 @@ const config: Linter.Config[] = [
 			'import-x/first': 'warn',
 			'import-x/no-unresolved': [
 				'error',
-				{ ignore: ['^@octokit/core$', '^#'] }, // ignore this package and Node subpath imports
+				{ ignore: ['^#'] }, // ignore Node subpath imports
 			],
 			'import-x/order': [
 				'warn',
@@ -142,7 +142,6 @@ const config: Linter.Config[] = [
 	},
 	{
 		files: ['**/*.{yml,yaml}'],
-		ignores: ['data/*.yaml'],
 		language: 'yml/yaml',
 		plugins: {
 			...configs['flat/standard'][0].plugins,

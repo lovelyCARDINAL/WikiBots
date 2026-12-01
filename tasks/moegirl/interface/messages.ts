@@ -1,7 +1,7 @@
-import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
@@ -123,7 +123,7 @@ await runTask('Interface/messages', async () => {
 		return [...gadgetPages, ...configPages];
 	})();
 
-	const time = moment().subtract(16, 'days');
+	const cutoff = Date.now() - 16 * DAY_MS;
 
 	const pagelist: Array<[string, string, Site[], string]> = await (async () => {
 		const { data: zhData } = await api.zh.post<{
@@ -144,7 +144,7 @@ await runTask('Interface/messages', async () => {
 			}
 			const page = zhPages.get(title);
 			const rev = page?.revisions?.[0];
-			return page && !page.missing && rev && !moment(rev.timestamp).isAfter(time);
+			return Boolean(page && !page.missing && rev?.timestamp && Date.parse(rev.timestamp) <= cutoff);
 		});
 
 		const targetPageMaps = new Map<Site, Map<string, RevisionPage>>();
@@ -175,7 +175,7 @@ await runTask('Interface/messages', async () => {
 			if (!zhPage || zhPage.missing || !zhRev) {
 				return [];
 			}
-			if (moment(zhRev.timestamp).isAfter(time)) {
+			if (zhRev.timestamp && Date.parse(zhRev.timestamp) > cutoff) {
 				return [ [...item, zhRev.content] ];
 			}
 			if (key !== 'Gadget') {
