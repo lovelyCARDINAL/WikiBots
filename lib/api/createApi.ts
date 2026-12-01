@@ -13,16 +13,25 @@ import { BotMediaWikiApi } from './mediaWikiApi.ts';
  * Create a MediaWikiApi instance with the resolved site User-Agent, headers, and read retry policy.
  */
 function createApi(site: SiteKey = 'zh'): MediaWikiApi {
-	const resolved = resolveSiteConfig(site);
-	return new BotMediaWikiApi({
-		baseURL: resolved.api,
+	const { api: baseURL, headers, useragent } = resolveSiteConfig(site);
+	const cookie = site.startsWith('bwiki:') ? headers.cookie : undefined;
+	if (cookie) {
+		delete headers.cookie;
+	}
+	const api = new BotMediaWikiApi({
+		baseURL,
 		fexiosConfigs: {
 			headers: {
-				...resolved.headers,
-				'user-agent': resolved.useragent,
+				...headers,
+				'user-agent': useragent,
 			},
 		},
 	});
+	if (cookie) {
+		// Keep the BWIKI cookie when Fexios starts sending the server's session cookies.
+		api.request.cookieJar?.parseCookieHeader(cookie, new URL(baseURL).hostname);
+	}
+	return api;
 }
 
 async function loginWithBotPassword(
