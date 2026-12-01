@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import { load } from 'cheerio';
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
-import { isArchiveSubpagePath } from '#moegirl/tasks/anchor/fixArchiveAnchor.ts';
-import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#moegirl/tasks/anchor/lib/index.ts';
-import { createVariantRenameResolver } from '#moegirl/tasks/anchor/lib/variant.ts';
+import { isArchiveSubpagePath } from '#moegirl/anchor/fixArchiveAnchor.ts';
+import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#moegirl/anchor/lib/index.ts';
+import { createVariantRenameResolver } from '#moegirl/anchor/lib/variant.ts';
 import {
 	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, saveTalkPage,
-} from '#moegirl/tasks/anchor/lib/wiki.ts';
+} from '#moegirl/anchor/lib/wiki.ts';
 
 function json(data: object): Response {
 	return Response.json(data, { headers: { 'retry-after': '0' } });

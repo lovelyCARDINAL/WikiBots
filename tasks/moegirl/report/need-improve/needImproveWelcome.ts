@@ -1,6 +1,6 @@
 import Parser from 'wikiparser-node';
+import parserConfig from '#lib/config/parserConfig.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import parserConfig from '#moegirl/parserConfig.ts';
 import { runImproveReport } from './helper.ts';
 
 Parser.config = 'moegirl';

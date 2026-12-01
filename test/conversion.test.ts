@@ -8,7 +8,7 @@ import {
 	fetchTemplateRedirects,
 	parseAllConversionPages,
 	resolveGroupRules,
-} from '#moegirl/tasks/report/language-conversion/collect.ts';
+} from '#moegirl/report/language-conversion/collect.ts';
 import {
 	normalizeConversionRule,
 	parseLuaCGroup,
@@ -18,8 +18,8 @@ import {
 	processNoteTAArticle,
 	updateInvalidCGroupTalkPage,
 	type SystemConversionIndex,
-} from '#moegirl/tasks/report/language-conversion/helpers.ts';
-import { processSingleNoteTAPage, updateConversionReport } from '#moegirl/tasks/report/language-conversion/report.ts';
+} from '#moegirl/report/language-conversion/helpers.ts';
+import { processSingleNoteTAPage, updateConversionReport } from '#moegirl/report/language-conversion/report.ts';
 
 test('normalizeConversionRule handles bidirectional, unidirectional, single-term, and excludes zh-sg/zh-mo/zh-my', () => {
 	const bidir = normalizeConversionRule('zh-tw:測試; zh-cn:测试; zh-sg:测试SG; zh-mo:測試MO; zh-my:测试MY;');
