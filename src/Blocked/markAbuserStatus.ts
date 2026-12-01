@@ -8,6 +8,9 @@ import { safePostWithToken } from '../utils/core/retry.ts';
 
 Parser.config = 'moegirl';
 
+// 以萌娘百科公告确认完成 MediaWiki 1.43 升级的时间为日志查询下限。
+const abuseLogSince = '2025-07-21T09:33:00Z';
+
 await runTask('Blocked/markAbuserStatus', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
@@ -56,6 +59,8 @@ await runTask('Blocked/markAbuserStatus', async () => {
 				list: 'abuselog',
 				afluser: name,
 				afllimit: '1',
+				afldir: 'older',
+				aflend: abuseLogSince,
 			}, {
 				retry: 25,
 			});
