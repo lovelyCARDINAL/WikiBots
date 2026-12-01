@@ -1,6 +1,6 @@
 {
   "name": "wikibot",
-  "description": "moegirlpedia bot",
+  "description": "MediaWiki bots for MoegirlPedia, BWIKI, and more.",
   "engines": {
     "node": ">= 24.11.0"
   },
