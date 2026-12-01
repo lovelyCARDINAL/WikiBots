@@ -57,7 +57,7 @@ jobs:
       - name: Run Script
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm start src/Report/badDisplayTitle.ts
+        run: npm start sites/moegirl/tasks/report/badDisplayTitle.ts
 
   bad-file-name:
     needs: most-transcluded-pages
@@ -83,7 +83,7 @@ jobs:
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
-        run: npm start src/Report/badFileName.ts
+        run: npm start sites/moegirl/tasks/report/badFileName.ts
 
   broken-file-links:
     permissions:
@@ -111,7 +111,7 @@ jobs:
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
-        run: npm start src/Report/brokenFileLinks.ts
+        run: npm start sites/moegirl/tasks/report/broken-file-links/index.ts
 
   most-transcluded-pages:
     if: |
@@ -133,7 +133,7 @@ jobs:
       - name: Run Script
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm start src/Report/mostTranscludedPages.ts
+        run: npm start sites/moegirl/tasks/report/mostTranscludedPages.ts
 
   need-improve:
     if: |
@@ -155,7 +155,7 @@ jobs:
       - name: Run Script
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm start src/Report/needImprove.ts
+        run: npm start sites/moegirl/tasks/report/need-improve/needImprove.ts
 
   need-improve-vtuber:
     runs-on: ubuntu-latest
@@ -177,7 +177,7 @@ jobs:
       - name: Run Script
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm start src/Report/needImproveVtuber.ts
+        run: npm start sites/moegirl/tasks/report/need-improve/needImproveVtuber.ts
 
   need-improve-welcome:
     needs: need-improve
@@ -202,7 +202,7 @@ jobs:
       - name: Run Script
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm start src/Report/needImproveWelcome.ts
+        run: npm start sites/moegirl/tasks/report/need-improve/needImproveWelcome.ts
 
   short-pages:
     if: |
@@ -224,7 +224,7 @@ jobs:
       - name: Run Script
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm start src/Report/shortPages.ts
+        run: npm start sites/moegirl/tasks/report/shortPages.ts
 
   tentative-title:
     if: |
@@ -246,7 +246,7 @@ jobs:
       - name: Run Script
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm start src/Report/tentativeTitle.ts
+        run: npm start sites/moegirl/tasks/report/tentativeTitle.ts
 
   check-language-conversion:
     if: |
@@ -268,4 +268,4 @@ jobs:
       - name: Run Script
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm start src/Report/checkLanguageConversion.ts
+        run: npm start sites/moegirl/tasks/report/language-conversion/index.ts

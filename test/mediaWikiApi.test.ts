@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FexiosResponseError } from 'fexios';
-import { fetchJson } from '../src/utils/core/fetchJson.ts';
-import { BotMediaWikiApi, isGlobalReadDenied } from '../src/utils/core/mediaWikiApi.ts';
-import paginate from '../src/utils/core/paginate.ts';
-import { safePost } from '../src/utils/report/brokenFileClient.ts';
-import { getAbuseFilterDetails, submitAbuseFilterForm } from '../src/utils/wiki/abuseFilter.ts';
+import { fetchJson } from '#lib/api/fetchJson.ts';
+import { BotMediaWikiApi, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
+import paginate from '#lib/api/paginate.ts';
+import { getAbuseFilterDetails, submitAbuseFilterForm } from '#moegirl/tasks/abuse-filter/abuseFilter.ts';
+import { safePost } from '#moegirl/tasks/report/broken-file-links/client.ts';
 
 const endpoint = 'https://wiki.example.invalid/api.php';
 const retryOptions = { retry: 3, retryDelay: 0, onRetry: () => {} };

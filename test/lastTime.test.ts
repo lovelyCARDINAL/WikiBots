@@ -32,7 +32,7 @@ test('updating a checkpoint preserves concurrent changes and never moves backwar
 		return Promise.resolve(Response.json({}));
 	});
 
-	const { editTimeData, getTimeData } = await import('../src/utils/common/lastTime.ts');
+	const { editTimeData, getTimeData } = await import('#lib/runtime/lastTime.ts');
 	assert.equal((await getTimeData('file-info'))['file-info'], oldTime);
 	await editTimeData('file-info', updatedTime);
 	await editTimeData('file-info', oldTime);

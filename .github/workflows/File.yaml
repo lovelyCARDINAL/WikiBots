@@ -1,6 +1,6 @@
 name: "[schedule] File"
-# src/File/info.ts - 3x daily.yaml
-# src/File/mainpageImages.ts - 1x evening.yaml
+# sites/moegirl/tasks/file/info.ts - 3x daily.yaml
+# sites/moegirl/tasks/file/mainpageImages.ts - 1x evening.yaml
 
 on:
   schedule:
@@ -44,4 +44,4 @@ jobs:
       - name: Run Script
         env:
           CM_ABOT: ${{ secrets.CM_ABOT }}
-        run: npm start src/File/revisionDelete.ts
+        run: npm start sites/moegirl/tasks/file/revisionDelete.ts

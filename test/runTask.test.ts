@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import { afterEach, beforeEach, test } from 'node:test';
-import { runTask } from '../src/utils/common/runTask.ts';
+import { runTask } from '#lib/runtime/runTask.ts';
 
 let savedExitCode: typeof process.exitCode;
 

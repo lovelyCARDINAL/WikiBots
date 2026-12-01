@@ -52,7 +52,7 @@ jobs:
       - name: Run Script
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm start src/News/protect.ts
+        run: npm start sites/moegirl/tasks/news/protect.ts
 
   subscriber:
     runs-on: ubuntu-latest
@@ -74,7 +74,7 @@ jobs:
       - name: Run Script
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
-        run: npm start src/News/subscriber.ts
+        run: npm start sites/moegirl/tasks/news/subscriber.ts
 
   sender:
     if: |
@@ -96,4 +96,4 @@ jobs:
         env:
           TYPE: ${{ github.event.inputs.number }}
           ZH_BOT: ${{ secrets.ZH_BOT }}
-        run: npm start src/News/sender.ts
+        run: npm start sites/moegirl/tasks/news/sender.ts

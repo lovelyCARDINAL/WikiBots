@@ -40,7 +40,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run Script
-        run: npm start src/Blocked/markAbuserStatus.ts
+        run: npm start sites/moegirl/tasks/blocked/markAbuserStatus.ts
 
   remove-userrights:
     runs-on: ubuntu-latest
@@ -60,4 +60,4 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run Script
-        run: npm start src/Blocked/removeUserrights.ts
+        run: npm start sites/moegirl/tasks/blocked/removeUserrights.ts

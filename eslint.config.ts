@@ -9,7 +9,7 @@ import tseslint from 'typescript-eslint';
 
 const config: Linter.Config[] = [
 	{
-		ignores: ['node_modules/', 'src/test/'],
+		ignores: ['node_modules/', 'playground/local/'],
 	},
 	{
 		files: ['**/*.{js,ts}'],
@@ -102,7 +102,7 @@ const config: Linter.Config[] = [
 			'import-x/first': 'warn',
 			'import-x/no-unresolved': [
 				'error',
-				{ ignore: ['^@octokit/core$'] }, // ignore this package
+				{ ignore: ['^@octokit/core$', '^#'] }, // ignore this package and Node subpath imports
 			],
 			'import-x/order': [
 				'warn',

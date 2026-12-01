@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import moment from 'moment';
 import { MediaWikiApiError } from 'wiki-saikou';
-import { cleanSandboxes } from '../src/Clean/sandbox.ts';
-import { BotMediaWikiApi } from '../src/utils/core/mediaWikiApi.ts';
+import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
+import { cleanSandboxes } from '#moegirl/tasks/clean/sandbox.ts';
 
 const failed = () => Response.json({ errors: [{ code: 'badvalue', text: 'Sandbox lookup failed' }] });
 const overLimit = () => Response.json({ query: { pages: [{ revisions: Array.from({ length: 2001 }, () => ({})) }] } });

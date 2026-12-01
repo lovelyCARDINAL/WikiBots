@@ -41,7 +41,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run Script
-        run: npm start src/AbuseFilter/update.ts
+        run: npm start sites/moegirl/tasks/abuse-filter/update.ts
 
   global:
     runs-on: ubuntu-latest
@@ -61,4 +61,4 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Run Script
-        run: npm start src/AbuseFilter/global.ts
+        run: npm start sites/moegirl/tasks/abuse-filter/global.ts
