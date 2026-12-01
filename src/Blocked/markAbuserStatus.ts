@@ -1,3 +1,4 @@
+import { MediaWikiApiError } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import type { MwQueryResponse } from '../types/mediawiki.d.ts';
 import mapLimit from '../utils/common/concurrency.ts';
@@ -58,9 +59,10 @@ await runTask('Blocked/markAbuserStatus', async () => {
 			}, {
 				retry: 25,
 			});
-			abuselog = data.query.abuselog;
+			({ abuselog } = data.query);
 		} catch (error) {
-			if (!(error instanceof Error) || !error.message.includes('MediaWiki\\Extension\\AbuseFilter\\Filter\\FilterNotFoundException')) {
+			if (!MediaWikiApiError.is(error)
+				|| error.code !== 'internal_api_error_MediaWiki\\Extension\\AbuseFilter\\Filter\\FilterNotFoundException') {
 				throw error;
 			}
 			console.warn(`跳过 ${name}：无法确认滥用日志，${error.message}`);
