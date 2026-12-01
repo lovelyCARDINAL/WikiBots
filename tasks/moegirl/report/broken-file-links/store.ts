@@ -1,6 +1,6 @@
 import { Buffer } from 'buffer';
 import { MediaWikiApiError } from 'wiki-saikou';
-import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
+import { getHttpStatus, getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
 import config from '#lib/config/index.ts';
 import { REPORT_PAGEID, safePost, SIZE_LIMIT, sleep, zhapi, type CacheEntry } from './client.ts';
 
@@ -20,7 +20,7 @@ export async function pushData(imgData: Record<string, CacheEntry>): Promise<boo
 	for (let attempt = 0; attempt < 3; attempt++) {
 		let sha: string | undefined;
 		try {
-			({ sha } = await getRepoFile(GH_PATH, { owner: GH_OWNER, repo: GH_REPO }));
+			sha = await getRepoFileSha(GH_PATH, { owner: GH_OWNER, repo: GH_REPO });
 		} catch (error: unknown) {
 			if (getHttpStatus(error) !== 404) {
 				throw error;

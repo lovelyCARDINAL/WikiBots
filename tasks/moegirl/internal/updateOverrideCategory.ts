@@ -1,7 +1,7 @@
 import process from 'process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import { getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
+import { getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
 import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
@@ -64,7 +64,7 @@ await runTask('Internal/updateOverrideCategory', async () => {
 	data.vtuber = vtuberCatList.flat().concat(Array.isArray(data.vtuber) ? data.vtuber.filter((item): item is string => typeof item === 'string') : []);
 
 	try {
-		const { sha } = await getRepoFile('data/overrideCategory.json', {
+		const sha = await getRepoFileSha('data/overrideCategory.json', {
 			owner: 'lovelyCARDINAL',
 			repo: 'WikiBots',
 		});
