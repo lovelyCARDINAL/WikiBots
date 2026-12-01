@@ -2,9 +2,9 @@ import moment from 'moment';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import parserConfig from '#lib/config/parserConfig.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
-import parserConfig from '#moegirl/parserConfig.ts';
 import {
 	applyRedirectEdits,
 	fetchPaginatedPages,

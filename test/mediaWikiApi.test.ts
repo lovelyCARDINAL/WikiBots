@@ -4,8 +4,8 @@ import { FexiosResponseError } from 'fexios';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import { BotMediaWikiApi, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { getAbuseFilterDetails, submitAbuseFilterForm } from '#moegirl/tasks/abuse-filter/abuseFilter.ts';
-import { safePost } from '#moegirl/tasks/report/broken-file-links/client.ts';
+import { getAbuseFilterDetails, submitAbuseFilterForm } from '#moegirl/abuse-filter/abuseFilter.ts';
+import { safePost } from '#moegirl/report/broken-file-links/client.ts';
 
 const endpoint = 'https://wiki.example.invalid/api.php';
 const retryOptions = { retry: 3, retryDelay: 0, onRetry: () => {} };

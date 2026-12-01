@@ -16,6 +16,6 @@
 		"skipLibCheck": true,
 		"types": ["node"]
 	},
-	"include": ["eslint.config.ts", "lib/**/*.ts", "sites/**/*.ts", "scripts/**/*.ts", "playground/draft/**/*.ts", "test/**/*.ts"],
+	"include": ["eslint.config.ts", "lib/**/*.ts", "tasks/**/*.ts", "scripts/**/*.ts", "playground/draft/**/*.ts", "test/**/*.ts"],
 	"exclude": ["node_modules", "playground/local"]
 }

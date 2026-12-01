@@ -10,13 +10,13 @@
     "test": "npm run bot -- personal/test",
     "test:unit": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint --flag unstable_native_nodejs_ts_config lib sites scripts playground/draft test --exit-on-fatal-error --max-warnings 0",
-    "format": "eslint --flag unstable_native_nodejs_ts_config lib sites scripts playground/draft test --fix"
+    "lint": "eslint --flag unstable_native_nodejs_ts_config lib tasks scripts playground/draft test --exit-on-fatal-error --max-warnings 0",
+    "format": "eslint --flag unstable_native_nodejs_ts_config lib tasks scripts playground/draft test --fix"
   },
   "imports": {
     "#lib/*": "./lib/*",
-    "#moegirl/*": "./sites/moegirl/*",
-    "#bwiki/*": "./sites/bwiki/*"
+    "#moegirl/*": "./tasks/moegirl/*",
+    "#bwiki/*": "./tasks/bwiki/*"
   },
   "author": "hoshimi",
   "license": "MIT",

@@ -12,13 +12,13 @@ test('the bot runner forwards a page title with or without a task separator', as
 	await Promise.all([
 		mkdir(path.join(cwd, 'scripts')),
 		mkdir(path.join(cwd, 'lib/runtime'), { recursive: true }),
-		mkdir(path.join(cwd, 'sites/moegirl/tasks/anchor'), { recursive: true }),
+		mkdir(path.join(cwd, 'tasks/moegirl/anchor'), { recursive: true }),
 	]);
 	await Promise.all([
 		copyFile(new URL('../scripts/run.ts', import.meta.url), path.join(cwd, 'scripts/run.ts')),
 		writeFile(path.join(cwd, 'lib/runtime/colorConsole.ts'), 'export {};'),
 		writeFile(
-			path.join(cwd, 'sites/moegirl/tasks/anchor/fixAnchor.ts'),
+			path.join(cwd, 'tasks/moegirl/anchor/fixAnchor.ts'),
 			'console.log(JSON.stringify(process.argv.slice(2)));',
 		),
 	]);

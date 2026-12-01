@@ -17,7 +17,7 @@ function resolveTaskPath(target: string): string {
 	const rawTask = match ? match[2] : target;
 	const task = rawTask.replace(/^\.\//, '');
 
-	const baseDir = path.join('sites', site, 'tasks');
+	const baseDir = path.join('tasks', site);
 	const candidates = task.endsWith('.ts')
 		? [path.join(baseDir, task)]
 		: [
