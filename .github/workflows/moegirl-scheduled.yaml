@@ -14,6 +14,7 @@ run-name: >-
       || (github.event.schedule == '35 0 10,25 * *' && 'interface-messages')
       || (github.event.schedule == '35 7 2 * *' && 'internal-override-category')
       || (github.event.schedule == '35 7 4 * *' && 'navbox-fix-name')
+      || (github.event.schedule == '35 7 5 * *' && 'navbox-article')
       || (github.event.schedule == '35 7 1 * *' && 'news-subscriber')
       || (github.event.schedule == '35 7 8 * *' && 'news-protection')
       || (github.event.schedule == '55 21 * * 0' && 'report-most-transcluded / bad-file-name')
@@ -43,6 +44,7 @@ on:
     - cron: "35 0 10,25 * *" # interface-messages (10th, 25th 08:35 CST)
     - cron: "35 7 2 * *" # internal-override-category (2nd 15:35 CST)
     - cron: "35 7 4 * *" # navbox-fix-name (4th 15:35 CST)
+    - cron: "35 7 5 * *" # navbox-article (5th 15:35 CST)
     - cron: "35 7 1 * *" # news-subscriber (1st 15:35 CST)
     - cron: "35 7 8 * *" # news-protection (8th 15:35 CST)
     - cron: "55 21 * * 0" # report-most-transcluded / bad-file-name (Mon 05:55 CST)
@@ -150,6 +152,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
+        id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run activity-group-leader
         if: github.event_name == 'schedule' || github.event.inputs.task == 'activity-group-leader'
@@ -158,7 +161,9 @@ jobs:
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- activity/groupLeader
       - name: Run fix-archive-anchor
-        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'fix-archive-anchor')"
+        if: >-
+          !cancelled() && steps.setup-bot.outcome == 'success' &&
+          (github.event_name == 'schedule' || github.event.inputs.task == 'fix-archive-anchor')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           TARGET_PAGE: ${{ inputs.target_page }}
@@ -197,6 +202,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
+        id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run blocked-mark-abuser-status
         if: github.event_name == 'schedule' || github.event.inputs.task == 'blocked-mark-abuser-status'
@@ -204,7 +210,9 @@ jobs:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- blocked/markAbuserStatus
       - name: Run blocked-remove-userrights
-        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'blocked-remove-userrights')"
+        if: >-
+          !cancelled() && steps.setup-bot.outcome == 'success' &&
+          (github.event_name == 'schedule' || github.event.inputs.task == 'blocked-remove-userrights')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- blocked/removeUserrights
@@ -319,7 +327,9 @@ jobs:
         run: npm run bot -- navbox/fixName
 
   navbox-article:
-    if: github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-article'
+    if: |
+      github.event.schedule == '35 7 5 * *' ||
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-article')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -378,6 +388,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
+        id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run report-most-transcluded-pages
         if: github.event_name == 'schedule' || github.event.inputs.task == 'report-most-transcluded-pages'
@@ -385,7 +396,9 @@ jobs:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
         run: npm run bot -- report/mostTranscludedPages
       - name: Run report-bad-file-name
-        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'report-bad-file-name')"
+        if: >-
+          !cancelled() && steps.setup-bot.outcome == 'success' &&
+          (github.event_name == 'schedule' || github.event.inputs.task == 'report-bad-file-name')
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
@@ -404,6 +417,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
+        id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run report-short-pages
         if: github.event_name == 'schedule' || github.event.inputs.task == 'report-short-pages'
@@ -411,7 +425,9 @@ jobs:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
         run: npm run bot -- report/shortPages
       - name: Run report-broken-file-links
-        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'report-broken-file-links')"
+        if: >-
+          !cancelled() && steps.setup-bot.outcome == 'success' &&
+          (github.event_name == 'schedule' || github.event.inputs.task == 'report-broken-file-links')
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
@@ -428,6 +444,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
+        id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run report-need-improve
         if: github.event_name == 'schedule' || github.event.inputs.task == 'report-need-improve'
@@ -435,7 +452,9 @@ jobs:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
         run: npm run bot -- report/need-improve/needImprove
       - name: Run report-need-improve-welcome
-        if: "!cancelled() && (github.event_name == 'schedule' || github.event.inputs.task == 'report-need-improve-welcome')"
+        if: >-
+          !cancelled() && steps.setup-bot.outcome == 'success' &&
+          (github.event_name == 'schedule' || github.event.inputs.task == 'report-need-improve-welcome')
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
         run: npm run bot -- report/need-improve/needImproveWelcome
