@@ -142,7 +142,6 @@ const config: Linter.Config[] = [
 	},
 	{
 		files: ['**/*.{yml,yaml}'],
-		ignores: ['data/time.yaml'],
 		language: 'yml/yaml',
 		plugins: {
 			...configs['flat/standard'][0].plugins,

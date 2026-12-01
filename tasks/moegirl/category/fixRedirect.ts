@@ -2,7 +2,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import parserConfig from '#lib/config/parserConfig.ts';
-import { localDaysAgo } from '#lib/runtime/date.ts';
+import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
 import {
@@ -111,7 +111,7 @@ async function processSite(
 		return;
 	}
 
-	const cutoff = localDaysAgo(3);
+	const cutoff = Date.now() - 3 * DAY_MS;
 	pages = pages.filter(({ revisions }) => {
 		const rev = revisions?.[0];
 		return rev ? userlist.includes(rev.user) || Date.parse(rev.timestamp) < cutoff : false;

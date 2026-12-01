@@ -48,8 +48,8 @@ test('transport failures do not expose the authenticated request in logs', async
 	t.mock.method(globalThis, 'fetch', (_url: string, init: FetchInit) => {
 		throw new TypeError('fetch failed', { cause: init });
 	});
-	await assert.rejects(getRepoFile('data/time.yaml'), (error: unknown) => {
-		assert.match(inspect(error), /GitHub GET data\/time.yaml failed/);
+	await assert.rejects(getRepoFile('data/time.json'), (error: unknown) => {
+		assert.match(inspect(error), /GitHub GET data\/time.json failed/);
 		assert.ok(!inspect(error, { depth: 4 }).includes(token));
 		return true;
 	});

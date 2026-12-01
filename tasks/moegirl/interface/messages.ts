@@ -1,7 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
-import { localDaysAgo } from '#lib/runtime/date.ts';
+import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
@@ -123,7 +123,7 @@ await runTask('Interface/messages', async () => {
 		return [...gadgetPages, ...configPages];
 	})();
 
-	const cutoff = localDaysAgo(16);
+	const cutoff = Date.now() - 16 * DAY_MS;
 
 	const pagelist: Array<[string, string, Site[], string]> = await (async () => {
 		const { data: zhData } = await api.zh.post<{

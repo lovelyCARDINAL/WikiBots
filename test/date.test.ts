@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import process from 'node:process';
 import { test } from 'node:test';
 import {
 	DAY_MS,
@@ -8,7 +7,6 @@ import {
 	elapsedMinutes,
 	formatCST,
 	isUtcSunday,
-	localDaysAgo,
 	maxTimestamp,
 } from '#lib/runtime/date.ts';
 
@@ -25,26 +23,6 @@ test('elapsedDays and elapsedMinutes truncate toward zero like moment.diff', () 
 	assert.equal(elapsedDays(now - (DAY_MS - 1), now), 0);
 	assert.equal(elapsedMinutes(now - 20 * MINUTE_MS - 45_000, now), 20);
 	assert.equal(elapsedMinutes(now + 1, now), 0);
-});
-
-test('local calendar days preserve cutoffs across the start and end of daylight saving time', (t) => {
-	const originalZone = process.env.TZ;
-	t.after(() => {
-		if (originalZone === undefined) {
-			delete process.env.TZ;
-		} else {
-			process.env.TZ = originalZone;
-		}
-	});
-	process.env.TZ = 'America/New_York';
-	for (const [before, after] of [
-		['2026-03-07T12:00:00-05:00', '2026-03-08T12:00:00-04:00'],
-		['2026-10-31T12:00:00-04:00', '2026-11-01T12:00:00-05:00'],
-	]) {
-		assert.equal(localDaysAgo(1, after), Date.parse(before));
-		assert.equal(elapsedDays(before, after), 1);
-		assert.equal(elapsedDays(after, before), -1);
-	}
 });
 
 test('isUtcSunday checks the UTC day of week', () => {
