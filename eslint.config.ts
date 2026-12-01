@@ -9,7 +9,7 @@ import tseslint from 'typescript-eslint';
 
 const config: Linter.Config[] = [
 	{
-		ignores: ['node_modules/', 'playground/local/'],
+		ignores: ['node_modules/', 'tasks/*/local/'],
 	},
 	{
 		files: ['**/*.{js,ts}'],

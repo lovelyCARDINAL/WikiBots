@@ -197,6 +197,6 @@ dist
 
 
 # Personal
-playground/local/
+tasks/*/local/
 localConfig.js
 localConfig.ts
