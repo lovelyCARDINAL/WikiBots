@@ -12,7 +12,7 @@ function createApi(site: SiteKey = 'zh'): MediaWikiApi {
 	return new BotMediaWikiApi({
 		baseURL: config[site].api,
 		fexiosConfigs: {
-			headers: { 'user-agent': config.useragent },
+			headers: { 'user-agent': site === 'meta' ? config.meta.useragent : config.useragent },
 		},
 	});
 }

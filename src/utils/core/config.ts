@@ -26,10 +26,10 @@ function createSiteBotConfig(api: string, prefix: 'ZH' | 'CM') {
 	};
 }
 
-const useragent = `${env.MOEGIRL_API_USER_AGENT || 'Hoshimi-bot'} (GithubActions; Hoshimi-bot) `;
+const defaultUserAgent = 'Hoshimi-bot';
 
 const config = {
-	useragent, // for WAF
+	useragent: env.MOEGIRL_API_USER_AGENT || defaultUserAgent, // for WAF
 	password: env.MOEGIRL_PASSWORD ?? '', // for clientLogin
 	zh: createSiteBotConfig('https://mzh.moegirl.org.cn/api.php', 'ZH'),
 	cm: createSiteBotConfig('https://commons.moegirl.org.cn/api.php', 'CM'),
@@ -53,6 +53,7 @@ const config = {
 	},
 	meta: {
 		api: 'https://meta.wikimedia.org/w/api.php',
+		useragent: defaultUserAgent,
 	},
 };
 
