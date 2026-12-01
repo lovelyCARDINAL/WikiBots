@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FexiosResponseError } from 'fexios';
+import { createApi } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import { BotMediaWikiApi, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
@@ -21,6 +22,28 @@ function html(body: string, status = 200): Response {
 function client(fetch: typeof globalThis.fetch): BotMediaWikiApi {
 	return new BotMediaWikiApi({ baseURL: endpoint, fexiosConfigs: { fetch } });
 }
+
+test('BWIKI login sends the configured cookie alongside the session cookie', async (t) => {
+	const api = createApi('bwiki:valorant');
+	const fetch = t.mock.fn((request: Request | string | URL) => {
+		assert.ok(request instanceof Request);
+		const cookies = request.headers.get('cookie')?.split('; ');
+		if (request.method === 'GET') {
+			assert.deepEqual(cookies, ['SESSDATA=INVALID']);
+			return Promise.resolve(Response.json({ query: { tokens: { logintoken: 'test-token' } } }, {
+				headers: { 'set-cookie': 'gamecenter_wiki__session=test-session; Path=/' },
+			}));
+		}
+		assert.equal(request.method, 'POST');
+		assert.deepEqual(new Set(cookies), new Set(['SESSDATA=INVALID', 'gamecenter_wiki__session=test-session']));
+		return Promise.resolve(json({ login: { result: 'Success', lguserid: 1, lgusername: 'test-bot' } }));
+	});
+
+	api.config.fexiosConfigs.fetch = fetch;
+	const result = await api.login('test-bot@bot', 'test-password', undefined, { retry: 1 });
+	assert.equal(result.result, 'Success');
+	assert.equal(fetch.mock.callCount(), 2);
+});
 
 test('read-only queries retry gateway, invalid and empty JSON, and maxlag errors but stop on HTTP 403', async () => {
 	let requests = 0;
