@@ -6,6 +6,6 @@
   },
   "code-runner.runInTerminal": true,
   "code-runner.executorMap": {
-    "typescript": "node --import ./src/utils/core/colorConsole.ts --tls-cipher-list=DEFAULT@SECLEVEL=1"
+    "typescript": "node --import ./lib/runtime/colorConsole.ts --tls-cipher-list=DEFAULT@SECLEVEL=1"
   }
 }
