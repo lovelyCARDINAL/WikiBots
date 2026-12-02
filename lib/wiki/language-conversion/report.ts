@@ -1,13 +1,13 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { assertEditSuccess } from '#lib/api/retry.ts';
+import { deniesBotEdit } from '#lib/wiki/bots.ts';
 import type { ConversionEntry, ConversionQueryResult, QueryPage } from './collect.ts';
 import { processNoteTAArticle, updateInvalidCGroupTalkPage, type SystemConversionIndex } from './helpers.ts';
 
 const DEFAULT_TAGS = 'Bot';
 const MAX_VOCAB_LIST = 500;
 const UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
-const DEFAULT_NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-interfacebot|all)))\}\}/;
 
 export interface UpdateReportOptions {
 	introPrefix?: string;
@@ -15,10 +15,11 @@ export interface UpdateReportOptions {
 	allowCreate?: boolean;
 	tags?: string | null;
 	formatSummary?: (summary: string) => string;
+	deniesEdit?: (content: string) => boolean;
 }
 
 export interface ProcessSingleNoteTAOptions {
-	noBotsRegex?: RegExp;
+	deniesEdit?: (content: string, notification?: boolean) => boolean;
 	tags?: string | null;
 	formatSummary?: (summary: string) => string;
 }
@@ -68,6 +69,7 @@ export async function updateConversionReport(
 		allowCreate = false,
 		tags = DEFAULT_TAGS,
 		formatSummary,
+		deniesEdit,
 	}: UpdateReportOptions = {},
 ): Promise<void> {
 	const categoryBlock = categories.length ? `\n\n${categories.map((cat) => `[[${cat}]]`).join('\n')}` : '';
@@ -84,6 +86,9 @@ ${reportWikitext}
 	const existingContent = isMissing ? '' : page.revisions?.[0]?.content;
 	if (typeof existingContent !== 'string') {
 		throw new Error(`无法读取报告内容：${title}`);
+	}
+	if (deniesEdit?.(existingContent)) {
+		return;
 	}
 	if (!isMissing && stripReportTimestampLine(existingContent) === stripReportTimestampLine(text)) {
 		console.log(`Skipped ${title}: report content unchanged.`);
@@ -166,14 +171,14 @@ export async function processSingleNoteTAPage(
 	systemConversion: SystemConversionIndex | null = null,
 	noteTATemplates: Iterable<string> = ['Template:NoteTA'],
 	{
-		noBotsRegex = DEFAULT_NOBOTS_REGEX,
+		deniesEdit = (content, notification) => deniesBotEdit(content, '星海-interfacebot', notification),
 		tags = DEFAULT_TAGS,
 		formatSummary,
 	}: ProcessSingleNoteTAOptions = {},
 ): Promise<void> {
 	const pageTitle = page.title;
 	const content = page?.revisions?.[0]?.content;
-	if (!pageTitle || !content || noBotsRegex.test(content.replace(/\s+/g, ''))) {
+	if (!pageTitle || !content || deniesEdit(content)) {
 		return;
 	}
 
@@ -211,6 +216,9 @@ export async function processSingleNoteTAPage(
 	const talkContent = talkPage.missing ? '' : talkPage.revisions?.[0]?.content;
 	if (typeof talkContent !== 'string') {
 		throw new Error(`无法读取讨论页内容：${talkTitle}`);
+	}
+	if (talkContent && deniesEdit(talkContent, result.unregisteredGroups.length > 0)) {
+		return;
 	}
 	if (!talkContent && !result.unregisteredGroups.length) {
 		return;

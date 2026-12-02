@@ -2,16 +2,18 @@ import process from 'process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { fetchPaginatedPages } from '#lib/api/paginate.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
+import { updatePageCategories } from '#lib/wiki/categories.ts';
+import { deniesBotEdit } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
-	fetchPaginatedPages,
-	updatePageCategories,
+	type CategoryRedirectEdit,
 } from './redirectFix.ts';
 
 useQiuwenParser();
@@ -46,7 +48,7 @@ interface RedirectCategoryPage {
 
 interface MemberPage {
 	pageid: number;
-	revisions?: Array<{ content?: string }>;
+	revisions?: Array<{ content?: string; revid?: number }>;
 }
 
 function resolveCategoryTarget(
@@ -54,9 +56,13 @@ function resolveCategoryTarget(
 	redirects: MwRedirectItem[] | undefined,
 	contentByPageId: Map<number, string>,
 ): string | undefined {
-	const hardTarget = redirects?.find(({ from }) => from === page.title)?.to;
-	if (hardTarget) {
-		return hardTarget.replace(/^Category:/, '');
+	const redirect = redirects?.find(({ from }) => from === page.title);
+	if (redirect) {
+		const target = Parser.normalizeTitle(redirect.to);
+		if (target.valid && target.ns === 14 && !target.interwiki && !redirect.tofragment && target.fragment === undefined) {
+			return target.main;
+		}
+		return undefined;
 	}
 	const content = contentByPageId.get(page.pageid);
 	return content ? extractSoftCategoryRedirect(content) : undefined;
@@ -67,7 +73,7 @@ async function processCategoryRedirect(
 	page: RedirectCategoryPage,
 	redirects: MwRedirectItem[] | undefined,
 	contentByPageId: Map<number, string>,
-	contentData: Record<number, { content?: string; summary?: string }>,
+	contentData: Record<number, CategoryRedirectEdit>,
 ): Promise<void> {
 	const { title, varianttitles } = page;
 	try {
@@ -88,30 +94,35 @@ async function processCategoryRedirect(
 		const members = await fetchPaginatedPages<MemberPage>(api, {
 			prop: 'revisions',
 			generator: 'categorymembers',
-			rvprop: 'content',
+			rvprop: 'ids|content',
 			gcmtitle: title,
 			gcmlimit: '500',
-		});
+		}, { retry: 50 });
 
 		for (const { pageid, revisions } of members) {
-			const content = revisions?.[0]?.content;
-			if (content === undefined) {
+			const revision = revisions?.[0];
+			const pending = contentData[pageid];
+			const content = pending?.content ?? revision?.content;
+			const revid = pending?.revid ?? revision?.revid;
+			if (typeof content !== 'string' || !revid) {
 				continue;
 			}
-			const wikitext = Parser.parse(contentData[pageid]?.content || content);
-			const before = wikitext.toString();
+			const wikitext = Parser.parse(content);
+			if (!pending && deniesBotEdit(wikitext)) {
+				continue;
+			}
 			updatePageCategories(wikitext, target, variant);
 			const after = wikitext.toString();
-			if (after === before) {
+			if (after === content) {
 				continue;
 			}
 
-			contentData[pageid] ||= {};
-			contentData[pageid].content = after;
 			const linkDiff = `[[${title.replace(/^Category:/, 'Cat:')}]] → [[Cat:${target}]]`;
-			contentData[pageid].summary = contentData[pageid].summary
-				? `${contentData[pageid].summary}，${linkDiff}`
-				: `修复分类重定向：${linkDiff}`;
+			contentData[pageid] = {
+				content: after,
+				revid,
+				summary: pending ? `${pending.summary}，${linkDiff}` : `修复分类重定向：${linkDiff}`,
+			};
 			console.log(`qiuwen ${pageid}: ${title} → ${target}`);
 		}
 	} catch (error) {
@@ -141,7 +152,7 @@ if (import.meta.main) {
 			gcmprop: 'ids|title',
 			gcmtype: 'subcat',
 			gcmlimit: 'max',
-		});
+		}, { retry: 50 });
 
 		pages = pages.filter(({ title, categoryinfo }) => !SKIP_MAINTENANCE_CATEGORIES.has(title) && (categoryinfo?.size ?? 0) > 0);
 		console.info(`qiuwen: ${pages.length}个已重定向分类尚未清空`);
@@ -189,7 +200,7 @@ if (import.meta.main) {
 			}
 		}
 
-		const contentData: Record<number, { content?: string; summary?: string }> = {};
+		const contentData: Record<number, CategoryRedirectEdit> = {};
 		await Promise.all(pages.map((page) => processCategoryRedirect(api, page, redirects, contentByPageId, contentData)));
 		await applyRedirectEdits(api, contentData);
 	});

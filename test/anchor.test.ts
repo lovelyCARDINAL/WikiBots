@@ -4,12 +4,12 @@ import { load } from 'cheerio';
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
+import { isArchiveSubpagePath } from '#lib/wiki/anchor/archive.ts';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
 import { createVariantRenameResolver } from '#lib/wiki/anchor/variant.ts';
 import {
 	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, saveTalkPage,
 } from '#lib/wiki/anchor/wiki.ts';
-import { isArchiveSubpagePath } from '#moegirl/anchor/fixArchiveAnchor.ts';
 
 Parser.config = 'moegirl';
 

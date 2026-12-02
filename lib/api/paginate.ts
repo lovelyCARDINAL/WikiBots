@@ -30,3 +30,17 @@ async function* paginate<T = MediaWikiQueryData>(
 }
 
 export default paginate;
+
+export async function fetchPaginatedPages<T>(
+	api: MediaWikiApi,
+	params: MwApiParams,
+	options: Parameters<MediaWikiApi['post']>[1],
+): Promise<T[]> {
+	const pages: T[] = [];
+	for await (const data of paginate<{ query?: { pages?: Record<string, T> | T[] } }>(api, params, options)) {
+		for (const page of Object.values(data.query?.pages ?? {})) {
+			pages.push(page);
+		}
+	}
+	return pages;
+}

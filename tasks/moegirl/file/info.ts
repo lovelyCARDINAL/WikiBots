@@ -7,6 +7,7 @@ import mapLimit from '#lib/runtime/concurrency.ts';
 import { getTimeData, editTimeData } from '#lib/runtime/lastTime.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
+import { deniesBotEdit } from '#lib/wiki/bots.ts';
 
 async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summary: string, sectiontitle: string): Promise<void> {
 	await safePostWithToken(zhapi, 'csrf', {
@@ -174,7 +175,6 @@ async function loadFileInfoConfig(zhapi: MediaWikiApi) {
 
 async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 	const users = new Set<string>();
-	const regex = /{{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=.*?机娘星海酱|optout=(?:all|.*?fileInfo)|deny=all))}}/;
 	for await (const data of paginate<{
 		query?: { pages?: Array<{ title: string; revisions?: Array<{ content?: string }> }> };
 	}>(zhapi, {
@@ -187,7 +187,7 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 		gtilimit: 'max',
 	})) {
 		for (const { title, revisions } of data.query?.pages ?? []) {
-			if (title.startsWith('User talk:') && regex.test((revisions?.[0]?.content ?? '').replace(/\s\n/g, ''))) {
+			if (title.startsWith('User talk:') && deniesBotEdit(revisions?.[0]?.content ?? '', '机娘星海酱', 'fileInfo')) {
 				users.add(title.slice('User talk:'.length));
 			}
 		}

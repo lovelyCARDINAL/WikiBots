@@ -8,6 +8,7 @@ export interface MwRevision {
 export interface MwRedirectItem {
 	from: string;
 	to: string;
+	tofragment?: string;
 }
 
 export interface MwLinkItem {

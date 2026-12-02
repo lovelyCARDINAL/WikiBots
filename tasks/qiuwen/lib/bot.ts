@@ -1,5 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
+import type { Token } from 'wikiparser-node';
 import { resolveSiteConfig } from '#lib/config/index.ts';
+import { deniesBotEdit as pageDeniesBotEdit } from '#lib/wiki/bots.ts';
 
 export const BOT_SUMMARY_PREFIX = '[Bot] ';
 
@@ -13,7 +15,7 @@ export function withBotSummary(summary: string): string {
 /**
  * Resolve the configured Qiuwen bot account username (without bot-password `@suffix`).
  */
-export function getQiuwenBotAccount(): string | undefined {
+function getQiuwenBotAccount(): string | undefined {
 	const { bot } = resolveSiteConfig('qiuwen');
 	const raw = bot?.account || bot?.name;
 	if (!raw) {
@@ -24,16 +26,8 @@ export function getQiuwenBotAccount(): string | undefined {
 	return account || undefined;
 }
 
-function escapeRegExp(value: string): string {
-	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-/**
- * Build a `{{Nobots}}` / `{{Bots}}` opt-out matcher for whitespace-stripped wikitext.
- */
-export function buildNoBotsRegex(botName = getQiuwenBotAccount()): RegExp {
-	const denyTargets = botName ? `(?:${escapeRegExp(botName.replace(/\s+/g, ''))}|all)` : 'all';
-	return new RegExp(`\\{\\{(?:[Nn]obots|[Bb]ots\\|(?:allow=none|deny=[^}]*${denyTargets}))\\}\\}`);
+export function deniesBotEdit(content: string | Token, notification = false): boolean {
+	return pageDeniesBotEdit(content, getQiuwenBotAccount(), notification);
 }
 
 /**

@@ -1,15 +1,15 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { fetchPaginatedPages } from '#lib/api/paginate.ts';
 import moegirlParserConfig from '#lib/config/parser/moegirl.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
+import { updatePageCategories } from '#lib/wiki/categories.ts';
 import {
 	applyRedirectEdits,
-	fetchPaginatedPages,
 	updateCmTemplates,
-	updatePageCategories,
 	updateZhTemplates,
 } from './redirectFix.ts';
 
@@ -56,7 +56,7 @@ async function processCategoryRedirect(
 			rvprop: 'content',
 			gcmtitle: title,
 			gcmlimit: '500',
-		});
+		}, { retry: 50 });
 
 		for (const { pageid, revisions } of members) {
 			const content = revisions?.[0]?.content;
@@ -102,7 +102,7 @@ async function processSite(
 		gcmprop: 'ids|title',
 		gcmtype: 'subcat',
 		gcmlimit: 'max',
-	});
+	}, { retry: 50 });
 
 	pages = pages.filter(({ categoryinfo }) => (categoryinfo?.size ?? 0) > 0);
 	console.info(`${site}: ${pages.length}个已重定向分类尚未清空`);

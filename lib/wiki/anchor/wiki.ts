@@ -236,6 +236,12 @@ export interface SaveTalkPageOptions {
 	formatSummary?: (summary: string) => string;
 }
 
+export interface AnchorTaskOptions extends SaveTalkPageOptions {
+	anchorOptions?: ExtractAnchorsOptions;
+	sectionLinkTemplates?: RegExp;
+	deniesEdit: (content: string, notification?: boolean) => boolean;
+}
+
 export async function saveTalkPage(
 	api: MediaWikiApi,
 	talkTitle: string,

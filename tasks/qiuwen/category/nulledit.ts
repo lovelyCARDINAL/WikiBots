@@ -57,28 +57,28 @@ if (import.meta.main) {
 		const setting = await fetchConfigJson<NulleditConfig>(api, CONFIG_TITLE, []);
 		const catlist = [...new Set([...resolveConfiguredCategories(setting), ...BUILTIN_EMPTY_CHECK_CATEGORIES])];
 
-		await Promise.all(catlist.map(async (title) => {
-			const pagelist = await queryCategoryPageIds(api, title);
-			if (!pagelist.length) {
+		const categories = await mapLimit(catlist, 5, async (title) => {
+			const pageIds = await queryCategoryPageIds(api, title);
+			if (!pageIds.length) {
 				console.log(`Site:qiuwen Category:${title} is empty.`);
-				return;
 			}
+			return pageIds;
+		});
 
-			await mapLimit(pagelist, 5, async (pageid) => {
-				await safePostWithToken(api, 'csrf', {
-					action: 'edit',
-					pageid,
-					appendtext: '',
-					minor: true,
-					bot: true,
-					nocreate: true,
-					summary: withBotSummary('空编辑以刷新分类表'),
-					watchlist: 'nochange',
-				}, {
-					retry: 50,
-					noCache: true,
-				});
+		await mapLimit([...new Set(categories.flat())], 5, async (pageid) => {
+			await safePostWithToken(api, 'csrf', {
+				action: 'edit',
+				pageid,
+				appendtext: '',
+				minor: true,
+				bot: true,
+				nocreate: true,
+				summary: withBotSummary('空编辑以刷新分类表'),
+				watchlist: 'nochange',
+			}, {
+				retry: 50,
+				noCache: true,
 			});
-		}));
+		});
 	});
 }
