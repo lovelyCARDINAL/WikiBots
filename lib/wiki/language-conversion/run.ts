@@ -31,9 +31,9 @@ import {
 	type ProcessSingleNoteTAOptions,
 	type UpdateReportOptions,
 } from './report.ts';
+import { DEFAULT_UNREGISTERED_TEMPLATE } from './talkPage.ts';
 
 const DEFAULT_MAIN_CATEGORY = 'Category:公共转换组模块';
-const DEFAULT_UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
 const TOUCHED_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
 
 export interface RunLanguageConversionOptions {
@@ -42,7 +42,7 @@ export interface RunLanguageConversionOptions {
 	duplicatedReportPage: string;
 	unregisteredTemplate?: string;
 	reportOptions?: UpdateReportOptions;
-	noteTAOptions?: ProcessSingleNoteTAOptions;
+	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate'>;
 }
 
 /**
@@ -172,6 +172,7 @@ export async function runLanguageConversionInspection(
 		{ length: Math.ceil(activeNoteTAPages.length / 100) },
 		(_, idx) => activeNoteTAPages.slice(idx * 100, (idx + 1) * 100),
 	);
+	const pageOptions = { ...noteTAOptions, unregisteredTemplate };
 	await mapLimit(revisionChunks, 2, async (titlesBatch) => {
 		try {
 			const pages = await fetchRevisionPages(api, titlesBatch, 'ids|content');
@@ -186,7 +187,7 @@ export async function runLanguageConversionInspection(
 					invalidTalkPages,
 					systemConversion,
 					noteTATemplates,
-					noteTAOptions,
+					pageOptions,
 				),
 			);
 		} catch (err) {
