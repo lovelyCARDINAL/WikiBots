@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 import { FexiosResponseError } from 'fexios';
 import { createApi, getMinRequestIntervalMs } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
-import { BotMediaWikiApi, createRequestPacer, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
+import { BotMediaWikiApi, MAX_RETRY_AFTER_MS, RateLimitBudgetExceededError, createRequestPacer, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { getAbuseFilterDetails, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/abuse-filter/abuseFilter.ts';
 import { safePost } from '#moegirl/report/broken-file-links/client.ts';
@@ -342,4 +342,74 @@ test('createApi spaces Qiuwen requests two seconds apart', async (t) => {
 	advance(1);
 	await pending;
 	assert.deepEqual(starts, [0, 2_000]);
+});
+
+test('a 429 Retry-After within the 5-minute wait budget waits the full server delay', async (t) => {
+	const advance = mockRequestClock(t);
+	const starts: number[] = [];
+	const api = new BotMediaWikiApi({
+		baseURL: endpoint,
+		minRequestIntervalMs: 500,
+		fexiosConfigs: {
+			fetch: () => {
+				starts.push(performance.now());
+				return Promise.resolve(starts.length === 1
+					? Response.json({}, { status: 429, headers: { 'Retry-After': '180' } })
+					: json({ query: {} }));
+			},
+		},
+	});
+
+	await assert.rejects(() => api.get({ action: 'query' }, { retry: 1 }),
+		(error: unknown) => FexiosResponseError.is(error) && error.response.status === 429);
+	const next = api.get({ action: 'query' }, { noCache: true });
+	await setImmediate();
+	advance(179_999);
+	await setImmediate();
+	assert.deepEqual(starts, [0]);
+	advance(1);
+	await next;
+	assert.deepEqual(starts, [0, 180_000]);
+});
+
+test('a 429 Retry-After exceeding the 5-minute wait budget aborts queued and future requests on that pacer without waiting', async (t) => {
+	const advance = mockRequestClock(t);
+	const pacer = createRequestPacer(500);
+	const clientA = new BotMediaWikiApi({ baseURL: endpoint, requestPacer: pacer });
+	const clientB = new BotMediaWikiApi({ baseURL: endpoint, requestPacer: pacer });
+	const otherSite = new BotMediaWikiApi({ baseURL: endpoint, minRequestIntervalMs: 500 });
+	const { promise: limitedResponse, resolve: replyToA } = Promise.withResolvers<Response>();
+	let callsA = 0;
+	let callsB = 0;
+	let callsOther = 0;
+	clientA.config.fexiosConfigs.fetch = () => {
+		callsA++;
+		return limitedResponse;
+	};
+	clientB.config.fexiosConfigs.fetch = () => {
+		callsB++;
+		return Promise.resolve(json({ query: {} }));
+	};
+	otherSite.config.fexiosConfigs.fetch = () => {
+		callsOther++;
+		return Promise.resolve(json({ query: {} }));
+	};
+
+	const active = assert.rejects(() => clientA.get({ action: 'query' }, { retry: 15 }),
+		(error: unknown) => error instanceof RateLimitBudgetExceededError && error.maxRetryAfterMs === MAX_RETRY_AFTER_MS);
+	await setImmediate();
+	const queued = assert.rejects(() => clientB.get({ action: 'query' }),
+		(error: unknown) => error instanceof RateLimitBudgetExceededError);
+	await setImmediate();
+
+	advance(100);
+	replyToA(Response.json({}, { status: 429, headers: { 'Retry-After': '86400' } }));
+	await Promise.all([active, queued]);
+	await assert.rejects(() => clientB.get({ action: 'query' }, { noCache: true }),
+		(error: unknown) => error instanceof RateLimitBudgetExceededError);
+	await otherSite.get({ action: 'query' });
+
+	assert.equal(callsA, 1);
+	assert.equal(callsB, 0);
+	assert.equal(callsOther, 1);
 });
