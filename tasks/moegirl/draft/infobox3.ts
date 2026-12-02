@@ -1,7 +1,9 @@
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { collectEmbeddedPages } from '#lib/wiki/embeddedIn.ts';
+
+Parser.config = 'moegirl';
 
 await runTask('draft/infobox3', async () => {
 	const api = await createAndLogin('zh', 'abot');
@@ -12,7 +14,7 @@ await runTask('draft/infobox3', async () => {
 		console.log(`处理 ${title} 中！`);
 
 		const parser = Parser.parse(content);
-		const templates = parser.querySelectorAll<Parser.TranscludeToken>('template#Template:信息栏2.0');
+		const templates = parser.querySelectorAll<TranscludeToken>('template#Template:信息栏2.0');
 		if (templates.length === 0) {
 			continue;
 		}

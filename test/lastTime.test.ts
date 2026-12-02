@@ -10,7 +10,7 @@ test('updating a checkpoint preserves concurrent changes and never moves backwar
 	let version = 1;
 	let writes = 0;
 	t.mock.method(globalThis, 'fetch', (input: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-		assert.ok(input.endsWith('/contents/data/time.json'));
+		assert.ok(input.endsWith('/contents/data/time-moegirl.json'));
 		if (init.method === 'GET') {
 			return Response.json({
 				type: 'file',
@@ -38,4 +38,30 @@ test('updating a checkpoint preserves concurrent changes and never moves backwar
 	assert.deepEqual(times, { 'file-info': updatedTime, 'hide-user-log': concurrentTime });
 	assert.deepEqual(await getTimeData(), times);
 	assert.equal(writes, 2);
+});
+
+test('getTimePath resolves site-specific checkpoint files including time-qiuwen.json', async (t) => {
+	const updatedTime = '2026-12-01T12:00:00Z';
+	let times: Record<string, string> = {};
+	t.mock.method(globalThis, 'fetch', (input: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
+		assert.ok(input.endsWith('/contents/data/time-qiuwen.json'));
+		if (init.method === 'GET') {
+			return Response.json({
+				type: 'file',
+				sha: 'qw-sha-1',
+				encoding: 'base64',
+				content: Buffer.from(JSON.stringify(times)).toString('base64'),
+			});
+		}
+		const { content } = JSON.parse(String(init.body)) as { content: string };
+		times = JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>;
+		return Response.json({});
+	});
+
+	const { editTimeData, getTimeData, getTimePath } = await import('#lib/runtime/lastTime.ts');
+	const qiuwenPath = getTimePath('qiuwen');
+	assert.equal(qiuwenPath, 'data/time-qiuwen.json');
+	assert.deepEqual(await getTimeData(undefined, qiuwenPath), {});
+	await editTimeData('fix-anchor', updatedTime, qiuwenPath);
+	assert.deepEqual(times, { 'fix-anchor': updatedTime });
 });

@@ -1,5 +1,5 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -124,7 +124,7 @@ await runTask('Activity/groupMember', async () => {
 		}
 
 		const content = Parser.parse(wikitext);
-		const templates = content.querySelectorAll<Parser.TranscludeToken>('template#Template:Hlist');
+		const templates = content.querySelectorAll<TranscludeToken>('template#Template:Hlist');
 		const regex = new RegExp(`{{\\s*(?:User|Supu)\\s*\\|\\s*(?:${inactive.join('|')})\\s*[|}]`, 'i');
 
 		for (const temp of templates) {

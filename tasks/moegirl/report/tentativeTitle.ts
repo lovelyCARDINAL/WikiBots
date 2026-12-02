@@ -1,4 +1,4 @@
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
@@ -24,7 +24,7 @@ interface ParsedTentativePage {
 
 function parseTentativeReason(content: string): string {
 	const wikitext = Parser.parse(content.replaceAll('\n', ''));
-	const template = wikitext.querySelector<Parser.TranscludeToken>('template:regex(name, /^Template:[暂暫]定[標标][题題]$/)');
+	const template = wikitext.querySelector<TranscludeToken>('template:regex(name, /^Template:[暂暫]定[標标][题題]$/)');
 	return template?.getValue('1')?.trim()
 		|| (template ? 'data-sort-value="*" | <i style="color:red;">无</i>' : 'data-sort-value="*" | <i style="color:red;">找不到目标模板</i>');
 }

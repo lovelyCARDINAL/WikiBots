@@ -132,6 +132,14 @@ const config: Linter.Config[] = [
 		...json.configs.recommended,
 	},
 	{
+		// wikiparser-node configs map the main namespace with an empty string key ("": 0) in nsid.
+		files: ['lib/config/parser/qiuwen.json', 'lib/config/parser/bwiki/*.json'],
+		language: 'json/json',
+		rules: {
+			'json/no-empty-keys': 'off',
+		},
+	},
+	{
 		files: ['**/*.md'],
 		language: 'markdown/gfm',
 		plugins: { markdown },

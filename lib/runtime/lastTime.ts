@@ -2,30 +2,34 @@ import process from 'process';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import logger, { c } from './logger.ts';
 
-const TIME_PATH = 'data/time.json';
+const DEFAULT_TIME_PATH = 'data/time-moegirl.json';
 
-function parseTimeData(raw: string): Record<string, string> {
+function getTimePath(site: 'moegirl' | 'qiuwen' = 'moegirl'): string {
+	return `data/time-${site}.json`;
+}
+
+function parseTimeData(raw: string, timePath: string): Record<string, string> {
 	const parsed: unknown = JSON.parse(raw);
 	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-		throw new Error(`Invalid timestamps in ${TIME_PATH}`);
+		throw new Error(`Invalid timestamps in ${timePath}`);
 	}
 	for (const [key, value] of Object.entries(parsed)) {
 		if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) {
-			throw new Error(`Invalid timestamp for ${key} in ${TIME_PATH}`);
+			throw new Error(`Invalid timestamp for ${key} in ${timePath}`);
 		}
 	}
 	return parsed as Record<string, string>;
 }
 
-async function fetchTimeData() {
-	const { content, sha } = await getRepoFile(TIME_PATH);
-	const times = parseTimeData(content);
+async function fetchTimeData(timePath: string) {
+	const { content, sha } = await getRepoFile(timePath);
+	const times = parseTimeData(content, timePath);
 	return { times, sha };
 }
 
-async function getTimeData(type?: string): Promise<Record<string, string>> {
+async function getTimeData(type?: string, timePath = DEFAULT_TIME_PATH): Promise<Record<string, string>> {
 	try {
-		const { times } = await fetchTimeData();
+		const { times } = await fetchTimeData(timePath);
 		if (type && !Object.hasOwn(times, type)) {
 			throw new Error(`No last time data of ${type}!`);
 		}
@@ -39,6 +43,7 @@ async function getTimeData(type?: string): Promise<Record<string, string>> {
 async function editTimeData(
 	type: string,
 	value: string,
+	timePath = DEFAULT_TIME_PATH,
 ): Promise<void> {
 	const maxRetries = 5;
 	try {
@@ -47,40 +52,42 @@ async function editTimeData(
 			throw new Error(`Invalid new timestamp for ${type}`);
 		}
 		for (let attempt = 1; attempt <= maxRetries; attempt++) {
-			const { times, sha } = await fetchTimeData();
+			const { times, sha } = await fetchTimeData(timePath);
 			if (Object.hasOwn(times, type) && Date.parse(times[type]) >= nextTime) {
 				return;
 			}
 			const obj = { ...times, [type]: value };
 			const content = `${JSON.stringify(obj, null, '\t')}\n`;
 			try {
-				await putRepoFile(TIME_PATH, {
+				await putRepoFile(timePath, {
 					message: `auto: record last run time of ${type}`,
 					content,
 					sha,
 				});
-				logger.success(`Updated ${c.cyan(TIME_PATH)} (${c.yellowBright(type)} = ${c.greenBright(value)})`);
+				logger.success(`Updated ${c.cyan(timePath)} (${c.yellowBright(type)} = ${c.greenBright(value)})`);
 				return;
 			} catch (err: unknown) {
 				if (getHttpStatus(err) === 409 && attempt < maxRetries) {
-					logger.warn(`Conflict updating ${TIME_PATH} (attempt ${attempt}/${maxRetries}), retrying...`);
+					logger.warn(`Conflict updating ${timePath} (attempt ${attempt}/${maxRetries}), retrying...`);
 					continue;
 				}
 				throw err;
 			}
 		}
 	} catch (err) {
-		logger.error(`Failed to update ${TIME_PATH}`, err);
+		logger.error(`Failed to update ${timePath}`, err);
 		process.exit(1);
 	}
 }
 
 export {
+	getTimePath,
 	getTimeData,
 	editTimeData,
 };
 
 export default {
+	getTimePath,
 	getTimeData,
 	editTimeData,
 };

@@ -1,8 +1,8 @@
-import type { MediaWikiApi } from 'wiki-saikou';
+import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
-import { buildRenameMap, detectSectionChanges, extractAnchors } from './index.ts';
+import { buildRenameMap, detectSectionChanges, extractAnchors, type ExtractAnchorsOptions } from './index.ts';
 
 const SKIP_EDIT_NAMESPACES = new Set([8, 828]);
 
@@ -153,6 +153,7 @@ export async function computePageAnchorState(
 	api: MediaWikiApi,
 	title: string,
 	sinceIso: string,
+	anchorOptions?: ExtractAnchorsOptions,
 ): Promise<PageAnchorState> {
 	const sinceMs = Date.parse(sinceIso);
 	const revs = await Array.fromAsync(fetchPageRevisions(api, title, MAX_REVISIONS_SCAN, sinceMs));
@@ -161,11 +162,11 @@ export async function computePageAnchorState(
 	const firstInWindowIdx = chronological.findIndex((r) => Date.parse(r.timestamp) >= sinceMs);
 	const relevant = firstInWindowIdx < 0 ? [] : chronological.slice(Math.max(0, firstInWindowIdx - 1));
 	if (relevant.length < 2) {
-		const finalAnchors = revs[0] ? extractAnchors(revs[0].content).all : new Set<string>();
+		const finalAnchors = revs[0] ? extractAnchors(revs[0].content, anchorOptions).all : new Set<string>();
 		return { renameMap: new Map(), brokenAnchors: new Map(), finalAnchors };
 	}
 
-	const anchorSnapshots = relevant.map((r) => extractAnchors(r.content));
+	const anchorSnapshots = relevant.map((r) => extractAnchors(r.content, anchorOptions));
 	const stepRenames: Array<Map<string, string>> = [];
 	const removedCandidates = new Map<string, number | undefined>();
 	for (let i = 1; i < anchorSnapshots.length; i++) {
@@ -199,6 +200,7 @@ export async function resolveHistoricalRenames(
 	missingAnchors: Set<string> | undefined,
 	finalAnchors: Set<string>,
 	maxRevisions = MAX_REVISIONS_SCAN,
+	anchorOptions?: ExtractAnchorsOptions,
 ): Promise<Map<string, string>> {
 	if (missingAnchors && !missingAnchors.size || !finalAnchors.size) {
 		return new Map();
@@ -206,7 +208,7 @@ export async function resolveHistoricalRenames(
 	const stepRenames: Array<Map<string, string>> = [];
 	let newer: ReturnType<typeof extractAnchors> | undefined;
 	for await (const revision of fetchPageRevisions(api, title, maxRevisions)) {
-		const older = extractAnchors(revision.content);
+		const older = extractAnchors(revision.content, anchorOptions);
 		if (newer) {
 			const { renames } = detectSectionChanges(older, newer);
 			if (renames.size) {
@@ -229,28 +231,38 @@ export async function resolveHistoricalRenames(
 	return resolved;
 }
 
+export interface SaveTalkPageOptions {
+	tags?: string;
+	formatSummary?: (summary: string) => string;
+}
+
 export async function saveTalkPage(
 	api: MediaWikiApi,
 	talkTitle: string,
 	talkResult: { content: string; addedCount: number; removedCount: number; templateRemoved: boolean },
 	baseRevisionId?: number,
+	{ tags, formatSummary }: SaveTalkPageOptions = {},
 ): Promise<void> {
-	const summary = talkResult.templateRemoved
+	const rawSummary = talkResult.templateRemoved
 		? '失效锚点已全部修复，移除{{Broken anchors}}提醒'
 		: `更新{{Broken anchors}}提醒（新增${talkResult.addedCount}处，移除${talkResult.removedCount}处）`;
 
-	const { data } = await api.postWithToken('csrf', {
+	const params: MwApiParams = {
 		action: 'edit',
 		title: talkTitle,
 		text: talkResult.content,
-		summary,
+		summary: formatSummary ? formatSummary(rawSummary) : rawSummary,
 		bot: true,
 		minor: true,
-		tags: 'Bot',
 		watchlist: 'nochange',
 		// A blank edit can be guarded by revision ID even when the notice was the only content.
 		...baseRevisionId === undefined ? { createonly: true } : { baserevid: baseRevisionId, nocreate: true },
-	}, { retry: 25, noCache: true });
+	};
+	if (tags) {
+		params.tags = tags;
+	}
+
+	const { data } = await api.postWithToken('csrf', params, { retry: 25, noCache: true });
 	assertEditSuccess(data);
 	console.log(JSON.stringify(data));
 }

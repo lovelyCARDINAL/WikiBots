@@ -6,10 +6,10 @@ import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import { extractAnchors, loadFixAnchorConfig, rewriteAnchorLinks } from './lib/index.ts';
+import { extractAnchors, loadFixAnchorConfig, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
 import {
 	fetchPageContent, fetchPageRevision, getBacklinks, getRequestedAnchorPage, getTargetLinks, isEditableAnchorPage,
-} from './lib/wiki.ts';
+} from '#lib/wiki/anchor/wiki.ts';
 
 Parser.config = 'moegirl';
 

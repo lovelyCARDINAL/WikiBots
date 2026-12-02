@@ -16,7 +16,8 @@
   "imports": {
     "#lib/*": "./lib/*",
     "#moegirl/*": "./tasks/moegirl/*",
-    "#bwiki/*": "./tasks/bwiki/*"
+    "#bwiki/*": "./tasks/bwiki/*",
+    "#qiuwen/*": "./tasks/qiuwen/*"
   },
   "author": "hoshimi",
   "license": "MIT",

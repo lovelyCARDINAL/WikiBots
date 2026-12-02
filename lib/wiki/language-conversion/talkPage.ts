@@ -1,6 +1,6 @@
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 
-function removeNotice(notice: Parser.TranscludeToken): void {
+function removeNotice(notice: TranscludeToken): void {
 	const prev = notice.previousSibling;
 	const next = notice.nextSibling;
 	const atLineStart = !prev || prev.type === 'text' && /\n$/.test(prev.data);
@@ -19,7 +19,7 @@ export function updateInvalidCGroupTalkPage(
 ): { changed: boolean; content: string; removed: boolean } {
 	const INVALID_RE = /^Template:Invalid[ _]CGroup$/i;
 	const root = Parser.parse(talkContent);
-	const [existing, ...duplicates] = root.querySelectorAll<Parser.TranscludeToken>('template')
+	const [existing, ...duplicates] = root.querySelectorAll<TranscludeToken>('template')
 		.filter((t) => INVALID_RE.test(t.name));
 
 	if (!unregisteredGroups.length) {

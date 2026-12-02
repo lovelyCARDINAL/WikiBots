@@ -1,15 +1,30 @@
-import Parser from 'wikiparser-node';
-
-Parser.config = 'moegirl';
+import Parser, {
+	type LinkToken,
+	type RedirectTargetToken,
+	type Token,
+	type TranscludeToken,
+} from 'wikiparser-node';
 
 interface AnchorSet {
 	headings: string[];
 	all: Set<string>;
 }
 
+interface ExtractAnchorsOptions {
+	/** Templates whose first positional parameter defines a single anchor. */
+	singleArgTemplates?: RegExp | null;
+	/** Templates whose positive integer positional parameters each define an anchor. */
+	multiArgTemplates?: RegExp | null;
+	/** Stop scanning `multiArgTemplates` at the first blank positional parameter. */
+	stopOnEmptyMultiArg?: boolean;
+}
+
 type RenameTarget = string | { title: string; anchor: string };
-type SectionLinkToken = Parser.LinkToken | Parser.RedirectTargetToken;
+type SectionLinkToken = LinkToken | RedirectTargetToken;
 const SECTION_LINK_SELECTOR = 'link, redirect-target';
+
+const DEFAULT_SINGLE_ANCHOR_RE = /^Template:(?:anchor|锚)$/i;
+const DEFAULT_MULTI_ANCHOR_RE = /^Template:multianchor$/i;
 
 /**
  * Safely decode URI-encoded anchor fragments without throwing on malformed %.
@@ -28,9 +43,6 @@ function decodeURIComponentSafe(str: string): string {
 
 /**
  * Normalize a MediaWiki section/fragment identifier for comparison.
- *
- * @param {string} anchor
- * @returns {string}
  */
 function normalizeAnchor(anchor: string): string {
 	return decodeURIComponentSafe(anchor)
@@ -71,7 +83,7 @@ function buildFuzzyAnchorMap(finalAnchors: Set<string>): Map<string, string> {
 	return result;
 }
 
-function extractHeadingAnchors(root: Parser.Token, all: Set<string>): string[] {
+function extractHeadingAnchors(root: Token, all: Set<string>): string[] {
 	const headings: string[] = [];
 	const seenHeadingCount = new Map<string, number>();
 
@@ -90,19 +102,27 @@ function extractHeadingAnchors(root: Parser.Token, all: Set<string>): string[] {
 	return headings;
 }
 
-const SINGLE_ANCHOR_TEMPLATE_RE = /^Template:(?:anchor|锚)$/i;
-const MULTI_ANCHOR_TEMPLATE_RE = /^Template:multianchor$/i;
-
-function extractTemplateAnchors(root: Parser.Token, all: Set<string>): void {
-	for (const temp of root.querySelectorAll<Parser.TranscludeToken>('template')) {
-		if (SINGLE_ANCHOR_TEMPLATE_RE.test(temp.name)) {
+function extractTemplateAnchors(
+	root: Token,
+	all: Set<string>,
+	{
+		singleArgTemplates = DEFAULT_SINGLE_ANCHOR_RE,
+		multiArgTemplates = DEFAULT_MULTI_ANCHOR_RE,
+		stopOnEmptyMultiArg = true,
+	}: ExtractAnchorsOptions = {},
+): void {
+	for (const temp of root.querySelectorAll<TranscludeToken>('template')) {
+		if (singleArgTemplates?.test(temp.name)) {
 			const val = normalizeAnchor(temp.getValue('1') || '');
 			if (val) {
 				all.add(val);
 			}
 			continue;
 		}
-		if (MULTI_ANCHOR_TEMPLATE_RE.test(temp.name)) {
+		if (!multiArgTemplates?.test(temp.name)) {
+			continue;
+		}
+		if (stopOnEmptyMultiArg) {
 			for (let i = 1; ; i++) {
 				const raw = temp.getValue(String(i))?.trim();
 				if (!raw) {
@@ -113,11 +133,25 @@ function extractTemplateAnchors(root: Parser.Token, all: Set<string>): void {
 					all.add(val);
 				}
 			}
+			continue;
+		}
+		for (const arg of temp.getAllArgs()) {
+			if (!/^[1-9]\d*$/.test(arg.name)) {
+				continue;
+			}
+			const raw = arg.value.trim();
+			if (!raw) {
+				continue;
+			}
+			const val = normalizeAnchor(raw);
+			if (val) {
+				all.add(val);
+			}
 		}
 	}
 }
 
-function extractHtmlIdAnchors(root: Parser.Token, all: Set<string>): void {
+function extractHtmlIdAnchors(root: Token, all: Set<string>): void {
 	for (const el of root.querySelectorAll('html[id]')) {
 		const idVal = (el as { getAttr?: (name: string) => unknown }).getAttr?.('id');
 		if (typeof idVal === 'string' && idVal.trim()) {
@@ -127,14 +161,14 @@ function extractHtmlIdAnchors(root: Parser.Token, all: Set<string>): void {
 }
 
 /**
- * Extract all valid anchors (section headings, {{anchor}} templates, HTML id attributes)
+ * Extract all valid anchors (section headings, anchor templates, HTML id attributes)
  * from wikitext using wikiparser-node.
  */
-function extractAnchors(wikitext: string): AnchorSet {
+function extractAnchors(wikitext: string, options?: ExtractAnchorsOptions): AnchorSet {
 	const root = Parser.parse(wikitext);
 	const all = new Set<string>();
 	const headings = extractHeadingAnchors(root, all);
-	extractTemplateAnchors(root, all);
+	extractTemplateAnchors(root, all, options);
 	extractHtmlIdAnchors(root, all);
 	return { headings, all };
 }
@@ -292,10 +326,13 @@ export {
 	updateBrokenAnchorsTalkPage,
 	parseBrokenAnchorLine,
 	loadFixAnchorConfig,
+	type FixAnchorConfig,
+	type LoadFixAnchorConfigOptions,
 } from './talkPage.ts';
 
 export {
 	SECTION_LINK_SELECTOR,
+	type ExtractAnchorsOptions,
 	type SectionLinkToken,
 	normalizeAnchor,
 	reduceSectionTitle,

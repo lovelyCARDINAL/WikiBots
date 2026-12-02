@@ -1,5 +1,5 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -56,7 +56,7 @@ await runTask('Navbox/article', async () => {
 				continue;
 			}
 			const wikitext = Parser.parse(content, true);
-			const template = wikitext.querySelector<Parser.TranscludeToken>('template:regex("name, /^Template:(?:Navbox(?:_with_collapsible_groups|_with_columns)?|大家族(?:模板)?)$/i"), magic-word#invoke[module=Module:Nav]');
+			const template = wikitext.querySelector<TranscludeToken>('template:regex("name, /^Template:(?:Navbox(?:_with_collapsible_groups|_with_columns)?|大家族(?:模板)?)$/i"), magic-word#invoke[module=Module:Nav]');
 			if (template) {
 				const name = template.getValue('name')?.trim();
 				const talkpage = Parser.normalizeTitle(title).toTalkPage().title;

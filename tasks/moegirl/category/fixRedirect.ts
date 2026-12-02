@@ -1,7 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import parserConfig from '#lib/config/parserConfig.ts';
+import moegirlParserConfig from '#lib/config/parser/moegirl.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
@@ -14,7 +14,7 @@ import {
 } from './redirectFix.ts';
 
 Parser.config = 'moegirl';
-Parser.conversionTable = new Map(parserConfig.conversionTable);
+Parser.conversionTable = new Map(moegirlParserConfig.conversionTable);
 
 const SITE_LIST = ['zh', 'cm'] as const;
 

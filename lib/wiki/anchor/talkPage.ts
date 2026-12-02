@@ -1,5 +1,5 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser from 'wikiparser-node';
+import Parser, { type ExtToken, type Token, type TranscludeToken } from 'wikiparser-node';
 import { normalizeAnchor } from './index.ts';
 
 interface UpdateBrokenAnchorsOptions {
@@ -15,7 +15,7 @@ interface UpdateBrokenAnchorsOptions {
  */
 function parseBrokenAnchorLine(line: string, defaultTitle?: string): { title: string; anchor: string } | null {
 	const root = Parser.parse(line);
-	const nowiki = root.querySelector<Parser.ExtToken>('ext#nowiki');
+	const nowiki = root.querySelector<ExtToken>('ext#nowiki');
 	const link = nowiki && typeof nowiki.innerText === 'string'
 		? Parser.parse(nowiki.innerText).querySelector('link')
 		: root.querySelector('link');
@@ -35,7 +35,7 @@ function parseBrokenAnchorLine(line: string, defaultTitle?: string): { title: st
 /**
  * Remove a template token and collapse its trailing newline when it occupied its own line.
  */
-function removeTemplateCleanly(tpl: Parser.TranscludeToken): void {
+function removeTemplateCleanly(tpl: TranscludeToken): void {
 	const prev = tpl.previousSibling;
 	const next = tpl.nextSibling;
 	const atLineStart = !prev || prev.type === 'text' && /\n$/.test(prev.data);
@@ -45,10 +45,10 @@ function removeTemplateCleanly(tpl: Parser.TranscludeToken): void {
 	tpl.remove();
 }
 
-function removeTemplatesByName(root: Parser.Token, templateName: string): boolean {
+function removeTemplatesByName(root: Token, templateName: string): boolean {
 	const targetName = Parser.normalizeTitle(templateName).title;
 	let removed = false;
-	for (const tpl of root.querySelectorAll<Parser.TranscludeToken>('template')) {
+	for (const tpl of root.querySelectorAll<TranscludeToken>('template')) {
 		if (Parser.normalizeTitle(tpl.name).title === targetName) {
 			removeTemplateCleanly(tpl);
 			removed = true;
@@ -114,7 +114,7 @@ function updateBrokenAnchorsTalkPage(
 		? removeTemplatesByName(root, removeTemplate)
 		: false;
 
-	const template = root.querySelectorAll<Parser.TranscludeToken>('template').find((t) => BROKEN_ANCHORS_RE.test(t.name));
+	const template = root.querySelectorAll<TranscludeToken>('template').find((t) => BROKEN_ANCHORS_RE.test(t.name));
 	if (!template) {
 		if (!addLinks.length) {
 			return { changed: false, content: talkContent, addedCount: 0, removedCount: 0, templateRemoved: false };
@@ -162,55 +162,70 @@ interface FixAnchorConfig {
 	ignorePages: string[];
 }
 
-const DEFAULT_ANCHOR_CONFIG: FixAnchorConfig = {
-	archiveTemplates: [
-		'ArchiveBox',
-		'Archives',
-		'Auto-archive',
-		'档案馆',
-		'提问求助区页顶/档案馆',
-		'讨论版页顶/旧版/档案馆',
-		'用户存档页顶',
-	],
-	archivePages: [],
-	archiveSubpages: [],
-	ignorePages: [],
-};
+interface LoadFixAnchorConfigOptions {
+	title?: string;
+	defaultArchiveTemplates?: string[];
+}
+
+const DEFAULT_ARCHIVE_TEMPLATES = [
+	'ArchiveBox',
+	'Archives',
+	'Auto-archive',
+	'档案馆',
+	'提问求助区页顶/档案馆',
+	'讨论版页顶/旧版/档案馆',
+	'用户存档页顶',
+];
 
 /**
- * Load external JSON configuration from `User:星海子/BotConfig/fixArchiveAnchor.json`,
- * falling back to safe defaults if the page is missing or invalid.
+ * Load external JSON configuration from a wiki config page (defaulting to
+ * `User:星海子/BotConfig/fixArchiveAnchor.json`), falling back to defaults if missing or invalid.
  */
 async function loadFixAnchorConfig(
 	api: MediaWikiApi,
+	{
+		title = 'User:星海子/BotConfig/fixArchiveAnchor.json',
+		defaultArchiveTemplates = DEFAULT_ARCHIVE_TEMPLATES,
+	}: LoadFixAnchorConfigOptions = {},
 ): Promise<FixAnchorConfig> {
+	const defaults: FixAnchorConfig = {
+		archiveTemplates: defaultArchiveTemplates,
+		archivePages: [],
+		archiveSubpages: [],
+		ignorePages: [],
+	};
 	try {
 		const { data } = await api.post<{
-			query?: { pages?: Record<string, { revisions?: Array<{ content?: string }> }> };
+			query?: { pages?: Record<string, { missing?: boolean; revisions?: Array<{ content?: string }> }> };
 		}>({
 			prop: 'revisions',
-			titles: 'User:星海子/BotConfig/fixArchiveAnchor.json',
+			titles: title,
 			rvprop: 'content',
 		}, { retry: 15 });
 		const page = Object.values(data?.query?.pages || {})[0];
 		const raw = page?.revisions?.[0]?.content;
-		if (!raw) {
-			return { ...DEFAULT_ANCHOR_CONFIG };
+		if (!raw || page?.missing) {
+			return defaults;
 		}
 		const parsed = JSON.parse(raw) as Partial<FixAnchorConfig>;
 		return {
-			archiveTemplates: Array.isArray(parsed.archiveTemplates) ? parsed.archiveTemplates : DEFAULT_ANCHOR_CONFIG.archiveTemplates,
-			archivePages: Array.isArray(parsed.archivePages) ? parsed.archivePages : DEFAULT_ANCHOR_CONFIG.archivePages,
+			archiveTemplates: Array.isArray(parsed.archiveTemplates) ? parsed.archiveTemplates : defaults.archiveTemplates,
+			archivePages: Array.isArray(parsed.archivePages) ? parsed.archivePages : defaults.archivePages,
 			archiveSubpages: Array.isArray(parsed.archiveSubpages)
-				? parsed.archiveSubpages.filter((title) => typeof title === 'string' && title.trim())
-				: DEFAULT_ANCHOR_CONFIG.archiveSubpages,
-			ignorePages: Array.isArray(parsed.ignorePages) ? parsed.ignorePages : DEFAULT_ANCHOR_CONFIG.ignorePages,
+				? parsed.archiveSubpages.filter((entry) => typeof entry === 'string' && entry.trim())
+				: defaults.archiveSubpages,
+			ignorePages: Array.isArray(parsed.ignorePages) ? parsed.ignorePages : defaults.ignorePages,
 		};
 	} catch (err) {
-		console.warn('Failed to load User:星海子/BotConfig/fixArchiveAnchor.json, using defaults:', err instanceof Error ? err.message : String(err));
-		return { ...DEFAULT_ANCHOR_CONFIG };
+		console.warn(`Failed to load ${title}, using defaults:`, err instanceof Error ? err.message : String(err));
+		return defaults;
 	}
 }
+
+export type {
+	FixAnchorConfig,
+	LoadFixAnchorConfigOptions,
+};
 
 export {
 	updateBrokenAnchorsTalkPage,

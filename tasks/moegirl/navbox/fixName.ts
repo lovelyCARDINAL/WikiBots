@@ -1,5 +1,5 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -50,7 +50,7 @@ await runTask('Navbox/fixName', async () => {
 		});
 		await Promise.all(pages.map(async ({ title, revisions: [{ content }] }) => {
 			const wikitext = Parser.parse(content, true);
-			const navToken = wikitext.querySelector<Parser.TranscludeToken>('template:regex("name, /^Template:(?:Navbox(?:_with_collapsible_groups|_with_columns)?|大家族(?:模板)?)$/i"), magic-word#invoke[module=Module:Nav]');
+			const navToken = wikitext.querySelector<TranscludeToken>('template:regex("name, /^Template:(?:Navbox(?:_with_collapsible_groups|_with_columns)?|大家族(?:模板)?)$/i"), magic-word#invoke[module=Module:Nav]');
 			const name = navToken?.getValue('name')?.trim();
 			if (!name) {
 				console.log(`${title} 找不到navbox或缺失name参数。`);

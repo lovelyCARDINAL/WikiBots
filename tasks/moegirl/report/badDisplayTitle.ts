@@ -1,4 +1,4 @@
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
@@ -38,7 +38,7 @@ await runTask('Report/badDisplayTitle', async () => {
 			const content = page.revisions[0].content ?? '';
 			const wikitext = Parser.parse(content.replaceAll('\n', ''));
 			const params = wikitext
-				.querySelector<Parser.TranscludeToken>('template:regex("name, /^Template:(?:[标標][题題]替[换換]|替[换換][标標][题題])$/")')
+				.querySelector<TranscludeToken>('template:regex("name, /^Template:(?:[标標][题題]替[换換]|替[换換][标標][题題])$/")')
 				?.getValue() as Record<string, string | undefined> | undefined;
 			if (!params || params?.t && !['no', 'n', 'false', '0', '', '¬'].includes(params.t?.trim())) {
 				continue;

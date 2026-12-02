@@ -73,6 +73,15 @@ function resolveSiteConfig(site: SiteKey = 'zh', targetConfig: AppConfig = confi
 		};
 	}
 
+	if (site === 'qiuwen') {
+		const qiuwenCfg: SiteConfig & { useragent: string } = targetConfig.qiuwen;
+		return {
+			...qiuwenCfg,
+			useragent: qiuwenCfg.useragent,
+			headers: { ...qiuwenCfg.headers },
+		};
+	}
+
 	if (site.startsWith('bwiki:')) {
 		const bwikiKey = site.slice('bwiki:'.length) as BwikiSiteKey;
 		const siteCfg: SiteConfig = targetConfig.bwiki.sites[bwikiKey];
@@ -105,6 +114,9 @@ function getWikiSiteLabel(endpoint: string, targetConfig: AppConfig = config): s
 	}
 	if (targetConfig.meta.api === endpoint) {
 		return 'meta';
+	}
+	if (targetConfig.qiuwen.api === endpoint) {
+		return 'qiuwen';
 	}
 	for (const [key, siteCfg] of Object.entries(targetConfig.bwiki.sites)) {
 		if (siteCfg.api === endpoint) {
