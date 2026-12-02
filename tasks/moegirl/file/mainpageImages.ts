@@ -3,6 +3,7 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 
@@ -99,15 +100,19 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 
 export async function main(login = createAndLogin): Promise<void> {
 	const partlist = ['banner-slider', 'topics-acgn', 'topics-weekly-bangumi', 'topics-vtubers', 'topics-music', 'topics-memes', 'topics-others', 'topics-weekly-bangumi-30'];
-	const imgSrcGroup = await Promise.all(
-		partlist.map((part) => getMainpageJson(part)),
+	const imgSrcGroup = await mapLimit(
+		partlist,
+		5,
+		(part) => getMainpageJson(part),
 	);
 	const imgSrcList = imgSrcGroup.flat();
 
 	const imgNameList: string[] = [];
 	let badImageInfo = '';
-	await Promise.all(
-		imgSrcList.map((imgSrc) => findImageName(imgSrc)),
+	await mapLimit(
+		imgSrcList,
+		5,
+		(imgSrc) => findImageName(imgSrc),
 	).then((results) => {
 		results.forEach((result) => {
 			if (result.image_name) {
@@ -130,8 +135,10 @@ export async function main(login = createAndLogin): Promise<void> {
 	
 	const imgNameLists = splitAndJoin(newImgList, 500);
 	
-	await Promise.all(
-		imgNameLists.map(async (titles) => {
+	await mapLimit(
+		imgNameLists,
+		5,
+		async (titles) => {
 			const { data: { query: { pages } } } = await cmapi.post<{
 				query: {
 					pages: Record<string, { title: string; missing?: boolean; redirect?: boolean; protection: unknown[] }>;
@@ -144,8 +151,10 @@ export async function main(login = createAndLogin): Promise<void> {
 				retry: 15,
 			});
 
-			await Promise.all(
-				Object.values(pages).map(async (item) => {
+			await mapLimit(
+				Object.values(pages),
+				5,
+				async (item) => {
 					if (item.missing) {
 						badImageInfo += `* 页面不存在：${item.title}\n`;
 					} else if (item.redirect) {
@@ -153,9 +162,9 @@ export async function main(login = createAndLogin): Promise<void> {
 					} else if (!item.protection.length) {
 						await pageProtect(cmapi, item.title, 'edit=patrolleredit|move=sysop|upload=sysop', '首页图片');
 					}
-				}),
+				},
 			);
-		}),
+		},
 	);
 
 	if (badImageInfo) {
@@ -184,10 +193,12 @@ export async function main(login = createAndLogin): Promise<void> {
 
 		const delImgList = originImgList.filter((imgName) => !newImgList.includes(imgName));
 		if (delImgList.length) {
-			await Promise.all(
-				delImgList.map(async (title) => {
+			await mapLimit(
+				delImgList,
+				5,
+				async (title) => {
 					await pageProtect(cmapi, title, '', '不再作为首页图片');
-				}),
+				},
 			);
 		}
 	}

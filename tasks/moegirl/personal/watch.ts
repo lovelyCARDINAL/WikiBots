@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { isUtcSunday } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -46,10 +47,10 @@ await runTask('Personal/watch', async () => {
 	watchlist.push(...categorymembers.map((member) => member.title));
 
 	watchlist = splitAndJoin(watchlist, 50);
-	await Promise.all(
-		watchlist.map(
-			(result) => watch(api, result),
-		),
+	await mapLimit(
+		watchlist,
+		5,
+		(result) => watch(api, result),
 	);
 
 	if (isUtcSunday()) {
@@ -70,10 +71,10 @@ await runTask('Personal/watch', async () => {
 				.map((member) => member.title),
 			50,
 		);
-		await Promise.all(
-			unwatchlist.map(
-				(result) => watch(api, result, true),
-			),
+		await mapLimit(
+			unwatchlist,
+			5,
+			(result) => watch(api, result, true),
 		);
 	}
 });

@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -38,8 +39,10 @@ await runTask('News/protect', async () => {
 	)).flat().filter((item) => !item.includes(currentDate));
 
 	if (filteredPagelist.length) {
-		await Promise.all(
-			filteredPagelist.map(async (title) => {
+		await mapLimit(
+			filteredPagelist,
+			5,
+			async (title) => {
 				await safePostWithToken(api, 'csrf', {
 					action: 'protect',
 					title,
@@ -52,7 +55,7 @@ await runTask('News/protect', async () => {
 					retry: 50,
 					noCache: true,
 				});
-			}),
+			},
 		);
 	} else {
 		console.log('No page to protect.');

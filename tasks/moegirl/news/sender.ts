@@ -2,6 +2,7 @@ import { env } from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -76,9 +77,9 @@ await runTask('News/sender', async () => {
 			await sendNews('User talk:星海子/月报');
 			break;
 		case '1':
-			await Promise.all((await getPagelist(api)).map(async (title) => {
+			await mapLimit(await getPagelist(api), 5, async (title) => {
 				await sendNews(title);
-			}));
+			});
 			break;
 	}
 

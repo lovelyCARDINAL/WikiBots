@@ -45,7 +45,7 @@ export async function applyRedirectEdits(
 	api: MediaWikiApi,
 	contentData: Record<number, CategoryRedirectEdit>,
 ): Promise<void> {
-	await mapLimit(Object.entries(contentData), 5, async ([pageid, { content: text, summary, revid }]) => {
+	await mapLimit(Object.entries(contentData), 1, async ([pageid, { content: text, summary, revid }]) => {
 		await safePostWithToken(api, 'csrf', {
 			action: 'edit',
 			pageid,

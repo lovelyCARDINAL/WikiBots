@@ -57,7 +57,7 @@ if (import.meta.main) {
 		const setting = await fetchConfigJson<NulleditConfig>(api, CONFIG_TITLE, []);
 		const catlist = [...new Set([...resolveConfiguredCategories(setting), ...BUILTIN_EMPTY_CHECK_CATEGORIES])];
 
-		const categories = await mapLimit(catlist, 5, async (title) => {
+		const categories = await mapLimit(catlist, 1, async (title) => {
 			const pageIds = await queryCategoryPageIds(api, title);
 			if (!pageIds.length) {
 				console.log(`Site:qiuwen Category:${title} is empty.`);
@@ -65,7 +65,7 @@ if (import.meta.main) {
 			return pageIds;
 		});
 
-		await mapLimit([...new Set(categories.flat())], 5, async (pageid) => {
+		await mapLimit([...new Set(categories.flat())], 1, async (pageid) => {
 			await safePostWithToken(api, 'csrf', {
 				action: 'edit',
 				pageid,

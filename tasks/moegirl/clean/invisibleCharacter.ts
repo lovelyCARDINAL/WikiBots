@@ -1,6 +1,7 @@
 import { env } from 'node:process';
 import { createAndLogin, type SiteKey } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 
@@ -52,7 +53,7 @@ await runTask('Clean/invisibleCharacter', async () => {
 		500,
 	);
 	if (pagelists.length) {
-		await Promise.all(pagelists.map(async (pagelist) => {
+		await mapLimit(pagelists, 5, async (pagelist) => {
 			const { data: { query: { pages } } } = await api.post<{
 				query: { pages: Array<{ pageid: number; revisions: Array<{ content: string }> }> };
 			}>({
@@ -62,7 +63,7 @@ await runTask('Clean/invisibleCharacter', async () => {
 			}, {
 				retry: 15,
 			});
-			await Promise.all(pages.map(async (page) => {
+			await mapLimit(pages, 5, async (page) => {
 				const { pageid, revisions } = page;
 				if (revisions.length) {
 					const { content: wikitext } = revisions[0];
@@ -81,8 +82,8 @@ await runTask('Clean/invisibleCharacter', async () => {
 						noCache: true,
 					});
 				}
-			}));
-		}));
+			});
+		});
 	} else {
 		console.log('No pages has invisible characters.');
 	}

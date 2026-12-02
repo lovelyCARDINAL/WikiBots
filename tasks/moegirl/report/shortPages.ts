@@ -1,5 +1,6 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -8,7 +9,7 @@ await runTask('Report/shortPages', async () => {
 
 	const pages = await (async () => {
 		const NS_LIST = ['0', '1', '4', '5', '6', '7', '9', '10', '11', '12', '13', '14', '15', '114', '115', '116', '117', '119', '274', '275', '711', '828', '829'];
-		const result = await Promise.all(NS_LIST.map(async (ns) => {
+		const result = await mapLimit(NS_LIST, 5, async (ns) => {
 			const { data: { query: { allpages } } } = await api.post<MwQueryResponse<{
 				allpages: Array<{ pageid: number; title: string }>;
 			}>>({
@@ -20,7 +21,7 @@ await runTask('Report/shortPages', async () => {
 				retry: 15,
 			});
 			return allpages;
-		}));
+		});
 		return result.flat();
 	})();
 	

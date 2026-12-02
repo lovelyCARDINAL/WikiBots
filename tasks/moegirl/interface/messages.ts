@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
@@ -194,7 +195,7 @@ await runTask('Interface/messages', async () => {
 	await Promise.all(SITE_LIST.slice(1).map(async (site) => {
 		console.groupCollapsed(site.toUpperCase());
 		const pages = pagelist.filter((item) => item[2].includes(site));
-		await Promise.all(pages.map(async ([title, key, , text]) => {
+		await mapLimit(pages, 5, async ([title, key, , text]) => {
 			await safePostWithToken(api[site], 'csrf', {
 				action: 'edit',
 				title,
@@ -208,7 +209,7 @@ await runTask('Interface/messages', async () => {
 				retry: 50,
 				noCache: true,
 			});
-		}));
+		});
 		console.groupEnd();
 	}));
 

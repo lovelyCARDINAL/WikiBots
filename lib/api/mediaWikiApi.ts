@@ -5,6 +5,7 @@ import {
 	MediaWikiApiError,
 	createRetryDelay,
 	isRetryableTransportError,
+	parseRetryAfterMs,
 	type MediaWikiNodeInitConfig,
 	type MwApiParams,
 	type WikiSaikouRequestOptions,
@@ -65,9 +66,63 @@ function getAction(params?: WikiSaikouRequestOptions['query'] | MwApiParams | Fo
 	return params?.action;
 }
 
+export type BotMediaWikiConfig = MediaWikiNodeInitConfig & {
+	minRequestIntervalMs?: number;
+	requestPacer?: RequestPacer;
+};
+
+export interface RequestPacer {
+	waitForSlot(): Promise<void>;
+	defer(delayMs: number): void;
+}
+
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function createRequestPacer(minIntervalMs: number): RequestPacer {
+	let nextAvailableAt = 0;
+	let queue = Promise.resolve();
+	return {
+		waitForSlot() {
+			const slot = queue.then(async () => {
+				while (true) {
+					const now = performance.now();
+					const remainingMs = nextAvailableAt - now;
+					if (remainingMs <= 0) {
+						nextAvailableAt = now + minIntervalMs;
+						break;
+					}
+					await sleep(Math.min(Math.ceil(remainingMs), MAX_TIMER_DELAY_MS));
+				}
+			});
+			queue = slot.catch(() => undefined);
+			return slot;
+		},
+		defer(delayMs) {
+			nextAvailableAt = Math.max(nextAvailableAt, performance.now() + delayMs);
+		},
+	};
+}
+
 export class BotMediaWikiApi extends MediaWikiApi {
-	constructor(config: MediaWikiNodeInitConfig) {
+	constructor({ minRequestIntervalMs = 0, requestPacer, ...config }: BotMediaWikiConfig) {
 		super({ throwOnApiError: true, ...config });
+		const pacer = requestPacer ?? (minRequestIntervalMs > 0 ? createRequestPacer(minRequestIntervalMs) : undefined);
+		if (pacer) {
+			this.request.on('beforeActualFetch', async (ctx) => {
+				await pacer.waitForSlot();
+				return ctx;
+			});
+			this.request.on('afterRawResponse', (ctx) => {
+				if (ctx.rawResponse.status === 429) {
+					const delayMs = parseRetryAfterMs(ctx, Number.MAX_SAFE_INTEGER);
+					if (delayMs !== undefined) {
+						pacer.defer(delayMs);
+					}
+				}
+				return ctx;
+			});
+		}
 		this.request.on('afterResponse', (ctx) => {
 			if (ctx.responseType === 'json' && (!ctx.data || typeof ctx.data !== 'object' || Array.isArray(ctx.data))) {
 				throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, 'Expected a MediaWiki JSON object', ctx);

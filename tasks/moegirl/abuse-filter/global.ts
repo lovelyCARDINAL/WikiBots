@@ -5,7 +5,7 @@ import config from '#lib/config/index.ts';
 import { elapsedDays } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
-import { getAbuseFilterDetails, normalizeFilterRules, submitAbuseFilterForm } from './abuseFilter.ts';
+import { normalizeFilterRules, syncAbuseFilterRules } from './abuseFilter.ts';
 
 const SITE_LIST = ['en', 'ja', 'lb'] as const;
 
@@ -66,7 +66,8 @@ await runTask('AbuseFilter/global', async () => {
 		return;
 	}
 
-	let e = 0;
+	let failedSites = 0;
+	let failedFilters = 0;
 	await Promise.all(SITE_LIST.map(async (site) => {
 		try {
 			const api = createApi(site);
@@ -98,22 +99,16 @@ await runTask('AbuseFilter/global', async () => {
 				return result;
 			})();
 
-			await Promise.all(data.map(async ({ id, current, desired }) => {
-				const { formSnippet, action } = await getAbuseFilterDetails(api, id);
-				if (normalizeFilterRules(formSnippet.wpFilterRules) !== normalizeFilterRules(current)) {
-					throw new Error(`${site} abuse filter ${id} changed during synchronization`);
-				}
-				formSnippet.wpFilterRules = desired;
-				await submitAbuseFilterForm(api, id, action, formSnippet, `${site} abuse filter ${id}`);
-			}));
+			const failures = await syncAbuseFilterRules(api, site, data);
+			failedFilters += failures;
 		} catch (error) {
 			// Avoid outputting detailed rules for filters.
 			console.error(`Error: ${site} abuse filter update failed!`, error instanceof Error ? error.message : String(error));
-			e++;
+			failedSites++;
 		}
 	}));
-	if (e) {
-		console.log(`${e} error(s) occurred (ignored for ${SITE_LIST.join(', ')}).`);
+	if (failedSites || failedFilters) {
+		console.log(`Abuse filter synchronization encountered ${failedSites} site error(s) and ${failedFilters} filter error(s).`);
 	}
 
 });

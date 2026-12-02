@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -51,13 +52,17 @@ await runTask('Category/nulledit', async () => {
 			
 			const catlist = [...setting[site], '尚未清空的已重定向分类', '尚未清空的消歧义分类'];
 
-			await Promise.all(
-				catlist.map(async (title) => {
+			await mapLimit(
+				catlist,
+				5,
+				async (title) => {
 					const pagelist = await queryCats(title);
 
 					if (pagelist.length) {
-						await Promise.all(
-							pagelist.map(async (pageid) => {
+						await mapLimit(
+							pagelist,
+							5,
+							async (pageid) => {
 								await safePostWithToken(api, 'csrf', {
 									action: 'edit',
 									pageid,
@@ -72,12 +77,12 @@ await runTask('Category/nulledit', async () => {
 									retry: 50,
 									noCache: true,
 								});
-							}),
+							},
 						);
 					} else {
 						console.log(`Site:${site} Category:${title} is empty.`);
 					}
-				}),
+				},
 			);
 		}),
 	);

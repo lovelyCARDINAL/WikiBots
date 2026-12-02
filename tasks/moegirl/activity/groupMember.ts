@@ -2,6 +2,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
@@ -66,7 +67,7 @@ await runTask('Activity/groupMember', async () => {
 
 		const lines = wikitext.split('\n');
 		const inactiveLines = new Set<string>();
-		await Promise.all(lines.map(async (line) => {
+		await mapLimit(lines, 5, async (line) => {
 			if (!line.startsWith('#')) {
 				return;
 			}
@@ -84,7 +85,7 @@ await runTask('Activity/groupMember', async () => {
 			if (await isActive(api, username)) {
 				inactiveLines.add(line);
 			}
-		}));
+		});
 
 		const text = lines.filter((item) => !inactiveLines.has(item)).join('\n');
 		if (text === wikitext) {
@@ -112,11 +113,14 @@ await runTask('Activity/groupMember', async () => {
 		}
 
 		// {{User}}与{{Supu}}均包含User talk内部链接
-		const inactive = (await Promise.all(links
+		const userTargets = links
 			.filter(({ ns }) => ns === 3)
 			.map(({ title }) => !title.includes('/') ? title.replace('User talk:', '') : '')
-			.filter(Boolean)
-			.map(async (user) => await isActive(api, user) ? user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : ''),
+			.filter(Boolean);
+		const inactive = (await mapLimit(
+			userTargets,
+			5,
+			async (user) => await isActive(api, user) ? user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '',
 		)).filter(Boolean);
 
 		if (!inactive.length) {

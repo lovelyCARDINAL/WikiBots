@@ -3,6 +3,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { fetchPaginatedPages } from '#lib/api/paginate.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -201,7 +202,7 @@ if (import.meta.main) {
 		}
 
 		const contentData: Record<number, CategoryRedirectEdit> = {};
-		await Promise.all(pages.map((page) => processCategoryRedirect(api, page, redirects, contentByPageId, contentData)));
+		await mapLimit(pages, 1, (page) => processCategoryRedirect(api, page, redirects, contentByPageId, contentData));
 		await applyRedirectEdits(api, contentData);
 	});
 }

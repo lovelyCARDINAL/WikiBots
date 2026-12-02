@@ -2,6 +2,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -79,10 +80,10 @@ await runTask('Report/badFileName', async () => {
 		return new RegExp(`^File:(?!${exclude}).+?$`);
 	})();
 
-	await Promise.all(Object.entries(MAP).map(async ([key, value]) => {
-		const pagelist = await Promise.all(value.map(async (char) => {
+	await mapLimit(Object.entries(MAP), 5, async ([key, value]) => {
+		const pagelist = await mapLimit(value, 5, async (char) => {
 			return await queryFiles(cmapi, char);
-		})).then((result) => result.flat().filter((item) => excludeRegex.test(item[0]) && isBadTitle(item[0])));
+		}).then((result) => result.flat().filter((item) => excludeRegex.test(item[0]) && isBadTitle(item[0])));
 
 		let text = '* 本页面为[[U:星海-interfacebot|机器人]]生成的疑似命名不当的文件名，以供维护人员检查。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n\n{| class="wikitable sortable center plainlinks" style="word-break:break-all"\n|-\n! width=17%|页面ID !! 文件名 !! width=23%|操作\n';
 		for (const [title, pageid] of pagelist) {
@@ -91,6 +92,6 @@ await runTask('Report/badFileName', async () => {
 		text += '|}\n\n[[Category:萌娘百科数据报告]]';
 
 		await updateData(zhapi, `萌娘百科:疑似不当文件名数据/${key}`, text);
-	}));
+	});
 
 });

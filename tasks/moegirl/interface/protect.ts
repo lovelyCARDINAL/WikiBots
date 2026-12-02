@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
@@ -83,14 +84,14 @@ await runTask('Interface/protect', async () => {
 			retry: 15,
 		}).then(async ({ data: { query: { pages } } }) => {
 			console.groupCollapsed(site.toUpperCase());
-			await Promise.all(pages.map(async({ title, missing, protection }) => {
+			await mapLimit(pages, 5, async ({ title, missing, protection }) => {
 				const expected = missing ? 'missing' : 'normal';
 				if (isEqual(protection, expected)) {
 					console.log(`${title} is protected`);
 				} else {
 					await protect(site, title, protection);
 				}
-			}));
+			});
 			console.groupEnd();
 		});
 	}));

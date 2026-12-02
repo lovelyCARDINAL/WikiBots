@@ -2,6 +2,7 @@ import { load } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { isRetryableReadError } from '#lib/api/mediaWikiApi.ts';
 import { withRetry } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import logger from '#lib/runtime/logger.ts';
 
 export interface AbuseFilterFormDetails {
@@ -139,4 +140,31 @@ export async function submitAbuseFilterForm(
 		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}, title="${pageTitle}"): saved rules could not be verified`);
 	}
 	logger.info(`Verified the saved rules for ${label}.`);
+}
+
+export async function syncAbuseFilterRules(
+	api: MediaWikiApi,
+	site: string,
+	updates: Array<{ id: number; current: string; desired: string }>,
+): Promise<number> {
+	const outcomes = await mapLimit(updates, 5, async ({ id, current, desired }) => {
+		const label = `${site} abuse filter ${id}`;
+		let operation = 'read the edit form';
+		try {
+			const { formSnippet, action } = await getAbuseFilterDetails(api, id);
+			if (normalizeFilterRules(formSnippet.wpFilterRules) !== normalizeFilterRules(current)) {
+				console.error(`${label} changed during synchronization`);
+				return false;
+			}
+			formSnippet.wpFilterRules = desired;
+			operation = 'save and verify the rules';
+			await submitAbuseFilterForm(api, id, action, formSnippet, label);
+			return true;
+		} catch {
+			// Server errors can contain the submitted filter rules.
+			console.error(`Could not ${operation} for ${label}`);
+			return false;
+		}
+	});
+	return outcomes.filter((success) => !success).length;
 }

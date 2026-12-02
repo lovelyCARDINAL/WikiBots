@@ -1,5 +1,6 @@
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { collectEmbeddedPages } from '#lib/wiki/embeddedIn.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
@@ -10,7 +11,7 @@ await runTask('draft/VocaloidSongbox', async () => {
 	const api = await createAndLogin('zh', 'abot');
 	const pages = await collectEmbeddedPages(api, 'Template:VOCALOID Songbox Introduction');
 
-	await Promise.all(pages.map(async ({ title, revisions: [{ content }] }) => {
+	await mapLimit(pages, 5, async ({ title, revisions: [{ content }] }) => {
 		if (title !== 'Undefined') {
 			return; // Test only
 		}
@@ -53,6 +54,6 @@ await runTask('draft/VocaloidSongbox', async () => {
 				noCache: true,
 			}).then(({ data }) => console.log(JSON.stringify(data)));
 		}
-	}));
+	});
 
 });
