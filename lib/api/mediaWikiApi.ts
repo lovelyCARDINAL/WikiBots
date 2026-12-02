@@ -40,8 +40,23 @@ export function isParseUnavailable(error: unknown): boolean {
 		&& error.errors.every(({ code }) => PARSE_DENIAL_CODES.has(code));
 }
 
+export const MAX_RETRY_AFTER_MS = 300_000;
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
+
+export class RateLimitBudgetExceededError extends Error {
+	readonly retryAfterMs: number;
+	readonly maxRetryAfterMs: number;
+
+	constructor(retryAfterMs: number, maxRetryAfterMs: number) {
+		super(`Site rate limited: Retry-After ${retryAfterMs}ms exceeds ${maxRetryAfterMs}ms wait budget`);
+		this.name = 'RateLimitBudgetExceededError';
+		this.retryAfterMs = retryAfterMs;
+		this.maxRetryAfterMs = maxRetryAfterMs;
+	}
+}
+
 export function isRetryableReadError(error: unknown): boolean {
-	if (!(error instanceof Error)) {
+	if (!(error instanceof Error) || error instanceof RateLimitBudgetExceededError) {
 		return false;
 	}
 	if (isRetryableTransportError(error)) {
@@ -73,33 +88,60 @@ export type BotMediaWikiConfig = MediaWikiNodeInitConfig & {
 
 export interface RequestPacer {
 	waitForSlot(): Promise<void>;
-	defer(delayMs: number): void;
+	defer(delayMs: number): Error | undefined;
 }
 
-const MAX_TIMER_DELAY_MS = 2_147_483_647;
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-export function createRequestPacer(minIntervalMs: number): RequestPacer {
+export function createRequestPacer(minIntervalMs: number, maxRetryAfterMs = MAX_RETRY_AFTER_MS): RequestPacer {
 	let nextAvailableAt = 0;
 	let queue = Promise.resolve();
+	let budgetError: Error | undefined;
+	let cancelWait: (() => void) | undefined;
+
+	const sleepUntilChanged = (ms: number): Promise<void> => new Promise((resolve) => {
+		const timer = setTimeout(() => {
+			cancelWait = undefined;
+			resolve();
+		}, ms);
+		cancelWait = () => {
+			clearTimeout(timer);
+			cancelWait = undefined;
+			resolve();
+		};
+	});
+
 	return {
 		waitForSlot() {
+			if (budgetError) {
+				return Promise.reject(budgetError);
+			}
 			const slot = queue.then(async () => {
 				while (true) {
+					if (budgetError) {
+						throw budgetError;
+					}
 					const now = performance.now();
 					const remainingMs = nextAvailableAt - now;
 					if (remainingMs <= 0) {
 						nextAvailableAt = now + minIntervalMs;
 						break;
 					}
-					await sleep(Math.min(Math.ceil(remainingMs), MAX_TIMER_DELAY_MS));
+					await sleepUntilChanged(Math.min(Math.ceil(remainingMs), MAX_TIMER_DELAY_MS));
 				}
 			});
 			queue = slot.catch(() => undefined);
 			return slot;
 		},
 		defer(delayMs) {
+			if (!Number.isFinite(delayMs) || delayMs <= 0) {
+				return budgetError;
+			}
+			if (delayMs > maxRetryAfterMs) {
+				budgetError ??= new RateLimitBudgetExceededError(delayMs, maxRetryAfterMs);
+				cancelWait?.();
+				return budgetError;
+			}
 			nextAvailableAt = Math.max(nextAvailableAt, performance.now() + delayMs);
+			return budgetError;
 		},
 	};
 }
@@ -117,7 +159,10 @@ export class BotMediaWikiApi extends MediaWikiApi {
 				if (ctx.rawResponse.status === 429) {
 					const delayMs = parseRetryAfterMs(ctx, Number.MAX_SAFE_INTEGER);
 					if (delayMs !== undefined) {
-						pacer.defer(delayMs);
+						const error = pacer.defer(delayMs);
+						if (error) {
+							throw error;
+						}
 					}
 				}
 				return ctx;
