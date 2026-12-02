@@ -2,6 +2,7 @@ import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import { deniesBotEdit } from '#lib/wiki/bots.ts';
+import { saveOrDeleteTalkPage } from '#lib/wiki/deletePage.ts';
 import type { ConversionEntry, ConversionQueryResult, QueryPage } from './collect.ts';
 import { processNoteTAArticle, type SystemConversionIndex } from './helpers.ts';
 import { DEFAULT_UNREGISTERED_TEMPLATE, updateInvalidCGroupTalkPage } from './talkPage.ts';
@@ -234,18 +235,14 @@ export async function processSingleNoteTAPage(
 	const rawTalkSummary = talkRes.removed
 		? `移除${unregisteredTemplate}`
 		: `标记未登记的公共转换组：${result.unregisteredGroups.join('、')}`;
-	const talkParams: MwApiParams = {
-		action: 'edit',
+	const rawDeleteReason = `移除${unregisteredTemplate}并删除空白讨论页`;
+	await saveOrDeleteTalkPage(api, {
 		title: talkTitle,
-		text: talkRes.content,
+		content: talkRes.content,
+		baseRevisionId: talkPage.missing ? undefined : requireBaseRevision(talkPage),
+		allowDelete: talkRes.removed,
 		summary: formatSummary ? formatSummary(rawTalkSummary) : rawTalkSummary,
-		bot: true,
-		minor: true,
-		...talkPage.missing ? { createonly: true } : { baserevid: requireBaseRevision(talkPage), nocreate: true },
-		watchlist: 'nochange',
-	};
-	if (tags) {
-		talkParams.tags = tags;
-	}
-	await editPage(api, talkParams).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
+		deleteReason: formatSummary ? formatSummary(rawDeleteReason) : rawDeleteReason,
+		tags,
+	});
 }

@@ -140,11 +140,17 @@ export async function runLanguageConversionInspection(
 	}
 
 	const noteTAPages = await fetchNoteTAArticles(api, noteTATemplates);
+	const candidatePages = [
+		...new Set([
+			...noteTAPages,
+			...Array.from(invalidTalkPages, (talkTitle) => Parser.normalizeTitle(talkTitle).toSubjectPage().title),
+		]),
+	];
 	console.log(`Found ${noteTAPages.length} NoteTA article(s), filtering by touched >= 90 days...`);
 
 	const cutoffMs = Date.now() - TOUCHED_LOOKBACK_MS;
 	const activeNoteTAPages: string[] = [];
-	await mapLimit(splitAndJoin(noteTAPages, 500), 3, async (titlesBatch) => {
+	await mapLimit(splitAndJoin(candidatePages, 500), 3, async (titlesBatch) => {
 		try {
 			const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles: titlesBatch }, { retry: 25 });
 			for (const page of Object.values(data?.query?.pages || {})) {
