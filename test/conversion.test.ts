@@ -470,6 +470,43 @@ test('conversion edits protect existing revisions and create only explicitly mis
 	assert.equal(edits.length, 5);
 });
 
+test('cleared Invalid CGroup talk pages are deleted when permitted and blanked otherwise', async () => {
+	for (const canDelete of [true, false]) {
+		const calls: MwApiParams[] = [];
+		const api = {
+			post: (params: MwApiParams) => {
+				if (params.meta === 'userinfo') {
+					return Promise.resolve({ data: { query: { userinfo: { rights: canDelete ? ['edit', 'delete'] : ['edit'] } } } });
+				}
+				return Promise.resolve({
+					data: { query: { pages: [{ title: 'Talk:Demo', revisions: [{ revid: 21, content: '{{Invalid CGroup|Missing}}' }] }] } },
+				});
+			},
+			postWithToken: (_token: string, params: MwApiParams) => {
+				calls.push(params);
+				return Promise.resolve({ data: params.action === 'delete' ? { 'delete': { title: 'Talk:Demo' } } : { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+
+		await processSingleNoteTAPage(
+			api,
+			{ title: 'Demo', revisions: [{ revid: 11, content: '{{NoteTA|G1=Group}}' }] },
+			{ Group: ['甲'] },
+			{},
+			new Set(['Talk:Demo']),
+		);
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0].action, canDelete ? 'delete' : 'edit');
+		if (canDelete) {
+			assert.equal(calls[0].title, 'Talk:Demo');
+			assert.equal(calls[0].tags, 'Bot');
+		} else {
+			assert.equal(calls[0].text, '');
+			assert.equal(calls[0].baserevid, 21);
+		}
+	}
+});
+
 test('fetchRevisionPages isolates and skips unreadable pages without dropping readable siblings', async () => {
 	const api = {
 		post: (params: MwApiParams) => {

@@ -1,6 +1,108 @@
-import type { MediaWikiApi } from 'wiki-saikou';
-import { safePostWithToken } from '#lib/api/retry.ts';
-import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
+import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
+import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
+import type { MwPageContentResponse, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
+
+const deleteRightsCache = new WeakMap<MediaWikiApi, Promise<boolean>>();
+const DELETE_DENIAL_CODES = new Set(['permissiondenied', 'cantdelete', 'cannotdelete', 'protectedpage']);
+
+/**
+ * Check whether the current API session holds the MediaWiki `delete` user right,
+ * caching the lookup per API instance.
+ */
+export function hasDeleteRight(api: MediaWikiApi): Promise<boolean> {
+	let cached = deleteRightsCache.get(api);
+	if (!cached) {
+		cached = typeof api.post === 'function'
+			? api.post<MwQueryResponse<{ userinfo?: { rights?: string[] } }>>(
+				{ action: 'query', meta: 'userinfo', uiprop: 'rights' },
+				{ retry: 15 },
+			).then(({ data }) => {
+				const rights = data?.query?.userinfo?.rights;
+				return Array.isArray(rights) && rights.includes('delete');
+			}).catch(() => false)
+			: Promise.resolve(false);
+		deleteRightsCache.set(api, cached);
+	}
+	return cached;
+}
+
+export interface SaveOrDeleteTalkPageOptions {
+	title: string;
+	content: string;
+	baseRevisionId?: number;
+	allowDelete?: boolean;
+	summary: string;
+	deleteReason?: string;
+	minor?: boolean;
+	tags?: string | null;
+}
+
+/**
+ * Save updated talk-page wikitext, or delete the talk page when clearing it leaves
+ * nothing behind and the current account can delete pages. Falls back to blanking on denial.
+ */
+export async function saveOrDeleteTalkPage(
+	api: MediaWikiApi,
+	{
+		title,
+		content,
+		baseRevisionId,
+		allowDelete = false,
+		summary,
+		deleteReason = summary,
+		minor = true,
+		tags,
+	}: SaveOrDeleteTalkPageOptions,
+): Promise<{ deleted: boolean }> {
+	if (allowDelete && baseRevisionId !== undefined && !content.trim() && await hasDeleteRight(api)) {
+		const deleteParams: MwApiParams = {
+			action: 'delete',
+			title,
+			reason: deleteReason,
+			watchlist: 'nochange',
+		};
+		if (tags) {
+			deleteParams.tags = tags;
+		}
+		try {
+			const { data } = await api.postWithToken('csrf', deleteParams, { retry: 25, noCache: true });
+			console.log(JSON.stringify(data));
+			return { deleted: true };
+		} catch (error) {
+			if (MediaWikiApiError.is(error) && error.errors.length > 0) {
+				if (error.errors.every(({ code }) => code === 'missingtitle')) {
+					return { deleted: true };
+				}
+				if (error.errors.every(({ code }) => DELETE_DENIAL_CODES.has(code))) {
+					console.warn(`无法删除空白讨论页 ${title}，改为清空:`, error.message);
+				} else {
+					throw error;
+				}
+			} else {
+				throw error;
+			}
+		}
+	}
+
+	const params: MwApiParams = {
+		action: 'edit',
+		title,
+		text: content,
+		summary,
+		bot: true,
+		minor,
+		watchlist: 'nochange',
+		// A blank edit can be guarded by revision ID even when the notice was the only content.
+		...baseRevisionId === undefined ? { createonly: true } : { baserevid: baseRevisionId, nocreate: true },
+	};
+	if (tags) {
+		params.tags = tags;
+	}
+	const { data } = await api.postWithToken('csrf', params, { retry: 25, noCache: true });
+	assertEditSuccess(data);
+	console.log(JSON.stringify(data));
+	return { deleted: false };
+}
 
 /**
  * Remove a deletion-request template from a page that cannot be auto-deleted.

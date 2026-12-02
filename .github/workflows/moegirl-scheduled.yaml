@@ -473,7 +473,7 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run report-language-conversion
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report/language-conversion
 
   report-bad-display-title:

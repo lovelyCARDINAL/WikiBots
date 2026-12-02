@@ -1,7 +1,7 @@
-import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
-import { assertEditSuccess } from '#lib/api/retry.ts';
+import { saveOrDeleteTalkPage } from '#lib/wiki/deletePage.ts';
 import { buildRenameMap, detectSectionChanges, extractAnchors, type ExtractAnchorsOptions } from './index.ts';
 
 const SKIP_EDIT_NAMESPACES = new Set([8, 828]);
@@ -252,23 +252,15 @@ export async function saveTalkPage(
 	const rawSummary = talkResult.templateRemoved
 		? '失效锚点已全部修复，移除{{Broken anchors}}提醒'
 		: `更新{{Broken anchors}}提醒（新增${talkResult.addedCount}处，移除${talkResult.removedCount}处）`;
+	const rawDeleteReason = '失效锚点已全部修复，移除{{Broken anchors}}并删除空白讨论页';
 
-	const params: MwApiParams = {
-		action: 'edit',
+	await saveOrDeleteTalkPage(api, {
 		title: talkTitle,
-		text: talkResult.content,
+		content: talkResult.content,
+		baseRevisionId,
+		allowDelete: talkResult.templateRemoved,
 		summary: formatSummary ? formatSummary(rawSummary) : rawSummary,
-		bot: true,
-		minor: true,
-		watchlist: 'nochange',
-		// A blank edit can be guarded by revision ID even when the notice was the only content.
-		...baseRevisionId === undefined ? { createonly: true } : { baserevid: baseRevisionId, nocreate: true },
-	};
-	if (tags) {
-		params.tags = tags;
-	}
-
-	const { data } = await api.postWithToken('csrf', params, { retry: 25, noCache: true });
-	assertEditSuccess(data);
-	console.log(JSON.stringify(data));
+		deleteReason: formatSummary ? formatSummary(rawDeleteReason) : rawDeleteReason,
+		tags,
+	});
 }
