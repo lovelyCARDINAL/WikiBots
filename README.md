@@ -23,6 +23,12 @@ Automated MediaWiki bots for MoegirlPedia, BWIKI, and more, built with TypeScrip
 
 - **Valorant / 无畏契约**: [Hoshi4mi-bot](https://wiki.biligame.com/valorant/User:Hoshi4mi-bot) (`sysop`)
 
+#### Qiuwen / 求闻百科
+
+<sub>[Workflow Schedule / 任务列表](tasks/qiuwen/README.md)</sub>
+
+- [Hoshimi-bot](https://www.qiuwenbaike.cn/wiki/User:Hoshimi-bot)
+
 ### Core Dependencies / 核心依赖
 
 - [wiki-saikou](https://github.com/moegirlwiki/wiki-saikou)

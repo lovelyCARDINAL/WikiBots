@@ -1,10 +1,12 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import { formatCST } from '#lib/runtime/date.ts';
 import readData from '#lib/runtime/readData.ts';
+
+Parser.config = 'moegirl';
 
 interface ReportPage {
 	pageid?: number;
@@ -36,7 +38,7 @@ function parseOverrideCategories(raw: string): string[] {
 
 function parseTemplateReason(content: string, templateSelector: string, emptyReason: string): string {
 	const wikitext = Parser.parse(content.replaceAll('\n', ''));
-	const value = wikitext.querySelector<Parser.TranscludeToken>(templateSelector)?.getValue() as Record<string, string | undefined> | undefined
+	const value = wikitext.querySelector<TranscludeToken>(templateSelector)?.getValue() as Record<string, string | undefined> | undefined
 		|| { 0: 'data-sort-value="*" | <i style="color:red;">找不到目标模板</i>' };
 	return Object.keys(value)
 		.filter((key) => !Number.isNaN(Number(key)) && value[key]?.trim())

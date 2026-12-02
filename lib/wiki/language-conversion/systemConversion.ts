@@ -4,8 +4,8 @@ export interface SystemConversionIndex {
 }
 
 const ZH_CONVERSION_URLS = [
-	'https://raw.githubusercontent.com/wikimedia/mediawiki/master/includes/Languages/Data/ZhConversion.php',
 	'https://raw.githubusercontent.com/wikimedia/mediawiki/REL1_43/includes/languages/data/ZhConversion.php',
+	'https://raw.githubusercontent.com/wikimedia/mediawiki/master/includes/Languages/Data/ZhConversion.php',
 ];
 
 function unescapePhpSingleQuoted(raw: string): string {

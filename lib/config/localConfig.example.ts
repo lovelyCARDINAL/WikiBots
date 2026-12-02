@@ -21,4 +21,7 @@ export default defineLocalConfig({
 			},
 		},
 	},
+	qiuwen: {
+		bot: { password: '' },
+	},
 });

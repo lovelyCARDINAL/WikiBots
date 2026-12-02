@@ -1,8 +1,15 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser from 'wikiparser-node';
+import Parser, {
+	type CategoryToken,
+	type ParameterToken,
+	type Token,
+	type TranscludeToken,
+} from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 
-function removeCategory(category: Parser.CategoryToken): void {
+Parser.config = 'moegirl';
+
+function removeCategory(category: CategoryToken): void {
 	const prev = category.previousSibling;
 	const next = category.nextSibling;
 	const atLineStart = !prev || prev.type === 'text' && /\n$/.test(prev.data);
@@ -22,10 +29,10 @@ export async function fetchPaginatedPages<T>(api: MediaWikiApi, params: Record<s
 	return result;
 }
 
-export function updatePageCategories(wikitext: Parser.Token, target: string, variant: Set<string>): void {
+export function updatePageCategories(wikitext: Token, target: string, variant: Set<string>): void {
 	const targetName = Parser.normalizeTitle(`Category:${target}`).title;
 	const variantNames = new Set(Array.from(variant, (item) => Parser.normalizeTitle(`Category:${item}`).title));
-	const categories = wikitext.querySelectorAll<Parser.CategoryToken>('category');
+	const categories = wikitext.querySelectorAll<CategoryToken>('category');
 	let targetCategory = categories.find((cat) => Parser.normalizeTitle(cat.name).title === targetName);
 	for (const category of categories) {
 		if (!variantNames.has(Parser.normalizeTitle(category.name).title)) {
@@ -45,7 +52,7 @@ export function updatePageCategories(wikitext: Parser.Token, target: string, var
 
 const MOEDIAN_MODIFIERS = new Set(['del', '黑幕', 'heimu', '加粗', 'b']);
 
-function rewriteMoePointArg(temp: Parser.TranscludeToken, arg: Parser.ParameterToken, target: string, variantList: string[]): void {
+function rewriteMoePointArg(temp: TranscludeToken, arg: ParameterToken, target: string, variantList: string[]): void {
 	const parts = arg.value.split(/[,，]/);
 	const normalizeValue = Parser.normalizeTitle(parts[0].trim()).title;
 	if (!variantList.includes(normalizeValue)) {
@@ -65,8 +72,8 @@ function rewriteMoePointArg(temp: Parser.TranscludeToken, arg: Parser.ParameterT
 	}
 }
 
-export function updateZhTemplates(wikitext: Parser.Token, target: string, variantList: string[]): void {
-	const param = wikitext.querySelector<Parser.ParameterToken>('parameter:regex("name, /^(?:声优|聲優|配音)$/")');
+export function updateZhTemplates(wikitext: Token, target: string, variantList: string[]): void {
+	const param = wikitext.querySelector<ParameterToken>('parameter:regex("name, /^(?:声优|聲優|配音)$/")');
 	if (param) {
 		const value = param.value.trim();
 		const newValue = target.replace('配音角色', '');
@@ -75,13 +82,13 @@ export function updateZhTemplates(wikitext: Parser.Token, target: string, varian
 		}
 	}
 
-	for (const temp of wikitext.querySelectorAll<Parser.TranscludeToken>('template:regex(name, /^Template:萌[点點]$/)')) {
+	for (const temp of wikitext.querySelectorAll<TranscludeToken>('template:regex(name, /^Template:萌[点點]$/)')) {
 		for (const arg of temp.getAllArgs()) {
 			rewriteMoePointArg(temp, arg, target, variantList);
 		}
 	}
 
-	for (const temp of wikitext.querySelectorAll<Parser.TranscludeToken>('template#Template:Cate')) {
+	for (const temp of wikitext.querySelectorAll<TranscludeToken>('template#Template:Cate')) {
 		for (const arg of temp.getAllArgs()) {
 			const normalizeValue = Parser.normalizeTitle(arg.value.trim()).title;
 			if (variantList.includes(normalizeValue) && arg.name !== '1') {
@@ -91,8 +98,8 @@ export function updateZhTemplates(wikitext: Parser.Token, target: string, varian
 	}
 }
 
-export function updateCmTemplates(wikitext: Parser.Token, target: string, variantList: string[]): void {
-	const temp1 = wikitext.querySelector<Parser.TranscludeToken>('template:regex(name, /^Template:[虚虛][拟擬]角色\\/作$/)');
+export function updateCmTemplates(wikitext: Token, target: string, variantList: string[]): void {
+	const temp1 = wikitext.querySelector<TranscludeToken>('template:regex(name, /^Template:[虚虛][拟擬]角色\\/作$/)');
 	if (temp1) {
 		for (const arg of temp1.getAllArgs()) {
 			if (variantList.includes(`${arg.value.trim()}角色`) && arg.name !== 'more') {
@@ -101,7 +108,7 @@ export function updateCmTemplates(wikitext: Parser.Token, target: string, varian
 		}
 	}
 
-	const temp2 = wikitext.querySelector<Parser.TranscludeToken>('template#Template:作品');
+	const temp2 = wikitext.querySelector<TranscludeToken>('template#Template:作品');
 	if (temp2) {
 		for (const arg of temp2.getAllArgs()) {
 			if (variantList.includes(arg.value.trim()) && arg.name !== '1') {

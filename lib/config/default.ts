@@ -20,7 +20,7 @@ interface SiteConfig {
 
 type MoegirlSiteKey = 'zh' | 'cm' | 'lb' | 'en' | 'ja';
 type BwikiSiteKey = 'valorant';
-type SiteKey = MoegirlSiteKey | 'meta' | `bwiki:${BwikiSiteKey}`;
+type SiteKey = MoegirlSiteKey | 'meta' | `bwiki:${BwikiSiteKey}` | 'qiuwen';
 type AccountKey = 'bot' | 'abot' | 'ibot' | 'main';
 
 type DeepPartial<T> = T extends (...args: never[]) => unknown
@@ -105,6 +105,14 @@ const defaultConfig = {
 					password: env.BWIKI_VALORANT_BOT ?? '',
 				},
 			},
+		},
+	},
+	qiuwen: {
+		api: 'https://www.qiuwenbaike.cn/api.php',
+		useragent: env.QIUWEN_API_USER_AGENT || defaultUserAgent,
+		bot: {
+			name: 'Hoshimi-bot@gha',
+			password: env.QIUWEN_BOT ?? '',
 		},
 	},
 };

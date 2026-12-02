@@ -1,7 +1,9 @@
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { collectEmbeddedPages } from '#lib/wiki/embeddedIn.ts';
+
+Parser.config = 'moegirl';
 
 await runTask('draft/VocaloidSongbox', async () => {
 	const api = await createAndLogin('zh', 'abot');
@@ -12,7 +14,7 @@ await runTask('draft/VocaloidSongbox', async () => {
 			return; // Test only
 		}
 		const parser = Parser.parse(content);
-		const templates = parser.querySelectorAll<Parser.TranscludeToken>('template#Template:VOCALOID_Songbox_Introduction');
+		const templates = parser.querySelectorAll<TranscludeToken>('template#Template:VOCALOID_Songbox_Introduction');
 		if (templates.length === 0) {
 			return;
 		}

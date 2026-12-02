@@ -1,4 +1,7 @@
-const parserConfig: {
+/**
+ * MoegirlPedia-only parser overrides (`conversionTable` and template `redirects`).
+ */
+const moegirlParserConfig: {
 	conversionTable: [string, string][];
 	redirects: [string, string][];
 } = {
@@ -218,4 +221,4 @@ const parserConfig: {
 	],
 };
 
-export default parserConfig;
+export default moegirlParserConfig;

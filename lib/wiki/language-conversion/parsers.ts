@@ -1,12 +1,15 @@
-import Parser from 'wikiparser-node';
+import Parser, {
+	type ConverterToken,
+	type RedirectTargetToken,
+	type Token,
+	type TranscludeToken,
+} from 'wikiparser-node';
 import {
 	getGroupNameFromTitle,
 	LANG_CODE_RE,
 	normalizeConversionRule,
 	stripPattern,
 } from './helpers.ts';
-
-Parser.config = 'moegirl';
 
 function stripLuaComments(source: string): string {
 	return source.replace(
@@ -226,8 +229,8 @@ function extractLuaImports(cleaned: string, code: string): string[] {
 	return results;
 }
 
-function getWikiRedirect(root: Parser.Token): string | null {
-	return root.querySelector<Parser.RedirectTargetToken>('redirect-target')?.link.toString() ?? null;
+function getWikiRedirect(root: Token): string | null {
+	return root.querySelector<RedirectTargetToken>('redirect-target')?.link.toString() ?? null;
 }
 
 function getLuaRedirect(cleaned: string): string | null {
@@ -248,7 +251,7 @@ function getLuaRedirect(cleaned: string): string | null {
 	if (namedTable) {
 		const literal = readLuaStringAt(cleaned, namedTable[0].length);
 		if (literal?.value.trim() && /^\s*[,;]?\s*\}\s*;?\s*$/.test(cleaned.slice(literal.end))) {
-			return `Module:CGroup/${ literal.value.trim()}`;
+			return `Module:CGroup/${literal.value.trim()}`;
 		}
 	}
 	return null;
@@ -304,7 +307,7 @@ function parseLuaCGroup(luaSource: string): {
 }
 
 function collectWikitextTemplateData(
-	tpl: Parser.TranscludeToken,
+	tpl: TranscludeToken,
 	rules: string[],
 	transclusions: string[],
 ): void {
@@ -355,11 +358,11 @@ function parseWikitextCGroup(wikitext: string, transcluded = true): {
 	const rules: string[] = [];
 	const transclusions: string[] = [];
 
-	for (const tpl of root.querySelectorAll<Parser.TranscludeToken>('template')) {
+	for (const tpl of root.querySelectorAll<TranscludeToken>('template')) {
 		collectWikitextTemplateData(tpl, rules, transclusions);
 	}
 
-	for (const conv of root.querySelectorAll<Parser.ConverterToken>('converter')) {
+	for (const conv of root.querySelectorAll<ConverterToken>('converter')) {
 		if (!(conv.flags.has('A') || conv.flags.has('H'))
 			|| [...conv.flags].some((flag) => !['A', 'H', 'S'].includes(flag))
 			|| conv.closest('converter') || conv.querySelector('converter')) {
@@ -413,7 +416,7 @@ function collectProjectRules(line: string, variant: string, rules: Set<string>):
 		}
 		const from = segment.slice(0, arrowIdx).trim();
 		const to = segment.slice(arrowIdx + 2).trim();
-		const rule = from && to && normalizeConversionRule(`${from }=>${ variant }:${ to}`);
+		const rule = from && to && normalizeConversionRule(`${from}=>${variant}:${to}`);
 		if (rule) {
 			rules.add(rule.normalized);
 		}

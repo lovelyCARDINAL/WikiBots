@@ -1,12 +1,10 @@
-import Parser from 'wikiparser-node';
+import Parser, { type ConverterToken, type Token, type TranscludeToken } from 'wikiparser-node';
 import {
 	normalizeConversionRule,
 	normalizeGroupName,
 	type NormalizedConversionRule,
 	type SystemConversionIndex,
 } from './helpers.ts';
-
-Parser.config = 'moegirl';
 
 const ALLOWED_CONVERTER_FLAGS = new Set(['A', 'H', 'S']);
 const PREFERRED_TRADITIONAL_VARIANTS = ['zh-tw', 'zh-hant', 'zh-hk'];
@@ -28,7 +26,7 @@ interface NoteTAContext {
 	seenNoteTARules: Set<string>;
 	activeTerms: Set<string>;
 	ruleByTerm: Map<string, string | null>;
-	usedNumericArgs: WeakMap<Parser.TranscludeToken, Set<number>>;
+	usedNumericArgs: WeakMap<TranscludeToken, Set<number>>;
 	changed: boolean;
 }
 
@@ -45,7 +43,7 @@ function hasConflictingRule(norm: NormalizedConversionRule, ctx: NoteTAContext):
 }
 
 function resolveGroupParam(
-	tpl: Parser.TranscludeToken,
+	tpl: TranscludeToken,
 	paramName: string,
 	rawVal: string,
 	ctx: NoteTAContext,
@@ -74,7 +72,7 @@ function resolveGroupParam(
 	}
 }
 
-function getNormalizedConverterRule(conv: Parser.Token): NormalizedConversionRule | null {
+function getNormalizedConverterRule(conv: Token): NormalizedConversionRule | null {
 	const rawRules = conv.childNodes
 		.filter((n) => n.type === 'converter-rule')
 		.map((n) => n.toString())
@@ -82,9 +80,9 @@ function getNormalizedConverterRule(conv: Parser.Token): NormalizedConversionRul
 	return normalizeConversionRule(rawRules);
 }
 
-function collectDeletedConverterRules(root: Parser.Token): Set<string> {
+function collectDeletedConverterRules(root: Token): Set<string> {
 	const deletedRules = new Set<string>();
-	for (const conv of root.querySelectorAll<Parser.ConverterToken>('converter')) {
+	for (const conv of root.querySelectorAll<ConverterToken>('converter')) {
 		if (!conv.flags?.has('-')) {
 			continue;
 		}
@@ -175,7 +173,7 @@ function isSafeToStrip(
 }
 
 function findSafeReplacement(
-	conv: Parser.ConverterToken,
+	conv: ConverterToken,
 	norm: NormalizedConversionRule,
 	ctx: NoteTAContext,
 ): string | null {
@@ -195,7 +193,7 @@ function findSafeReplacement(
 	return null;
 }
 
-function getUsedNumericArgs(tpl: Parser.TranscludeToken, ctx: NoteTAContext): Set<number> {
+function getUsedNumericArgs(tpl: TranscludeToken, ctx: NoteTAContext): Set<number> {
 	let used = ctx.usedNumericArgs.get(tpl);
 	if (!used) {
 		used = new Set<number>();
@@ -211,8 +209,8 @@ function getUsedNumericArgs(tpl: Parser.TranscludeToken, ctx: NoteTAContext): Se
 }
 
 function appendRuleToNoteTA(
-	root: Parser.Token,
-	noteTATokens: Parser.TranscludeToken[],
+	root: Token,
+	noteTATokens: TranscludeToken[],
 	norm: NormalizedConversionRule,
 	ctx: NoteTAContext,
 ): void {
@@ -227,14 +225,14 @@ function appendRuleToNoteTA(
 	}
 
 	if (!targetTpl) {
-		const newTpl = Parser.parse('{{NoteTA\n}}').firstChild as Parser.TranscludeToken;
+		const newTpl = Parser.parse('{{NoteTA\n}}').firstChild as TranscludeToken;
 		root.prepend(newTpl, '\n');
 		noteTATokens.push(newTpl);
 		ctx.usedNumericArgs.set(newTpl, new Set<number>());
 		targetTpl = newTpl;
 		nextIdx = 1;
 	} else if (nextIdx > 30) {
-		const newTpl = Parser.parse('{{NoteTA\n}}').firstChild as Parser.TranscludeToken;
+		const newTpl = Parser.parse('{{NoteTA\n}}').firstChild as TranscludeToken;
 		targetTpl.after('\n', newTpl);
 		noteTATokens.push(newTpl);
 		ctx.usedNumericArgs.set(newTpl, new Set<number>());
@@ -251,10 +249,10 @@ function appendRuleToNoteTA(
 }
 
 function hoistOrDeduplicateConverter(
-	conv: Parser.ConverterToken,
-	root: Parser.Token,
+	conv: ConverterToken,
+	root: Token,
 	deletedRules: Set<string>,
-	noteTATokens: Parser.TranscludeToken[],
+	noteTATokens: TranscludeToken[],
 	ctx: NoteTAContext,
 ): void {
 	if (!conv.parentNode || conv.closest('converter') || conv.querySelector('converter')) {
@@ -323,13 +321,13 @@ function processNoteTAArticle(
 		seenNoteTARules: new Set<string>(),
 		activeTerms: new Set<string>(),
 		ruleByTerm: new Map<string, string | null>(),
-		usedNumericArgs: new WeakMap<Parser.TranscludeToken, Set<number>>(),
+		usedNumericArgs: new WeakMap<TranscludeToken, Set<number>>(),
 		changed: false,
 	};
 
-	const noteTATokens: Parser.TranscludeToken[] = [];
-	const localRules: Array<{ tpl: Parser.TranscludeToken; param: string; rule: NormalizedConversionRule }> = [];
-	for (const tpl of root.querySelectorAll<Parser.TranscludeToken>('template')) {
+	const noteTATokens: TranscludeToken[] = [];
+	const localRules: Array<{ tpl: TranscludeToken; param: string; rule: NormalizedConversionRule }> = [];
+	for (const tpl of root.querySelectorAll<TranscludeToken>('template')) {
 		if (!noteTATemplateSet.has(tpl.name)) {
 			continue;
 		}
@@ -369,7 +367,7 @@ function processNoteTAArticle(
 		}
 	}
 
-	for (const conv of root.querySelectorAll<Parser.ConverterToken>('converter')) {
+	for (const conv of root.querySelectorAll<ConverterToken>('converter')) {
 		hoistOrDeduplicateConverter(conv, root, deletedRules, noteTATokens, ctx);
 	}
 

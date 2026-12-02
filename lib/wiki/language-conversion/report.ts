@@ -4,10 +4,24 @@ import { assertEditSuccess } from '#lib/api/retry.ts';
 import type { ConversionEntry, ConversionQueryResult, QueryPage } from './collect.ts';
 import { processNoteTAArticle, updateInvalidCGroupTalkPage, type SystemConversionIndex } from './helpers.ts';
 
-const TAGS = 'Bot';
+const DEFAULT_TAGS = 'Bot';
 const MAX_VOCAB_LIST = 500;
 const UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
-const NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-interfacebot|all)))\}\}/;
+const DEFAULT_NOBOTS_REGEX = /\{\{(?:[Nn]obots|[Bb]ots\|(?:allow=none|deny=[^}]*(?:星海-interfacebot|all)))\}\}/;
+
+export interface UpdateReportOptions {
+	introPrefix?: string;
+	categories?: string[];
+	allowCreate?: boolean;
+	tags?: string | null;
+	formatSummary?: (summary: string) => string;
+}
+
+export interface ProcessSingleNoteTAOptions {
+	noBotsRegex?: RegExp;
+	tags?: string | null;
+	formatSummary?: (summary: string) => string;
+}
 
 async function editPage(api: MediaWikiApi, params: MwApiParams) {
 	const res = await api.postWithToken('csrf', params, { retry: 25, noCache: true });
@@ -22,7 +36,7 @@ async function fetchRevisionPage(api: MediaWikiApi, title: string): Promise<Quer
 	);
 	const page = Object.values(data?.query?.pages || {})[0];
 	if (!page?.title) {
-		throw new Error(`无法读取页面：${ title}`);
+		throw new Error(`无法读取页面：${title}`);
 	}
 	return page;
 }
@@ -30,7 +44,7 @@ async function fetchRevisionPage(api: MediaWikiApi, title: string): Promise<Quer
 function requireBaseRevision(page: QueryPage): number {
 	const revid = page.revisions?.[0]?.revid;
 	if (typeof revid !== 'number' || !Number.isSafeInteger(revid) || revid <= 0) {
-		throw new Error(`缺少编辑基准版本：${ page.title}`);
+		throw new Error(`缺少编辑基准版本：${page.title}`);
 	}
 	return revid;
 }
@@ -48,38 +62,48 @@ export async function updateConversionReport(
 	reportWikitext: string,
 	introduction: string,
 	summary: string,
+	{
+		introPrefix = '[[U:星海-interfacebot|机器人]]',
+		categories = ['Category:萌娘百科数据报告'],
+		allowCreate = false,
+		tags = DEFAULT_TAGS,
+		formatSummary,
+	}: UpdateReportOptions = {},
 ): Promise<void> {
+	const categoryBlock = categories.length ? `\n\n${categories.map((cat) => `[[${cat}]]`).join('\n')}` : '';
 	const text = `__NOCONTENTCONVERT__
-* 本页面为[[U:星海-interfacebot|机器人]]生成的${introduction}
+* 本页面为${introPrefix}生成的${introduction}
 * 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}
 
 -{
 ${reportWikitext}
-}-
-
-[[Category:萌娘百科数据报告]]`;
+}-${categoryBlock}`;
 
 	const page = await fetchRevisionPage(api, title);
-	const existingContent = page.revisions?.[0]?.content;
+	const isMissing = allowCreate && Boolean(page.missing);
+	const existingContent = isMissing ? '' : page.revisions?.[0]?.content;
 	if (typeof existingContent !== 'string') {
-		throw new Error(`无法读取报告内容：${ title}`);
+		throw new Error(`无法读取报告内容：${title}`);
 	}
-	if (stripReportTimestampLine(existingContent) === stripReportTimestampLine(text)) {
+	if (!isMissing && stripReportTimestampLine(existingContent) === stripReportTimestampLine(text)) {
 		console.log(`Skipped ${title}: report content unchanged.`);
 		return;
 	}
 
-	await editPage(api, {
+	const params: MwApiParams = {
 		action: 'edit',
 		title,
 		text,
-		summary,
+		summary: formatSummary ? formatSummary(summary) : summary,
 		bot: true,
-		baserevid: requireBaseRevision(page),
-		nocreate: true,
-		tags: TAGS,
+		...isMissing ? { createonly: true } : { baserevid: requireBaseRevision(page), nocreate: true },
 		watchlist: 'nochange',
-	}).then(({ data }) => console.log(JSON.stringify(data)));
+	};
+	if (tags) {
+		params.tags = tags;
+	}
+
+	await editPage(api, params).then(({ data }) => console.log(JSON.stringify(data)));
 }
 
 export function buildConversionListReport(conversionOfPage: Record<string, ConversionEntry>): {
@@ -141,10 +165,15 @@ export async function processSingleNoteTAPage(
 	invalidTalkPages: Set<string>,
 	systemConversion: SystemConversionIndex | null = null,
 	noteTATemplates: Iterable<string> = ['Template:NoteTA'],
+	{
+		noBotsRegex = DEFAULT_NOBOTS_REGEX,
+		tags = DEFAULT_TAGS,
+		formatSummary,
+	}: ProcessSingleNoteTAOptions = {},
 ): Promise<void> {
 	const pageTitle = page.title;
 	const content = page?.revisions?.[0]?.content;
-	if (!pageTitle || !content || NOBOTS_REGEX.test(content.replace(/\s+/g, ''))) {
+	if (!pageTitle || !content || noBotsRegex.test(content.replace(/\s+/g, ''))) {
 		return;
 	}
 
@@ -155,18 +184,22 @@ export async function processSingleNoteTAPage(
 		systemConversion,
 	});
 	if (result.changed) {
-		await editPage(api, {
+		const rawSummary = result.summaryParts.join('；');
+		const params: MwApiParams = {
 			action: 'edit',
 			title: pageTitle,
 			text: result.content,
-			summary: result.summaryParts.join('；'),
+			summary: formatSummary ? formatSummary(rawSummary) : rawSummary,
 			bot: true,
 			minor: true,
 			baserevid: requireBaseRevision(page),
 			nocreate: true,
-			tags: TAGS,
 			watchlist: 'nochange',
-		}).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
+		};
+		if (tags) {
+			params.tags = tags;
+		}
+		await editPage(api, params).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
 	}
 
 	const talkTitle = Parser.normalizeTitle(pageTitle).toTalkPage().title;
@@ -177,7 +210,7 @@ export async function processSingleNoteTAPage(
 	const talkPage = await fetchRevisionPage(api, talkTitle);
 	const talkContent = talkPage.missing ? '' : talkPage.revisions?.[0]?.content;
 	if (typeof talkContent !== 'string') {
-		throw new Error(`无法读取讨论页内容：${ talkTitle}`);
+		throw new Error(`无法读取讨论页内容：${talkTitle}`);
 	}
 	if (!talkContent && !result.unregisteredGroups.length) {
 		return;
@@ -188,17 +221,21 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
-	await editPage(api, {
+	const rawTalkSummary = talkRes.removed
+		? `移除${UNREGISTERED_TEMPLATE}`
+		: `标记未登记的公共转换组：${result.unregisteredGroups.join('、')}`;
+	const talkParams: MwApiParams = {
 		action: 'edit',
 		title: talkTitle,
 		text: talkRes.content,
-		summary: talkRes.removed
-			? `移除${UNREGISTERED_TEMPLATE}`
-			: `标记未登记的公共转换组：${result.unregisteredGroups.join('、')}`,
+		summary: formatSummary ? formatSummary(rawTalkSummary) : rawTalkSummary,
 		bot: true,
 		minor: true,
 		...talkPage.missing ? { createonly: true } : { baserevid: requireBaseRevision(talkPage), nocreate: true },
-		tags: TAGS,
 		watchlist: 'nochange',
-	}).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
+	};
+	if (tags) {
+		talkParams.tags = tags;
+	}
+	await editPage(api, talkParams).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
 }

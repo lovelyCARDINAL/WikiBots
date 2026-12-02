@@ -1,10 +1,10 @@
 import Parser from 'wikiparser-node';
-import parserConfig from '#lib/config/parserConfig.ts';
+import moegirlParserConfig from '#lib/config/parser/moegirl.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { runImproveReport } from './helper.ts';
 
 Parser.config = 'moegirl';
-Parser.redirects = new Map(parserConfig.redirects);
+Parser.redirects = new Map(moegirlParserConfig.redirects);
 
 await runTask('Report/needImproveWelcome', () => runImproveReport({
 	queryParams: { generator: 'embeddedin', geititle: 'Template:欢迎编辑/有填写改进方向', geinamespace: '0', geifilterredir: 'nonredirects', geilimit: '500' },

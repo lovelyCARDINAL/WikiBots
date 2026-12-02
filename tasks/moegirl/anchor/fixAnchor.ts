@@ -20,8 +20,8 @@ import {
 	SECTION_LINK_SELECTOR,
 	updateBrokenAnchorsTalkPage,
 	type SectionLinkToken,
-} from './lib/index.ts';
-import { createVariantRenameResolver, type ResolveVariantRenames } from './lib/variant.ts';
+} from '#lib/wiki/anchor/index.ts';
+import { createVariantRenameResolver, type ResolveVariantRenames } from '#lib/wiki/anchor/variant.ts';
 import {
 	computePageAnchorState,
 	fetchPageContent,
@@ -33,7 +33,7 @@ import {
 	resolveHistoricalRenames,
 	saveTalkPage,
 	type PageAnchorState,
-} from './lib/wiki.ts';
+} from '#lib/wiki/anchor/wiki.ts';
 
 Parser.config = 'moegirl';
 
@@ -180,7 +180,7 @@ async function processCandidatePage({
 			|| !finalAnchors.has(linkAnchor) && pageHasLinkTo(latestContent, linkTitle, linkAnchor, pageTitle),
 	});
 	if (talkResult.changed) {
-		await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid);
+		await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid, { tags: 'Bot' });
 	}
 }
 
@@ -262,7 +262,7 @@ async function sweepTalkPage(
 			&& !anchorCache.get(linkTitle)?.has(linkAnchor),
 	});
 	if (talkResult.changed) {
-		await saveTalkPage(api, talkTitle, talkResult, talkRevision.revid);
+		await saveTalkPage(api, talkTitle, talkResult, talkRevision.revid, { tags: 'Bot' });
 	}
 }
 
@@ -362,7 +362,7 @@ await runTask('Clean/fixAnchor', async () => {
 	await cleanupResolvedBrokenAnchors(api);
 
 	if (!process.exitCode) {
-		logger.step(`Updating data/time.json (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
+		logger.step(`Updating data/time-moegirl.json (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
 		await editTimeData(TIME_KEY, nowIso);
 	}
 });

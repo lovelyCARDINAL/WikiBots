@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
+import Parser from 'wikiparser-node';
 import {
 	fetchCGroupRedirects,
 	fetchNoteTAArticles,
@@ -8,7 +9,7 @@ import {
 	fetchTemplateRedirects,
 	parseAllConversionPages,
 	resolveGroupRules,
-} from '#moegirl/report/language-conversion/collect.ts';
+} from '#lib/wiki/language-conversion/collect.ts';
 import {
 	normalizeConversionRule,
 	parseLuaCGroup,
@@ -18,8 +19,10 @@ import {
 	processNoteTAArticle,
 	updateInvalidCGroupTalkPage,
 	type SystemConversionIndex,
-} from '#moegirl/report/language-conversion/helpers.ts';
-import { processSingleNoteTAPage, updateConversionReport } from '#moegirl/report/language-conversion/report.ts';
+} from '#lib/wiki/language-conversion/helpers.ts';
+import { processSingleNoteTAPage, updateConversionReport } from '#lib/wiki/language-conversion/report.ts';
+
+Parser.config = 'moegirl';
 
 test('normalizeConversionRule handles bidirectional, unidirectional, single-term, and excludes zh-sg/zh-mo/zh-my', () => {
 	const bidir = normalizeConversionRule('zh-tw:測試; zh-cn:测试; zh-sg:测试SG; zh-mo:測試MO; zh-my:测试MY;');

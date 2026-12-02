@@ -1,4 +1,4 @@
-import Parser from 'wikiparser-node';
+import Parser, { type TranscludeToken } from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
@@ -32,7 +32,7 @@ function parseVtuberReason(title: string, content: string): string {
 		console.log(`No top template: ${title}`);
 		return '';
 	}
-	const value = wikitext.querySelector<Parser.TranscludeToken>(`template#${name}`)?.getValue() as Record<string, string | undefined> | undefined;
+	const value = wikitext.querySelector<TranscludeToken>(`template#${name}`)?.getValue() as Record<string, string | undefined> | undefined;
 	return value
 		? Object.keys(value)
 			.filter((key) => !Number.isNaN(Number(key)) && value[key]?.trim())

@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { load } from 'cheerio';
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
+import Parser from 'wikiparser-node';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
-import { isArchiveSubpagePath } from '#moegirl/anchor/fixArchiveAnchor.ts';
-import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#moegirl/anchor/lib/index.ts';
-import { createVariantRenameResolver } from '#moegirl/anchor/lib/variant.ts';
+import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
+import { createVariantRenameResolver } from '#lib/wiki/anchor/variant.ts';
 import {
 	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, saveTalkPage,
-} from '#moegirl/anchor/lib/wiki.ts';
+} from '#lib/wiki/anchor/wiki.ts';
+import { isArchiveSubpagePath } from '#moegirl/anchor/fixArchiveAnchor.ts';
+
+Parser.config = 'moegirl';
 
 function json(data: object): Response {
 	return Response.json(data, { headers: { 'retry-after': '0' } });
