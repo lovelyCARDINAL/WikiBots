@@ -12,9 +12,4 @@ export const QIUWEN_ANCHOR_OPTIONS: ExtractAnchorsOptions = {
 export const QIUWEN_ARCHIVE_TEMPLATES = [
 	'Archives',
 	'Archive box',
-	'ArchiveBox',
-	'Archivebox',
-	'Auto-archive',
-	'档案馆',
-	'檔案館',
 ];
