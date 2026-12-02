@@ -1,7 +1,7 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { runLanguageConversionInspection } from '#lib/wiki/language-conversion/run.ts';
-import { buildNoBotsRegex, withBotSummary } from '#qiuwen/lib/bot.ts';
+import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 useQiuwenParser();
@@ -14,6 +14,7 @@ if (import.meta.main) {
 			conversionListPage: 'User:星海/Bot/字词转换处理报告/各页面包含字词',
 			duplicatedReportPage: 'User:星海/Bot/字词转换处理报告/重复字词报告',
 			reportOptions: {
+				deniesEdit: deniesBotEdit,
 				introPrefix: '机器人',
 				categories: [],
 				allowCreate: true,
@@ -21,7 +22,7 @@ if (import.meta.main) {
 				formatSummary: withBotSummary,
 			},
 			noteTAOptions: {
-				noBotsRegex: buildNoBotsRegex(),
+				deniesEdit: deniesBotEdit,
 				tags: null,
 				formatSummary: withBotSummary,
 			},

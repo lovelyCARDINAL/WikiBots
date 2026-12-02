@@ -1,19 +1,20 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { describe, it } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
-import { extractAnchors } from '#lib/wiki/anchor/index.ts';
+import { extractAnchors, findBrokenAnchorLinks, rewriteAnchorLinks, scanSectionLinks } from '#lib/wiki/anchor/index.ts';
 import { saveTalkPage } from '#lib/wiki/anchor/wiki.ts';
+import { deniesBotEdit as pageDeniesBotEdit } from '#lib/wiki/bots.ts';
+import { updatePageCategories } from '#lib/wiki/categories.ts';
 import { processSingleNoteTAPage, updateConversionReport } from '#lib/wiki/language-conversion/report.ts';
-import { QIUWEN_ANCHOR_OPTIONS } from '#qiuwen/anchor/config.ts';
+import { QIUWEN_ANCHOR_OPTIONS, QIUWEN_SECTION_LINK_TEMPLATES } from '#qiuwen/anchor/config.ts';
 import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
-	updatePageCategories,
 } from '#qiuwen/category/redirectFix.ts';
-import { replaceSpecialCharacters } from '#qiuwen/clean/invisibleCharacter.ts';
-import { buildNoBotsRegex, fetchConfigJson, withBotSummary } from '#qiuwen/lib/bot.ts';
+import { deniesBotEdit, fetchConfigJson, withBotSummary } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 function json(data: object): Response {
@@ -25,39 +26,37 @@ function client(fetch: typeof globalThis.fetch): BotMediaWikiApi {
 }
 
 describe('qiuwen tasks', () => {
-	it('withBotSummary prepends [Bot] prefix once and buildNoBotsRegex matches opt-outs', () => {
-		assert.equal(withBotSummary('移除不可见字符'), '[Bot] 移除不可见字符');
+	it('withBotSummary prepends [Bot] prefix once and bot opt-outs match complete names and notification types', () => {
+		assert.equal(withBotSummary('迁移分类'), '[Bot] 迁移分类');
 		assert.equal(withBotSummary('[Bot] 已存在前缀'), '[Bot] 已存在前缀');
 
-		const defaultMatcher = buildNoBotsRegex(undefined);
-		assert.equal(defaultMatcher.test('{{Nobots}}'), true);
-		assert.equal(defaultMatcher.test('{{Bots|deny=all}}'), true);
-		assert.equal(defaultMatcher.test('{{Bots|deny=OtherBot}}'), false);
-
-		const namedMatcher = buildNoBotsRegex('QiuwenBot');
-		assert.equal(namedMatcher.test('{{Bots|deny=Foo,QiuwenBot}}'), true);
-		assert.equal(namedMatcher.test('{{Bots|deny=OtherBot}}'), false);
+		assert.equal(deniesBotEdit('{{Nobots|reason=维护中}}'), true);
+		assert.equal(deniesBotEdit('{{Bots|deny=all|reason=维护中}}'), true);
+		assert.equal(deniesBotEdit('{{Bots|allow=none}}'), true);
+		assert.equal(deniesBotEdit('{{Bots|allow=OtherBot}}'), true);
+		assert.equal(deniesBotEdit('{{Bots|allow=OtherBot, Hoshimi-bot}}'), false);
+		assert.equal(deniesBotEdit('{{Bots|deny=OtherBot, hoshimi-bot|reason=维护中}}'), true);
+		assert.equal(deniesBotEdit('{{Bots|deny=NotHoshimi-bot}}'), false);
+		assert.equal(deniesBotEdit('<!-- {{Nobots}} --><nowiki>{{Bots|deny=all}}</nowiki>'), false);
+		assert.equal(deniesBotEdit('{{Bots|optout=all}}'), false);
+		assert.equal(deniesBotEdit('{{Bots|optout=all}}', true), true);
+		assert.equal(pageDeniesBotEdit('{{Bots|optout=other,fileInfo}}', '机娘星海酱', 'fileInfo'), true);
 	});
 
 	it('fetchConfigJson falls back when config page is missing', async () => {
 		const api = client(() => Promise.resolve(json({
-			query: { pages: { '-1': { ns: 2, title: 'User:星海/Bot/invisibleCharacter.json', missing: true } } },
+			query: { pages: { '-1': { ns: 2, title: 'User:星海/Bot/nulleditInCategory.json', missing: true } } },
 		})));
-		const fallback = { '180e': [123] };
-		assert.deepEqual(await fetchConfigJson(api, 'User:星海/Bot/invisibleCharacter.json', fallback), fallback);
-	});
-
-	it('replaceSpecialCharacters strips zero-width characters while honoring page exceptions', () => {
-		const input = '甲\u200B乙\u180E丙\u3164丁\uFEFF';
-		assert.equal(replaceSpecialCharacters(input, 1, {}), '甲乙丙丁');
-		assert.equal(replaceSpecialCharacters(input, 2, { '180e': [2] }), '甲乙\u180E丙丁');
-		assert.equal(replaceSpecialCharacters(input, 3, { 3164: [3] }), '甲乙丙\u3164丁');
+		const fallback = ['示例分类'];
+		assert.deepEqual(await fetchConfigJson(api, 'User:星海/Bot/nulleditInCategory.json', fallback), fallback);
 	});
 
 	it('extractSoftCategoryRedirect parses zhwiki/Qiuwen category redirect templates and updates categories without Bot tag', async () => {
 		assert.equal(extractSoftCategoryRedirect('{{分类重定向|目标分类}}'), '目标分类');
 		assert.equal(extractSoftCategoryRedirect('{{Category redirect|Category:Target category}}'), 'Target category');
 		assert.equal(extractSoftCategoryRedirect('{{Cr|目標分類}}'), '目標分類');
+		assert.equal(extractSoftCategoryRedirect('{{CR|Help:目标}}'), undefined);
+		assert.equal(extractSoftCategoryRedirect('{{CR|Category:目标#章节}}'), undefined);
 		assert.equal(extractSoftCategoryRedirect('普通分类页'), undefined);
 
 		useQiuwenParser();
@@ -65,6 +64,9 @@ describe('qiuwen tasks', () => {
 		const root = Parser.parse('[[Category:旧分类|A]]\n[[Category:另一分类]]');
 		updatePageCategories(root, '新分类', new Set(['旧分类', '舊分類']));
 		assert.equal(root.toString(), '[[Category:新分类|A]]\n[[Category:另一分类]]');
+		const withTarget = Parser.parse('[[Category:新分类]]\n[[Category:旧分类|A]]');
+		updatePageCategories(withTarget, '新分类', new Set(['旧分类', '新分类']));
+		assert.equal(withTarget.toString(), '[[Category:新分类|A]]\n');
 
 		const posted: MwApiParams[] = [];
 		const mockApi = {
@@ -75,11 +77,71 @@ describe('qiuwen tasks', () => {
 		} as unknown as MediaWikiApi;
 
 		await applyRedirectEdits(mockApi, {
-			42: { content: '[[Category:新分类]]', summary: '修复分类重定向：[[Cat:旧分类]] → [[Cat:新分类]]' },
+			42: { content: '[[Category:新分类]]', summary: '修复分类重定向：[[Cat:旧分类]] → [[Cat:新分类]]', revid: 99 },
 		});
 		assert.equal(posted.length, 1);
 		assert.equal('tags' in posted[0], false);
 		assert.equal(posted[0].summary, '[Bot] 修复分类重定向：[[Cat:旧分类]] → [[Cat:新分类]]');
+		assert.equal(posted[0].baserevid, 99);
+	});
+
+	it('skips a conflicting category edit and still sends other pages with their own base revisions', async () => {
+		const initialExitCode = process.exitCode;
+		const edits = new Map<string, string>();
+		const api = client(async (input) => {
+			assert.ok(input instanceof Request);
+			if (input.method === 'GET') {
+				return json({ query: { tokens: { csrftoken: 'test-token' } } });
+			}
+			const body = await input.formData();
+			const pageid = String(body.get('pageid'));
+			assert.equal(edits.has(pageid), false);
+			edits.set(pageid, String(body.get('baserevid')));
+			return pageid === '42'
+				? json({ errors: [{ code: 'editconflict', text: 'A newer revision exists' }] })
+				: json({ edit: { result: 'Success' } });
+		});
+		await applyRedirectEdits(api, {
+			42: { content: '[[Category:新分类]]', summary: '迁移分类', revid: 99 },
+			43: { content: '[[Category:新分类]]', summary: '迁移分类', revid: 101 },
+		});
+		assert.deepEqual(edits, new Map([ ['42', '99'], ['43', '101'] ]));
+		assert.equal(process.exitCode, initialExitCode);
+	});
+
+	it('rewrites and reports Qiuwen section-link aliases, including multiple sections and self-links', () => {
+		const original = '{{Slink|目标#旧章节|保留|display=名称}} {{§l||旧章节}}';
+		const names = QIUWEN_SECTION_LINK_TEMPLATES;
+		assert.deepEqual([...scanSectionLinks(original, '目标', names)], [
+			{ title: '目标', anchor: '旧章节' }, { title: '目标', anchor: '保留' }, { title: '目标', anchor: '旧章节' },
+		]);
+		const titles = new Set(['目标']);
+		const mapping = new Map([ ['旧章节', '新章节'] ]);
+		assert.equal(rewriteAnchorLinks(original, titles, mapping, true).changed, false);
+		assert.equal(rewriteAnchorLinks(original, titles, mapping, true, undefined, { templateNames: names }).content,
+			'{{Slink|目标#新章节|保留|display=名称}} {{§l||新章节}}');
+		assert.deepEqual(findBrokenAnchorLinks(original, titles, new Set(['旧章节']), true, names),
+			['<nowiki>[[目标#旧章节]]</nowiki> 锚点（旧章节）已失效。']);
+	});
+
+	it('only moves a section-link template when its sections share one archive page', () => {
+		const names = QIUWEN_SECTION_LINK_TEMPLATES;
+		const mapping = new Map([
+			['甲', { title: 'Talk:目标/存档', anchor: '甲' }],
+			['乙', { title: 'Talk:目标/存档', anchor: '乙' }],
+		]);
+		const skipped: string[] = [];
+		const input = '{{Section|Talk:目标|甲|乙|nopage=yes}} {{Sectionlink|Talk:目标|甲|丙}}';
+		const result = rewriteAnchorLinks(input, new Set(['Talk:目标']), mapping, false, undefined, {
+			templateNames: names,
+			onMixedArchiveTargets: (template) => skipped.push(template),
+		});
+		assert.equal(result.content, '{{Section|Talk:目标/存档|甲|乙|nopage=yes}} {{Sectionlink|Talk:目标|甲|丙}}');
+		assert.deepEqual(skipped, ['{{Sectionlink|Talk:目标|甲|丙}}']);
+		assert.equal(
+			rewriteAnchorLinks('{{Slink||甲}}', new Set(['Talk:目标']), mapping, true, undefined, { templateNames: names }).content,
+			'{{Slink|Talk:目标/存档|甲|nopage=yes}}',
+		);
 	});
 
 	it('extractAnchors supports Qiuwen multi-arg {{Anchor}}/{{Anchors}}/{{錨點}} and saveTalkPage omits tags with [Bot] summary', async () => {
@@ -177,7 +239,7 @@ describe('qiuwen tasks', () => {
 			null,
 			['Template:NoteTA'],
 			{
-				noBotsRegex: buildNoBotsRegex(),
+				deniesEdit: deniesBotEdit,
 				tags: null,
 				formatSummary: withBotSummary,
 			},

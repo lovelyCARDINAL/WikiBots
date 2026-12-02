@@ -5,7 +5,6 @@ run-name: >-
     || format('[qiuwen] Scheduled: {0}',
       (github.event.schedule == '35 16 * * *' && '00:35 fix-redirect-category')
       || (github.event.schedule == '35 18 * * *' && '02:35 nulledit')
-      || (github.event.schedule == '35 19 * * *' && '03:35 invisible-character')
       || (github.event.schedule == '35 3 * * *' && '11:35 fix-anchor')
       || (github.event.schedule == '55 21 * * 3' && 'Thu 05:55 fix-archive-anchor')
       || (github.event.schedule == '55 21 * * 6' && 'Sun 05:55 report-language-conversion')
@@ -17,7 +16,6 @@ on:
   schedule:
     - cron: "35 16 * * *" # 00:35 CST (Daily)
     - cron: "35 18 * * *" # 02:35 CST (Daily)
-    - cron: "35 19 * * *" # 03:35 CST (Daily)
     - cron: "35 3 * * *" # 11:35 CST (Daily)
     - cron: "55 21 * * 3" # Thu 05:55 CST
     - cron: "55 21 * * 6" # Sun 05:55 CST
@@ -28,7 +26,6 @@ on:
         type: choice
         required: true
         options:
-          - invisible-character
           - nulledit-in-category
           - fix-redirect-category
           - fix-anchor
@@ -49,21 +46,6 @@ permissions:
   contents: read
 
 jobs:
-  invisible-character:
-    if: |
-      github.event.schedule == '35 19 * * *' ||
-      github.event.inputs.task == 'invisible-character'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Setup Bot
-        uses: ./.github/actions/setup-bot
-      - name: Run invisible-character
-        run: npm run bot -- qiuwen:clean/invisibleCharacter
-
   nulledit-in-category:
     if: |
       github.event.schedule == '35 18 * * *' ||

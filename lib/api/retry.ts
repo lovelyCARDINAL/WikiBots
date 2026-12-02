@@ -83,7 +83,9 @@ async function safePostWithToken<T = unknown>(
 	api: MediaWikiApi,
 	tokenType: MwTokenName,
 	params: MwApiParams,
-	options: PostWithTokenOptions = { retry: 50, noCache: true },
+	{ skipEditConflict = false, ...options }: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean } = {
+		retry: 50, noCache: true,
+	},
 ) {
 	const target = params.title ?? (params.pageid !== undefined ? `pageid=${String(params.pageid)}` : params.user ?? '');
 	const label = `${String(params.action || tokenType)}${target ? `(${String(target)})` : ''}`;
@@ -96,6 +98,11 @@ async function safePostWithToken<T = unknown>(
 		console.log(JSON.stringify(data));
 		return res;
 	} catch (error) {
+		if (skipEditConflict && params.action === 'edit' && error instanceof MediaWikiApiError
+			&& error.errors.length > 0 && error.errors.every(({ code }) => code === 'editconflict')) {
+			console.warn(`${label} 跳过: 编辑冲突`);
+			return undefined;
+		}
 		const msg = error instanceof Error ? error.message : String(error);
 		console.error(`${label} 执行失败:`, msg);
 		process.exitCode = 1;
