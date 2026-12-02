@@ -1,4 +1,4 @@
-import process from 'process';
+import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';

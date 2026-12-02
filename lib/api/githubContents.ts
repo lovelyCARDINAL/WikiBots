@@ -1,5 +1,5 @@
-import { Buffer } from 'buffer';
-import process from 'process';
+import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import config from '#lib/config/index.ts';
 
 const [envOwner, envRepo] = (process.env.GITHUB_REPOSITORY ?? '').split('/');

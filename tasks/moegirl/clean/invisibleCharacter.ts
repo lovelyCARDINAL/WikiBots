@@ -1,4 +1,4 @@
-import { env } from 'process';
+import { env } from 'node:process';
 import { createAndLogin, type SiteKey } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';

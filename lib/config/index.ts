@@ -1,5 +1,5 @@
-import { existsSync } from 'fs';
-import { env } from 'process';
+import { existsSync } from 'node:fs';
+import { env } from 'node:process';
 import baseConfig, {
 	defineLocalConfig,
 	type AccountCredentials,

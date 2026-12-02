@@ -1,4 +1,4 @@
-import process from 'process';
+import process from 'node:process';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';

@@ -1,4 +1,4 @@
-import process from 'process';
+import process from 'node:process';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { runArchiveAnchorRepair } from '#lib/wiki/anchor/archive.ts';

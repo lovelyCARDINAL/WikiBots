@@ -1,4 +1,4 @@
-import process from 'process';
+import process from 'node:process';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { getTimePath } from '#lib/runtime/lastTime.ts';
 import { runTask } from '#lib/runtime/runTask.ts';

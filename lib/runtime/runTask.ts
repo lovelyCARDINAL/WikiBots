@@ -1,5 +1,5 @@
-import { performance } from 'perf_hooks';
-import process from 'process';
+import { performance } from 'node:perf_hooks';
+import process from 'node:process';
 import logger from './logger.ts';
 
 /**

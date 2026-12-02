@@ -1,4 +1,4 @@
-import process from 'process';
+import process from 'node:process';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import logger, { c } from './logger.ts';
 
