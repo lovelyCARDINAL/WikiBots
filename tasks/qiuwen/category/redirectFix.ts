@@ -1,9 +1,8 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser, {
-	type TranscludeToken,
-} from 'wikiparser-node';
+import Parser from 'wikiparser-node';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 

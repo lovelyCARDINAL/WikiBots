@@ -1,17 +1,18 @@
-import Parser, { type AstRange, type Token, type TranscludeToken } from 'wikiparser-node';
+import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import type { AstRange, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 Parser.config = 'moegirl';
 
-function templateCount(parsed: Token | AstRange): number {
+function templateCount(parsed: WikiToken | AstRange): number {
 	const templates = parsed.querySelectorAll<TranscludeToken>('template#Template:China_Temple_Song, template#Template:Temple_Song, template#Template:China_Legendary_Song');
 	return templates.filter((template) => template.getValue('nocount') !== 'true').length;
 }
 
-function sectionCount(parsed: Token, setData: Record<string, Record<string, Record<string, number>>>, root: string, sub: string): void {
+function sectionCount(parsed: WikiToken, setData: Record<string, Record<string, Record<string, number>>>, root: string, sub: string): void {
 	parsed.sections()
 		?.slice(1) // 忽略序言
 		.forEach((section) => {

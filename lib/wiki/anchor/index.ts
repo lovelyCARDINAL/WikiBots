@@ -1,9 +1,5 @@
-import Parser, {
-	type LinkToken,
-	type RedirectTargetToken,
-	type Token,
-	type TranscludeToken,
-} from 'wikiparser-node';
+import Parser from 'wikiparser-node';
+import type { LinkToken, RedirectTargetToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 interface AnchorSet {
 	headings: string[];
@@ -89,7 +85,7 @@ function buildFuzzyAnchorMap(finalAnchors: Set<string>): Map<string, string> {
 	return result;
 }
 
-function extractHeadingAnchors(root: Token, all: Set<string>): string[] {
+function extractHeadingAnchors(root: WikiToken, all: Set<string>): string[] {
 	const headings: string[] = [];
 	const seenHeadingCount = new Map<string, number>();
 
@@ -109,7 +105,7 @@ function extractHeadingAnchors(root: Token, all: Set<string>): string[] {
 }
 
 function extractTemplateAnchors(
-	root: Token,
+	root: WikiToken,
 	all: Set<string>,
 	{
 		singleArgTemplates = DEFAULT_SINGLE_ANCHOR_RE,
@@ -157,7 +153,7 @@ function extractTemplateAnchors(
 	}
 }
 
-function extractHtmlIdAnchors(root: Token, all: Set<string>): void {
+function extractHtmlIdAnchors(root: WikiToken, all: Set<string>): void {
 	for (const el of root.querySelectorAll('html[id]')) {
 		const idVal = (el as { getAttr?: (name: string) => unknown }).getAttr?.('id');
 		if (typeof idVal === 'string' && idVal.trim()) {
@@ -243,7 +239,7 @@ function decodedSectionLinkParameter(value?: string): string {
 	return value?.trim().replaceAll('&#124;', '|').replaceAll('&#61;', '=') ?? '';
 }
 
-function* getSectionTemplateLinks(root: Token, templateNames: RegExp) {
+function* getSectionTemplateLinks(root: WikiToken, templateNames: RegExp) {
 	for (const template of root.querySelectorAll<TranscludeToken>('template')) {
 		if (!templateNames.test(template.name)) {
 			continue;
@@ -293,7 +289,7 @@ function* scanSectionLinks(content: string, pageTitle: string, templateNames?: R
 }
 
 function rewriteSectionTemplates(
-	root: Token,
+	root: WikiToken,
 	normalizedTargetTitles: Set<string>,
 	isTargetPage: boolean,
 	renameMap: Map<string, RenameTarget>,

@@ -1,9 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser, {
-	type ParameterToken,
-	type Token,
-	type TranscludeToken,
-} from 'wikiparser-node';
+import Parser from 'wikiparser-node';
+import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 Parser.config = 'moegirl';
 
@@ -29,7 +26,7 @@ function rewriteMoePointArg(temp: TranscludeToken, arg: ParameterToken, target: 
 	}
 }
 
-export function updateZhTemplates(wikitext: Token, target: string, variantList: string[]): void {
+export function updateZhTemplates(wikitext: WikiToken, target: string, variantList: string[]): void {
 	const param = wikitext.querySelector<ParameterToken>('parameter:regex("name, /^(?:声优|聲優|配音)$/")');
 	if (param) {
 		const value = param.value.trim();
@@ -55,7 +52,7 @@ export function updateZhTemplates(wikitext: Token, target: string, variantList: 
 	}
 }
 
-export function updateCmTemplates(wikitext: Token, target: string, variantList: string[]): void {
+export function updateCmTemplates(wikitext: WikiToken, target: string, variantList: string[]): void {
 	const temp1 = wikitext.querySelector<TranscludeToken>('template:regex(name, /^Template:[虚虛][拟擬]角色\\/作$/)');
 	if (temp1) {
 		for (const arg of temp1.getAllArgs()) {

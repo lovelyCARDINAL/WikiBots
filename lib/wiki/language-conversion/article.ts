@@ -1,4 +1,5 @@
-import Parser, { type ConverterToken, type Token, type TranscludeToken } from 'wikiparser-node';
+import Parser from 'wikiparser-node';
+import type { ConverterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import {
 	normalizeConversionRule,
 	normalizeGroupName,
@@ -72,7 +73,7 @@ function resolveGroupParam(
 	}
 }
 
-function getNormalizedConverterRule(conv: Token): NormalizedConversionRule | null {
+function getNormalizedConverterRule(conv: WikiToken): NormalizedConversionRule | null {
 	const rawRules = conv.childNodes
 		.filter((n) => n.type === 'converter-rule')
 		.map((n) => n.toString())
@@ -80,7 +81,7 @@ function getNormalizedConverterRule(conv: Token): NormalizedConversionRule | nul
 	return normalizeConversionRule(rawRules);
 }
 
-function collectDeletedConverterRules(root: Token): Set<string> {
+function collectDeletedConverterRules(root: WikiToken): Set<string> {
 	const deletedRules = new Set<string>();
 	for (const conv of root.querySelectorAll<ConverterToken>('converter')) {
 		if (!conv.flags?.has('-')) {
@@ -209,7 +210,7 @@ function getUsedNumericArgs(tpl: TranscludeToken, ctx: NoteTAContext): Set<numbe
 }
 
 function appendRuleToNoteTA(
-	root: Token,
+	root: WikiToken,
 	noteTATokens: TranscludeToken[],
 	norm: NormalizedConversionRule,
 	ctx: NoteTAContext,
@@ -250,7 +251,7 @@ function appendRuleToNoteTA(
 
 function hoistOrDeduplicateConverter(
 	conv: ConverterToken,
-	root: Token,
+	root: WikiToken,
 	deletedRules: Set<string>,
 	noteTATokens: TranscludeToken[],
 	ctx: NoteTAContext,
