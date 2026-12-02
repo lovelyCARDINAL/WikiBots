@@ -1,4 +1,5 @@
-import Parser, { type CategoryToken, type Token } from 'wikiparser-node';
+import Parser from 'wikiparser-node';
+import type { CategoryToken, WikiToken } from './parserTypes.ts';
 
 function removeCategory(category: CategoryToken): void {
 	const prev = category.previousSibling;
@@ -10,7 +11,7 @@ function removeCategory(category: CategoryToken): void {
 	category.remove();
 }
 
-export function updatePageCategories(wikitext: Token, target: string, variants: Set<string>): void {
+export function updatePageCategories(wikitext: WikiToken, target: string, variants: Set<string>): void {
 	const targetName = Parser.normalizeTitle(`Category:${target}`).title;
 	const variantNames = new Set(Array.from(variants, (item) => Parser.normalizeTitle(`Category:${item}`).title));
 	const categories = wikitext.querySelectorAll<CategoryToken>('category');

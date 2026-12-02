@@ -1,8 +1,9 @@
-import Parser, { type Token, type TranscludeToken } from 'wikiparser-node';
+import Parser from 'wikiparser-node';
+import type { TranscludeToken, WikiToken } from './parserTypes.ts';
 
 /** Check page-level editing restrictions and, when requested, notification opt-outs. */
 export function deniesBotEdit(
-	content: string | Token,
+	content: string | WikiToken,
 	botName?: string,
 	notification: boolean | string = false,
 ): boolean {

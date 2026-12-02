@@ -1,9 +1,10 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser, { type TranscludeToken } from 'wikiparser-node';
+import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
+import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 
 Parser.config = 'moegirl';
 

@@ -1,10 +1,11 @@
-import Parser, { type TranscludeToken } from 'wikiparser-node';
+import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { formatCST } from '#lib/runtime/date.ts';
 import readData from '#lib/runtime/readData.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 
 Parser.config = 'moegirl';
 

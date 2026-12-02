@@ -1,9 +1,5 @@
-import Parser, {
-	type ConverterToken,
-	type RedirectTargetToken,
-	type Token,
-	type TranscludeToken,
-} from 'wikiparser-node';
+import Parser from 'wikiparser-node';
+import type { ConverterToken, RedirectTargetToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import {
 	getGroupNameFromTitle,
 	LANG_CODE_RE,
@@ -229,7 +225,7 @@ function extractLuaImports(cleaned: string, code: string): string[] {
 	return results;
 }
 
-function getWikiRedirect(root: Token): string | null {
+function getWikiRedirect(root: WikiToken): string | null {
 	return root.querySelector<RedirectTargetToken>('redirect-target')?.link.toString() ?? null;
 }
 

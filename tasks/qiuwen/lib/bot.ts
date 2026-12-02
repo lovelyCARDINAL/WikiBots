@@ -1,7 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import type { Token } from 'wikiparser-node';
 import { resolveSiteConfig } from '#lib/config/index.ts';
 import { deniesBotEdit as pageDeniesBotEdit } from '#lib/wiki/bots.ts';
+import type { WikiToken } from '#lib/wiki/parserTypes.ts';
 
 export const BOT_SUMMARY_PREFIX = '[Bot] ';
 
@@ -26,7 +26,7 @@ function getQiuwenBotAccount(): string | undefined {
 	return account || undefined;
 }
 
-export function deniesBotEdit(content: string | Token, notification = false): boolean {
+export function deniesBotEdit(content: string | WikiToken, notification = false): boolean {
 	return pageDeniesBotEdit(content, getQiuwenBotAccount(), notification);
 }
 

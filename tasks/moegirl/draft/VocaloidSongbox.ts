@@ -1,7 +1,8 @@
-import Parser, { type TranscludeToken } from 'wikiparser-node';
+import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { collectEmbeddedPages } from '#lib/wiki/embeddedIn.ts';
+import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 
 Parser.config = 'moegirl';
 

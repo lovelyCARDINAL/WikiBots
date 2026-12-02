@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser, { type ExtToken, type Token, type TranscludeToken } from 'wikiparser-node';
+import Parser from 'wikiparser-node';
+import type { ExtToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { normalizeAnchor } from './index.ts';
 
 interface UpdateBrokenAnchorsOptions {
@@ -45,7 +46,7 @@ function removeTemplateCleanly(tpl: TranscludeToken): void {
 	tpl.remove();
 }
 
-function removeTemplatesByName(root: Token, templateName: string): boolean {
+function removeTemplatesByName(root: WikiToken, templateName: string): boolean {
 	const targetName = Parser.normalizeTitle(templateName).title;
 	let removed = false;
 	for (const tpl of root.querySelectorAll<TranscludeToken>('template')) {

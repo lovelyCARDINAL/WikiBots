@@ -1,4 +1,5 @@
-import Parser, { type TranscludeToken } from 'wikiparser-node';
+import Parser from 'wikiparser-node';
+import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 
 function removeNotice(notice: TranscludeToken): void {
 	const prev = notice.previousSibling;
