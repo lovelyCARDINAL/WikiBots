@@ -4,8 +4,10 @@ import { describe, it } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
+import { runArchiveAnchorRepair } from '#lib/wiki/anchor/archive.ts';
 import { extractAnchors, findBrokenAnchorLinks, rewriteAnchorLinks, scanSectionLinks } from '#lib/wiki/anchor/index.ts';
-import { saveTalkPage } from '#lib/wiki/anchor/wiki.ts';
+import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
+import { isEditableAnchorPage, saveTalkPage } from '#lib/wiki/anchor/wiki.ts';
 import { deniesBotEdit as pageDeniesBotEdit } from '#lib/wiki/bots.ts';
 import { updatePageCategories } from '#lib/wiki/categories.ts';
 import { buildConversionAliases } from '#lib/wiki/language-conversion/collect.ts';
@@ -16,7 +18,7 @@ import {
 	processNoteTAArticle,
 } from '#lib/wiki/language-conversion/helpers.ts';
 import { processSingleNoteTAPage, updateConversionReport } from '#lib/wiki/language-conversion/report.ts';
-import { QIUWEN_ANCHOR_OPTIONS, QIUWEN_SECTION_LINK_TEMPLATES } from '#qiuwen/anchor/config.ts';
+import { QIUWEN_ANCHOR_OPTIONS, QIUWEN_SECTION_LINK_TEMPLATES, QIUWEN_SKIP_NAMESPACES } from '#qiuwen/anchor/config.ts';
 import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
@@ -325,5 +327,164 @@ describe('qiuwen tasks', () => {
 		} as unknown as MediaWikiApi;
 		await buildConversionAliases(mockApi, ['IT']);
 		assert.deepEqual(requestedVariants, ['zh-hans', 'zh-hant', 'zh-cn', 'zh-hk', 'zh-mo', 'zh-my', 'zh-sg', 'zh-tw']);
+	});
+
+	it('skips explicitly selected pages in excluded anchor namespaces', async (t) => {
+		useQiuwenParser();
+		const fetch = t.mock.fn(() => Promise.resolve(json({ query: {} })));
+		const api = client(fetch);
+		const config = { archiveTemplates: [], archivePages: [], archiveSubpages: [], ignorePages: [] };
+		const options = { skipNamespaces: QIUWEN_SKIP_NAMESPACES, deniesEdit: deniesBotEdit };
+		for (const title of ['User talk:Example', 'NEA:Example', 'NEA talk:Example']) {
+			await runAnchorRepair(api, title, config, options);
+			await runArchiveAnchorRepair(api, title, config, options);
+		}
+		assert.equal(fetch.mock.callCount(), 0);
+	});
+
+	it('skips User talk, NEA, and NEA talk namespaces while still fixing matching links on User pages', async () => {
+		useQiuwenParser();
+		assert.equal(isEditableAnchorPage('User talk:冬梦雨/信报箱', QIUWEN_SKIP_NAMESPACES), false);
+		assert.equal(isEditableAnchorPage('NEA:《求闻百科社区周报》/2026年10月26日', QIUWEN_SKIP_NAMESPACES), false);
+		assert.equal(isEditableAnchorPage('NEA talk:《求闻百科社区周报》/2026年10月26日', QIUWEN_SKIP_NAMESPACES), false);
+		assert.equal(isEditableAnchorPage('User:冬梦雨/信报箱', QIUWEN_SKIP_NAMESPACES), true);
+		assert.equal(isEditableAnchorPage('测试条目', QIUWEN_SKIP_NAMESPACES), true);
+		assert.equal(isEditableAnchorPage('Qiuwen:首页', QIUWEN_SKIP_NAMESPACES), true);
+
+		const fetchedRevisions: string[] = [];
+		const editedTitles: string[] = [];
+		const nowIso = new Date().toISOString();
+		const oldIso = new Date(Date.now() - 3600_000).toISOString();
+		const api = client(async (input) => {
+			assert.ok(input instanceof Request);
+			if (input.method === 'GET') {
+				return json({ query: { tokens: { csrftoken: 'test-token' } } });
+			}
+			const body = await input.formData();
+			const action = body.get('action');
+			if (action === 'edit') {
+				editedTitles.push(String(body.get('title')));
+				return json({ edit: { result: 'Success' } });
+			}
+			if (body.get('prop') === 'redirects') {
+				return json({ query: { pages: { 1: { title: String(body.get('titles')) } } } });
+			}
+			if (body.get('list') === 'backlinks') {
+				return json({
+					query: {
+						backlinks: [
+							{ title: 'NEA:《求闻百科社区周报》/2026年10月26日' },
+							{ title: 'User talk:Jiao' },
+							{ title: 'User:冬梦雨/信报箱' },
+							{ title: '测试条目' },
+						],
+					},
+				});
+			}
+			if (body.get('list') === 'embeddedin') {
+				return json({
+					query: {
+						embeddedin: [
+							{ title: 'NEA:《求知》/《每日求知》' },
+							{ title: 'User talk:Jiao' },
+							{ title: 'Qiuwen talk:茶馆/其他' },
+						],
+					},
+				});
+			}
+			if (body.get('list') === 'allpages') {
+				return json({
+					query: {
+						allpages: [
+							{ title: 'Qiuwen talk:茶馆/其他/存档/2026年' },
+						],
+					},
+				});
+			}
+			if (body.get('prop') === 'revisions') {
+				const rawTitle = String(body.get('titles'));
+				const title = rawTitle.replaceAll('_', ' ');
+				fetchedRevisions.push(title);
+				if (title === 'Qiuwen talk:茶馆/其他' || title === 'Project talk:茶馆/其他') {
+					return json({
+						query: {
+							pages: {
+								1: {
+									revisions: [
+										{ revid: 20, timestamp: nowIso, content: '== 当前讨论 ==\n== 新名称 ==' },
+										{ revid: 19, timestamp: oldIso, content: '== 当前讨论 ==\n== 旧名称 ==\n== 已归档讨论 ==' },
+									],
+								},
+							},
+						},
+					});
+				}
+				if (title === 'Qiuwen talk:茶馆/其他/存档/2026年' || title === 'Project talk:茶馆/其他/存档/2026年') {
+					return json({
+						query: {
+							pages: {
+								2: { revisions: [{ revid: 21, timestamp: oldIso, content: '== 已归档讨论 ==' }] },
+							},
+						},
+					});
+				}
+				if (title === 'User:冬梦雨/信报箱') {
+					return json({
+						query: {
+							pages: {
+								4: {
+									revisions: [{ revid: 40, content: '[[Qiuwen talk:茶馆/其他#旧名称]] [[Qiuwen talk:茶馆/其他#已归档讨论]]' }],
+								},
+							},
+						},
+					});
+				}
+				if (title === '测试条目') {
+					return json({
+						query: {
+							pages: {
+								3: {
+									revisions: [{ revid: 30, content: '参考[[Qiuwen talk:茶馆/其他#已归档讨论]]。' }],
+								},
+							},
+						},
+					});
+				}
+				return json({ query: { pages: { '-1': { missing: true } } } });
+			}
+			if (action === 'parse') {
+				return json({ parse: { text: '' } });
+			}
+			throw new Error(`Unexpected query: ${String(body.get('prop') ?? body.get('list') ?? action)}`);
+		});
+
+		const botConfig = {
+			archiveTemplates: ['Archives'],
+			archivePages: [],
+			archiveSubpages: [],
+			ignorePages: [],
+		};
+		await runAnchorRepair(api, 'Qiuwen talk:茶馆/其他', botConfig, {
+			anchorOptions: QIUWEN_ANCHOR_OPTIONS,
+			sectionLinkTemplates: QIUWEN_SECTION_LINK_TEMPLATES,
+			skipNamespaces: QIUWEN_SKIP_NAMESPACES,
+			deniesEdit: deniesBotEdit,
+			formatSummary: withBotSummary,
+			removeNoticeTemplate: 'Template:Delete',
+		});
+		assert.equal(fetchedRevisions.some((title) => title.startsWith('NEA') || title.startsWith('User talk:')), false);
+		assert.deepEqual(editedTitles.toSorted(), ['Talk:测试条目', 'User:冬梦雨/信报箱']);
+
+		editedTitles.length = 0;
+		fetchedRevisions.length = 0;
+		await runArchiveAnchorRepair(api, undefined, botConfig, {
+			anchorOptions: QIUWEN_ANCHOR_OPTIONS,
+			sectionLinkTemplates: QIUWEN_SECTION_LINK_TEMPLATES,
+			skipNamespaces: QIUWEN_SKIP_NAMESPACES,
+			deniesEdit: deniesBotEdit,
+			formatSummary: withBotSummary,
+		});
+		assert.equal(fetchedRevisions.some((title) => title.startsWith('NEA') || title.startsWith('User talk:')), false);
+		assert.deepEqual(editedTitles.toSorted(), ['User:冬梦雨/信报箱', '测试条目']);
 	});
 });

@@ -13,3 +13,6 @@ export const QIUWEN_ARCHIVE_TEMPLATES = [
 	'Archives',
 	'Archive box',
 ];
+
+// Skip User talk (3), NEA (204), and NEA talk (205): allow broken anchors without editing them or posting talk notices.
+export const QIUWEN_SKIP_NAMESPACES = new Set([3, 204, 205]);

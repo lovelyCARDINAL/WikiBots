@@ -7,7 +7,11 @@ import { getRequestedAnchorPage } from '#lib/wiki/anchor/wiki.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import {
-	QIUWEN_ANCHOR_CONFIG_TITLE, QIUWEN_ANCHOR_OPTIONS, QIUWEN_ARCHIVE_TEMPLATES, QIUWEN_SECTION_LINK_TEMPLATES,
+	QIUWEN_ANCHOR_CONFIG_TITLE,
+	QIUWEN_ANCHOR_OPTIONS,
+	QIUWEN_ARCHIVE_TEMPLATES,
+	QIUWEN_SECTION_LINK_TEMPLATES,
+	QIUWEN_SKIP_NAMESPACES,
 } from './config.ts';
 
 if (import.meta.main) {
@@ -22,6 +26,7 @@ if (import.meta.main) {
 		await runArchiveAnchorRepair(api, requestedTitle, botConfig, {
 			anchorOptions: QIUWEN_ANCHOR_OPTIONS,
 			sectionLinkTemplates: QIUWEN_SECTION_LINK_TEMPLATES,
+			skipNamespaces: QIUWEN_SKIP_NAMESPACES,
 			deniesEdit: deniesBotEdit,
 			formatSummary: withBotSummary,
 		});

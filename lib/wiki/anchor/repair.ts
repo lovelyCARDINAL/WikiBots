@@ -25,6 +25,7 @@ import {
 	fetchPageRevision,
 	getBacklinks,
 	getTargetLinks,
+	isAnchorScanAllowed,
 	isEditableAnchorPage,
 	resolveHistoricalRenames,
 	saveTalkPage,
@@ -153,12 +154,15 @@ async function processCandidatePage({
 	if (parsedPageTitle.isTalkPage()) {
 		return;
 	}
+	const talkTitle = parsedPageTitle.toTalkPage().title;
+	if (!isEditableAnchorPage(talkTitle, options.skipNamespaces)) {
+		return;
+	}
 	const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
 	if (!remainingBroken.length && !changed) {
 		return;
 	}
 
-	const talkTitle = parsedPageTitle.toTalkPage().title;
 	const talkRevision = await fetchPageRevision(api, talkTitle);
 	if (talkRevision && (!talkRevision.revid || typeof talkRevision.content !== 'string')) {
 		return;
@@ -190,8 +194,9 @@ async function processTargetPage(
 	force = false,
 ): Promise<void> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
-	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle);
-	const includeTitle = (title: string): boolean => isEditableAnchorPage(title) && !ignoredPages.has(Parser.normalizeTitle(title).title);
+	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle, options.skipNamespaces);
+	const includeTitle = (title: string): boolean => isEditableAnchorPage(title, options.skipNamespaces)
+		&& !ignoredPages.has(Parser.normalizeTitle(title).title);
 	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, {
 		maxBacklinks: force ? undefined : MAX_LINK_FROM,
 		includeTitle,
@@ -246,7 +251,7 @@ async function sweepTalkPage(
 	const targetTitlesToFetch = new Set<string>();
 	for (const line of (tpl.getValue('links') || '').split(/\r?\n/)) {
 		const parsed = parseBrokenAnchorLine(line, subjectTitle);
-		if (parsed) {
+		if (parsed && isAnchorScanAllowed(parsed.title, options.skipNamespaces)) {
 			targetTitlesToFetch.add(parsed.title);
 		}
 	}
@@ -269,7 +274,13 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRe
 	const talkPages: string[] = [];
 	for await (const data of paginate(api, { list: 'embeddedin', eititle: 'Template:Broken anchors', eilimit: 'max' })) {
 		for (const item of data?.query?.embeddedin || []) {
-			if (item.title && Parser.normalizeTitle(item.title).isTalkPage()) {
+			if (!item.title) {
+				continue;
+			}
+			const parsed = Parser.normalizeTitle(item.title);
+			if (parsed.isTalkPage()
+				&& isAnchorScanAllowed(item.title, options.skipNamespaces)
+				&& isAnchorScanAllowed(parsed.toSubjectPage().title, options.skipNamespaces)) {
 				talkPages.push(item.title);
 			}
 		}
@@ -284,7 +295,7 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRe
 		if (anchorCache.has(norm)) {
 			return anchorCache.get(norm)!;
 		}
-		const content = await fetchPageContent(api, norm, true);
+		const content = await fetchPageContent(api, norm, true, options.skipNamespaces);
 		const anchors = content ? extractAnchors(content, options.anchorOptions).all : new Set<string>();
 		anchorCache.set(norm, anchors);
 		return anchors;
@@ -304,8 +315,12 @@ export async function runAnchorRepair(
 	const nowMs = Date.now();
 	const minSinceMs = nowMs - MAX_LOOKBACK_MS;
 	if (targetTitle) {
-		if (ignoredPages.has(targetTitle)) {
+		if (ignoredPages.has(Parser.normalizeTitle(targetTitle).title)) {
 			logger.warn(`${c.page(targetTitle)} is excluded by ignorePages.`);
+			return;
+		}
+		if (!isAnchorScanAllowed(targetTitle, options.skipNamespaces)) {
+			logger.warn(`${c.page(targetTitle)} is in a namespace excluded from anchor repair.`);
 			return;
 		}
 		const state = await computePageAnchorState(api, targetTitle, new Date(minSinceMs).toISOString(), options.anchorOptions);
@@ -332,7 +347,9 @@ export async function runAnchorRepair(
 		rclimit: 'max',
 	})) {
 		for (const rc of data?.query?.recentchanges || []) {
-			if (rc.title && !ignoredPages.has(Parser.normalizeTitle(rc.title).title)) {
+			if (rc.title
+				&& isAnchorScanAllowed(rc.title, options.skipNamespaces)
+				&& !ignoredPages.has(Parser.normalizeTitle(rc.title).title)) {
 				targetPages.add(rc.title);
 			}
 		}

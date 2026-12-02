@@ -6,7 +6,7 @@ import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { extractAnchors, rewriteAnchorLinks, type ExtractAnchorsOptions, type FixAnchorConfig } from './index.ts';
 import {
-	fetchPageContent, fetchPageRevision, getBacklinks, getTargetLinks, isEditableAnchorPage, type AnchorTaskOptions,
+	fetchPageContent, fetchPageRevision, getBacklinks, getTargetLinks, isAnchorScanAllowed, isEditableAnchorPage, type AnchorTaskOptions,
 } from './wiki.ts';
 
 const MAX_LINK_FROM = 2000;
@@ -56,14 +56,12 @@ async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set
 async function collectArchiveBoards(
 	api: MediaWikiApi,
 	botConfig: FixAnchorConfig,
-	ignored: Set<string>,
-	configuredSubpages: Set<string>,
 ): Promise<string[]> {
 	const boards = new Set(botConfig.archivePages.map((t) => Parser.normalizeTitle(t).title));
 	for (const tpl of botConfig.archiveTemplates) {
 		await collectTemplateBoards(api, tpl, boards);
 	}
-	return [...boards].filter((t) => !ignored.has(t) && !configuredSubpages.has(t));
+	return [...boards];
 }
 
 async function listArchiveSubpages(
@@ -145,18 +143,21 @@ async function processArchiveBoard(
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
-	{ anchorOptions, sectionLinkTemplates, deniesEdit, formatSummary, tags }: AnchorTaskOptions,
+	options: AnchorTaskOptions,
 	force = false,
 ): Promise<void> {
+	const { anchorOptions, sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
 	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, anchorOptions);
 	if (!archiveMap.size) {
 		return;
 	}
 
-	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, boardTitle);
+	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, boardTitle, skipNamespaces);
 	const includeTitle = (title: string): boolean => {
 		const normalized = Parser.normalizeTitle(title).title;
-		return isEditableAnchorPage(title) && !ignoredPages.has(normalized) && !normalized.startsWith(`${boardTitle}/`);
+		return isEditableAnchorPage(title, skipNamespaces)
+			&& !ignoredPages.has(normalized)
+			&& !normalized.startsWith(`${boardTitle}/`);
 	};
 	const redirectCandidates = [...sectionRedirects].filter(includeTitle);
 	const remainingBudget = MAX_LINK_FROM - redirectCandidates.length;
@@ -223,15 +224,17 @@ export async function runArchiveAnchorRepair(
 ): Promise<void> {
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
 	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));
-	const boards = requestedTitle
-		? [requestedTitle].filter((title) => !ignoredPages.has(title))
-		: await collectArchiveBoards(api, botConfig, ignoredPages, configuredSubpages);
+	const force = Boolean(requestedTitle);
+	const candidateBoards = requestedTitle ? [Parser.normalizeTitle(requestedTitle).title] : await collectArchiveBoards(api, botConfig);
+	const boards = candidateBoards.filter((title) => !ignoredPages.has(title)
+		&& isAnchorScanAllowed(title, options.skipNamespaces)
+		&& (force || !configuredSubpages.has(title)));
 
 	console.log(`Checking ${boards.length} archive board(s)...`);
 
 	await mapLimit(boards, 2, async (boardTitle) => {
 		try {
-			await processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages, options, Boolean(requestedTitle));
+			await processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages, options, force);
 		} catch (err) {
 			console.error(`Error processing archive board [[${boardTitle}]]:`, err instanceof Error ? err.message : String(err));
 			process.exitCode = 1;

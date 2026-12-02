@@ -6,6 +6,7 @@ import { runArchiveAnchorRepair } from '#lib/wiki/anchor/archive.ts';
 import { loadFixAnchorConfig } from '#lib/wiki/anchor/index.ts';
 import { getRequestedAnchorPage } from '#lib/wiki/anchor/wiki.ts';
 import { deniesBotEdit } from '#lib/wiki/bots.ts';
+import { MOEGIRL_SKIP_NAMESPACES } from './config.ts';
 
 if (import.meta.main) {
 	Parser.config = 'moegirl';
@@ -13,6 +14,7 @@ if (import.meta.main) {
 		const requestedTitle = getRequestedAnchorPage(process.argv[2]);
 		const api = await createAndLogin('zh', 'abot');
 		await runArchiveAnchorRepair(api, requestedTitle, await loadFixAnchorConfig(api), {
+			skipNamespaces: MOEGIRL_SKIP_NAMESPACES,
 			deniesEdit: (content) => deniesBotEdit(content, '星海-adminbot'),
 			tags: 'Bot',
 		});
