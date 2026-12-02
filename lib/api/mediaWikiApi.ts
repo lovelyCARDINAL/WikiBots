@@ -161,6 +161,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 					if (delayMs !== undefined) {
 						const error = pacer.defer(delayMs);
 						if (error) {
+							void ctx.rawResponse.body?.cancel().catch(() => undefined);
 							throw error;
 						}
 					}

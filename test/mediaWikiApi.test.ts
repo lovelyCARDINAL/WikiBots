@@ -372,13 +372,15 @@ test('a 429 Retry-After within the 5-minute wait budget waits the full server de
 	assert.deepEqual(starts, [0, 180_000]);
 });
 
-test('a 429 Retry-After exceeding the 5-minute wait budget aborts queued and future requests on that pacer without waiting', async (t) => {
+test('an over-budget 429 cancels its response body and stops the site queue', async (t) => {
 	const advance = mockRequestClock(t);
 	const pacer = createRequestPacer(500);
 	const clientA = new BotMediaWikiApi({ baseURL: endpoint, requestPacer: pacer });
 	const clientB = new BotMediaWikiApi({ baseURL: endpoint, requestPacer: pacer });
 	const otherSite = new BotMediaWikiApi({ baseURL: endpoint, minRequestIntervalMs: 500 });
 	const { promise: limitedResponse, resolve: replyToA } = Promise.withResolvers<Response>();
+	const { promise: bodyCancellation, reject: rejectCancellation } = Promise.withResolvers<void>();
+	const cancelBody = t.mock.fn(() => bodyCancellation);
 	let callsA = 0;
 	let callsB = 0;
 	let callsOther = 0;
@@ -403,8 +405,11 @@ test('a 429 Retry-After exceeding the 5-minute wait budget aborts queued and fut
 	await setImmediate();
 
 	advance(100);
-	replyToA(Response.json({}, { status: 429, headers: { 'Retry-After': '86400' } }));
+	replyToA(new Response(new ReadableStream({ cancel: cancelBody }), { status: 429, headers: { 'Retry-After': '86400' } }));
 	await Promise.all([active, queued]);
+	assert.equal(cancelBody.mock.callCount(), 1);
+	rejectCancellation(new Error('Response body cancellation failed'));
+	await setImmediate();
 	await assert.rejects(() => clientB.get({ action: 'query' }, { noCache: true }),
 		(error: unknown) => error instanceof RateLimitBudgetExceededError);
 	await otherSite.get({ action: 'query' });
