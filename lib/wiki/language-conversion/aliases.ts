@@ -1,59 +1,40 @@
 import { load as loadHtml } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
-import { normalizeGroupName } from './helpers.ts';
-
-function applyVariantHtmlAliases(
-	html: string,
-	chunk: string[],
-	aliases: Record<string, string>,
-	targetMap?: Record<string, string>,
-): void {
-	const $ = loadHtml(html);
-	$('[data-idx]').each((_, el) => {
-		const idx = Number.parseInt($(el).attr('data-idx') || '', 10);
-		const converted = $(el).text().trim();
-		const inputName = chunk[idx];
-		const canonical = inputName && targetMap?.[inputName] || inputName;
-		if (!canonical || !converted) {
-			return;
-		}
-		if (!(converted in aliases)) {
-			aliases[converted] = canonical;
-		}
-		const norm = normalizeGroupName(converted);
-		if (norm && !(norm in aliases)) {
-			aliases[norm] = canonical;
-		}
-	});
-}
+import { isParseUnavailable } from '#lib/api/mediaWikiApi.ts';
+import { getSupportedLangCodes, normalizeGroupName } from './helpers.ts';
 
 async function fetchVariantAliasesForChunk(
 	api: MediaWikiApi,
 	chunk: string[],
 	text: string,
 	variant: string,
-	aliases: Record<string, string>,
-	targetMap?: Record<string, string>,
+	registerAlias: (alias: string, groupName: string) => void,
 ): Promise<void> {
-	try {
-		const { data } = await api.post<{
-			parse?: { text?: string | { '*'?: string } };
-		}>({
-			action: 'parse',
-			text,
-			contentmodel: 'wikitext',
-			prop: 'text',
-			uselang: variant,
-			variant,
-		}, { retry: 25 });
-		const parseText = data?.parse?.text;
-		const html = typeof parseText === 'string' ? parseText : parseText?.['*'] || '';
-		if (typeof html === 'string') {
-			applyVariantHtmlAliases(html, chunk, aliases, targetMap);
+	const { data } = await api.post<{
+		parse?: { text?: string | { '*'?: string } };
+	}>({
+		action: 'parse',
+		text,
+		contentmodel: 'wikitext',
+		prop: 'text',
+		uselang: variant,
+		variant,
+	}, { retry: 25 });
+	const parseText = data?.parse?.text;
+	const html = typeof parseText === 'string' ? parseText : parseText?.['*'] ?? '';
+	const $ = loadHtml(html);
+	const seenIndices = new Set<number>();
+	for (const element of $('[data-idx]')) {
+		const index = Number.parseInt($(element).attr('data-idx') ?? '', 10);
+		const groupName = chunk[index];
+		if (!groupName || seenIndices.has(index)) {
+			throw new Error(`Unexpected group name index in alias conversion for ${variant}`);
 		}
-	} catch (err) {
-		console.warn(`Failed to generate aliases for variant ${variant}:`, err instanceof Error ? err.message : String(err));
-		process.exitCode = 1;
+		seenIndices.add(index);
+		registerAlias($(element).text().trim(), groupName);
+	}
+	if (seenIndices.size !== chunk.length) {
+		throw new Error(`Incomplete group name conversion for ${variant}: ${seenIndices.size}/${chunk.length}`);
 	}
 }
 
@@ -66,29 +47,55 @@ export async function buildConversionAliases(
 	groupNames: string[],
 	targetMap?: Record<string, string>,
 ): Promise<Record<string, string>> {
+	const redirects = Object.create(null) as Record<string, string>;
 	const aliases = Object.create(null) as Record<string, string>;
+	const exactNames = new Set(groupNames);
+	const ambiguousAliases = new Set<string>();
+	const getCanonical = (name: string): string => targetMap && Object.hasOwn(targetMap, name) ? targetMap[name] : name;
+
+	function registerAlias(alias: string, groupName: string): void {
+		if (!alias) {
+			return;
+		}
+		const canonical = getCanonical(groupName);
+		for (const name of new Set([alias, normalizeGroupName(alias)])) {
+			// Exact CGroup titles and wiki redirects take priority over inferred aliases.
+			if (!name || exactNames.has(name) || ambiguousAliases.has(name)) {
+				continue;
+			}
+			const previous = aliases[name];
+			if (previous && previous !== canonical) {
+				delete aliases[name];
+				ambiguousAliases.add(name);
+			} else {
+				aliases[name] = canonical;
+			}
+		}
+	}
+
 	for (const groupName of groupNames) {
-		const canonical = targetMap?.[groupName] || groupName;
-		if (canonical !== groupName && !(groupName in aliases)) {
-			aliases[groupName] = canonical;
+		const canonical = getCanonical(groupName);
+		if (canonical !== groupName) {
+			redirects[groupName] = canonical;
 		}
-		const norm = normalizeGroupName(groupName);
-		if (norm && !(norm in aliases)) {
-			aliases[norm] = canonical;
-		}
+		registerAlias(groupName, groupName);
 	}
-	if (!groupNames.length) {
-		return aliases;
+	const variants = [...getSupportedLangCodes()].filter((variant) => variant !== 'zh');
+	try {
+		for (let i = 0; i < groupNames.length; i += 100) {
+			const chunk = groupNames.slice(i, i + 100);
+			const text = chunk.map((name, idx) => `<div data-idx="${idx}">${name}</div>`).join('\n');
+			for (const variant of variants) {
+				await fetchVariantAliasesForChunk(api, chunk, text, variant, registerAlias);
+			}
+		}
+	} catch (error) {
+		if (!isParseUnavailable(error)) {
+			throw error;
+		}
+		console.warn('CGroup alias conversion unavailable; using only explicit redirects:', error instanceof Error ? error.message : String(error));
+		return redirects;
 	}
 
-	const variants = ['zh-hans', 'zh-hant', 'zh-cn', 'zh-tw', 'zh-hk'];
-	for (let i = 0; i < groupNames.length; i += 100) {
-		const chunk = groupNames.slice(i, i + 100);
-		const text = chunk.map((name, idx) => `<div data-idx="${idx}">${name}</div>`).join('\n');
-		for (const variant of variants) {
-			await fetchVariantAliasesForChunk(api, chunk, text, variant, aliases, targetMap);
-		}
-	}
-
-	return aliases;
+	return Object.assign(aliases, redirects);
 }

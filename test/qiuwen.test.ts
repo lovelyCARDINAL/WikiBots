@@ -8,6 +8,13 @@ import { extractAnchors, findBrokenAnchorLinks, rewriteAnchorLinks, scanSectionL
 import { saveTalkPage } from '#lib/wiki/anchor/wiki.ts';
 import { deniesBotEdit as pageDeniesBotEdit } from '#lib/wiki/bots.ts';
 import { updatePageCategories } from '#lib/wiki/categories.ts';
+import { buildConversionAliases } from '#lib/wiki/language-conversion/collect.ts';
+import {
+	normalizeConversionRule,
+	parseLuaCGroup,
+	parseSystemConversionTable,
+	processNoteTAArticle,
+} from '#lib/wiki/language-conversion/helpers.ts';
 import { processSingleNoteTAPage, updateConversionReport } from '#lib/wiki/language-conversion/report.ts';
 import { QIUWEN_ANCHOR_OPTIONS, QIUWEN_SECTION_LINK_TEMPLATES } from '#qiuwen/anchor/config.ts';
 import {
@@ -252,5 +259,58 @@ describe('qiuwen tasks', () => {
 		}
 		assert.equal(posted[0].title, '测试条目');
 		assert.equal(posted[1].title, 'Talk:测试条目');
+	});
+
+	it('language-conversion helpers support Qiuwen zh-sg, zh-mo, and zh-my variants', async () => {
+		useQiuwenParser();
+
+		const bidir = normalizeConversionRule('zh-cn:出租车; zh-sg:德士; zh-my:德士MY; zh-mo:的士MO; zh-tw:計程車;');
+		assert.deepEqual(
+			{ ...bidir?.map },
+			{
+				'zh-cn': '出租车',
+				'zh-mo': '的士MO',
+				'zh-my': '德士MY',
+				'zh-sg': '德士',
+				'zh-tw': '計程車',
+			},
+		);
+		assert.equal(bidir?.normalized, 'zh-cn:出租车;zh-mo:的士MO;zh-my:德士MY;zh-sg:德士;zh-tw:計程車;');
+
+		const lua = parseLuaCGroup(`return {
+			{ type = 'item', ['zh-cn'] = '软件', ['zh-sg'] = '软件SG', ['zh-mo'] = '軟件MO' },
+			Item(nil, 'zh-my:测试MY; zh-tw:測試TW'),
+		}`);
+		assert.deepEqual(lua.rules, [
+			'zh-cn:软件;zh-mo:軟件MO;zh-sg:软件SG;',
+			'zh-my:测试MY;zh-tw:測試TW;',
+		]);
+
+		assert.deepEqual(parseSystemConversionTable('* 奈秒=>納秒;', 'zh-mo').rules, ['奈秒=>zh-mo:納秒;']);
+		assert.deepEqual(parseSystemConversionTable('* 奈秒=>纳秒;', 'zh-sg').rules, ['奈秒=>zh-sg:纳秒;']);
+		assert.deepEqual(parseSystemConversionTable('* 奈秒=>纳秒;', 'zh-my').rules, ['奈秒=>zh-my:纳秒;']);
+
+		const hoisted = processNoteTAArticle('正文-{H|zh-cn:甲;zh-sg:乙}-。', { groupRules: {}, groupAlias: {} });
+		assert.equal(hoisted.content, '{{NoteTA\n|1=zh-cn:甲;zh-sg:乙}}\n正文。');
+
+		const bcp47Rule = 'zh-cn:甲;zh-tw:乙;zh-mo:旧;zh-Hant-MO:丙;';
+		assert.equal(normalizeConversionRule(bcp47Rule)?.normalized, 'zh-cn:甲;zh-mo:丙;zh-tw:乙;');
+		assert.equal(normalizeConversionRule('來源=>zh-Hant-MO:旧;來源=>zh-mo:新;')?.normalized, '來源=>zh-mo:新;');
+		assert.equal(processNoteTAArticle(`正文-{H|${bcp47Rule}}-。`, { groupRules: {}, groupAlias: {} }).content,
+			'{{NoteTA\n|1=zh-cn:甲;zh-mo:丙;zh-tw:乙}}\n正文。');
+		assert.deepEqual(parseLuaCGroup("return {{type='item', ['zh-Hant-MO']='澳門', ['zh-cn']='澳门'}}").rules,
+			['zh-cn:澳门;zh-mo:澳門;']);
+
+		const requestedVariants: string[] = [];
+		const mockApi = {
+			post: (params: MwApiParams) => {
+				requestedVariants.push(String(params.variant));
+				return Promise.resolve({
+					data: { parse: { text: `<div data-idx="0">Test-${String(params.variant)}</div>` } },
+				});
+			},
+		} as unknown as MediaWikiApi;
+		await buildConversionAliases(mockApi, ['IT']);
+		assert.deepEqual(requestedVariants, ['zh-hans', 'zh-hant', 'zh-cn', 'zh-hk', 'zh-mo', 'zh-my', 'zh-sg', 'zh-tw']);
 	});
 });

@@ -13,6 +13,7 @@ import {
 const READ_ACTIONS = new Set<unknown>(['query', 'parse']);
 const RETRYABLE_API_ERRORS = new Set(['maxlag', 'ratelimited', 'internal_api_error']);
 const GLOBAL_READ_DENIAL_CODES = new Set(['readapidenied', 'action-notallowed', 'notloggedin', 'assertuserfailed', 'assertbotfailed']);
+const PARSE_DENIAL_CODES = new Set(['action-notallowed', 'unknownaction', 'permissiondenied', 'accessdenied']);
 
 export const readRetryDelay = createRetryDelay({ baseDelayMs: 1_000, maxDelayMs: 15_000, jitter: true });
 
@@ -31,6 +32,11 @@ export function isGlobalReadDenied(error: unknown): boolean {
 	}
 	const status = error instanceof Error ? getHttpStatus(error) : undefined;
 	return status === 401 || status === 403;
+}
+
+export function isParseUnavailable(error: unknown): boolean {
+	return MediaWikiApiError.is(error) && error.errors.length > 0
+		&& error.errors.every(({ code }) => PARSE_DENIAL_CODES.has(code));
 }
 
 export function isRetryableReadError(error: unknown): boolean {
