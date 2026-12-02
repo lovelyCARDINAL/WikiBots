@@ -4,7 +4,7 @@
 async function mapLimit<T, R>(
 	items: T[],
 	limit: number,
-	fn: (item: T, index: number) => Promise<R>,
+	fn: (item: T, index: number) => Promise<R> | R,
 ): Promise<R[]> {
 	const safeLimit = Number.isFinite(limit) && limit >= 1 ? Math.floor(limit) : 1;
 	const results = new Array<R>(items.length);

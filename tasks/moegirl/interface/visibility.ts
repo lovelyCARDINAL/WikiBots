@@ -1,6 +1,7 @@
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 Parser.config = 'moegirl';
@@ -37,10 +38,13 @@ await runTask('Interface/visibility', async () => {
 			retry: 25,
 		});
 
-		await Promise.all(pages
+		const targets = pages
 			.map(({ pageid, missing, revisions }): [number, string] | false => !missing && [pageid, revisions[0].content])
-			.filter((item): item is [number, string] => Boolean(item))
-			.map(async ([pageid, content]) => {
+			.filter((item): item is [number, string] => Boolean(item));
+		await mapLimit(
+			targets,
+			5,
+			async ([pageid, content]) => {
 				const parser = Parser.parse(content, true);
 				if (parser.text().length !== 0) {
 					const firstNewline = content.indexOf('\n');
@@ -62,7 +66,7 @@ await runTask('Interface/visibility', async () => {
 						noCache: true,
 					});
 				}
-			}),
+			},
 		);
 	}));
 

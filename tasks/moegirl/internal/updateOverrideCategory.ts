@@ -3,6 +3,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
 import config from '#lib/config/index.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 interface OverrideCategoryConfig {
@@ -57,8 +58,8 @@ await runTask('Internal/updateOverrideCategory', async () => {
 	}
 
 	const [catList, vtuberCatList] = await Promise.all([
-		Promise.all((setData.cat ?? []).map((cat) => fetchSubcategories(api, cat))),
-		Promise.all((setData.vtuber_cat ?? []).map((cat) => fetchSubcategories(api, cat))),
+		mapLimit(setData.cat ?? [], 5, (cat) => fetchSubcategories(api, cat)),
+		mapLimit(setData.vtuber_cat ?? [], 5, (cat) => fetchSubcategories(api, cat)),
 	]);
 	data.cat = catList.flat();
 	data.vtuber = vtuberCatList.flat().concat(Array.isArray(data.vtuber) ? data.vtuber.filter((item): item is string => typeof item === 'string') : []);

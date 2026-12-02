@@ -7,7 +7,22 @@ import {
 	type SiteKey,
 } from '#lib/config/index.ts';
 import logger from '#lib/runtime/logger.ts';
-import { BotMediaWikiApi } from './mediaWikiApi.ts';
+import { BotMediaWikiApi, createRequestPacer, type RequestPacer } from './mediaWikiApi.ts';
+
+const sitePacers = new Map<SiteKey, RequestPacer>();
+
+function getMinRequestIntervalMs(site: SiteKey): number {
+	return site === 'qiuwen' ? 2_000 : 500;
+}
+
+function getSitePacer(site: SiteKey): RequestPacer {
+	let pacer = sitePacers.get(site);
+	if (!pacer) {
+		pacer = createRequestPacer(getMinRequestIntervalMs(site));
+		sitePacers.set(site, pacer);
+	}
+	return pacer;
+}
 
 /**
  * Create a MediaWikiApi instance with the resolved site User-Agent, headers, and read retry policy.
@@ -20,6 +35,7 @@ function createApi(site: SiteKey = 'zh'): MediaWikiApi {
 	}
 	const api = new BotMediaWikiApi({
 		baseURL,
+		requestPacer: getSitePacer(site),
 		fexiosConfigs: {
 			headers: {
 				...headers,
@@ -71,6 +87,7 @@ async function createAndLogin(
 export {
 	createApi,
 	createAndLogin,
+	getMinRequestIntervalMs,
 	loginWithBotPassword,
 };
 

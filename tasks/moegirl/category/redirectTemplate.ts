@@ -1,5 +1,6 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
@@ -70,8 +71,10 @@ await runTask('Category/redirectTemplate', async () => {
 			.map((redirect): [number, string] => [redirect.pageid, item.title]),
 		);
 			
-		await Promise.all(
-			result.map(async ([pageid, target]) => {
+		await mapLimit(
+			result,
+			5,
+			async ([pageid, target]) => {
 				try {
 					const { data } = await api.postWithToken('csrf', {
 						action: 'edit',
@@ -96,7 +99,7 @@ await runTask('Category/redirectTemplate', async () => {
 					console.error(`${site} ${pageid} 编辑失败:`, error instanceof Error ? error.message : String(error));
 					process.exitCode = 1;
 				}
-			}),
+			},
 		);
 	}));
 });

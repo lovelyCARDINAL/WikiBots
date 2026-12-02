@@ -113,7 +113,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 		}
 
 		console.info(`There are ${deletePages.length} pages to delete.`);
-		await Promise.all(deletePages.map(async ([title, timestamp]) => {
+		await mapLimit(deletePages, 5, async ([title, timestamp]) => {
 			await safePostWithToken(api, 'csrf', {
 				action: 'delete',
 				title,
@@ -124,7 +124,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 				retry: 50,
 				noCache: true,
 			});
-		}));
+		});
 	}
 
 	const { data } = await api.post<{
@@ -145,7 +145,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 		retry: 15,
 	});
 
-	await Promise.all((data?.query?.pages ?? []).map(async ({ title, revisions, protection, touched }) => {
+	await mapLimit(data?.query?.pages ?? [], 5, async ({ title, revisions, protection, touched }) => {
 		if (!protection?.some((p) => p.type === 'move' && p.level === 'sysop')) {
 			await safePostWithToken(api, 'csrf', {
 				action: 'protect',
@@ -171,7 +171,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 				console.log(`${title} was edited ${minutesDiff} minutes ago.`);
 			}
 		}
-	}));
+	});
 
 }
 

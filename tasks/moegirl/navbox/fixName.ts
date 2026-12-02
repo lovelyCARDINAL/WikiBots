@@ -2,6 +2,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
@@ -39,7 +40,7 @@ await runTask('Navbox/fixName', async () => {
 		.map(({ pageid }) => pageid);
 	const idslist = splitAndJoin([...new Set(ids)], 500);
 
-	await Promise.all(idslist.map(async (pageids) => {
+	await mapLimit(idslist, 5, async (pageids) => {
 		const { data: { query: { pages } } } = await api.post<{
 			query: { pages: Array<{ title: string; revisions: Array<{ content: string }> }> };
 		}>({
@@ -49,7 +50,7 @@ await runTask('Navbox/fixName', async () => {
 		}, {
 			retry: 25,
 		});
-		await Promise.all(pages.map(async ({ title, revisions: [{ content }] }) => {
+		await mapLimit(pages, 5, async ({ title, revisions: [{ content }] }) => {
 			const wikitext = Parser.parse(content, true);
 			const navToken = wikitext.querySelector<TranscludeToken>('template:regex("name, /^Template:(?:Navbox(?:_with_collapsible_groups|_with_columns)?|大家族(?:模板)?)$/i"), magic-word#invoke[module=Module:Nav]');
 			const name = navToken?.getValue('name')?.trim();
@@ -74,7 +75,7 @@ await runTask('Navbox/fixName', async () => {
 					noCache: true,
 				});
 			}
-		}));
-	}));
+		});
+	});
 
 });

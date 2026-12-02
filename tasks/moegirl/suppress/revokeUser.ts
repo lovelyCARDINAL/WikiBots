@@ -2,6 +2,7 @@ import clientLogin from '#lib/api/clientLogin.ts';
 import { createApi } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 const api = createApi('zh');
@@ -29,7 +30,7 @@ await runTask('Suppress/revokeUser', async () => {
 	const avatarLogIds = avatarLogs.map(({ logid }) => logid);
 	const userList = avatarLogs.map(({ title }) => title.replace(/^User:(.+?)\/?$/, '$1'));
 
-	await Promise.all(userList.map(async (user) => {
+	await mapLimit(userList, 5, async (user) => {
 		await safePostWithToken(api, 'userrights', {
 			action: 'userrights',
 			user,
@@ -40,7 +41,7 @@ await runTask('Suppress/revokeUser', async () => {
 			retry: 50,
 			noCache: true,
 		});
-	}));
+	});
 
 	const rightLogIds = await api.post<{
 		query: { logevents: Array<{ logid: number; comment: string; suppressed?: boolean }> };

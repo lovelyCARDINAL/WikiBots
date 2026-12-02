@@ -1,4 +1,5 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -18,7 +19,7 @@ await runTask('Clean/purge', async () => {
 	};
 
 	await Promise.all([
-		Promise.all(setting.group.map(async ({ prefix, ns }) => {
+		mapLimit(setting.group, 5, async ({ prefix, ns }) => {
 			await api.post({
 				action: 'purge',
 				generator: 'allpages',
@@ -28,7 +29,7 @@ await runTask('Clean/purge', async () => {
 			}, {
 				retry: 15,
 			}).then(({ data }) => console.log(JSON.stringify(data)));
-		})),
+		}),
 		api.post({
 			action: 'purge',
 			titles: setting.page,

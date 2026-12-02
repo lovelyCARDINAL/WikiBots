@@ -1,6 +1,7 @@
 
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 import { deletePageById, removeDeletionTemplate } from '#lib/wiki/deletePage.ts';
@@ -70,15 +71,17 @@ await runTask('Clean/userpageDelete', async () => {
 	});
 	const pagelist = data?.query?.pages?.[0]?.transcludedin;
 	if (pagelist?.length) {
-		await Promise.all(
-			pagelist.map(async (page) => {
+		await mapLimit(
+			pagelist,
+			5,
+			async (page) => {
 				const { title, pageid } = page;
 				if (await ruleTest(api, title, pageid, maintainlist)) {
 					await pageDelete(api, pageid);
 				} else {
 					await cannotDelete(api, pageid);
 				}
-			}),
+			},
 		);
 	} else {
 		console.log('The pages that embed the {{ns2d}} do not exist currently.');

@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 Parser.config = 'moegirl';
@@ -77,7 +78,7 @@ export async function applyRedirectEdits(
 	site: string,
 	contentData: Record<number, { content?: string; summary?: string }>,
 ): Promise<void> {
-	await Promise.all(Object.entries(contentData).map(async ([pageid, { content: text, summary }]) => {
+	await mapLimit(Object.entries(contentData), 5, async ([pageid, { content: text, summary }]) => {
 		try {
 			const { data } = await api.postWithToken('csrf', {
 				action: 'edit',
@@ -99,5 +100,5 @@ export async function applyRedirectEdits(
 			console.error(`${site} ${pageid} 编辑失败:`, error instanceof Error ? error.message : String(error));
 			process.exitCode = 1;
 		}
-	}));
+	});
 }

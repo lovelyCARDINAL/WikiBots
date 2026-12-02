@@ -3,6 +3,7 @@ import clientLogin from '#lib/api/clientLogin.ts';
 import { createApi } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import config from '#lib/config/index.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { getTimeData, editTimeData } from '#lib/runtime/lastTime.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -40,7 +41,7 @@ await runTask('Suppress/pageLog', async () => {
 		})();
 		logger.info(`titles: ${c.num(titles.length)}`);
 
-		const ids = await Promise.all(titles.map(async (title) => {
+		const ids = await mapLimit(titles, 5, async (title) => {
 			const result: Array<{ id: number; hidden?: boolean }> = [];
 			for await (const data of paginate(api, {
 				list: 'abuselog',
@@ -53,7 +54,7 @@ await runTask('Suppress/pageLog', async () => {
 				}
 			}
 			return result.filter(({ hidden }) => !hidden).map(({ id }) => id);
-		})).then((result) => result.flat());
+		}).then((result) => result.flat());
 
 		logger.info(`ids: ${c.num(ids.length)}`);
 		remainingIds = ids.length;

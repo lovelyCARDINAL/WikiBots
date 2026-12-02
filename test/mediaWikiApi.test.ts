@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { FexiosResponseError } from 'fexios';
-import { createApi } from '#lib/api/createApi.ts';
+import { createApi, getMinRequestIntervalMs } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
-import { BotMediaWikiApi, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
+import { BotMediaWikiApi, createRequestPacer, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { getAbuseFilterDetails, submitAbuseFilterForm } from '#moegirl/abuse-filter/abuseFilter.ts';
+import { getAbuseFilterDetails, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/abuse-filter/abuseFilter.ts';
 import { safePost } from '#moegirl/report/broken-file-links/client.ts';
 
 const endpoint = 'https://wiki.example.invalid/api.php';
@@ -21,6 +22,16 @@ function html(body: string, status = 200): Response {
 
 function client(fetch: typeof globalThis.fetch): BotMediaWikiApi {
 	return new BotMediaWikiApi({ baseURL: endpoint, fexiosConfigs: { fetch } });
+}
+
+function mockRequestClock(t: TestContext): (ms: number) => void {
+	let now = 0;
+	t.mock.method(performance, 'now', () => now);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	return (ms) => {
+		now += ms;
+		t.mock.timers.tick(ms);
+	};
 }
 
 test('BWIKI login sends the configured cookie alongside the session cookie', async (t) => {
@@ -164,6 +175,38 @@ test('a form reply without confirmation succeeds only if the saved filter matche
 	assert.equal(checks, 2);
 });
 
+test('AbuseFilter synchronization finishes the batch and reports each failed filter', async (t) => {
+	const errors: string[] = [];
+	t.mock.method(console, 'error', (message: string) => errors.push(message));
+	const submissions: number[] = [];
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		const url = new URL(input.url);
+		if (input.method === 'GET') {
+			const id = Number(url.searchParams.get('title')?.split('/')[1]);
+			if (id === 2) {
+				return html('<h1>Forbidden</h1>', 403);
+			}
+			return html(`<form id="mw-abusefilter-editing-form" action="/index.php?id=${id}"><textarea name="wpFilterRules">${id === 1 ? 'changed' : 'old'}</textarea></form>`);
+		}
+		const id = Number(url.searchParams.get('id'));
+		submissions.push(id);
+		assert.equal((await input.formData()).get('wpFilterRules'), `desired ${id}`);
+		return id === 3
+			? html('<div class="errorbox">sensitive rule details</div>')
+			: html('<div class="successbox">Saved</div>');
+	});
+	const updates = Array.from({ length: 7 }, (_, index) => ({ id: index + 1, current: 'old', desired: `desired ${index + 1}` }));
+	const failures = await syncAbuseFilterRules(api, 'en', updates);
+	assert.equal(failures, 3);
+	assert.deepEqual(submissions.toSorted((a, b) => a - b), [3, 4, 5, 6, 7]);
+	assert.deepEqual(errors.toSorted(), [
+		'Could not read the edit form for en abuse filter 2',
+		'Could not save and verify the rules for en abuse filter 3',
+		'en abuse filter 1 changed during synchronization',
+	]);
+});
+
 test('broken-file queries have a single retry budget', async () => {
 	let requests = 0;
 	const api = client(() => {
@@ -189,4 +232,114 @@ test('pagination forwards every continuation field and rejects a repeated token'
 	assert.equal((await pages.next()).done, false);
 	await assert.rejects(() => pages.next(), /Repeated continuation/);
 	assert.equal(calls, 2);
+});
+
+test('request pacing covers concurrent reads, token fetches and writes', async () => {
+	assert.equal(getMinRequestIntervalMs('qiuwen'), 2_000);
+	assert.equal(getMinRequestIntervalMs('zh'), 500);
+	assert.equal(getMinRequestIntervalMs('cm'), 500);
+	assert.equal(getMinRequestIntervalMs('bwiki:valorant'), 500);
+	assert.equal(getMinRequestIntervalMs('meta'), 500);
+
+	const starts: number[] = [];
+	const api = new BotMediaWikiApi({
+		baseURL: endpoint,
+		minRequestIntervalMs: 50,
+		fexiosConfigs: {
+			fetch: (input) => {
+				starts.push(performance.now());
+				assert.ok(input instanceof Request);
+				return Promise.resolve(input.method === 'GET'
+					? json({ query: { tokens: { csrftoken: 't' } } })
+					: json({ edit: { result: 'Success' } }));
+			},
+		},
+	});
+	await Promise.all([
+		api.post({ action: 'query', prop: 'info' }),
+		api.postWithToken('csrf', { action: 'edit', title: 'A', text: '1' }),
+	]);
+	assert.equal(starts.length, 3);
+	assert.ok(starts[2] - starts[0] >= 80, `Expected >= 80ms span across 3 paced calls, got ${starts[2] - starts[0]}`);
+	assert.ok(starts[2] - starts[1] >= 40, `Expected >= 40ms gap for final call, got ${starts[2] - starts[1]}`);
+});
+
+test('requests do not catch up in a burst after a delayed pacing timer', async (t) => {
+	const advance = mockRequestClock(t);
+	const pacer = createRequestPacer(200);
+	const releases: number[] = [];
+	const pending = Array.from({ length: 3 }, () => pacer.waitForSlot().then(() => releases.push(performance.now())));
+
+	await setImmediate();
+	assert.deepEqual(releases, [0]);
+	advance(500);
+	await setImmediate();
+	assert.deepEqual(releases, [0, 500]);
+	advance(199);
+	await setImmediate();
+	assert.deepEqual(releases, [0, 500]);
+	advance(1);
+	await Promise.all(pending);
+	assert.deepEqual(releases, [0, 500, 700]);
+});
+
+test('a 429 defers already queued clients on the same site and Commons keeps its own interval', async (t) => {
+	const advance = mockRequestClock(t);
+	const zh = createApi('zh');
+	const anotherZh = createApi('zh');
+	const commons = createApi('cm');
+	const { promise: limitedResponse, resolve: replyToZh } = Promise.withResolvers<Response>();
+	const starts: Array<[string, number]> = [];
+	for (const [label, api] of [ ['zh', zh], ['another zh', anotherZh], ['cm', commons] ] as const) {
+		api.config.fexiosConfigs.fetch = () => {
+			starts.push([label, performance.now()]);
+			return label === 'zh' ? limitedResponse : Promise.resolve(json({ query: {} }));
+		};
+	}
+
+	const limited = assert.rejects(() => zh.get({ action: 'query' }, { retry: 1 }),
+		(error: unknown) => FexiosResponseError.is(error) && error.response.status === 429);
+	await setImmediate();
+	const pendingZh = anotherZh.get({ action: 'query' });
+	await commons.get({ action: 'query' });
+	const pendingCommons = commons.get({ action: 'query' }, { noCache: true });
+	await setImmediate();
+	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0] ]);
+
+	advance(100);
+	replyToZh(Response.json({}, { status: 429, headers: { 'Retry-After': '2' } }));
+	await limited;
+	advance(399);
+	await setImmediate();
+	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0] ]);
+	advance(1);
+	await pendingCommons;
+	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0], ['cm', 500] ]);
+
+	advance(1_599);
+	await setImmediate();
+	assert.equal(starts.length, 3);
+	advance(1);
+	await pendingZh;
+	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0], ['cm', 500], ['another zh', 2_100] ]);
+});
+
+test('createApi spaces Qiuwen requests two seconds apart', async (t) => {
+	const advance = mockRequestClock(t);
+	const qiuwen = createApi('qiuwen');
+	const starts: number[] = [];
+	qiuwen.config.fexiosConfigs.fetch = () => {
+		starts.push(performance.now());
+		return Promise.resolve(json({ query: {} }));
+	};
+
+	await qiuwen.get({ action: 'query' });
+	const pending = qiuwen.get({ action: 'query' }, { noCache: true });
+	await setImmediate();
+	advance(1_999);
+	await setImmediate();
+	assert.deepEqual(starts, [0]);
+	advance(1);
+	await pending;
+	assert.deepEqual(starts, [0, 2_000]);
 });

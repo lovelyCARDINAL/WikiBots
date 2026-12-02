@@ -2,6 +2,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
@@ -83,7 +84,7 @@ await runTask('Navbox/article', async () => {
 		}
 	}
 	
-	await Promise.all([...navdata].map(async ([title, name]) => {
+	await mapLimit([...navdata], 5, async ([title, name]) => {
 		await safePostWithToken(api, 'csrf', {
 			action: 'edit',
 			title,
@@ -97,5 +98,5 @@ await runTask('Navbox/article', async () => {
 			retry: 50,
 			noCache: true,
 		});
-	}));
+	});
 });

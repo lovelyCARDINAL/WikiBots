@@ -3,6 +3,7 @@ import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { fetchPaginatedPages } from '#lib/api/paginate.ts';
 import moegirlParserConfig from '#lib/config/parser/moegirl.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
@@ -128,7 +129,7 @@ async function processSite(
 	const redirects = redirectRes?.query?.redirects;
 
 	const contentData: Record<number, { content?: string; summary?: string }> = {};
-	await Promise.all(pages.map((page) => processCategoryRedirect(api, site, page, redirects, contentData)));
+	await mapLimit(pages, 5, (page) => processCategoryRedirect(api, site, page, redirects, contentData));
 	await applyRedirectEdits(api, site, contentData);
 }
 

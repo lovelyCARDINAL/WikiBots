@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -47,12 +48,12 @@ await runTask('News/subscriber', async () => {
 			const data: string[] = [];
 			const regex = /\[\[User talk:(.+?)(?:\/.+?)?\]\]/g;
 			const matches = Array.from(wikitext.matchAll(regex));
-			await Promise.all(matches.map(async (match) => {
+			await mapLimit(matches, 5, async (match) => {
 				const user = match[1];
 				if (await isActive(api, user)) {
 					data.push(user);
 				}
-			}));
+			});
 			return data;
 		})();
 		
