@@ -6,8 +6,13 @@ import { buildRenameMap, detectSectionChanges, extractAnchors, type ExtractAncho
 
 const SKIP_EDIT_NAMESPACES = new Set([8, 828]);
 
-export function isEditableAnchorPage(title: string): boolean {
-	return !SKIP_EDIT_NAMESPACES.has(Parser.normalizeTitle(title).ns);
+export function isAnchorScanAllowed(title: string, skipNamespaces?: ReadonlySet<number>): boolean {
+	return !skipNamespaces?.has(Parser.normalizeTitle(title).ns);
+}
+
+export function isEditableAnchorPage(title: string, skipNamespaces?: ReadonlySet<number>): boolean {
+	const { ns } = Parser.normalizeTitle(title);
+	return !SKIP_EDIT_NAMESPACES.has(ns) && !skipNamespaces?.has(ns);
 }
 
 export function getRequestedAnchorPage(argument?: string): string | undefined {
@@ -28,6 +33,7 @@ export function getRequestedAnchorPage(argument?: string): string | undefined {
 export async function getTargetLinks(
 	api: MediaWikiApi,
 	title: string,
+	skipNamespaces?: ReadonlySet<number>,
 ): Promise<{ titles: Set<string>; sectionRedirects: Set<string> }> {
 	const titles = new Set([Parser.normalizeTitle(title).title]);
 	const sectionRedirects = new Set<string>();
@@ -41,7 +47,7 @@ export async function getTargetLinks(
 	})) {
 		for (const page of Object.values(data?.query?.pages || {})) {
 			for (const rd of page.redirects || []) {
-				if (rd.title) {
+				if (rd.title && isAnchorScanAllowed(rd.title, skipNamespaces)) {
 					const normalized = Parser.normalizeTitle(rd.title).title;
 					titles.add(normalized);
 					if (rd.fragment) {
@@ -58,20 +64,24 @@ export async function fetchPageRevision(
 	api: MediaWikiApi,
 	title: string,
 	redirects = false,
+	skipNamespaces?: ReadonlySet<number>,
 ): Promise<{ content?: string; revid?: number } | undefined> {
 	const { data } = await api.post<{
-		query?: { pages?: Record<string, { revisions?: Array<{ content?: string; revid?: number }> }> };
+		query?: { pages?: Record<string, { ns?: number; revisions?: Array<{ content?: string; revid?: number }> }> };
 	}>({
 		prop: 'revisions',
 		titles: title,
 		rvprop: 'ids|content',
 		...redirects && { redirects: true },
 	}, { retry: 15 });
-	return Object.values(data?.query?.pages || {})[0]?.revisions?.[0];
+	const page = Object.values(data?.query?.pages || {})[0];
+	return page && (page.ns === undefined || !skipNamespaces?.has(page.ns)) ? page.revisions?.[0] : undefined;
 }
 
-export async function fetchPageContent(api: MediaWikiApi, title: string, redirects = false): Promise<string | undefined> {
-	return (await fetchPageRevision(api, title, redirects))?.content;
+export async function fetchPageContent(
+	api: MediaWikiApi, title: string, redirects = false, skipNamespaces?: ReadonlySet<number>,
+): Promise<string | undefined> {
+	return (await fetchPageRevision(api, title, redirects, skipNamespaces))?.content;
 }
 
 export interface GetBacklinksResult {
@@ -239,6 +249,7 @@ export interface SaveTalkPageOptions {
 export interface AnchorTaskOptions extends SaveTalkPageOptions {
 	anchorOptions?: ExtractAnchorsOptions;
 	sectionLinkTemplates?: RegExp;
+	skipNamespaces?: ReadonlySet<number>;
 	deniesEdit: (content: string, notification?: boolean) => boolean;
 }
 

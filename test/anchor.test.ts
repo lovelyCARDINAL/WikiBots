@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
 import { load } from 'cheerio';
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
-import { isArchiveSubpagePath } from '#lib/wiki/anchor/archive.ts';
+import { isArchiveSubpagePath, runArchiveAnchorRepair } from '#lib/wiki/anchor/archive.ts';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
+import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
 import { createVariantRenameResolver } from '#lib/wiki/anchor/variant.ts';
 import {
 	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, saveTalkPage,
 } from '#lib/wiki/anchor/wiki.ts';
+import { MOEGIRL_SKIP_NAMESPACES } from '#moegirl/anchor/config.ts';
 
 Parser.config = 'moegirl';
 
@@ -26,6 +29,85 @@ test('omitting the target page or leaving it blank selects the normal scan', () 
 	assert.equal(getRequestedAnchorPage(''), undefined);
 	assert.equal(getRequestedAnchorPage('   '), undefined);
 	assert.equal(getRequestedAnchorPage('  Talk:Example title  '), 'Talk:Example_title');
+});
+
+test('Moegirl excludes User talk from scheduled repair while keeping Module as a read-only anchor target', async (t) => {
+	const oldTime = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+	const newTime = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+	let checkpointWrites = 0;
+	t.mock.method(globalThis, 'fetch', (input: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
+		assert.ok(input.endsWith('/contents/data/time-moegirl.json'));
+		if (init.method === 'PUT') {
+			checkpointWrites++;
+			return Response.json({});
+		}
+		assert.equal(init.method, 'GET');
+		return Response.json({
+			type: 'file', sha: 'test-sha', encoding: 'base64', content: Buffer.from('{}').toString('base64'),
+		});
+	});
+	const revisions: string[] = [];
+	const writes: Array<{ title: string; text: string }> = [];
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			return json({ query: { tokens: { csrftoken: 'test-token' } } });
+		}
+		const body = await input.formData();
+		if (body.get('action') === 'edit') {
+			writes.push({ title: String(body.get('title')), text: String(body.get('text')) });
+			return json({ edit: { result: 'Success' } });
+		}
+		switch (body.get('list')) {
+			case 'recentchanges':
+				return json({ query: { recentchanges: [{ title: 'Module:Example' }, { title: 'User talk:Example' }] } });
+			case 'backlinks':
+				assert.equal(body.get('bltitle'), 'Module:Example');
+				return json({ query: { backlinks: [{ title: 'User:Example' }, { title: 'User talk:Backlink' }] } });
+			case 'embeddedin':
+				return json({ query: { embeddedin: [{ title: 'User talk:Notice' }, { title: 'Talk:Legacy' }] } });
+		}
+		if (body.get('prop') === 'redirects') {
+			return json({ query: { pages: { 1: { redirects: [{ title: 'User talk:Redirect', fragment: 'Old' }] } } } });
+		}
+		assert.equal(body.get('prop'), 'revisions');
+		const title = String(body.get('titles'));
+		revisions.push(title);
+		if (title === 'Module:Example') {
+			return json({ query: { pages: { 1: { revisions: [
+				{ revid: 11, timestamp: newTime, content: '== New title ==' },
+				{ revid: 10, timestamp: oldTime, content: '== Old title ==' },
+			] } } } });
+		}
+		const noticeLinks = ['[[User talk:Direct#Anchor]]', '[[Legacy alias#Anchor]]'];
+		const contentByTitle: Record<string, string> = {
+			'User:Example': '[[Module:Example#Old title]]',
+			'Talk:Legacy': `{{Broken anchors\n|links=\n${noticeLinks.map((link) => `* ${link}`).join('\n')}\n}}`,
+			Legacy: noticeLinks.join(' '),
+			Legacy_alias: '== Anchor ==',
+		};
+		assert.ok(Object.hasOwn(contentByTitle, title), `Unexpected revision query for ${title}`);
+		return json({ query: { pages: { 2: {
+			...title === 'Legacy_alias' && { ns: 3 },
+			revisions: [{ revid: 20, content: contentByTitle[title] }],
+		} } } });
+	});
+	const config = { archiveTemplates: [], archivePages: [], archiveSubpages: [], ignorePages: [] };
+	await runAnchorRepair(api, undefined, config, { skipNamespaces: MOEGIRL_SKIP_NAMESPACES, deniesEdit: () => false });
+	assert.deepEqual(revisions.toSorted(), ['Legacy', 'Legacy_alias', 'Module:Example', 'Talk:Legacy', 'User:Example']);
+	assert.deepEqual(writes, [{ title: 'User:Example', text: '[[Module:Example#New_title]]' }]);
+	assert.equal(checkpointWrites, 1);
+});
+
+test('Moegirl skips User talk targets in manual repairs and configured archive scans', async (t) => {
+	const fetch = t.mock.fn(() => Promise.resolve(json({ query: {} })));
+	const api = client(fetch);
+	const config = { archiveTemplates: [], archivePages: [], archiveSubpages: [], ignorePages: [] };
+	const options = { skipNamespaces: MOEGIRL_SKIP_NAMESPACES, deniesEdit: () => false };
+	await runAnchorRepair(api, 'User talk:Example', config, options);
+	await runArchiveAnchorRepair(api, 'User talk:Example', config, options);
+	await runArchiveAnchorRepair(api, undefined, { ...config, archivePages: ['User talk:Example'] }, options);
+	assert.equal(fetch.mock.callCount(), 0);
 });
 
 test('reduceSectionTitle and fuzzy rewriteAnchorLinks fix case, punctuation, and NFKC mismatches while skipping ambiguous collisions', () => {
