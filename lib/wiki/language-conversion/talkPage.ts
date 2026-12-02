@@ -1,6 +1,8 @@
 import Parser from 'wikiparser-node';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 
+export const DEFAULT_UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
+
 function removeNotice(notice: TranscludeToken): void {
 	const prev = notice.previousSibling;
 	const next = notice.nextSibling;
@@ -12,16 +14,18 @@ function removeNotice(notice: TranscludeToken): void {
 }
 
 /**
- * Update or remove `{{Invalid CGroup}}` on an article's talk page.
+ * Update or remove the site's unregistered conversion group notice.
  */
 export function updateInvalidCGroupTalkPage(
 	talkContent: string,
 	unregisteredGroups: string[],
+	unregisteredTemplate = DEFAULT_UNREGISTERED_TEMPLATE,
 ): { changed: boolean; content: string; removed: boolean } {
-	const INVALID_RE = /^Template:Invalid[ _]CGroup$/i;
+	const template = Parser.normalizeTitle(unregisteredTemplate, 10);
+	const normalizedTitle = template.title.toLowerCase();
 	const root = Parser.parse(talkContent);
 	const [existing, ...duplicates] = root.querySelectorAll<TranscludeToken>('template')
-		.filter((t) => INVALID_RE.test(t.name));
+		.filter((t) => Parser.normalizeTitle(t.name, 10).title.toLowerCase() === normalizedTitle);
 
 	if (!unregisteredGroups.length) {
 		if (!existing) {
@@ -33,9 +37,8 @@ export function updateInvalidCGroupTalkPage(
 		return { changed: true, content: root.toString(), removed: true };
 	}
 
-	const groupArgs = unregisteredGroups.join('|');
+	const block = `{{${template.main}|${unregisteredGroups.join('|')}}}`;
 	if (!existing) {
-		const block = `{{Invalid CGroup|${groupArgs}}}`;
 		return { changed: true, content: talkContent.trim() ? `${block}\n${talkContent}` : block, removed: false };
 	}
 
@@ -47,7 +50,7 @@ export function updateInvalidCGroupTalkPage(
 	}
 
 	if (!argsMatch) {
-		existing.replaceWith(`{{Invalid CGroup|${groupArgs}}}`);
+		existing.replaceWith(block);
 	}
 	for (const notice of duplicates) {
 		removeNotice(notice);

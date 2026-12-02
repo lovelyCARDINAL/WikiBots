@@ -218,13 +218,14 @@ describe('qiuwen tasks', () => {
 
 	it('processSingleNoteTAPage edits article and talk page with [Bot] prefix and no tags', async () => {
 		const posted: MwApiParams[] = [];
+		let talkContent: string | undefined;
 		const mockApi = {
 			post: () => Promise.resolve({
 				data: {
 					query: {
-						pages: {
-							'-1': { title: 'Talk:测试条目', missing: true },
-						},
+						pages: talkContent === undefined
+							? [{ title: 'Talk:测试条目', missing: true }]
+							: [{ title: 'Talk:测试条目', revisions: [{ revid: 102, content: talkContent }] }],
 					},
 				},
 			}),
@@ -233,24 +234,24 @@ describe('qiuwen tasks', () => {
 				return Promise.resolve({ data: { edit: { result: 'Success' } } });
 			},
 		} as unknown as MediaWikiApi;
+		const noteTAOptions = {
+			deniesEdit: deniesBotEdit,
+			tags: null,
+			formatSummary: withBotSummary,
+			unregisteredTemplate: 'Template:Unregistered CGroup',
+		};
 
-		await processSingleNoteTAPage(
+		const inspectArticle = (content: string, earlierNotices = new Set<string>()): Promise<void> => processSingleNoteTAPage(
 			mockApi,
-			{
-				title: '测试条目',
-				revisions: [{ revid: 100, content: '{{NoteTA|G1=电玩|G2=MissingGroup}}' }],
-			},
+			{ title: '测试条目', revisions: [{ revid: 100, content }] },
 			{ IT: [] },
 			{ 电玩: 'IT' },
-			new Set(),
+			earlierNotices,
 			null,
 			['Template:NoteTA'],
-			{
-				deniesEdit: deniesBotEdit,
-				tags: null,
-				formatSummary: withBotSummary,
-			},
+			noteTAOptions,
 		);
+		await inspectArticle('{{NoteTA|G1=电玩|G2=MissingGroup}}');
 
 		assert.equal(posted.length, 2);
 		for (const call of posted) {
@@ -259,6 +260,18 @@ describe('qiuwen tasks', () => {
 		}
 		assert.equal(posted[0].title, '测试条目');
 		assert.equal(posted[1].title, 'Talk:测试条目');
+		assert.equal(posted[1].text, '{{Unregistered CGroup|MissingGroup}}');
+
+		talkContent = '{{Unregistered_CGroup|OldGroup}}\n讨论内容';
+		const earlierNotice = new Set(['Talk:测试条目']);
+		await inspectArticle('{{NoteTA|G1=NewGroup}}', earlierNotice);
+		assert.equal(posted[2].text, '{{Unregistered CGroup|NewGroup}}\n讨论内容');
+		assert.equal(posted[2].baserevid, 102);
+
+		talkContent = String(posted[2].text);
+		await inspectArticle('{{NoteTA|G1=IT}}', earlierNotice);
+		assert.equal(posted[3].text, '讨论内容');
+		assert.equal(posted[3].summary, '[Bot] 移除Template:Unregistered CGroup');
 	});
 
 	it('language-conversion helpers support Qiuwen zh-sg, zh-mo, and zh-my variants', async () => {

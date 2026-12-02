@@ -3,11 +3,11 @@ import Parser from 'wikiparser-node';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import { deniesBotEdit } from '#lib/wiki/bots.ts';
 import type { ConversionEntry, ConversionQueryResult, QueryPage } from './collect.ts';
-import { processNoteTAArticle, updateInvalidCGroupTalkPage, type SystemConversionIndex } from './helpers.ts';
+import { processNoteTAArticle, type SystemConversionIndex } from './helpers.ts';
+import { DEFAULT_UNREGISTERED_TEMPLATE, updateInvalidCGroupTalkPage } from './talkPage.ts';
 
 const DEFAULT_TAGS = 'Bot';
 const MAX_VOCAB_LIST = 500;
-const UNREGISTERED_TEMPLATE = 'Template:Invalid CGroup';
 
 export interface UpdateReportOptions {
 	introPrefix?: string;
@@ -22,6 +22,7 @@ export interface ProcessSingleNoteTAOptions {
 	deniesEdit?: (content: string, notification?: boolean) => boolean;
 	tags?: string | null;
 	formatSummary?: (summary: string) => string;
+	unregisteredTemplate?: string;
 }
 
 async function editPage(api: MediaWikiApi, params: MwApiParams) {
@@ -174,6 +175,7 @@ export async function processSingleNoteTAPage(
 		deniesEdit = (content, notification) => deniesBotEdit(content, '星海-interfacebot', notification),
 		tags = DEFAULT_TAGS,
 		formatSummary,
+		unregisteredTemplate = DEFAULT_UNREGISTERED_TEMPLATE,
 	}: ProcessSingleNoteTAOptions = {},
 ): Promise<void> {
 	const pageTitle = page.title;
@@ -224,13 +226,13 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
-	const talkRes = updateInvalidCGroupTalkPage(talkContent, result.unregisteredGroups);
+	const talkRes = updateInvalidCGroupTalkPage(talkContent, result.unregisteredGroups, unregisteredTemplate);
 	if (!talkRes.changed) {
 		return;
 	}
 
 	const rawTalkSummary = talkRes.removed
-		? `移除${UNREGISTERED_TEMPLATE}`
+		? `移除${unregisteredTemplate}`
 		: `标记未登记的公共转换组：${result.unregisteredGroups.join('、')}`;
 	const talkParams: MwApiParams = {
 		action: 'edit',
