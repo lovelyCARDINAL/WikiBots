@@ -1,10 +1,10 @@
 import { load } from 'cheerio';
-import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
+import type { MediaWikiApi } from 'wiki-saikou';
+import { isParseUnavailable } from '#lib/api/mediaWikiApi.ts';
 import { normalizeAnchor, reduceSectionTitle } from './index.ts';
 
 const HAS_HAN = /\p{Script=Han}/u;
 const BATCH_SIZE = 100;
-const PARSE_DENIAL_CODES = new Set(['action-notallowed', 'unknownaction', 'permissiondenied', 'accessdenied']);
 const WIKITEXT_ESCAPE_MAP: Record<string, string> = {
 	'&': '&amp;',
 	'<': '&lt;',
@@ -66,8 +66,7 @@ function createConverter(api: MediaWikiApi): ConvertAnchors {
 	let failure: { error: unknown; denied: boolean } | undefined;
 
 	function recordFailure(error: unknown): void {
-		const denied = MediaWikiApiError.is(error) && error.errors.length > 0
-			&& error.errors.every(({ code }) => PARSE_DENIAL_CODES.has(code));
+		const denied = isParseUnavailable(error);
 		failure = { error, denied };
 		if (denied) {
 			console.warn('Anchor variant conversion unavailable:', error instanceof Error ? error.message : String(error));

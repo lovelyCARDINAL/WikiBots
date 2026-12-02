@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import {
+	buildConversionAliases,
 	fetchCGroupRedirects,
 	fetchNoteTAArticles,
 	fetchRevisionPages,
@@ -43,6 +44,54 @@ test('normalizeConversionRule handles bidirectional, unidirectional, single-term
 	assert.deepEqual(single?.terms, ['反重力']);
 
 	assert.equal(normalizeConversionRule('zh-cn:测试; zh-sg:测试SG'), null);
+	assert.equal(normalizeConversionRule('zh-Hans-CN:测试; zh-Hant-TW:測試; zh-Hant-MO:測試MO;')?.normalized,
+		'zh-cn:测试;zh-tw:測試;');
+});
+
+test('conversion aliases preserve exact names and redirects and skip collisions across variants', async () => {
+	const aliasResults: Record<string, string[]> = {
+		'zh-hk': ['共同-別名', '組乙', '甲的別名'],
+		'zh-tw': ['組甲', '共同-別名', '甲的別名'],
+		'zh-cn': ['組甲', '旧转向', '甲的別名'],
+	};
+	const names = ['組甲', '組乙', '旧转向'];
+	const api = {
+		post: (params: MwApiParams) => {
+			const text = (aliasResults[String(params.variant)] ?? names).map((name, index) => `<div data-idx="${index}">${name}</div>`).join('');
+			return Promise.resolve({ data: { parse: { text } } });
+		},
+	} as unknown as MediaWikiApi;
+	const aliases = await buildConversionAliases(api, names, { 旧转向: '組甲' });
+	assert.equal(aliases['共同-別名'], undefined);
+	assert.equal(aliases.共同別名, undefined);
+	assert.equal(aliases.甲的別名, '組甲');
+	assert.equal(aliases.旧转向, '組甲');
+	const options = { groupRules: { 組甲: [], 組乙: [] }, groupAlias: aliases };
+	assert.equal(processNoteTAArticle('{{NoteTA|G1=共同-別名|G2=旧转向}}', options).content,
+		'{{NoteTA|G1=共同-別名|G2=組甲}}');
+});
+
+test('conversion aliases reject a partial parse reply before they can drive edits', async () => {
+	const api = {
+		post: () => Promise.resolve({ data: { parse: { text: '<div data-idx="0">組甲</div>' } } }),
+	} as unknown as MediaWikiApi;
+	await assert.rejects(buildConversionAliases(api, ['組甲', '組乙']), /Incomplete group name conversion for zh-hans: 1\/2/);
+});
+
+test('conversion aliases keep only explicit redirects when parse is disabled', async () => {
+	const requested: string[] = [];
+	const api = {
+		post: (params: MwApiParams) => {
+			requested.push(String(params.variant));
+			if (requested.length > 1) {
+				return Promise.reject(new MediaWikiApiError([{ code: 'action-notallowed', text: 'Unauthorized API call' }]));
+			}
+			return Promise.resolve({ data: { parse: { text: '<div data-idx="0">推测別名</div><div data-idx="1">旧转向</div>' } } });
+		},
+	} as unknown as MediaWikiApi;
+	const aliases = await buildConversionAliases(api, ['組甲', '旧转向'], { 旧转向: '組甲' });
+	assert.deepEqual({ ...aliases }, { 旧转向: '組甲' });
+	assert.deepEqual(requested, ['zh-hans', 'zh-hant']);
 });
 
 test('parseZhConversionPhp parses both const and legacy array formats', () => {

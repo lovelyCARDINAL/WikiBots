@@ -1,6 +1,7 @@
 import Parser from 'wikiparser-node';
 import type { ConverterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import {
+	getSupportedLangCodes,
 	normalizeConversionRule,
 	normalizeGroupName,
 	type NormalizedConversionRule,
@@ -8,7 +9,7 @@ import {
 } from './helpers.ts';
 
 const ALLOWED_CONVERTER_FLAGS = new Set(['A', 'H', 'S']);
-const PREFERRED_TRADITIONAL_VARIANTS = ['zh-tw', 'zh-hant', 'zh-hk'];
+const PREFERRED_TRADITIONAL_VARIANTS = ['zh-tw', 'zh-hant', 'zh-hk', 'zh-mo'];
 
 export interface ProcessNoteTAOptions {
 	groupRules: Record<string, string[]>;
@@ -18,6 +19,7 @@ export interface ProcessNoteTAOptions {
 }
 
 interface NoteTAContext {
+	allowedLangs: ReadonlySet<string>;
 	groupRules: Record<string, string[]>;
 	groupAlias: Record<string, string>;
 	systemConversion: SystemConversionIndex | null;
@@ -73,21 +75,21 @@ function resolveGroupParam(
 	}
 }
 
-function getNormalizedConverterRule(conv: WikiToken): NormalizedConversionRule | null {
+function getNormalizedConverterRule(conv: WikiToken, allowedLangs: ReadonlySet<string>): NormalizedConversionRule | null {
 	const rawRules = conv.childNodes
 		.filter((n) => n.type === 'converter-rule')
 		.map((n) => n.toString())
 		.join(';');
-	return normalizeConversionRule(rawRules);
+	return normalizeConversionRule(rawRules, allowedLangs);
 }
 
-function collectDeletedConverterRules(root: WikiToken): Set<string> {
+function collectDeletedConverterRules(root: WikiToken, allowedLangs: ReadonlySet<string>): Set<string> {
 	const deletedRules = new Set<string>();
 	for (const conv of root.querySelectorAll<ConverterToken>('converter')) {
 		if (!conv.flags?.has('-')) {
 			continue;
 		}
-		const norm = getNormalizedConverterRule(conv);
+		const norm = getNormalizedConverterRule(conv, allowedLangs);
 		if (norm) {
 			deletedRules.add(norm.normalized);
 		}
@@ -266,7 +268,7 @@ function hoistOrDeduplicateConverter(
 		}
 	}
 
-	const norm = getNormalizedConverterRule(conv);
+	const norm = getNormalizedConverterRule(conv, ctx.allowedLangs);
 	if (!norm || deletedRules.has(norm.normalized) || hasConflictingRule(norm, ctx)) {
 		return;
 	}
@@ -311,8 +313,10 @@ function processNoteTAArticle(
 	{ groupRules, groupAlias, noteTATemplates, systemConversion = null }: ProcessNoteTAOptions,
 ): { changed: boolean; content: string; summaryParts: string[]; unregisteredGroups: string[] } {
 	const noteTATemplateSet = new Set(Array.from(noteTATemplates ?? ['Template:NoteTA'], (title) => Parser.normalizeTitle(title).title));
+	const allowedLangs = getSupportedLangCodes();
 	const root = Parser.parse(content);
 	const ctx: NoteTAContext = {
+		allowedLangs,
 		groupRules,
 		groupAlias,
 		systemConversion,
@@ -341,7 +345,7 @@ function processNoteTAArticle(
 			if (/^G[1-9]\d*$/.test(param)) {
 				resolveGroupParam(tpl, param, value, ctx);
 			} else if (/^(?:[1-9]|[12]\d|30)$/.test(param)) {
-				const rule = normalizeConversionRule(value);
+				const rule = normalizeConversionRule(value, allowedLangs);
 				if (rule) {
 					localRules.push({ tpl, param, rule });
 					ctx.seenNoteTARules.add(rule.normalized);
@@ -352,13 +356,13 @@ function processNoteTAArticle(
 	}
 
 	for (const rule of ctx.activeGroupRules) {
-		const norm = normalizeConversionRule(rule);
+		const norm = normalizeConversionRule(rule, allowedLangs);
 		if (norm) {
 			registerRuleTerms(norm, ctx);
 		}
 	}
 
-	const deletedRules = collectDeletedConverterRules(root);
+	const deletedRules = collectDeletedConverterRules(root, allowedLangs);
 	for (const { tpl, param, rule } of localRules) {
 		if (ctx.activeGroupRules.has(rule.normalized) && !deletedRules.has(rule.normalized) && !hasConflictingRule(rule, ctx)) {
 			tpl.removeArg(param);

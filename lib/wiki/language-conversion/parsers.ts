@@ -2,7 +2,8 @@ import Parser from 'wikiparser-node';
 import type { ConverterToken, RedirectTargetToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import {
 	getGroupNameFromTitle,
-	LANG_CODE_RE,
+	getSupportedLangCodes,
+	isSupportedLangCode,
 	normalizeConversionRule,
 	stripPattern,
 } from './helpers.ts';
@@ -142,21 +143,21 @@ function isLuaItemTable(body: string): boolean {
 	return false;
 }
 
-function parseLuaItemBody(body: string): string | null {
+function parseLuaItemBody(body: string, allowedLangs: ReadonlySet<string>): string | null {
 	const code = maskLuaStrings(body);
 	const match = /\brule\s*=\s*/.exec(code);
 	if (match) {
 		const valStart = skipWhitespace(body, match.index + match[0].length);
 		const str = readLuaStringExpression(body, valStart);
 		return str && (str.end === body.length || /[,;]/.test(body[str.end]))
-			? normalizeConversionRule(str.value)?.normalized ?? null
+			? normalizeConversionRule(str.value, allowedLangs)?.normalized ?? null
 			: null;
 	}
 
 	const parts: string[] = [];
 	const keyRe = /\[\s*(['"])([^'"]+)\1\s*\]\s*=\s*/g;
 	for (const kv of body.matchAll(keyRe)) {
-		if (code[kv.index] !== '[' || !LANG_CODE_RE.test(kv[2])) {
+		if (code[kv.index] !== '[' || !isSupportedLangCode(kv[2], allowedLangs)) {
 			continue;
 		}
 		const valStart = skipWhitespace(body, kv.index + kv[0].length);
@@ -168,10 +169,10 @@ function parseLuaItemBody(body: string): string | null {
 			parts.push(`${kv[2]}:${str.value}`);
 		}
 	}
-	return parts.length >= 2 ? normalizeConversionRule(parts.join(';'))?.normalized ?? null : null;
+	return parts.length >= 2 ? normalizeConversionRule(parts.join(';'), allowedLangs)?.normalized ?? null : null;
 }
 
-function parseLuaShortItems(cleaned: string, code: string): string[] {
+function parseLuaShortItems(cleaned: string, code: string, allowedLangs: ReadonlySet<string>): string[] {
 	const rules: string[] = [];
 	const itemCallRe = /\bItem\s*\(/g;
 	for (const match of code.matchAll(itemCallRe)) {
@@ -201,7 +202,7 @@ function parseLuaShortItems(cleaned: string, code: string): string[] {
 		if (cleaned[pos] !== ')' && cleaned[pos] !== ',') {
 			continue;
 		}
-		const norm = normalizeConversionRule(secondArg.value);
+		const norm = normalizeConversionRule(secondArg.value, allowedLangs);
 		if (norm) {
 			rules.push(norm.normalized);
 		}
@@ -279,18 +280,19 @@ function parseLuaCGroup(luaSource: string): {
 		.map((s) => s.replace(/^Module:CGroup\//i, '').trim())
 		.filter(Boolean);
 
+	const allowedLangs = getSupportedLangCodes();
 	const rules: string[] = [];
 	for (const body of collectLuaTableBlocks(cleaned)) {
 		if (!isLuaItemTable(body)) {
 			continue;
 		}
-		const normalized = parseLuaItemBody(body);
+		const normalized = parseLuaItemBody(body, allowedLangs);
 		if (normalized) {
 			rules.push(normalized);
 		}
 	}
 
-	rules.push(...parseLuaShortItems(cleaned, code));
+	rules.push(...parseLuaShortItems(cleaned, code, allowedLangs));
 
 	return {
 		rules: [...new Set(rules)],
@@ -306,6 +308,7 @@ function collectWikitextTemplateData(
 	tpl: TranscludeToken,
 	rules: string[],
 	transclusions: string[],
+	allowedLangs: ReadonlySet<string>,
 ): void {
 	if (/^Template:CGroup\//i.test(tpl.name)) {
 		const nameArg = getGroupNameFromTitle(tpl.name);
@@ -316,7 +319,7 @@ function collectWikitextTemplateData(
 	if (/^Template:CGroup\/core$/i.test(tpl.name)) {
 		for (const param of tpl.getKeys()) {
 			if (/^[1-9]\d*$/.test(param)) {
-				const rule = normalizeConversionRule(tpl.getArg(param)?.value ?? '');
+				const rule = normalizeConversionRule(tpl.getArg(param)?.value ?? '', allowedLangs);
 				if (rule) {
 					rules.push(rule.normalized);
 				}
@@ -329,7 +332,7 @@ function collectWikitextTemplateData(
 		return;
 	}
 	const value = tpl.getArg('1')?.value.replace(/\{\{\s*=\s*\}\}/g, '=') ?? '';
-	const rule = normalizeConversionRule(value);
+	const rule = normalizeConversionRule(value, allowedLangs);
 	if (rule) {
 		rules.push(rule.normalized);
 	}
@@ -351,11 +354,12 @@ function parseWikitextCGroup(wikitext: string, transcluded = true): {
 	if (redirectTo) {
 		return { rules: [], transclusions: [], redirectTo };
 	}
+	const allowedLangs = getSupportedLangCodes();
 	const rules: string[] = [];
 	const transclusions: string[] = [];
 
 	for (const tpl of root.querySelectorAll<TranscludeToken>('template')) {
-		collectWikitextTemplateData(tpl, rules, transclusions);
+		collectWikitextTemplateData(tpl, rules, transclusions, allowedLangs);
 	}
 
 	for (const conv of root.querySelectorAll<ConverterToken>('converter')) {
@@ -368,7 +372,7 @@ function parseWikitextCGroup(wikitext: string, transcluded = true): {
 			.filter((n) => n.type === 'converter-rule')
 			.map((n) => n.toString())
 			.join(';');
-		const norm = normalizeConversionRule(rawRules);
+		const norm = normalizeConversionRule(rawRules, allowedLangs);
 		if (norm) {
 			rules.push(norm.normalized);
 		}
@@ -385,9 +389,10 @@ function parseWikitextCGroup(wikitext: string, transcluded = true): {
  * Extract all individual vocabulary terms from an array of normalized conversion rules.
  */
 function extractVocabularies(rules: string[]): string[] {
+	const allowedLangs = getSupportedLangCodes();
 	const words = new Set<string>();
 	for (const rule of rules) {
-		const norm = normalizeConversionRule(rule);
+		const norm = normalizeConversionRule(rule, allowedLangs);
 		if (!norm) {
 			continue;
 		}
@@ -400,7 +405,7 @@ function extractVocabularies(rules: string[]): string[] {
 	return [...words].sort();
 }
 
-function collectProjectRules(line: string, variant: string, rules: Set<string>): void {
+function collectProjectRules(line: string, variant: string, rules: Set<string>, allowedLangs: ReadonlySet<string>): void {
 	const trimmed = line.replace(/\/\/.*$/, '').trim().replace(/^-\{\s*|\s*\}-$/g, '');
 	if (!trimmed.startsWith('*')) {
 		return;
@@ -412,7 +417,7 @@ function collectProjectRules(line: string, variant: string, rules: Set<string>):
 		}
 		const from = segment.slice(0, arrowIdx).trim();
 		const to = segment.slice(arrowIdx + 2).trim();
-		const rule = from && to && normalizeConversionRule(`${from}=>${variant}:${to}`);
+		const rule = from && to && normalizeConversionRule(`${from}=>${variant}:${to}`, allowedLangs);
 		if (rule) {
 			rules.add(rule.normalized);
 		}
@@ -436,10 +441,11 @@ function parseSystemConversionTable(wikitext: string, variant: string): {
 		return { ...base, vocabularies: [] };
 	}
 
+	const allowedLangs = getSupportedLangCodes();
 	const rules = new Set(base.rules);
 	const stripped = stripPattern(wikitext, /<!--[\s\S]*?-->/g);
 	for (const line of stripped.split(/\r?\n/)) {
-		collectProjectRules(line, variant, rules);
+		collectProjectRules(line, variant, rules, allowedLangs);
 	}
 
 	return {
