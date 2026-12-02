@@ -1,8 +1,8 @@
-name: "[bwiki] Daily"
+name: "[bwiki] Scheduled"
 run-name: >-
   ${{
     (inputs.task && format('[bwiki] {0}', inputs.task))
-    || '[bwiki] Daily: valorant-userpage-deletion'
+    || '[bwiki:valorant] Scheduled: userpage-deletion'
   }}
 
 on:
