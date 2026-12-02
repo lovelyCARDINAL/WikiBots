@@ -1,4 +1,4 @@
-import process from 'process';
+import process from 'node:process';
 import { MediaWikiApiError, WikiSaikouError, type MediaWikiApi, type MwApiParams, type MwTokenName } from 'wiki-saikou';
 import { readRetryDelay } from './mediaWikiApi.ts';
 

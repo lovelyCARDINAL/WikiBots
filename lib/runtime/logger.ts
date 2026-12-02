@@ -1,5 +1,5 @@
-import process from 'process';
-import { inspect, styleText } from 'util';
+import process from 'node:process';
+import { inspect, styleText } from 'node:util';
 
 type StyleFormat = Parameters<typeof styleText>[0];
 

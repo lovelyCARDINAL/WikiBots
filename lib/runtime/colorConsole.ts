@@ -1,5 +1,5 @@
-import process from 'process';
-import { inspect } from 'util';
+import process from 'node:process';
+import { inspect } from 'node:util';
 import { paint, timestamp } from './logger.ts';
 
 const INSTALLED_KEY = Symbol.for('wikibots.colorConsole');

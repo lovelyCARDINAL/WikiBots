@@ -1,3 +1,4 @@
+import { builtinModules } from 'node:module';
 import js from '@eslint/js';
 import json from '@eslint/json';
 import markdown from '@eslint/markdown';
@@ -109,6 +110,17 @@ const config: Linter.Config[] = [
 				{
 					groups: ['builtin', 'external', 'internal', 'parent', 'sibling', 'index'],
 					alphabetize: { order: 'asc', caseInsensitive: false },
+				},
+			],
+			'no-restricted-imports': [
+				'error',
+				{
+					paths: builtinModules
+						.filter((name) => !name.startsWith('node:'))
+						.map((name) => ({
+							name,
+							message: `Use "node:${name}" instead of "${name}".`,
+						})),
 				},
 			],
 		},

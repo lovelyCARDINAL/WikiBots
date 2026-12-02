@@ -1,4 +1,4 @@
-import process from 'process';
+import process from 'node:process';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { runTask } from '#lib/runtime/runTask.ts';

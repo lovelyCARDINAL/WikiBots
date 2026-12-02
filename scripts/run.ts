@@ -1,7 +1,7 @@
-import { spawnSync } from 'child_process';
-import { existsSync } from 'fs';
-import path from 'path';
-import process from 'process';
+import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import process from 'node:process';
 
 function printUsage(): void {
 	console.log('Usage: npm run bot -- [<site>:]<task> [-- <task-args...>]');

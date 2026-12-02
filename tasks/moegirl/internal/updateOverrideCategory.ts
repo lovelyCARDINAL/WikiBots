@@ -1,4 +1,4 @@
-import process from 'process';
+import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';

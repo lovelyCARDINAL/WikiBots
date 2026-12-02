@@ -1,4 +1,4 @@
-import process from 'process';
+import process from 'node:process';
 import clientLogin from '#lib/api/clientLogin.ts';
 import { createApi } from '#lib/api/createApi.ts';
 import config from '#lib/config/index.ts';
