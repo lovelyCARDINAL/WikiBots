@@ -80,6 +80,13 @@ const deleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<void>
 	);
 	const resHtml = typeof data === 'string' ? data : '';
 	if (!resHtml.includes('<title>操作完成')) {
+		const { data: checkData } = await zhapi.post<{
+			query?: { pages?: Record<string, { missing?: boolean }> | Array<{ missing?: boolean }> };
+		}>({ titles: title });
+		if (Object.values(checkData.query?.pages ?? {})[0]?.missing === true) {
+			logger.success(`Deleted ${c.page(title)}`);
+			return;
+		}
 		const $res = load(resHtml);
 		const pageTitle = $res('title').text().trim();
 		const errorMsg = $res('.cdx-message--error, .cdx-message--warning, .mw-message-box-error, .errorbox, .error').text().trim();

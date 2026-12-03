@@ -105,6 +105,7 @@ function isConfirmedBadToken(error: unknown): boolean {
 	}
 	const status = error.cause?.response?.status ?? error.cause?.rawResponse?.status;
 	return status !== undefined && status >= 200 && status < 300
+		&& error.errors.length > 0
 		&& error.errors.every(({ code }) => code === 'badtoken');
 }
 
@@ -173,7 +174,9 @@ function canReplayWrite(params: ActionParams, query?: RequestQuery): boolean {
 	}
 	const append = read('appendtext');
 	const prepend = read('prependtext');
-	if (read('section') === 'new' || read('undo') !== undefined || read('redirect') !== undefined
+	const section = read('section');
+	if (section === 'new' || section !== undefined && section !== '0' && section !== 0 && read('baserevid') === undefined
+		|| read('undo') !== undefined || read('redirect') !== undefined
 		|| read('recreate') !== undefined || append !== undefined && append !== '' || prepend !== undefined && prepend !== '') {
 		return false;
 	}
@@ -181,6 +184,12 @@ function canReplayWrite(params: ActionParams, query?: RequestQuery): boolean {
 	// for a replacement to qualify for a transport retry.
 	const text = read('text');
 	return typeof text === 'string' || text === undefined && (append === '' || prepend === '');
+}
+
+function isTokenQuery(query: MwApiParams): boolean {
+	const action = getAction(query) ?? 'query';
+	const meta = actionField(query, 'meta');
+	return action === 'query' && (meta === 'tokens' || Array.isArray(meta) && meta.includes('tokens'));
 }
 
 export function isRetryableWriteTransportError(error: unknown): boolean {
@@ -317,8 +326,17 @@ export class BotMediaWikiApi extends MediaWikiApi {
 	override async get<T = unknown>(query: MwApiParams, options?: WikiSaikouRequestOptions) {
 		const tokenWrite = this.attemptBudget.getStore()?.tokenWrite;
 		const policy = this.actionOptions(query, options);
+		// wiki-saikou's getToken() passes { retry: 1 }; allow read-level attempts
+		// so auto-relogin replays on assertuserfailed are not blocked mid-flight.
+		const limit = isTokenQuery(query) ? READ_MAX_ATTEMPTS : policy.retry;
+		const budget: AttemptBudget = { limit, sent: 0, tokenWrite: false };
+		const baseShouldRetry = policy.shouldRetry;
+		const guardedPolicy = {
+			...policy,
+			shouldRetry: (error: Error, retryCount: number) => budget.sent < budget.limit && baseShouldRetry(error, retryCount),
+		};
 		try {
-			return await this.attemptBudget.run({ limit: policy.retry, sent: 0, tokenWrite: false }, () => super.get<T>(query, policy));
+			return await this.attemptBudget.run(budget, () => super.get<T>(query, guardedPolicy));
 		} catch (error) {
 			if (tokenWrite && WikiSaikouError.isBadTokenError(error)) {
 				throw new AmbiguousTokenError(error);
@@ -340,17 +358,24 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			}
 		}
 		const policy = this.actionOptions(data, options);
-		return this.attemptBudget.run({ limit: policy.retry, sent: 0, tokenWrite: false }, () => super.post<T>(data, policy));
+		const budget: AttemptBudget = { limit: policy.retry, sent: 0, tokenWrite: false };
+		const baseShouldRetry = policy.shouldRetry;
+		const guardedPolicy = {
+			...policy,
+			shouldRetry: (error: Error, retryCount: number) => budget.sent < budget.limit && baseShouldRetry(error, retryCount),
+		};
+		return this.attemptBudget.run(budget, () => super.post<T>(data, guardedPolicy));
 	}
 
 	override async postWithToken<T = unknown>(tokenType: MwTokenName, body: MwApiParams | URLSearchParams | FormData, options?: PostWithTokenOptions) {
 		const retry = getAttemptLimit(options?.retry, WRITE_MAX_ATTEMPTS);
-		const budget = { limit: retry, sent: 0, tokenWrite: true };
+		const budget: AttemptBudget = { limit: retry, sent: 0, tokenWrite: true };
+		const predicate = writeRetryPredicate(body, options?.fexiosOptions?.query);
 		try {
 			return await this.attemptBudget.run(budget, () => super.postWithToken<T>(tokenType, body, {
 				...options,
 				retry,
-				shouldRetry: writeRetryPredicate(body, options?.fexiosOptions?.query),
+				shouldRetry: (error: Error) => budget.sent < budget.limit && predicate(error),
 				retryDelay: options?.retryDelay ?? readRetryDelay,
 			}));
 		} catch (error) {

@@ -288,6 +288,31 @@ test('the HTML page deletion fallback retries a transient gateway error', async 
 	assert.equal(deletes, 2);
 });
 
+test('the HTML page deletion fallback succeeds if a 503 replay finds the page already deleted', async () => {
+	let deletes = 0;
+	let missingChecks = 0;
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		if (new URL(input.url).pathname === '/api.php') {
+			const form = await input.formData();
+			if (form.get('titles') === 'User:Test') {
+				missingChecks++;
+				return json({ query: { pages: [{ title: 'User:Test', missing: true }] } });
+			}
+			return json({ query: { allpages: [{ title: 'User:Test' }] } });
+		}
+		if (input.method === 'GET') {
+			return html('<input name="wpEditToken" value="mock-token"><input name="wpConfirmationRevId" value="123">');
+		}
+		return ++deletes === 1
+			? html('Gateway error', 503)
+			: html('<title>错误</title><div class="errorbox">页面不存在</div>');
+	});
+	await hidePages(api, 'Test');
+	assert.equal(deletes, 2);
+	assert.equal(missingChecks, 1);
+});
+
 test('a timed-out new section is not submitted twice', async () => {
 	let submissions = 0;
 	const api = client((input) => {
@@ -335,6 +360,119 @@ test('SDK automatic relogin replays consume the same write budget', async () => 
 	);
 	assert.equal(writes, 2);
 	assert.ok(logins > 1);
+});
+
+test('token fetch auto-relogins and succeeds after assertuserfailed', async () => {
+	let tokenGets = 0;
+	let logins = 0;
+	let writes = 0;
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			const params = new URL(input.url).searchParams;
+			if (params.get('meta') === 'tokens') {
+				const type = params.get('type');
+				if (type === 'csrf' && ++tokenGets === 1) {
+					return json({ errors: [{ code: 'assertuserfailed', text: 'Session expired' }] });
+				}
+				return json({ query: { tokens: { [`${type}token`]: 'fresh-token' } } });
+			}
+			return json({ query: {} });
+		}
+		const form = await input.formData();
+		if (form.get('action') === 'login') {
+			logins++;
+			return json({ login: { result: 'Success', lgusername: 'test-bot' } });
+		}
+		writes++;
+		assert.equal(form.get('token'), 'fresh-token');
+		return json({ edit: { result: 'Success' } });
+	});
+	await api.login('test-bot@bot', 'test-password');
+	await api.postWithToken('csrf', { action: 'edit', title: 'Page', text: 'body' });
+	assert.equal(tokenGets, 2);
+	assert.equal(logins, 2);
+	assert.equal(writes, 1);
+});
+
+test('mixed assertion error payloads do not trigger auto-relogin replays', async () => {
+	let logins = 0;
+	let writes = 0;
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			const type = new URL(input.url).searchParams.get('type');
+			return json({ query: { tokens: { [`${type}token`]: 'token' } } });
+		}
+		const form = await input.formData();
+		if (form.get('action') === 'login') {
+			logins++;
+			return json({ login: { result: 'Success', lgusername: 'test-bot' } });
+		}
+		writes++;
+		return json({
+			errors: [
+				{ code: 'assertuserfailed', text: 'Session expired' },
+				{ code: 'permissiondenied', text: 'Forbidden' },
+			],
+		});
+	});
+	await api.login('test-bot@bot', 'test-password');
+	await assert.rejects(() => api.postWithToken('csrf', { action: 'edit', title: 'Page', text: 'body' }));
+	assert.equal(logins, 1);
+	assert.equal(writes, 1);
+});
+
+test('canReplayWrite guards watch expiry, URL query conflicts, numbered sections, and duplicate keys', async () => {
+	for (const { params, options, expected } of [
+		{ params: { action: 'watch', titles: 'Page' }, expected: 2 },
+		{ params: { action: 'watch', titles: 'Page', expiry: '1 week' }, expected: 1 },
+		{ params: { action: 'edit', title: 'Page', section: '0', text: 'lead' }, expected: 2 },
+		{ params: { action: 'edit', title: 'Page', section: '1', text: 'sec', baserevid: 123 }, expected: 2 },
+		{ params: { action: 'edit', title: 'Page', section: '1', text: 'sec' }, expected: 1 },
+		{ params: new URLSearchParams([ ['action', 'edit'], ['section', '0'], ['section', '1'], ['text', 'a'] ]), expected: 1 },
+		{ params: new URLSearchParams([ ['action', 'edit'], ['text', 'a'], ['text', 'b'] ]), expected: 1 },
+		{ params: { action: 'edit', title: 'Page', text: 'body' }, options: { fexiosOptions: { query: { action: 'edit' } } }, expected: 1 },
+	]) {
+		let writes = 0;
+		const api = client((input) => {
+			assert.ok(input instanceof Request);
+			if (input.method === 'GET') {
+				return Promise.resolve(json({ query: { tokens: { csrftoken: 'test-token' } } }));
+			}
+			return Promise.resolve(++writes === 1 ? html('Gateway error', 503) : json({ edit: { result: 'Success' } }));
+		});
+		if (expected === 2) {
+			await api.postWithToken('csrf', params, options);
+		} else {
+			await assert.rejects(() => api.postWithToken('csrf', params, options));
+		}
+		assert.equal(writes, expected);
+	}
+});
+
+test('Retry-After exceeding 300 seconds stops retries immediately for reads and writes', async () => {
+	let reads = 0;
+	let writes = 0;
+	const api = client((input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			reads++;
+			return Promise.resolve(Response.json({ errors: [{ code: 'ratelimited', text: 'Slow down' }] }, {
+				status: 429,
+				headers: { 'retry-after': '301' },
+			}));
+		}
+		writes++;
+		return Promise.resolve(Response.json({ errors: [{ code: 'ratelimited', text: 'Slow down' }] }, {
+			status: 429,
+			headers: { 'retry-after': '301' },
+		}));
+	});
+	await assert.rejects(() => api.get({ action: 'query', prop: 'info', titles: 'Page' }));
+	await assert.rejects(() => api.post({ action: 'edit', title: 'Page', text: 'body' }));
+	assert.equal(reads, 1);
+	assert.equal(writes, 1);
 });
 
 test('HTML forms parse normally and a failed form write is never replayed', async () => {

@@ -73,6 +73,12 @@ async function getBaseRevId({ title, pageid }: { title?: string; pageid?: string
 	return page && !page.missing ? page.revisions?.[0]?.revid : undefined;
 }
 
+const GENERATED_TIME_LINE = /^\* 生成时间：[^\n]*$/m;
+
+function normalizeReportText(content: string): string {
+	return content.replaceAll('\r\n', '\n').replace(GENERATED_TIME_LINE, '* 生成时间：<normalized>').trimEnd();
+}
+
 async function reportMatches({ title, pageid, text }: { title?: string; pageid?: string; text: string }): Promise<boolean> {
 	type Revision = { content?: string; slots?: { main?: { content?: string } } };
 	const { data } = await safePost<{
@@ -90,7 +96,8 @@ async function reportMatches({ title, pageid, text }: { title?: string; pageid?:
 		return false;
 	}
 	const revision = page.revisions?.[0];
-	return (revision?.slots?.main?.content ?? revision?.content) === text;
+	const content = revision?.slots?.main?.content ?? revision?.content;
+	return typeof content === 'string' && normalizeReportText(content) === normalizeReportText(text);
 }
 
 export async function editPage({ title, pageid, text, summary }: { title?: string; pageid?: string; text: string; summary: string }): Promise<boolean> {
