@@ -2,7 +2,13 @@ name: "[bwiki] Scheduled"
 run-name: >-
   ${{
     (inputs.task && format('[bwiki] {0}', inputs.task))
-    || '[bwiki:valorant] Scheduled: userpage-deletion'
+    || format('[bwiki:valorant] {0}',
+      (github.event.schedule == '35 19 * * *' && '03:35 userpage-deletion')
+      || (github.event.schedule == '35 2 * * *' && '10:35 userpage-deletion')
+      || (github.event.schedule == '35 9 * * *' && '17:35 userpage-deletion')
+      || (github.event.schedule == '35 14 * * *' && '22:35 userpage-deletion')
+      || 'userpage-deletion'
+    )
   }}
 
 on:
