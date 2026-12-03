@@ -187,6 +187,10 @@ test('NoteTA group corrections preserve whitespace and comments', () => {
 
 	assert.equal(result.changed, true);
 	assert.equal(result.content, input.replace('--> Mario', '--> Nintendo').replace('[[Nintendo]]', 'Nintendo'));
+	assert.deepEqual(result.summaryParts, [
+		'修正公共转换组名：Mario→Nintendo',
+		'修正公共转换组格式：[[Nintendo]]→Nintendo',
+	]);
 });
 
 test('NoteTA does not rewrite a group name split by a comment or deduplicate against its guessed target', () => {
