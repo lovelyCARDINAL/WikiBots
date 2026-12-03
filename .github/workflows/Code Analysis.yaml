@@ -1,4 +1,6 @@
 name: Code Analysis
+run-name: >-
+  ${{ github.event.schedule == '59 23 * * *' && 'Code Analysis: 07:59' || '' }}
 
 on:
   push:
