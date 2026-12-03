@@ -14,6 +14,7 @@ import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
+	updateQiuwenTemplates,
 	type CategoryRedirectEdit,
 } from './redirectFix.ts';
 
@@ -113,6 +114,7 @@ async function processCategoryRedirect(
 				continue;
 			}
 			updatePageCategories(wikitext, target, variant);
+			updateQiuwenTemplates(wikitext, target, variant);
 			const after = wikitext.toString();
 			if (after === content) {
 				continue;

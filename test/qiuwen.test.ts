@@ -22,6 +22,7 @@ import { QIUWEN_ANCHOR_OPTIONS, QIUWEN_SECTION_LINK_TEMPLATES, QIUWEN_SKIP_NAMES
 import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
+	updateQiuwenTemplates,
 } from '#qiuwen/category/redirectFix.ts';
 import { deniesBotEdit, fetchConfigJson, withBotSummary } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
@@ -92,6 +93,85 @@ describe('qiuwen tasks', () => {
 		assert.equal('tags' in posted[0], false);
 		assert.equal(posted[0].summary, '[Bot] 修复分类重定向：[[Cat:旧分类]] → [[Cat:新分类]]');
 		assert.equal(posted[0].baserevid, 99);
+	});
+
+	it('updates category-valued Qiuwen template parameters while preserving formatting', () => {
+		useQiuwenParser();
+		const root = Parser.parse(`{{Year by category
+|m=1
+|c=8
+|d=3
+|y=0
+|cat=日本
+|sortkey=Japan
+|parent=19世纪各年日本
+|subcat=1830年各国
+}}
+{{依分類劃分的年份|parent = 19世紀各年日本 |subcat=已规范分类}}
+{{依分類劃分的世紀|parent=19世纪_各年_日本|subcat=不相关分类}}
+{{Cat nav 10years|19世纪各年日本|2020}}
+{{Cat nav 10years|parent=19世纪各年日本|1=19世纪各年日本|year=2020}}
+{{Stub category|category=19世纪各年日本}}
+{{Stub Category|category = 19世紀各年日本}}
+{{Category2|19世纪各年日本|排序键}}
+{{Cat2|19世纪各年日本}}
+{{Popcat|19世纪各年日本}}
+{{Popcat}}
+{{Other template|parent=19世纪各年日本|subcat=1830年各国|category=19世纪各年日本|1=19世纪各年日本}}`);
+		updateQiuwenTemplates(root, '19世纪各年日本（新）', new Set(['19世纪各年日本', '19世紀各年日本', '19世纪_各年_日本']));
+		updateQiuwenTemplates(root, '1830年各国（新）', new Set(['1830年各国']));
+		updateQiuwenTemplates(root, '已规范分类', new Set(['已规范分类']));
+		assert.equal(root.toString(), `{{Year by category
+|m=1
+|c=8
+|d=3
+|y=0
+|cat=日本
+|sortkey=Japan
+|parent=19世纪各年日本（新）
+|subcat=1830年各国（新）
+}}
+{{依分類劃分的年份|parent = 19世纪各年日本（新） |subcat=已规范分类}}
+{{依分類劃分的世紀|parent=19世纪各年日本（新）|subcat=不相关分类}}
+{{Cat nav 10years|19世纪各年日本（新）|2020}}
+{{Cat nav 10years|parent=19世纪各年日本（新）|1=19世纪各年日本|year=2020}}
+{{Stub category|category=19世纪各年日本（新）}}
+{{Stub Category|category = 19世纪各年日本（新）}}
+{{Category2|19世纪各年日本（新）|排序键}}
+{{Cat2|19世纪各年日本（新）}}
+{{Popcat|19世纪各年日本（新）}}
+{{Popcat}}
+{{Other template|parent=19世纪各年日本|subcat=1830年各国|category=19世纪各年日本|1=19世纪各年日本}}`);
+	});
+
+	it('escapes equals signs in anonymous category parameters and repairs already escaped names', () => {
+		useQiuwenParser();
+		const root = Parser.parse('{{Category2|旧分类|排序}} {{Cat nav 10years|旧分类|2020}} {{Category2|1=旧分类|2=排序}} {{Stub category|category=旧分类}}');
+		updateQiuwenTemplates(root, '甲=乙=丙', new Set(['旧分类']));
+		const result = '{{Category2|甲{{=}}乙{{=}}丙|排序}} {{Cat nav 10years|甲{{=}}乙{{=}}丙|2020}} {{Category2|1=甲=乙=丙|2=排序}} {{Stub category|category=甲=乙=丙}}';
+		assert.equal(root.toString(), result);
+		updateQiuwenTemplates(root, '甲=乙=丙', new Set(['甲=乙=丙']));
+		assert.equal(root.toString(), result);
+
+		const reparsed = Parser.parse(result);
+		updateQiuwenTemplates(reparsed, '新分类', new Set(['甲=乙=丙']));
+		assert.equal(reparsed.toString(), '{{Category2|新分类|排序}} {{Cat nav 10years|新分类|2020}} {{Category2|1=新分类|2=排序}} {{Stub category|category=新分类}}');
+	});
+
+	it('treats namespace-like prefixes as part of the category name', () => {
+		useQiuwenParser();
+		const root = Parser.parse('{{Category2|分类:旧分类}} {{Category2|模板:旧分类}} {{Category2|旧分类}} {{Category2|Category:旧分类}}');
+		updateQiuwenTemplates(root, '新分类', new Set(['旧分类', '模板:旧分类']));
+		assert.equal(root.toString(), '{{Category2|分类:旧分类}} {{Category2|新分类}} {{Category2|新分类}} {{Category2|Category:旧分类}}');
+		updateQiuwenTemplates(root, '其他分类', new Set(['分类:旧分类', 'Category:旧分类']));
+		assert.equal(root.toString(), '{{Category2|其他分类}} {{Category2|新分类}} {{Category2|新分类}} {{Category2|其他分类}}');
+	});
+
+	it('preserves comments and whitespace when rewriting literal category parameters', () => {
+		useQiuwenParser();
+		const root = Parser.parse('{{Category2| <!--旧分类-->旧分类<!--末尾--> }} {{Stub category|category = 旧<!--中间-->分类 }} {{Category2|旧{{动态参数}}分类}}');
+		updateQiuwenTemplates(root, '𠮷=新分类', new Set(['旧分类', '旧{{动态参数}}分类']));
+		assert.equal(root.toString(), '{{Category2| <!--旧分类-->𠮷{{=}}新分类<!--末尾--> }} {{Stub category|category = 𠮷<!--中间-->=新分类 }} {{Category2|旧{{动态参数}}分类}}');
 	});
 
 	it('skips a conflicting category edit and still sends other pages with their own base revisions', async () => {
