@@ -80,45 +80,36 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 		console.warn(`  ! ${label} 体积 ${size} 字节，已超出软上限 ${SIZE_LIMIT}`);
 	}
 
-	for (let attempt = 0; attempt < 3; attempt++) {
-		const baserevid = await getBaseRevId({ title, pageid });
-		try {
-			const { data } = await zhapi.postWithToken('csrf', {
-				action: 'edit',
-				...pageid ? { pageid } : { title },
-				text,
-				summary,
-				bot: true,
-				notminor: true,
-				tags: 'Bot',
-				watchlist: 'nochange',
-				...baserevid && { baserevid },
-				starttimestamp: Math.floor(Date.now() / 1000),
-			}, { retry: 5, noCache: true });
+	const baserevid = await getBaseRevId({ title, pageid });
+	try {
+		const { data } = await zhapi.postWithToken('csrf', {
+			action: 'edit',
+			...pageid ? { pageid } : { title },
+			text,
+			summary,
+			bot: true,
+			notminor: true,
+			tags: 'Bot',
+			watchlist: 'nochange',
+			...baserevid && { baserevid },
+			starttimestamp: Math.floor(Date.now() / 1000),
+		}, { noCache: true });
 
-			if (data?.edit?.result === 'Success') {
-				console.log(`  ✓ ${label}（${size} 字节）→ revid ${data.edit.newrevid ?? ''}`);
-				return true;
-			}
-			console.error(`  ✗ ${label} 编辑失败，结果为 ${data?.edit?.result ?? '未知'}`);
-		} catch (error) {
-			const code = MediaWikiApiError.is(error) ? error.code : undefined;
-			if (code === 'editconflict' && attempt < 2) {
-				console.warn(`  ! ${label} 编辑冲突，重新取 baserevid 后重试`);
-				await sleep(3000);
-				continue;
-			}
-			if (code === 'ratelimited' && attempt < 2) {
-				console.warn(`  ! ${label} 触发限流，15s 后重试`);
-				await sleep(15_000);
-				continue;
-			}
-			console.error(`  ✗ ${label} 编辑失败：${error instanceof Error ? error.message : String(error)}`);
-			if (code === 'contenttoobig') {
-				console.error(`    实际 ${size} 字节。可调小 SIZE_LIMIT / GCM_LIMIT 压缩体积`);
-			}
+		if (data?.edit?.result === 'Success') {
+			console.log(`  ✓ ${label}（${size} 字节）→ revid ${data.edit.newrevid ?? ''}`);
+			return true;
 		}
-		return false;
+		console.error(`  ✗ ${label} 编辑失败，结果为 ${data?.edit?.result ?? '未知'}`);
+	} catch (error) {
+		const code = MediaWikiApiError.is(error) ? error.code : undefined;
+		if (code === 'editconflict') {
+			console.warn(`  ! ${label} 编辑冲突，跳过本次写入以免覆盖别人的编辑`);
+			return false;
+		}
+		console.error(`  ✗ ${label} 编辑失败：${error instanceof Error ? error.message : String(error)}`);
+		if (code === 'contenttoobig') {
+			console.error(`    实际 ${size} 字节。可调小 SIZE_LIMIT / GCM_LIMIT 压缩体积`);
+		}
 	}
 	return false;
 }

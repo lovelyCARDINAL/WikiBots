@@ -80,6 +80,38 @@ test('read-only queries retry gateway, invalid and empty JSON, and maxlag errors
 	assert.equal(requests, 1);
 });
 
+test('ordinary queries and each page use at most ten attempts', async () => {
+	let requests = 0;
+	const api = client(() => {
+		requests++;
+		return Promise.resolve(html('<h1>Gateway error</h1>', 503));
+	});
+	await assert.rejects(() => api.get({ prop: 'info' }, { onRetry: () => {} }));
+	assert.equal(requests, 10);
+	requests = 0;
+	const pages = paginate(api, { list: 'allpages' });
+	await assert.rejects(() => pages.next());
+	assert.equal(requests, 10);
+});
+
+test('query response validation uses the same read budget and does not retry permission errors', async () => {
+	let requests = 0;
+	const api = client(() => {
+		requests++;
+		return Promise.resolve(requests === 1 ? json({}) : requests === 2 ? html('temporary', 503) : json({ query: {} }));
+	});
+	assert.deepEqual((await safePost(api, { prop: 'info' })).data, { query: {} });
+	assert.equal(requests, 3);
+
+	requests = 0;
+	const denied = client(() => {
+		requests++;
+		return Promise.resolve(json({ errors: [{ code: 'permissiondenied', text: 'Forbidden' }] }));
+	});
+	await assert.rejects(() => safePost(denied, { prop: 'info' }));
+	assert.equal(requests, 1);
+});
+
 test('standalone JSON reads keep the status of HTML errors and retry an empty HTTP 200', async (t) => {
 	let requests = 0;
 	t.mock.method(globalThis, 'fetch', () => {
@@ -130,6 +162,147 @@ test('a rejected badtoken write still refreshes its token', async () => {
 	});
 	await api.postWithToken('csrf', { action: 'edit', text: 'new content' }, retryOptions);
 	assert.deepEqual(tokens, ['test-token-1', 'test-token-2']);
+});
+
+test('token and direct writes retry only explicit pre-execution API errors', async () => {
+	let writes = 0;
+	const api = client((input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			return Promise.resolve(json({ query: { tokens: { csrftoken: 'test-token' } } }));
+		}
+		writes++;
+		return Promise.resolve(writes === 1
+			? json({ errors: [{ code: 'maxlag', text: 'Busy' }] })
+			: writes === 2
+				? json({ errors: [{ code: 'ratelimited', text: 'Rate limited' }] }, 429)
+				: json({ edit: { result: 'Success' } }));
+	});
+	await api.postWithToken('csrf', { action: 'edit', appendtext: 'row' });
+	assert.equal(writes, 3);
+	writes = 0;
+	await api.post({ action: 'edit', appendtext: 'row' });
+	assert.equal(writes, 3);
+});
+
+test('a legacy write retry count cannot exceed twenty attempts', async () => {
+	let writes = 0;
+	const api = client((input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			return Promise.resolve(json({ query: { tokens: { csrftoken: 'test-token' } } }));
+		}
+		writes++;
+		return Promise.resolve(json({ errors: [{ code: 'maxlag', text: 'Busy' }] }));
+	});
+	await assert.rejects(() => api.postWithToken('csrf', { action: 'edit', appendtext: 'row' }, { retry: 50 }));
+	assert.equal(writes, 20);
+});
+
+test('ambiguous write outcomes and permanent errors are not replayed', async () => {
+	const failures = [
+		() => { throw new TypeError('fetch failed'); },
+		() => json({ errors: [{ code: 'badtoken', text: 'Gateway error with untrusted body' }] }, 503),
+		() => json({ errors: [{ code: 'maxlag', text: 'Busy' }] }, 503),
+		() => json({ errors: [{ code: 'badtoken', text: 'Invalid token' }, { code: 'permissiondenied', text: 'Forbidden' }] }),
+		() => json({ errors: [{ code: 'editconflict', text: 'Conflict' }] }),
+		() => html('Rate limited without an Action API rejection', 429),
+	];
+	for (const failure of failures) {
+		let writes = 0;
+		const api = client((input) => {
+			assert.ok(input instanceof Request);
+			if (input.method === 'GET') {
+				return Promise.resolve(json({ query: { tokens: { csrftoken: 'test-token' } } }));
+			}
+			writes++;
+			return Promise.resolve().then(failure);
+		});
+		await assert.rejects(() => api.postWithToken('csrf', { action: 'edit', appendtext: 'row' }));
+		assert.equal(writes, 1);
+	}
+});
+
+test('a dropped reply can be retried for revision-guarded replacement or purge', async () => {
+	for (const params of [
+		{ action: 'edit', title: 'Page', text: 'fixed replacement', baserevid: 123 },
+		{ action: 'edit', title: 'Page', appendtext: '' },
+		{ action: 'purge', titles: 'Page' },
+	]) {
+		let writes = 0;
+		const api = client((input) => {
+			assert.ok(input instanceof Request);
+			if (input.method === 'GET') {
+				return Promise.resolve(json({ query: { tokens: { csrftoken: 'test-token' } } }));
+			}
+			return Promise.resolve(++writes === 1 ? html('Gateway error', 503) : json({ edit: { result: 'Success' } }));
+		});
+		await api.postWithToken('csrf', params);
+		assert.equal(writes, 2);
+	}
+});
+
+test('writes without safe replay semantics do not repeat after a dropped reply', async () => {
+	for (const params of [
+		new URLSearchParams({ action: 'edit', section: 'new', text: 'new message', baserevid: '123' }),
+		{ action: 'edit', prependtext: 'new warning', baserevid: 123 },
+		{ action: 'edit', text: 'unguarded replacement' },
+		{ action: 'edit', text: 'replacement', baserevid: 123, basetimestamp: '2026-12-03T06:00:00Z' },
+		{ action: 'delete', title: 'Page' },
+	]) {
+		let posts = 0;
+		const api = client(() => {
+			posts++;
+			return Promise.resolve(html('Gateway error', 503));
+		});
+		await assert.rejects(() => api.post(params));
+		assert.equal(posts, 1);
+	}
+});
+
+test('a timed-out new section is not submitted twice', async () => {
+	let submissions = 0;
+	const api = client((input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			return Promise.resolve(json({ query: { tokens: { csrftoken: 'test-token' } } }));
+		}
+		submissions++;
+		return new Promise<Response>((_resolve, reject) => {
+			input.signal.addEventListener('abort', () => reject(input.signal.reason), { once: true });
+		});
+	});
+	await assert.rejects(
+		() => api.postWithToken('csrf', { action: 'edit', title: 'Talk:Page', section: 'new', text: 'message' }, { fexiosOptions: { timeout: 5 } }),
+		/timed out/i,
+	);
+	assert.equal(submissions, 1);
+});
+
+test('SDK automatic relogin replays consume the same write budget', async () => {
+	let logins = 0;
+	let writes = 0;
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			const type = new URL(input.url).searchParams.get('type');
+			return json({ query: { tokens: { [`${type}token`]: 'token' } } });
+		}
+		const form = await input.formData();
+		if (form.get('action') === 'login') {
+			logins++;
+			return json({ login: { result: 'Success', lgusername: 'test-bot' } });
+		}
+		writes++;
+		return json({ errors: [{ code: 'assertuserfailed', text: 'Session expired' }] });
+	});
+	await api.login('test-bot@bot', 'test-password');
+	await assert.rejects(
+		() => api.postWithToken('csrf', { action: 'edit', appendtext: 'row' }, { retry: 2 }),
+		/limit of 2 attempts/,
+	);
+	assert.equal(writes, 2);
+	assert.ok(logins > 1);
 });
 
 test('HTML forms parse normally and a failed form write is never replayed', async () => {
@@ -213,8 +386,8 @@ test('broken-file queries have a single retry budget', async () => {
 		requests++;
 		return Promise.resolve(html('<h1>Gateway error</h1>', 502));
 	});
-	await assert.rejects(() => safePost(api, { prop: 'info' }, { retries: 2 }));
-	assert.equal(requests, 3);
+	await assert.rejects(() => safePost(api, { prop: 'info' }));
+	assert.equal(requests, 10);
 });
 
 test('pagination forwards every continuation field and rejects a repeated token', async () => {

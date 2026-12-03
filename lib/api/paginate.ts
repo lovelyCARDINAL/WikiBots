@@ -1,4 +1,5 @@
 import type { FexiosFinalContext, MediaWikiApi, MwApiParams, MwApiResponse } from 'wiki-saikou';
+import { READ_MAX_ATTEMPTS } from './mediaWikiApi.ts';
 import type { MediaWikiQueryData } from './retry.ts';
 
 /**
@@ -7,7 +8,7 @@ import type { MediaWikiQueryData } from './retry.ts';
 async function* paginate<T = MediaWikiQueryData>(
 	api: MediaWikiApi,
 	params: MwApiParams,
-	options: Parameters<MediaWikiApi['post']>[1] = { retry: 25 },
+	options: Parameters<MediaWikiApi['post']>[1] = { retry: READ_MAX_ATTEMPTS },
 ): AsyncGenerator<MwApiResponse<T>> {
 	let cont: MwApiParams | null = {};
 	const seen = new Set<string>();

@@ -1,22 +1,30 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
 	FexiosError,
 	FexiosErrorCodes,
 	MediaWikiApi,
 	MediaWikiApiError,
+	WikiSaikouError,
 	createRetryDelay,
 	isRetryableTransportError,
 	parseRetryAfterMs,
 	type MediaWikiNodeInitConfig,
 	type MwApiParams,
+	type MwTokenName,
 	type WikiSaikouRequestOptions,
 } from 'wiki-saikou';
 
 const READ_ACTIONS = new Set<unknown>(['query', 'parse']);
-const RETRYABLE_API_ERRORS = new Set(['maxlag', 'ratelimited', 'internal_api_error']);
+const PRE_EXECUTION_ERRORS = new Set(['maxlag', 'ratelimited']);
+const RETRYABLE_API_ERRORS = new Set([...PRE_EXECUTION_ERRORS, 'internal_api_error']);
+export const READ_MAX_ATTEMPTS = 10;
+export const WRITE_MAX_ATTEMPTS = 20;
+export const QUERY_VALIDATION_KEY = 'wikiBotsRequireQuery';
 const GLOBAL_READ_DENIAL_CODES = new Set(['readapidenied', 'action-notallowed', 'notloggedin', 'assertuserfailed', 'assertbotfailed']);
 const PARSE_DENIAL_CODES = new Set(['action-notallowed', 'unknownaction', 'permissiondenied', 'accessdenied']);
 
-export const readRetryDelay = createRetryDelay({ baseDelayMs: 1_000, maxDelayMs: 15_000, jitter: true });
+export const MAX_RETRY_AFTER_MS = 300_000;
+export const readRetryDelay = createRetryDelay({ baseDelayMs: 1_000, maxDelayMs: 15_000, maxRetryAfterMs: MAX_RETRY_AFTER_MS, jitter: true });
 
 function getHttpStatus(error: Error): number | undefined {
 	const err = error as {
@@ -40,7 +48,6 @@ export function isParseUnavailable(error: unknown): boolean {
 		&& error.errors.every(({ code }) => PARSE_DENIAL_CODES.has(code));
 }
 
-export const MAX_RETRY_AFTER_MS = 300_000;
 const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 export class RateLimitBudgetExceededError extends Error {
@@ -55,8 +62,12 @@ export class RateLimitBudgetExceededError extends Error {
 	}
 }
 
+function exceedsRetryAfterBudget(error: Error): boolean {
+	return (parseRetryAfterMs(error, Number.MAX_SAFE_INTEGER) ?? 0) > MAX_RETRY_AFTER_MS;
+}
+
 export function isRetryableReadError(error: unknown): boolean {
-	if (!(error instanceof Error) || error instanceof RateLimitBudgetExceededError) {
+	if (!(error instanceof Error) || error instanceof RateLimitBudgetExceededError || exceedsRetryAfterBudget(error)) {
 		return false;
 	}
 	if (isRetryableTransportError(error)) {
@@ -73,12 +84,115 @@ export function isRetryableReadError(error: unknown): boolean {
 		&& error.errors.every(({ code }) => RETRYABLE_API_ERRORS.has(code));
 }
 
+/**
+ * Only replay Action API writes when the server explicitly rejected execution.
+ * A bare HTTP 429, a gateway error, an unreadable response, or a mixed error
+ * payload does not prove the write was rejected.
+ */
+function isRetryableWriteError(error: unknown): boolean {
+	if (!MediaWikiApiError.is(error) || exceedsRetryAfterBudget(error)) {
+		return false;
+	}
+	const status = error.cause?.response?.status ?? error.cause?.rawResponse?.status;
+	return status !== undefined && (status >= 200 && status < 300 || status === 429)
+		&& error.errors.length > 0
+		&& error.errors.every(({ code }) => PRE_EXECUTION_ERRORS.has(code));
+}
+
+function isConfirmedBadToken(error: unknown): boolean {
+	if (!MediaWikiApiError.is(error) || exceedsRetryAfterBudget(error)) {
+		return false;
+	}
+	const status = error.cause?.response?.status ?? error.cause?.rawResponse?.status;
+	return status !== undefined && status >= 200 && status < 300
+		&& error.errors.every(({ code }) => code === 'badtoken');
+}
+
+// Prevent the SDK's built-in badtoken handling from replaying an ambiguous
+// error. Keep the original outside its reach, then rethrow it for the caller.
+class AmbiguousTokenError extends Error {
+	readonly original: unknown;
+
+	constructor(original: unknown) {
+		super('Token rejection did not establish that the request was safe to replay');
+		this.original = original;
+	}
+}
+
+class RequestAttemptLimitError extends Error {
+	constructor(limit: number) {
+		super(`MediaWiki request reached its limit of ${limit} attempts`);
+	}
+}
+
+function getAttemptLimit(requested: number | undefined, maxAttempts: number): number {
+	if (requested === undefined) {
+		return maxAttempts;
+	}
+	return Number.isSafeInteger(requested) && requested > 0 ? Math.min(requested, maxAttempts) : 1;
+}
+
+type PostWithTokenOptions = Parameters<MediaWikiApi['postWithToken']>[2];
+type AttemptBudget = { limit: number; sent: number; tokenWrite: boolean };
+
 function getAction(params?: WikiSaikouRequestOptions['query'] | MwApiParams | FormData): unknown {
 	if (params instanceof URLSearchParams || params instanceof FormData) {
 		const actions = params.getAll('action');
 		return actions.length <= 1 ? actions[0] : actions;
 	}
 	return params?.action;
+}
+
+type ActionParams = MwApiParams | URLSearchParams | FormData;
+type RequestQuery = WikiSaikouRequestOptions['query'];
+
+function actionField(params: RequestQuery | ActionParams | undefined, key: string): unknown {
+	if (params instanceof URLSearchParams || params instanceof FormData) {
+		const values = params.getAll(key);
+		return values.length <= 1 ? values[0] : values;
+	}
+	return (params as Record<string, unknown> | undefined)?.[key];
+}
+
+/** Allow uncertain-result replay only when both submissions target the same state. */
+function canReplayWrite(params: ActionParams, query?: RequestQuery): boolean {
+	// Do not guess how MediaWiki resolves competing body and URL parameters.
+	if (query !== undefined) {
+		return false;
+	}
+	const read = (key: string) => actionField(params, key);
+	if (['action', 'section', 'text', 'baserevid'].some((key) => Array.isArray(read(key)))) {
+		return false;
+	}
+	const action = read('action');
+	if (action === 'purge' || action === 'watch' && read('expiry') === undefined) {
+		return true;
+	}
+	if (action !== 'edit') {
+		return false;
+	}
+	const append = read('appendtext');
+	const prepend = read('prependtext');
+	if (read('section') === 'new' || read('undo') !== undefined || read('redirect') !== undefined
+		|| read('recreate') !== undefined || append !== undefined && append !== '' || prepend !== undefined && prepend !== '') {
+		return false;
+	}
+	const text = read('text');
+	if (text === undefined && (append === '' || prepend === '')) {
+		return true; // A null edit does not add text.
+	}
+	const base = read('baserevid');
+	// baserevid alone detects even self-conflicts after a prior successful
+	// submission. With basetimestamp, MediaWiki can ignore self-conflicts.
+	return typeof text === 'string' && (typeof base === 'string' || typeof base === 'number')
+		&& /^[1-9]\d*$/.test(String(base)) && read('basetimestamp') === undefined;
+}
+
+function writeRetryPredicate(params: ActionParams, query?: RequestQuery) {
+	const replay = canReplayWrite(params, query);
+	return (error: Error) => isRetryableWriteError(error) || replay
+		&& !(error instanceof RateLimitBudgetExceededError) && !exceedsRetryAfterBudget(error)
+		&& isRetryableTransportError(error);
 }
 
 export type BotMediaWikiConfig = MediaWikiNodeInitConfig & {
@@ -147,14 +261,23 @@ export function createRequestPacer(minIntervalMs: number, maxRetryAfterMs = MAX_
 }
 
 export class BotMediaWikiApi extends MediaWikiApi {
+	private readonly attemptBudget = new AsyncLocalStorage<AttemptBudget>();
+
 	constructor({ minRequestIntervalMs = 0, requestPacer, ...config }: BotMediaWikiConfig) {
 		super({ throwOnApiError: true, ...config });
 		const pacer = requestPacer ?? (minRequestIntervalMs > 0 ? createRequestPacer(minRequestIntervalMs) : undefined);
+		this.request.on('beforeActualFetch', async (ctx) => {
+			const budget = this.attemptBudget.getStore();
+			if (budget && budget.sent >= budget.limit) {
+				throw new RequestAttemptLimitError(budget.limit);
+			}
+			await pacer?.waitForSlot();
+			if (budget) {
+				budget.sent++;
+			}
+			return ctx;
+		});
 		if (pacer) {
-			this.request.on('beforeActualFetch', async (ctx) => {
-				await pacer.waitForSlot();
-				return ctx;
-			});
 			this.request.on('afterRawResponse', (ctx) => {
 				if (ctx.rawResponse.status === 429) {
 					const delayMs = parseRetryAfterMs(ctx, Number.MAX_SAFE_INTEGER);
@@ -169,39 +292,93 @@ export class BotMediaWikiApi extends MediaWikiApi {
 				return ctx;
 			});
 		}
+		// wiki-saikou normally replays on an assertion failure before mapping
+		// API errors. Mixed failures are not safe to replay.
+		this.request.on('afterResponse', (ctx) => {
+			const errors = WikiSaikouError.extractMediaWikiApiErrors(ctx);
+			const isAssertion = (code: string) => code === 'assertuserfailed' || code === 'assertnameduserfailed';
+			if (errors.some(({ code }) => isAssertion(code)) && !errors.every(({ code }) => isAssertion(code))) {
+				throw new MediaWikiApiError(errors, ctx);
+			}
+			return ctx;
+		}, true);
 		this.request.on('afterResponse', (ctx) => {
 			if (ctx.responseType === 'json' && (!ctx.data || typeof ctx.data !== 'object' || Array.isArray(ctx.data))) {
 				throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, 'Expected a MediaWiki JSON object', ctx);
+			}
+			const validation = ctx.runtime.customEnv as { [QUERY_VALIDATION_KEY]?: string } | undefined;
+			const label = validation?.[QUERY_VALIDATION_KEY];
+			if (label && !(ctx.data as { query?: unknown } | undefined)?.query
+				&& WikiSaikouError.extractMediaWikiApiErrors(ctx).length === 0) {
+				throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, `${label}: missing query in MediaWiki response`, ctx);
 			}
 			return ctx;
 		});
 	}
 
-	override get<T = unknown>(query: MwApiParams, options?: WikiSaikouRequestOptions) {
-		return super.get<T>(query, this.readOptions(getAction(query), options));
-	}
-
-	override post<T = unknown>(data: MwApiParams | URLSearchParams | FormData, options?: WikiSaikouRequestOptions) {
-		return super.post<T>(data, this.readOptions(getAction(data), options));
-	}
-
-	// Attach transport retries to individual reads so token-authenticated writes cannot inherit them.
-	private readOptions(action: unknown, options?: WikiSaikouRequestOptions): WikiSaikouRequestOptions | undefined {
-		const queryAction = getAction(options?.query);
-		if (!READ_ACTIONS.has(action ?? queryAction ?? this.config.defaultParams.action)
-			|| queryAction !== undefined && !READ_ACTIONS.has(queryAction)) {
-			return options;
+	override async get<T = unknown>(query: MwApiParams, options?: WikiSaikouRequestOptions) {
+		const tokenWrite = this.attemptBudget.getStore()?.tokenWrite;
+		const policy = this.actionOptions(query, options);
+		try {
+			return await this.attemptBudget.run({ limit: policy.retry, sent: 0, tokenWrite: false }, () => super.get<T>(query, policy));
+		} catch (error) {
+			if (tokenWrite && WikiSaikouError.isBadTokenError(error)) {
+				throw new AmbiguousTokenError(error);
+			}
+			throw error;
 		}
+	}
+
+	override async post<T = unknown>(data: MwApiParams | URLSearchParams | FormData, options?: WikiSaikouRequestOptions) {
+		if (this.attemptBudget.getStore()?.tokenWrite) {
+			// postWithToken owns the retry loop; its internal POST must be single-shot.
+			try {
+				return await super.post<T>(data, { ...options, retry: 1 });
+			} catch (error) {
+				if (WikiSaikouError.isBadTokenError(error) && !isConfirmedBadToken(error)) {
+					throw new AmbiguousTokenError(error);
+				}
+				throw error;
+			}
+		}
+		const policy = this.actionOptions(data, options);
+		return this.attemptBudget.run({ limit: policy.retry, sent: 0, tokenWrite: false }, () => super.post<T>(data, policy));
+	}
+
+	override async postWithToken<T = unknown>(tokenType: MwTokenName, body: MwApiParams | URLSearchParams | FormData, options?: PostWithTokenOptions) {
+		const retry = getAttemptLimit(options?.retry, WRITE_MAX_ATTEMPTS);
+		const budget = { limit: retry, sent: 0, tokenWrite: true };
+		try {
+			return await this.attemptBudget.run(budget, () => super.postWithToken<T>(tokenType, body, {
+				...options,
+				retry,
+				shouldRetry: writeRetryPredicate(body, options?.fexiosOptions?.query),
+				retryDelay: options?.retryDelay ?? readRetryDelay,
+			}));
+		} catch (error) {
+			if (error instanceof AmbiguousTokenError) {
+				throw error.original;
+			}
+			throw error;
+		}
+	}
+
+	private actionOptions(params: ActionParams, options?: WikiSaikouRequestOptions) {
+		const action = getAction(params);
+		const queryAction = getAction(options?.query);
+		const read = READ_ACTIONS.has(action ?? queryAction ?? this.config.defaultParams.action)
+			&& (queryAction === undefined || READ_ACTIONS.has(queryAction));
 		return {
-			retry: 15,
-			shouldRetry: isRetryableReadError,
-			retryDelay: readRetryDelay,
-			onRetry: (error, retryCount) => {
+			...options,
+			retry: getAttemptLimit(options?.retry, read ? READ_MAX_ATTEMPTS : WRITE_MAX_ATTEMPTS),
+			// Never opt an action with side effects into the read retry classifier.
+			shouldRetry: read ? options?.shouldRetry ?? isRetryableReadError : writeRetryPredicate(params, options?.query),
+			retryDelay: options?.retryDelay ?? readRetryDelay,
+			onRetry: options?.onRetry ?? ((error: Error, retryCount: number) => {
 				if (retryCount === 0 || (retryCount + 1) % 5 === 0) {
 					console.warn(`API request failed (attempt ${retryCount + 1}), retrying: ${error.message}`);
 				}
-			},
-			...options,
+			}),
 		};
 	}
 }
