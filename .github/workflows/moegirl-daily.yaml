@@ -2,7 +2,7 @@ name: "[moegirl] Daily"
 run-name: >-
   ${{
     (inputs.task && format('[moegirl] {0}', inputs.task))
-    || format('[moegirl] Daily: {0}',
+    || format('[moegirl] {0}',
       (github.event.schedule == '35 19 * * *' && '03:35 userpage / redirect / invisible-zh')
       || (github.event.schedule == '35 2 * * *' && '10:35 userpage / redirect / invisible-zh')
       || (github.event.schedule == '35 9 * * *' && '17:35 userpage / redirect / invisible-zh')

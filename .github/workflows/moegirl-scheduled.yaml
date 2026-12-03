@@ -2,7 +2,7 @@ name: "[moegirl] Scheduled"
 run-name: >-
   ${{
     (inputs.task && format('[moegirl] {0}', inputs.task))
-    || format('[moegirl] Scheduled: {0}',
+    || format('[moegirl] {0}',
       (github.event.schedule == '35 12 * * 2,6' && '20:35 abuse-filter-update')
       || (github.event.schedule == '35 15 10,25 * *' && '23:35 abuse-filter-global')
       || (github.event.schedule == '55 21 * * 3' && '05:55 activity-group-leader / fix-archive-anchor')
