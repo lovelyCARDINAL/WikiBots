@@ -73,6 +73,26 @@ async function getBaseRevId({ title, pageid }: { title?: string; pageid?: string
 	return page && !page.missing ? page.revisions?.[0]?.revid : undefined;
 }
 
+async function reportMatches({ title, pageid, text }: { title?: string; pageid?: string; text: string }): Promise<boolean> {
+	type Revision = { content?: string; slots?: { main?: { content?: string } } };
+	const { data } = await safePost<{
+		query?: { pages?: Record<string, { missing?: boolean; invalid?: boolean; revisions?: Revision[] }> };
+	}>(zhapi, {
+		prop: 'revisions',
+		rvprop: 'content',
+		rvslots: 'main',
+		rvlimit: '1',
+		...pageid ? { pageids: pageid } : { titles: title },
+	}, { label: 'verify report edit' });
+	const pages = Object.values(data?.query?.pages ?? {});
+	const page = pages.length === 1 ? pages[0] : undefined;
+	if (!page || page.missing || page.invalid) {
+		return false;
+	}
+	const revision = page.revisions?.[0];
+	return (revision?.slots?.main?.content ?? revision?.content) === text;
+}
+
 export async function editPage({ title, pageid, text, summary }: { title?: string; pageid?: string; text: string; summary: string }): Promise<boolean> {
 	const label = title ?? `pageid=${pageid}`;
 	const size = bytes(text);
@@ -103,7 +123,19 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 	} catch (error) {
 		const code = MediaWikiApiError.is(error) ? error.code : undefined;
 		if (code === 'editconflict') {
-			console.warn(`  ! ${label} 编辑冲突，跳过本次写入以免覆盖别人的编辑`);
+			// The first attempt may have succeeded before its response was lost.
+			// Check the current text, without rebasing or issuing another edit.
+			try {
+				if (await reportMatches({ title, pageid, text })) {
+					console.log(`  ✓ ${label} 当前内容与预期一致`);
+					return true;
+				}
+			} catch (verificationError) {
+				const message = verificationError instanceof Error ? verificationError.message : String(verificationError);
+				console.warn(`  ! ${label} 编辑冲突，无法核实当前内容：${message}`);
+				return false;
+			}
+			console.warn(`  ! ${label} 编辑冲突，当前内容与预期不一致，跳过写入`);
 			return false;
 		}
 		console.error(`  ✗ ${label} 编辑失败：${error instanceof Error ? error.message : String(error)}`);

@@ -297,6 +297,10 @@ test('a timed-out new section is not submitted twice', async () => {
 		}
 		submissions++;
 		return new Promise<Response>((_resolve, reject) => {
+			if (input.signal.aborted) {
+				reject(input.signal.reason);
+				return;
+			}
 			input.signal.addEventListener('abort', () => reject(input.signal.reason), { once: true });
 		});
 	});
