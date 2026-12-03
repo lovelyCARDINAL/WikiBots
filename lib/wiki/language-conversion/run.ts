@@ -109,7 +109,7 @@ export async function runLanguageConversionInspection(
 		...modPrefix.map((page) => page.title),
 		...active.filter((page) => page.ns === 828).map((page) => page.title),
 	].map((title) => Parser.normalizeTitle(title).title));
-	const noteTAPlan = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, moduleTitles);
+	const noteTAPlan = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, moduleTitles, wikiRedirects);
 
 	const groupAlias = await buildConversionAliases(
 		api,

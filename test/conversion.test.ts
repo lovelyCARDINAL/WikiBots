@@ -401,12 +401,12 @@ test('NoteTA keeps proven runtime aliases but still corrects redirects that woul
 	assert.deepEqual(noteTAGroupRules['Space Alias'], [rule]);
 	assert.equal(aliasChecks.has('FragmentAlias'), true);
 	assert.equal(aliasChecks.has('Space Alias'), true);
-	assert.deepEqual(Object.fromEntries(aliasChecks.get('Older') ?? []), {
+	assert.deepEqual(Object.fromEntries(aliasChecks.get('Older')?.revisions ?? []), {
 		'Module:CGroup/Older': 3,
 		'Module:CGroup/Mario': 2,
 		'Module:CGroup/Nintendo': 1,
 	});
-	assert.deepEqual(Object.fromEntries(aliasChecks.get('SW Alias') ?? []), {
+	assert.deepEqual(Object.fromEntries(aliasChecks.get('SW Alias')?.revisions ?? []), {
 		'Module:CGroup/SW_Alias': 16,
 		'Module:CGroup/Star_Wars': 15,
 	});
@@ -436,12 +436,12 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 		revisions: [{ revid: 123, content: `{{NoteTA|G1=Alias|1=${ rule}}}` }],
 	};
 	const groupRules = { Alias: [rule] };
-	const aliasChecks = new Map([ ['Alias', new Map<string, number | null>([
+	const aliasChecks = new Map([ ['Alias', { redirects: new Map<string, string>(), revisions: new Map<string, number | null>([
 		['Module:CGroup/Alias', null],
 		['Module:CGroup/Target', null],
 		['Template:CGroup/Alias', 11],
 		['Template:CGroup/Target', 12],
-	])] ]);
+	]) }] ]);
 	for (const change of ['module', 'revision', 'missing response', 'none']) {
 		const writes: MwApiParams[] = [];
 		let checks = 0;
@@ -450,7 +450,7 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 				assert.equal(params.prop, 'info');
 				assert.equal(opts.noCache, true);
 				assert.equal(opts.retry, 25);
-				assert.deepEqual(new Set(String(params.titles).split('|')), new Set(aliasChecks.get('Alias')?.keys()));
+				assert.deepEqual(new Set(String(params.titles).split('|')), new Set(aliasChecks.get('Alias')?.revisions.keys()));
 				checks++;
 				const pages = [
 					{ title: 'Module:CGroup/Alias', missing: change !== 'module' },
@@ -478,12 +478,12 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 
 	// Space-delimited MediaWiki API titles match underscore-normalized aliasChecks keys,
 	// and groups without a tracked alias trigger zero API checks.
-	const spaceChecks = new Map([ ['Space Alias', new Map<string, number | null>([
+	const spaceChecks = new Map([ ['Space Alias', { redirects: new Map<string, string>(), revisions: new Map<string, number | null>([
 		['Module:CGroup/Space_Alias', null],
 		['Module:CGroup/Space_Target', null],
 		['Template:CGroup/Space_Alias', 21],
 		['Template:CGroup/Space_Target', 22],
-	])] ]);
+	]) }] ]);
 	let spaceCalls = 0;
 	const spaceApi = {
 		post: () => {
@@ -513,7 +513,9 @@ test('NoteTA checks the Lua forwarding chain and imported rules before saving', 
 	const pages = [
 		['Alias', "return require('Module:CGroup/Forward')"],
 		['Forward', "return require('Module:CGroup/Target')"],
-		['Target', "import('Imported'); return { content = {} }"],
+		['Target', "import('ImportAlias'); return { content = {} }"],
+		['ImportAlias', "return require('Module:CGroup/ImportHop')"],
+		['ImportHop', "return require('Module:CGroup/Imported')"],
 		['Imported', `return { content = { Item(nil, '${ rule }') } }`],
 	].map(([name, content], i) => ({ title: `Module:CGroup/${name}`, ns: 828, revisions: [{ content, revid: i + 1 }] }));
 	const scanApi = { post: () => Promise.resolve({ data: { query: { pages } } }) } as unknown as MediaWikiApi;
@@ -557,58 +559,67 @@ test('NoteTA checks the Lua forwarding chain and imported rules before saving', 
 	}
 });
 
-test('NoteTA alias snapshot ignores missing transclusions and resolves wikiRedirects and underscore transclusions', async () => {
+test('NoteTA verifies Wiki redirects and includes rules from underscore transclusions', async () => {
 	const rule = 'zh-cn:甲;zh-tw:乙;';
+	const [from, to] = ['Module:CGroup/WikiRedir', 'Module:CGroup/CanonicalDep'];
 	const pages = [
 		{ title: 'Module:CGroup/Alias', ns: 828, revisions: [{ content: "return require('Module:CGroup/Target')", revid: 1 }] },
 		{ title: 'Module:CGroup/Target', ns: 828, revisions: [{ content: "import('Missing'); import('WikiRedir'); return { content = {} }", revid: 2 }] },
-		{ title: 'Module:CGroup/CanonicalDep', ns: 828, revisions: [{ content: `return { content = { Item(nil, '${ rule }') } }`, revid: 3 }] },
+		{ title: to, ns: 828, revisions: [{ content: `return { content = { Item(nil, '${ rule }') } }`, revid: 3 }] },
 		{ title: 'Template:CGroup/TplAlias', ns: 10, revisions: [{ content: '#REDIRECT [[Template:CGroup/TplTarget]]', revid: 4 }] },
 		{ title: 'Template:CGroup/TplTarget', ns: 10, revisions: [{ content: '{{CGroup/Star_Wars}}', revid: 5 }] },
 		{ title: 'Template:CGroup/Star Wars', ns: 10, revisions: [{ content: `-{H|${ rule }}-`, revid: 6 }] },
 	];
-	const scanApi = { post: () => Promise.resolve({ data: { query: { pages } } }) } as unknown as MediaWikiApi;
+	const scanApi = {
+		post: (params: MwApiParams) => Promise.resolve({
+			data: { query: { pages: params.prop === 'redirects' ? [{ title: to, redirects: [{ title: from }] }] : pages } },
+		}),
+	} as unknown as MediaWikiApi;
 	const { rawGroupData } = await parseAllConversionPages(scanApi, pages);
-	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData, { WikiRedir: 'CanonicalDep' });
+	const wikiRedirects = await fetchCGroupRedirects(scanApi, [to]);
+	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData, wikiRedirects);
 	const moduleTitles = new Set(pages.filter((page) => page.ns === 828).map((page) => page.title));
-	const plan = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, moduleTitles);
-
-	assert.deepEqual(Object.fromEntries(plan.aliasChecks.get('Alias') ?? []), {
-		'Module:CGroup/Alias': 1,
-		'Module:CGroup/Target': 2,
-		'Module:CGroup/CanonicalDep': 3,
+	const { rules, aliasChecks } = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, moduleTitles, wikiRedirects);
+	assert.deepEqual(Object.fromEntries(aliasChecks.get('Alias')?.redirects ?? []), { [from]: to });
+	const shadowed = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, moduleTitles, {
+		WikiRedir: { from, to: 'Template:CGroup/CanonicalDep' },
 	});
-	assert.deepEqual(Object.fromEntries(plan.aliasChecks.get('TplAlias') ?? []), {
-		'Module:CGroup/TplAlias': null,
-		'Module:CGroup/TplTarget': null,
-		'Template:CGroup/TplAlias': 4,
-		'Template:CGroup/TplTarget': 5,
-		'Template:CGroup/Star_Wars': 6,
-	});
+	assert.equal(shadowed.aliasChecks.get('Alias'), null);
+	assert.deepEqual(rules.TplAlias, [rule]);
+	assert.equal(aliasChecks.get('TplAlias')?.revisions.get('Template:CGroup/Star_Wars'), 6);
+	assert.equal(processNoteTAArticle(`{{NoteTA|G1=TplAlias|1=${ rule }}}`, { groupRules: rules, groupAlias: redirectAliases }).content,
+		'{{NoteTA|G1=TplAlias}}');
 
 	const article = { title: 'Article', revisions: [{ revid: 123, content: `{{NoteTA|G1=Alias|1=${ rule }}}` }] };
-	const writes: MwApiParams[] = [];
-	const api = {
-		post: () => Promise.resolve({
-			data: {
-				query: {
-					pages: [
-						{ title: 'Module:CGroup/Alias', lastrevid: 1 },
-						{ title: 'Module:CGroup/Target', lastrevid: 2 },
-						{ title: 'Module:CGroup/CanonicalDep', lastrevid: 3 },
-					],
-				},
+	const info = pages.filter((page) => page.ns === 828).map(({ title, revisions: [{ revid }] }) => ({ title, lastrevid: revid }));
+	const replies = [
+		{ redirects: [{ from, to }], mayWrite: true },
+		{ redirects: [{ from, to: 'Module:CGroup/New' }], mayWrite: false },
+		{ redirects: [{ from, to, tofragment: 'Section' }], mayWrite: false },
+		{ redirects: [], mayWrite: false },
+	];
+	for (const { redirects, mayWrite } of replies) {
+		const writes: MwApiParams[] = [];
+		const api = {
+			post: (params: MwApiParams) => {
+				if (params.redirects) {
+					assert.equal(params.titles, from);
+					return Promise.resolve({ data: { query: { redirects } } });
+				}
+				assert.equal(params.prop, 'info');
+				assert.deepEqual(String(params.titles).split('|'), info.map(({ title }) => title));
+				return Promise.resolve({ data: { query: { pages: info } } });
 			},
-		}),
-		postWithToken: (_token: string, params: MwApiParams) => {
-			writes.push(params);
-			return Promise.resolve({ data: { edit: { result: 'Success' } } });
-		},
-	} as unknown as MediaWikiApi;
-	await processSingleNoteTAPage(api, article, plan.rules, redirectAliases, new Set(), null, ['Template:NoteTA'], {
-		validateGroupSnapshot: (groups) => verifyNoteTAAliasSnapshot(api, groups, plan.aliasChecks),
-	});
-	assert.deepEqual(writes.map(({ text }) => text), ['{{NoteTA|G1=Alias}}']);
+			postWithToken: (_token: string, params: MwApiParams) => {
+				writes.push(params);
+				return Promise.resolve({ data: { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+		await processSingleNoteTAPage(api, article, rules, redirectAliases, new Set(), null, ['Template:NoteTA'], {
+			validateGroupSnapshot: (groups) => verifyNoteTAAliasSnapshot(api, groups, aliasChecks),
+		});
+		assert.deepEqual(writes.map(({ text }) => text), mayWrite ? ['{{NoteTA|G1=Alias}}'] : []);
+	}
 });
 
 test('NoteTA scans each registered template and deduplicates pages across templates and pagination', async () => {

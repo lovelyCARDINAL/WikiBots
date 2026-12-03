@@ -53,7 +53,10 @@ export interface QueryPage {
 }
 
 export interface ConversionQueryResult {
-	query?: { pages?: Record<string, QueryPage> | QueryPage[] };
+	query?: {
+		pages?: Record<string, QueryPage> | QueryPage[];
+		redirects?: Array<{ from?: string; to?: string; tofragment?: string }>;
+	};
 }
 
 function enqueueCategoryMember(
@@ -258,14 +261,14 @@ export async function fetchRevisionPages(
 	return [...pages.values()];
 }
 
-/**
- * Fetch Wiki redirects pointing to CGroup pages and return `redirectGroupName -> targetGroupName`.
- */
+type WikiCGroupRedirects = Readonly<Record<string, { from: string; to: string }>>;
+
+/** Fetch direct Wiki redirects pointing to CGroup pages. */
 export async function fetchCGroupRedirects(
 	api: MediaWikiApi,
 	titles: string[],
-): Promise<Record<string, string>> {
-	const redirects = Object.create(null) as Record<string, string>;
+): Promise<WikiCGroupRedirects> {
+	const redirects = Object.create(null) as Record<string, { from: string; to: string }>;
 	if (!titles.length) {
 		return redirects;
 	}
@@ -290,7 +293,7 @@ export async function fetchCGroupRedirects(
 					}
 					const redirectGroup = getGroupNameFromTitle(rd.title);
 					if (redirectGroup && targetGroup && redirectGroup !== targetGroup && !(redirectGroup in redirects)) {
-						redirects[redirectGroup] = targetGroup;
+						redirects[redirectGroup] = { from: rd.title, to: page.title };
 					}
 				}
 			}
@@ -435,6 +438,16 @@ function resolveGroupTarget(
 	return Object.hasOwn(rawGroupData, curr) ? curr : null;
 }
 
+function getGroupRuleSource(
+	rawGroups: Record<string, RawGroupEntry>,
+	redirectAliases: Record<string, string>,
+	name: string,
+) {
+	const group = Object.hasOwn(rawGroups, name) || Object.hasOwn(redirectAliases, name) ? name : name.replaceAll('_', ' ');
+	const canonical = Object.hasOwn(redirectAliases, group) ? redirectAliases[group] : group;
+	return { group, canonical };
+}
+
 function collectTranscludedRules(
 	rawGroupData: Record<string, RawGroupEntry>,
 	redirectAliases: Record<string, string>,
@@ -442,7 +455,7 @@ function collectTranscludedRules(
 	visited: Set<string>,
 	merged: Set<string>,
 ): void {
-	const canonical = redirectAliases[groupName] ?? groupName;
+	const { canonical } = getGroupRuleSource(rawGroupData, redirectAliases, groupName);
 	if (visited.has(canonical) || !Object.hasOwn(rawGroupData, canonical)) {
 		return;
 	}
@@ -467,7 +480,7 @@ function getCGroupRedirectTitle(page: RawGroupEntry, redirect: string): string {
 
 export function resolveGroupRules(
 	rawGroupData: Record<string, RawGroupEntry>,
-	wikiRedirects: Record<string, string> = {},
+	wikiRedirects: WikiCGroupRedirects = {},
 ): {
 	groupRules: Record<string, string[]>;
 	redirectAliases: Record<string, string>;
@@ -475,7 +488,10 @@ export function resolveGroupRules(
 	const groupRules = Object.create(null) as Record<string, string[]>;
 	const redirectAliases = Object.create(null) as Record<string, string>;
 
-	const targets: Record<string, string | null> = Object.assign(Object.create(null), wikiRedirects);
+	const targets: Record<string, string | null> = Object.create(null);
+	for (const [group, { to }] of Object.entries(wikiRedirects)) {
+		targets[group] = getGroupNameFromTitle(to).replaceAll('_', ' ');
+	}
 	for (const [groupName, page] of Object.entries(rawGroupData)) {
 		if (page.redirectTo) {
 			const target = getCGroupRedirectTitle(page, page.redirectTo);
@@ -541,69 +557,69 @@ function loadsSameNoteTAModule(
 	return rawGroups[canonical]?.hasNoteTAContent === true;
 }
 
-type PageRevisionChecks = ReadonlyMap<string, number | null>;
-type NoteTAAliasChecks = ReadonlyMap<string, PageRevisionChecks | null>;
+type AliasSnapshot = {
+	revisions: ReadonlyMap<string, number | null>;
+	redirects: ReadonlyMap<string, string>;
+};
+type NoteTAAliasChecks = ReadonlyMap<string, AliasSnapshot | null>;
 
 function collectNoteTARuleChecks(
 	alias: string,
 	rawGroups: Record<string, RawGroupEntry>,
 	redirectAliases: Record<string, string>,
-	expected = new Map<string, number | null>(),
-): PageRevisionChecks | null {
-	const recordPage = (page: RawGroupEntry): boolean => {
-		if (!page.revid || page.error) {
-			return false;
-		}
-		const { title } = Parser.normalizeTitle(page.pageTitle);
-		if (expected.has(title) && expected.get(title) !== page.revid) {
-			return false;
-		}
-		expected.set(title, page.revid);
-		return true;
-	};
-
-	const visited = new Set<string>();
-	let current = alias;
-	while (Object.hasOwn(redirectAliases, current)) {
-		if (visited.has(current)) {
-			return null;
-		}
-		visited.add(current);
-		const page = rawGroups[current];
-		if (!page || !recordPage(page)) {
-			return null;
-		}
-		const target = getNoteTARedirectTarget(page, rawGroups);
-		if (!target || (redirectAliases[target] ?? target) !== redirectAliases[current]) {
-			return null;
-		}
-		current = target;
-	}
-
-	const pending = new Set([current]);
-	for (const group of pending) {
-		const page = rawGroups[group];
-		if (!page || !recordPage(page)) {
-			return null;
-		}
-		if (page.redirectTo) {
+	wikiRedirects: WikiCGroupRedirects,
+	revisions = new Map<string, number | null>(),
+): AliasSnapshot | null {
+	const redirects = new Map<string, string>();
+	const pending = new Set([alias]);
+	for (const name of pending) {
+		const { group, canonical } = getGroupRuleSource(rawGroups, redirectAliases, name);
+		if (!Object.hasOwn(rawGroups, canonical)) {
 			continue;
 		}
-		for (const rawDep of page.transclusions) {
-			const dep = Object.hasOwn(rawGroups, rawDep) || Object.hasOwn(redirectAliases, rawDep)
-				? rawDep
-				: rawDep.replaceAll('_', ' ');
-			const resolved = redirectAliases[dep] ?? dep;
-			if (!Object.hasOwn(rawGroups, resolved)) {
-				continue;
-			}
-			if (dep !== resolved && Object.hasOwn(rawGroups, dep) && !recordPage(rawGroups[dep])) {
+		const page = rawGroups[group];
+		if (page?.revid && !page.error) {
+			const { title } = Parser.normalizeTitle(page.pageTitle);
+			if (revisions.has(title) && revisions.get(title) !== page.revid) {
 				return null;
 			}
-			pending.add(resolved);
+			revisions.set(title, page.revid);
+		} else if (group === canonical || !Object.hasOwn(wikiRedirects, group)) {
+			return null;
+		}
+
+		if (group !== canonical) {
+			let targetTitle: string;
+			if (page?.revid && !page.error && page.redirectTo) {
+				targetTitle = getCGroupRedirectTitle(page, page.redirectTo);
+			} else if (Object.hasOwn(wikiRedirects, group)) {
+				const { from, to } = wikiRedirects[group];
+				const source = Parser.normalizeTitle(from).title;
+				if (page && Parser.normalizeTitle(page.pageTitle).title !== source) {
+					return null;
+				}
+				targetTitle = Parser.normalizeTitle(to).title;
+				redirects.set(source, targetTitle);
+			} else {
+				return null;
+			}
+			if (!CGROUP_PAGE_TITLE.test(targetTitle)) {
+				return null;
+			}
+			const next = getGroupNameFromTitle(targetTitle).replaceAll('_', ' ');
+			const nextTitle = rawGroups[next]?.pageTitle ?? wikiRedirects[next]?.from;
+			if (!nextTitle || Parser.normalizeTitle(nextTitle).title !== targetTitle
+				|| getGroupRuleSource(rawGroups, redirectAliases, next).canonical !== canonical) {
+				return null;
+			}
+			pending.add(next);
+		} else if (!page?.redirectTo) {
+			for (const dependency of page.transclusions) {
+				pending.add(dependency);
+			}
 		}
 	}
-	return expected;
+	return { revisions, redirects };
 }
 
 /** Retain proved runtime aliases in NoteTA without changing the canonical report inventory. */
@@ -612,9 +628,10 @@ export function getNoteTAGroupPlan(
 	groupRules: Record<string, string[]>,
 	redirectAliases: Record<string, string>,
 	moduleTitles: ReadonlySet<string>,
+	wikiRedirects: WikiCGroupRedirects = {},
 ): { rules: Record<string, string[]>; aliasChecks: NoteTAAliasChecks } {
 	const rules = Object.assign(Object.create(null) as Record<string, string[]>, groupRules);
-	const aliasChecks = new Map<string, PageRevisionChecks | null>();
+	const aliasChecks = new Map<string, AliasSnapshot | null>();
 	for (const [alias, canonical] of Object.entries(redirectAliases)) {
 		if (!Object.hasOwn(groupRules, canonical)) {
 			continue;
@@ -623,7 +640,7 @@ export function getNoteTAGroupPlan(
 		const target = rawGroups[canonical];
 		if (loadsSameNoteTAModule(alias, canonical, rawGroups)) {
 			rules[alias] = groupRules[canonical];
-			aliasChecks.set(alias, collectNoteTARuleChecks(alias, rawGroups, redirectAliases));
+			aliasChecks.set(alias, collectNoteTARuleChecks(alias, rawGroups, redirectAliases, wikiRedirects));
 			continue;
 		}
 		if (source?.noteTARedirect !== 'template' || !source.revid
@@ -637,7 +654,7 @@ export function getNoteTAGroupPlan(
 		}
 		rules[alias] = groupRules[canonical];
 		const expected = new Map<string, number | null>(modules.map((title) => [title, null]));
-		aliasChecks.set(alias, collectNoteTARuleChecks(alias, rawGroups, redirectAliases, expected));
+		aliasChecks.set(alias, collectNoteTARuleChecks(alias, rawGroups, redirectAliases, wikiRedirects, expected));
 	}
 	return { rules, aliasChecks };
 }
@@ -649,16 +666,23 @@ export async function verifyNoteTAAliasSnapshot(
 	checks: NoteTAAliasChecks,
 ): Promise<boolean> {
 	const expected = new Map<string, number | null>();
+	const redirects = new Map<string, string>();
 	for (const group of groups) {
 		const groupChecks = checks.get(group);
 		if (groupChecks === null) {
 			return false;
 		}
-		for (const [title, revid] of groupChecks ?? []) {
+		for (const [title, revid] of groupChecks?.revisions ?? []) {
 			if (expected.has(title) && expected.get(title) !== revid) {
 				return false;
 			}
 			expected.set(title, revid);
+		}
+		for (const [from, to] of groupChecks?.redirects ?? []) {
+			if (redirects.has(from) && redirects.get(from) !== to) {
+				return false;
+			}
+			redirects.set(from, to);
 		}
 	}
 	for (const titles of splitAndJoin([...expected.keys()], 50)) {
@@ -672,6 +696,20 @@ export async function verifyNoteTAAliasSnapshot(
 			const page = pages.get(title);
 			const revid = expected.get(title);
 			if (!page || (revid === null ? page.missing !== true : page.missing || page.lastrevid !== revid)) {
+				return false;
+			}
+		}
+	}
+	for (const titles of splitAndJoin([...redirects.keys()], 50)) {
+		const { data } = await api.post<ConversionQueryResult>({ redirects: true, titles }, { retry: 25, noCache: true });
+		const current = new Map<string, string>();
+		for (const { from, to, tofragment } of data?.query?.redirects ?? []) {
+			if (from && to && tofragment === undefined) {
+				current.set(Parser.normalizeTitle(from).title, Parser.normalizeTitle(to).title);
+			}
+		}
+		for (const from of titles.split('|')) {
+			if (current.get(from) !== redirects.get(from)) {
 				return false;
 			}
 		}
