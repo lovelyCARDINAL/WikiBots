@@ -236,10 +236,10 @@ test('pagination forwards every continuation field and rejects a repeated token'
 
 test('request pacing covers concurrent reads, token fetches and writes', async () => {
 	assert.equal(getMinRequestIntervalMs('qiuwen'), 2_000);
-	assert.equal(getMinRequestIntervalMs('zh'), 200);
-	assert.equal(getMinRequestIntervalMs('cm'), 200);
-	assert.equal(getMinRequestIntervalMs('bwiki:valorant'), 200);
-	assert.equal(getMinRequestIntervalMs('meta'), 200);
+	assert.equal(getMinRequestIntervalMs('zh'), 50);
+	assert.equal(getMinRequestIntervalMs('cm'), 50);
+	assert.equal(getMinRequestIntervalMs('bwiki:valorant'), 50);
+	assert.equal(getMinRequestIntervalMs('meta'), 50);
 
 	const starts: number[] = [];
 	const api = new BotMediaWikiApi({
@@ -306,22 +306,22 @@ test('a 429 defers already queued clients on the same site and Commons keeps its
 	await setImmediate();
 	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0] ]);
 
-	advance(100);
+	advance(25);
 	replyToZh(Response.json({}, { status: 429, headers: { 'Retry-After': '2' } }));
 	await limited;
-	advance(99);
+	advance(24);
 	await setImmediate();
 	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0] ]);
 	advance(1);
 	await pendingCommons;
-	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0], ['cm', 200] ]);
+	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0], ['cm', 50] ]);
 
-	advance(1_899);
+	advance(1_974);
 	await setImmediate();
 	assert.equal(starts.length, 3);
 	advance(1);
 	await pendingZh;
-	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0], ['cm', 200], ['another zh', 2_100] ]);
+	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0], ['cm', 50], ['another zh', 2_025] ]);
 });
 
 test('createApi spaces Qiuwen requests two seconds apart', async (t) => {
