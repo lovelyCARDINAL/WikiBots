@@ -1,5 +1,5 @@
 import Parser from 'wikiparser-node';
-import type { ConverterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
+import type { ConverterToken, ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import {
 	getSupportedLangCodes,
 	normalizeConversionRule,
@@ -46,8 +46,7 @@ function hasConflictingRule(norm: NormalizedConversionRule, ctx: NoteTAContext):
 }
 
 function resolveGroupParam(
-	tpl: TranscludeToken,
-	paramName: string,
+	arg: ParameterToken,
 	rawVal: string,
 	ctx: NoteTAContext,
 ): void {
@@ -56,19 +55,19 @@ function resolveGroupParam(
 		const resolved = ctx.groupAlias[targetGroup] || ctx.groupAlias[normalizeGroupName(targetGroup)];
 		const bracketMatch = targetGroup.match(/^\[\[([^\][\n]+)\]\]$/);
 		if (resolved && Object.hasOwn(ctx.groupRules, resolved)) {
-			tpl.setValue(paramName, resolved);
 			ctx.summaryParts.push(`修正公共转换组名：${rawVal}→${resolved}`);
 			targetGroup = resolved;
-			ctx.changed = true;
 		} else if (bracketMatch && Object.hasOwn(ctx.groupRules, bracketMatch[1])) {
-			tpl.setValue(paramName, bracketMatch[1]);
 			ctx.summaryParts.push(`修正公共转换组格式：${rawVal}→${bracketMatch[1]}`);
 			targetGroup = bracketMatch[1];
-			ctx.changed = true;
 		} else {
 			ctx.unregisteredGroups.add(rawVal);
 			return;
 		}
+		// The parsed value is trimmed; retain the raw whitespace around it.
+		const rawSource = arg.lastChild.toString();
+		arg.setValue(rawSource.replace(rawSource.trim(), () => targetGroup));
+		ctx.changed = true;
 	}
 	for (const rule of ctx.groupRules[targetGroup] || []) {
 		ctx.activeGroupRules.add(rule);
@@ -338,12 +337,13 @@ function processNoteTAArticle(
 		}
 		noteTATokens.push(tpl);
 		for (const param of tpl.getKeys()) {
-			const value = tpl.getArg(param)?.value.trim();
-			if (!value) {
+			const arg = tpl.getArg(param);
+			const value = arg?.value.trim();
+			if (!arg || !value) {
 				continue;
 			}
 			if (/^G[1-9]\d*$/.test(param)) {
-				resolveGroupParam(tpl, param, value, ctx);
+				resolveGroupParam(arg, value, ctx);
 			} else if (/^(?:[1-9]|[12]\d|30)$/.test(param)) {
 				const rule = normalizeConversionRule(value, allowedLangs);
 				if (rule) {

@@ -169,6 +169,25 @@ test('resolveGroupRules excludes redirected groups from groupRules and expands t
 	].sort());
 });
 
+test('NoteTA group corrections preserve parameter whitespace and line breaks', () => {
+	const input = [
+		'{{NoteTA',
+		'|G1=Games',
+		'|G2= \tMario  ',
+		'',
+		'|G3=[[Nintendo]]',
+		'|1=zh-cn:触控屏幕; zh-tw:觸控螢幕;',
+		'}}',
+	].join('\n');
+	const result = processNoteTAArticle(input, {
+		groupRules: { Games: [], Nintendo: [] },
+		groupAlias: { Mario: 'Nintendo' },
+	});
+
+	assert.equal(result.changed, true);
+	assert.equal(result.content, input.replace('Mario', 'Nintendo').replace('[[Nintendo]]', 'Nintendo'));
+});
+
 test('processNoteTAArticle rewrites redirected groups and strips safe inline conversions', () => {
 	const systemConversion: SystemConversionIndex = {
 		keys: new Set(['里', '子里', '余思']),
