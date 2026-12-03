@@ -27,7 +27,7 @@ Automated MediaWiki bots for MoegirlPedia, BWIKI, and more, built with TypeScrip
 
 <sub>[Workflow Schedule / 任务列表](tasks/qiuwen/README.md)</sub>
 
-- [Hoshimi-bot](https://www.qiuwenbaike.cn/wiki/User:Hoshimi-bot)
+- [Hoshimi-bot](https://www.qiuwenbaike.cn/wiki/User:Hoshimi-bot) (`sysop`)
 
 ### Core Dependencies / 核心依赖
 
