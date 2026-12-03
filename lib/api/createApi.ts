@@ -12,7 +12,7 @@ import { BotMediaWikiApi, createRequestPacer, type RequestPacer } from './mediaW
 const sitePacers = new Map<SiteKey, RequestPacer>();
 
 function getMinRequestIntervalMs(site: SiteKey): number {
-	return site === 'qiuwen' ? 2_000 : 500;
+	return site === 'qiuwen' ? 2_000 : 200;
 }
 
 function getSitePacer(site: SiteKey): RequestPacer {
