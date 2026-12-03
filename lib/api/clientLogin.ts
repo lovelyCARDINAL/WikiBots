@@ -24,7 +24,6 @@ async function clientLogin(
 			},
 			{
 				tokenName: 'logintoken',
-				retry: 15,
 				noCache: true,
 			},
 		);

@@ -1,6 +1,6 @@
 import process from 'node:process';
 import { MediaWikiApiError, WikiSaikouError, type MediaWikiApi, type MwApiParams, type MwTokenName } from 'wiki-saikou';
-import { readRetryDelay } from './mediaWikiApi.ts';
+import { QUERY_VALIDATION_KEY, readRetryDelay } from './mediaWikiApi.ts';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -31,6 +31,21 @@ async function withRetry<T>(
 			await sleep(delay);
 		}
 	}
+}
+
+/** Validate the query response inside BotMediaWikiApi's single retry loop. */
+function queryWithRetry<T>(
+	api: MediaWikiApi,
+	params: MwApiParams,
+	{ label, requireQuery = true }: { label: string; requireQuery?: boolean },
+) {
+	if (params.action !== undefined && params.action !== 'query') {
+		throw new TypeError('queryWithRetry only accepts MediaWiki queries');
+	}
+	return api.post<T>(params, {
+		noCache: true,
+		...requireQuery && { customEnv: { [QUERY_VALIDATION_KEY]: label || 'MediaWiki query' } },
+	});
 }
 
 function assertEditSuccess(data: unknown): void {
@@ -84,7 +99,7 @@ async function safePostWithToken<T = unknown>(
 	tokenType: MwTokenName,
 	params: MwApiParams,
 	{ skipEditConflict = false, ...options }: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean } = {
-		retry: 50, noCache: true,
+		noCache: true,
 	},
 ) {
 	const target = params.title ?? (params.pageid !== undefined ? `pageid=${String(params.pageid)}` : params.user ?? '');
@@ -113,6 +128,7 @@ async function safePostWithToken<T = unknown>(
 export type { MediaWikiQueryData };
 export {
 	withRetry,
+	queryWithRetry,
 	assertEditSuccess,
 	assertRevisionDeleteSuccess,
 	safePostWithToken,

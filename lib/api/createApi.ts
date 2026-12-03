@@ -7,7 +7,7 @@ import {
 	type SiteKey,
 } from '#lib/config/index.ts';
 import logger from '#lib/runtime/logger.ts';
-import { BotMediaWikiApi, createRequestPacer, type RequestPacer } from './mediaWikiApi.ts';
+import { BotMediaWikiApi, WRITE_MAX_ATTEMPTS, createRequestPacer, type RequestPacer } from './mediaWikiApi.ts';
 
 const sitePacers = new Map<SiteKey, RequestPacer>();
 
@@ -54,7 +54,7 @@ async function loginWithBotPassword(
 	api: MediaWikiApi,
 	username: string,
 	password: string,
-	retry = 25,
+	retry = WRITE_MAX_ATTEMPTS,
 	site = getWikiSiteLabel(api.baseURL),
 ): Promise<void> {
 	try {
@@ -72,7 +72,7 @@ async function loginWithBotPassword(
 async function createAndLogin(
 	site: SiteKey,
 	accountKey: AccountKey,
-	retry = 25,
+	retry = WRITE_MAX_ATTEMPTS,
 ): Promise<MediaWikiApi> {
 	const siteConfig: SiteConfig = resolveSiteConfig(site);
 	const account = siteConfig[accountKey];
