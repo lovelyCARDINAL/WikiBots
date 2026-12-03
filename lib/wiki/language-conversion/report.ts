@@ -3,6 +3,7 @@ import Parser from 'wikiparser-node';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import { deniesBotEdit } from '#lib/wiki/bots.ts';
 import { saveOrDeleteTalkPage } from '#lib/wiki/deletePage.ts';
+import { resolveSimplifiedGroupNames } from './aliases.ts';
 import type { ConversionEntry, ConversionQueryResult, QueryPage } from './collect.ts';
 import { processNoteTAArticle, type SystemConversionIndex } from './helpers.ts';
 import { DEFAULT_UNREGISTERED_TEMPLATE, updateInvalidCGroupTalkPage } from './talkPage.ts';
@@ -186,12 +187,20 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
-	const result = processNoteTAArticle(content, {
+	const articleOptions = {
 		groupRules,
 		groupAlias,
 		noteTATemplates,
 		systemConversion,
-	});
+	};
+	let result = processNoteTAArticle(content, articleOptions);
+	if (result.unregisteredGroups.length) {
+		const simplified = await resolveSimplifiedGroupNames(api, result.unregisteredGroups, groupRules);
+		if (Object.keys(simplified).length) {
+			const resolvedAliases = Object.assign(Object.create(null) as Record<string, string>, groupAlias, simplified);
+			result = processNoteTAArticle(content, { ...articleOptions, groupAlias: resolvedAliases });
+		}
+	}
 	const talkTitle = Parser.normalizeTitle(pageTitle).toTalkPage().title;
 	const needsTalkCheck = result.unregisteredGroups.length > 0 || invalidTalkPages.has(talkTitle);
 	if ((result.changed || needsTalkCheck) && validateGroupSnapshot && !await validateGroupSnapshot(result.usedGroups)) {

@@ -3,6 +3,13 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import { isParseUnavailable } from '#lib/api/mediaWikiApi.ts';
 import { getSupportedLangCodes, normalizeGroupName } from './helpers.ts';
 
+function renderGroupNames(names: string[]): string {
+	return names.map((name, index) => {
+		const escaped = name.replace(/[\r\n&<>[\]{}'=*#:;|~_]/g, (character) => `&#${character.charCodeAt(0)};`);
+		return `<div data-idx="${index}">${escaped}</div>`;
+	}).join('\n');
+}
+
 async function fetchVariantAliasesForChunk(
 	api: MediaWikiApi,
 	chunk: string[],
@@ -84,7 +91,7 @@ export async function buildConversionAliases(
 	try {
 		for (let i = 0; i < groupNames.length; i += 100) {
 			const chunk = groupNames.slice(i, i + 100);
-			const text = chunk.map((name, idx) => `<div data-idx="${idx}">${name}</div>`).join('\n');
+			const text = renderGroupNames(chunk);
 			for (const variant of variants) {
 				await fetchVariantAliasesForChunk(api, chunk, text, variant, registerAlias);
 			}
@@ -98,4 +105,30 @@ export async function buildConversionAliases(
 	}
 
 	return Object.assign(aliases, redirects);
+}
+
+/** Resolve missing names to exact, usable simplified CGroup names. */
+export async function resolveSimplifiedGroupNames(
+	api: MediaWikiApi,
+	missingGroups: string[],
+	groupRules: Record<string, string[]>,
+): Promise<Record<string, string>> {
+	const groups = missingGroups.filter((group) => /\p{Script=Han}/u.test(group));
+	const resolved = Object.create(null) as Record<string, string>;
+	try {
+		for (let i = 0; i < groups.length; i += 100) {
+			const chunk = groups.slice(i, i + 100);
+			await fetchVariantAliasesForChunk(api, chunk, renderGroupNames(chunk), 'zh-hans', (simplified, original) => {
+				if (Object.hasOwn(groupRules, simplified)) {
+					resolved[original] = simplified;
+				}
+			});
+		}
+	} catch (error) {
+		if (!isParseUnavailable(error)) {
+			throw error;
+		}
+		return {};
+	}
+	return resolved;
 }
