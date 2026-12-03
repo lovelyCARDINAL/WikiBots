@@ -54,19 +54,28 @@ function resolveGroupParam(
 	if (!Object.hasOwn(ctx.groupRules, targetGroup)) {
 		const resolved = ctx.groupAlias[targetGroup] || ctx.groupAlias[normalizeGroupName(targetGroup)];
 		const bracketMatch = targetGroup.match(/^\[\[([^\][\n]+)\]\]$/);
+		let correction: string;
 		if (resolved && Object.hasOwn(ctx.groupRules, resolved)) {
-			ctx.summaryParts.push(`修正公共转换组名：${rawVal}→${resolved}`);
+			correction = '修正公共转换组名';
 			targetGroup = resolved;
 		} else if (bracketMatch && Object.hasOwn(ctx.groupRules, bracketMatch[1])) {
-			ctx.summaryParts.push(`修正公共转换组格式：${rawVal}→${bracketMatch[1]}`);
+			correction = '修正公共转换组格式';
 			targetGroup = bracketMatch[1];
 		} else {
 			ctx.unregisteredGroups.add(rawVal);
 			return;
 		}
-		// The parsed value is trimmed; retain the raw whitespace around it.
+		// Locate the group in the raw value without mistaking text inside comments for it.
 		const rawSource = arg.lastChild.toString();
-		arg.setValue(rawSource.replace(rawSource.trim(), () => targetGroup));
+		const maskedSource = arg.lastChild.childNodes.map((child) => child.type === 'comment' ? ' '.repeat(child.toString().length) : child.toString()).join('');
+		const start = maskedSource.length - maskedSource.trimStart().length;
+		const end = start + rawVal.length;
+		if (maskedSource.trim() !== rawVal || rawSource.slice(start, end) !== rawVal) {
+			// No contiguous value to replace without rewriting other markup.
+			return;
+		}
+		arg.setValue(rawSource.slice(0, start) + targetGroup + rawSource.slice(end));
+		ctx.summaryParts.push(`${correction}：${rawVal}→${targetGroup}`);
 		ctx.changed = true;
 	}
 	for (const rule of ctx.groupRules[targetGroup] || []) {
