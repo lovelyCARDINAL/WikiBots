@@ -375,14 +375,21 @@ test('NoteTA keeps proven runtime aliases but still corrects redirects that woul
 		['Template:CGroup/Legacy', '#REDIRECT [[Template:CGroup/Nintendo]]'],
 		['Template:CGroup/TemplateTarget', `-{H|${ rule }}-`],
 		['Template:CGroup/TemplateAlias', '#REDIRECT [[Template:CGroup/TemplateTarget]]'],
+		['Template:CGroup/DoubleAlias', '#REDIRECT [[Template:CGroup/TemplateAlias]]'],
+		['Template:CGroup/ToModule', '#REDIRECT [[Module:CGroup/Nintendo]]'],
 		['Template:CGroup/FragmentAlias', '#REDIRECT [[Template:CGroup/TemplateTarget#Rules]]'],
 		['Template:CGroup/ShadowedAlias', '#REDIRECT [[Template:CGroup/TemplateTarget]]'],
+		['Module:CGroup/WikiModRedirect', '#REDIRECT [[Module:CGroup/Nintendo]]'],
+		['Module:CGroup/Star Wars', `return { name = 'Star Wars', content = { Item(nil, '${ rule }') } }`],
+		['Module:CGroup/SW Alias', "return require('Module:CGroup/Star Wars')"],
+		['Template:CGroup/Space Target', `-{H|${ rule }}-`],
+		['Template:CGroup/Space Alias', '#REDIRECT [[Template:CGroup/Space Target]]'],
 	].map(([title, content], i) => ({ title, ns: title.startsWith('Module:') ? 828 : 10, revisions: [{ content, revid: i + 1 }] }));
 	const api = { post: () => Promise.resolve({ data: { query: { pages } } }) } as unknown as MediaWikiApi;
 	const { rawGroupData } = await parseAllConversionPages(api, pages);
 	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData);
 	const { rules: noteTAGroupRules, templateChecks } = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, new Set([
-		...pages.filter((page) => page.ns === 828).map((page) => page.title),
+		...pages.filter((page) => page.ns === 828).map((page) => page.title.replaceAll(' ', '_')),
 		'Module:CGroup/ShadowedAlias',
 	]));
 	assert.equal(Object.hasOwn(groupRules, 'Mario'), false);
@@ -390,9 +397,13 @@ test('NoteTA keeps proven runtime aliases but still corrects redirects that woul
 	assert.deepEqual(noteTAGroupRules.Older, [rule]);
 	assert.deepEqual(noteTAGroupRules.TemplateAlias, [rule]);
 	assert.deepEqual(noteTAGroupRules.FragmentAlias, [rule]);
+	assert.deepEqual(noteTAGroupRules['SW Alias'], [rule]);
+	assert.deepEqual(noteTAGroupRules['Space Alias'], [rule]);
 	assert.equal(templateChecks.has('FragmentAlias'), true);
+	assert.equal(templateChecks.has('Space Alias'), true);
 	assert.equal(templateChecks.has('Mario'), false);
-	for (const alias of ['NameOnly', 'Fallback', 'Legacy', 'ShadowedAlias']) {
+	assert.equal(templateChecks.has('SW Alias'), false);
+	for (const alias of ['NameOnly', 'Fallback', 'Legacy', 'ShadowedAlias', 'DoubleAlias', 'ToModule', 'WikiModRedirect']) {
 		assert.equal(Object.hasOwn(noteTAGroupRules, alias), false, alias);
 	}
 
@@ -428,9 +439,10 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 		const writes: MwApiParams[] = [];
 		let checks = 0;
 		const api = {
-			post: (params: MwApiParams, opts: { noCache?: boolean }) => {
+			post: (params: MwApiParams, opts: { noCache?: boolean; retry?: number }) => {
 				assert.equal(params.prop, 'info');
 				assert.equal(opts.noCache, true);
+				assert.equal(opts.retry, 25);
 				assert.deepEqual(new Set(String(params.titles).split('|')), new Set(templateChecks.get('Alias')?.keys()));
 				checks++;
 				const pages = [
@@ -456,6 +468,37 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 			assert.equal(writes[0].baserevid, 123);
 		}
 	}
+
+	// Space-delimited MediaWiki API titles match underscore-normalized templateChecks keys,
+	// and canonical/Lua groups trigger zero API checks.
+	const spaceChecks = new Map([ ['Space Alias', new Map<string, number | null>([
+		['Module:CGroup/Space_Alias', null],
+		['Module:CGroup/Space_Target', null],
+		['Template:CGroup/Space_Alias', 21],
+		['Template:CGroup/Space_Target', 22],
+	])] ]);
+	let spaceCalls = 0;
+	const spaceApi = {
+		post: () => {
+			spaceCalls++;
+			return Promise.resolve({
+				data: {
+					query: {
+						pages: [
+							{ title: 'Module:CGroup/Space Alias', missing: true },
+							{ title: 'Module:CGroup/Space Target', missing: true },
+							{ title: 'Template:CGroup/Space Alias', lastrevid: 21 },
+							{ title: 'Template:CGroup/Space Target', lastrevid: 22 },
+						],
+					},
+				},
+			});
+		},
+	} as unknown as MediaWikiApi;
+	assert.equal(await verifyNoteTATemplateAliases(spaceApi, new Set(['Space Alias']), spaceChecks), true);
+	assert.equal(spaceCalls, 1);
+	assert.equal(await verifyNoteTATemplateAliases(spaceApi, new Set(['Mario', 'Nintendo']), spaceChecks), true);
+	assert.equal(spaceCalls, 1);
 });
 
 test('NoteTA scans each registered template and deduplicates pages across templates and pagination', async () => {

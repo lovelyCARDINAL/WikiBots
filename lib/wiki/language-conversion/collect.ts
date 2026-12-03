@@ -479,7 +479,7 @@ export function resolveGroupRules(
 	for (const [groupName, page] of Object.entries(rawGroupData)) {
 		if (page.redirectTo) {
 			const target = getCGroupRedirectTitle(page, page.redirectTo);
-			targets[groupName] = CGROUP_PAGE_TITLE.test(target) ? getGroupNameFromTitle(target) : null;
+			targets[groupName] = CGROUP_PAGE_TITLE.test(target) ? getGroupNameFromTitle(target).replaceAll('_', ' ') : null;
 		} else if (!page.error) {
 			delete targets[groupName];
 		}
@@ -514,7 +514,7 @@ function getNoteTARedirectTarget(
 	if (!CGROUP_PAGE_TITLE.test(title)) {
 		return undefined;
 	}
-	const group = getGroupNameFromTitle(title);
+	const group = getGroupNameFromTitle(title).replaceAll('_', ' ');
 	const target = rawGroups[group];
 	return target && !target.error && Parser.normalizeTitle(target.pageTitle).toString() === title ? group : undefined;
 }
@@ -594,8 +594,12 @@ export async function verifyNoteTATemplateAliases(
 		}
 	}
 	for (const titles of splitAndJoin([...expected.keys()], 50)) {
-		const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles }, { noCache: true });
-		const pages = new Map(Object.values(data?.query?.pages ?? {}).map((page) => [page.title, page]));
+		const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles }, { retry: 25, noCache: true });
+		const pages = new Map(
+			Object.values(data?.query?.pages ?? {})
+				.filter((page): page is QueryPage & { title: string } => Boolean(page.title))
+				.map((page) => [Parser.normalizeTitle(page.title).title, page]),
+		);
 		for (const title of titles.split('|')) {
 			const page = pages.get(title);
 			const revid = expected.get(title);

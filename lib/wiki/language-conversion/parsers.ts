@@ -263,7 +263,7 @@ function hasReturnedContentTable(code: string): boolean {
 	let depth = 1;
 	let hasContent = false;
 	for (let i = lastReturn.index + lastReturn[0].length; i < code.length; i++) {
-		if (depth === 1 && /[{,;]/.test(code[i - 1]) && /^\s*content\s*=\s*\{/.test(code.slice(i))) {
+		if (!hasContent && depth === 1 && /[{,;]/.test(code[i - 1]) && /^\s*content\s*=\s*\{/.test(code.slice(i))) {
 			hasContent = true;
 		}
 		if (code[i] === '{') {
