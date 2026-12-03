@@ -75,8 +75,7 @@ export async function updateConversionReport(
 	}: UpdateReportOptions = {},
 ): Promise<void> {
 	const categoryBlock = categories.length ? `\n\n${categories.map((cat) => `[[${cat}]]`).join('\n')}` : '';
-	const text = `__NOCONTENTCONVERT__
-* 本页面为${introPrefix}生成的${introduction}
+	const text = `* 本页面为${introPrefix}生成的${introduction}
 * 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}
 
 -{
