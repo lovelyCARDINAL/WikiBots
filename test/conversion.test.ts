@@ -169,6 +169,40 @@ test('resolveGroupRules excludes redirected groups from groupRules and expands t
 	].sort());
 });
 
+test('NoteTA group corrections preserve whitespace and comments', () => {
+	const input = [
+		'{{NoteTA',
+		'|G1=Games',
+		'|G2= \t<!-- Mario --> Mario  ',
+		'<!-- keep this line -->',
+		'',
+		'|G3=[[Nintendo]] <!-- keep -->',
+		'|1=zh-cn:触控屏幕; zh-tw:觸控螢幕;',
+		'}}',
+	].join('\n');
+	const result = processNoteTAArticle(input, {
+		groupRules: { Games: [], Nintendo: [] },
+		groupAlias: { Mario: 'Nintendo' },
+	});
+
+	assert.equal(result.changed, true);
+	assert.equal(result.content, input.replace('--> Mario', '--> Nintendo').replace('[[Nintendo]]', 'Nintendo'));
+	assert.deepEqual(result.summaryParts, [
+		'修正公共转换组名：Mario→Nintendo',
+		'修正公共转换组格式：[[Nintendo]]→Nintendo',
+	]);
+});
+
+test('NoteTA does not rewrite a group name split by a comment or deduplicate against its guessed target', () => {
+	const input = '{{NoteTA|G1=Ma<!-- keep -->rio|1=zh-cn:甲;zh-tw:乙;}}';
+	const result = processNoteTAArticle(input, {
+		groupRules: { Nintendo: ['zh-cn:甲;zh-tw:乙;'] },
+		groupAlias: { Mario: 'Nintendo' },
+	});
+	assert.equal(result.changed, false);
+	assert.equal(result.content, input);
+});
+
 test('processNoteTAArticle rewrites redirected groups and strips safe inline conversions', () => {
 	const systemConversion: SystemConversionIndex = {
 		keys: new Set(['里', '子里', '余思']),

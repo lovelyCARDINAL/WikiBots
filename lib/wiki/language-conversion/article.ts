@@ -1,5 +1,5 @@
 import Parser from 'wikiparser-node';
-import type { ConverterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
+import type { ConverterToken, ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import {
 	getSupportedLangCodes,
 	normalizeConversionRule,
@@ -46,8 +46,7 @@ function hasConflictingRule(norm: NormalizedConversionRule, ctx: NoteTAContext):
 }
 
 function resolveGroupParam(
-	tpl: TranscludeToken,
-	paramName: string,
+	arg: ParameterToken,
 	rawVal: string,
 	ctx: NoteTAContext,
 ): void {
@@ -55,20 +54,29 @@ function resolveGroupParam(
 	if (!Object.hasOwn(ctx.groupRules, targetGroup)) {
 		const resolved = ctx.groupAlias[targetGroup] || ctx.groupAlias[normalizeGroupName(targetGroup)];
 		const bracketMatch = targetGroup.match(/^\[\[([^\][\n]+)\]\]$/);
+		let correction: string;
 		if (resolved && Object.hasOwn(ctx.groupRules, resolved)) {
-			tpl.setValue(paramName, resolved);
-			ctx.summaryParts.push(`修正公共转换组名：${rawVal}→${resolved}`);
+			correction = '修正公共转换组名';
 			targetGroup = resolved;
-			ctx.changed = true;
 		} else if (bracketMatch && Object.hasOwn(ctx.groupRules, bracketMatch[1])) {
-			tpl.setValue(paramName, bracketMatch[1]);
-			ctx.summaryParts.push(`修正公共转换组格式：${rawVal}→${bracketMatch[1]}`);
+			correction = '修正公共转换组格式';
 			targetGroup = bracketMatch[1];
-			ctx.changed = true;
 		} else {
 			ctx.unregisteredGroups.add(rawVal);
 			return;
 		}
+		// Locate the group in the raw value without mistaking text inside comments for it.
+		const rawSource = arg.lastChild.toString();
+		const maskedSource = arg.lastChild.childNodes.map((child) => child.type === 'comment' ? ' '.repeat(child.toString().length) : child.toString()).join('');
+		const start = maskedSource.length - maskedSource.trimStart().length;
+		const end = start + rawVal.length;
+		if (maskedSource.trim() !== rawVal || rawSource.slice(start, end) !== rawVal) {
+			// No contiguous value to replace without rewriting other markup.
+			return;
+		}
+		arg.setValue(rawSource.slice(0, start) + targetGroup + rawSource.slice(end));
+		ctx.summaryParts.push(`${correction}：${rawVal}→${targetGroup}`);
+		ctx.changed = true;
 	}
 	for (const rule of ctx.groupRules[targetGroup] || []) {
 		ctx.activeGroupRules.add(rule);
@@ -338,12 +346,13 @@ function processNoteTAArticle(
 		}
 		noteTATokens.push(tpl);
 		for (const param of tpl.getKeys()) {
-			const value = tpl.getArg(param)?.value.trim();
-			if (!value) {
+			const arg = tpl.getArg(param);
+			const value = arg?.value.trim();
+			if (!arg || !value) {
 				continue;
 			}
 			if (/^G[1-9]\d*$/.test(param)) {
-				resolveGroupParam(tpl, param, value, ctx);
+				resolveGroupParam(arg, value, ctx);
 			} else if (/^(?:[1-9]|[12]\d|30)$/.test(param)) {
 				const rule = normalizeConversionRule(value, allowedLangs);
 				if (rule) {
