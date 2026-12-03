@@ -266,7 +266,7 @@ jobs:
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- clean/urlUnquote
 
-  fix-anchor:
+  daily-1135:
     permissions:
       contents: write
     if: |
