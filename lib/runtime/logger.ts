@@ -14,8 +14,20 @@ function paint(format: StyleFormat, text: unknown): string {
 	return styleText(format, str, { validateStream: false });
 }
 
+const beijingLogTime = new Intl.DateTimeFormat('en-GB', {
+	timeZone: 'Asia/Shanghai',
+	hourCycle: 'h23',
+	hour: '2-digit',
+	minute: '2-digit',
+	second: '2-digit',
+});
+
 function timestamp(): string {
-	return paint('gray', `[${new Date().toISOString().slice(11, 19)}]`);
+	const now = new Date();
+	const time = process.env.GITHUB_ACTIONS === 'true'
+		? beijingLogTime.format(now)
+		: now.toISOString().slice(11, 19);
+	return paint('gray', `[${time}]`);
 }
 
 function formatDuration(ms: number): string {
