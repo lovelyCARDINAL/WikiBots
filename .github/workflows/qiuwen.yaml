@@ -2,12 +2,12 @@ name: "[qiuwen] Scheduled"
 run-name: >-
   ${{
     (inputs.task && format('[qiuwen] {0}', inputs.task))
-    || format('[qiuwen] Scheduled: {0}',
+    || format('[qiuwen] {0}',
       (github.event.schedule == '35 16 * * *' && '00:35 fix-redirect-category')
       || (github.event.schedule == '35 17 * * *' && '01:35 nulledit')
       || (github.event.schedule == '35 18 * * *' && '02:35 fix-anchor')
-      || (github.event.schedule == '55 19 * * 3' && 'Thu 03:55 fix-archive-anchor')
-      || (github.event.schedule == '55 19 * * 4' && 'Fri 03:55 report-language-conversion')
+      || (github.event.schedule == '55 19 * * 3' && '03:55 fix-archive-anchor')
+      || (github.event.schedule == '55 19 * * 4' && '03:55 report-language-conversion')
       || github.event_name
     )
   }}
