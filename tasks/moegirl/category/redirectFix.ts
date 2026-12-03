@@ -1,75 +1,97 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import {
+	categoryName,
+	escapeParameterEquals,
+	literalFieldValue,
+	readParameterFields,
+	replaceLiteralField,
+	updateCategoryParameter,
+} from '#lib/wiki/categoryParameters.ts';
 import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 Parser.config = 'moegirl';
 
 const MOEDIAN_MODIFIERS = new Set(['del', '黑幕', 'heimu', '加粗', 'b']);
+const POSITIONAL_PARAMETER_RE = /^[1-9]\d*$/;
 
-function rewriteMoePointArg(temp: TranscludeToken, arg: ParameterToken, target: string, variantList: string[]): void {
-	const parts = arg.value.split(/[,，]/);
-	const normalizeValue = Parser.normalizeTitle(parts[0].trim()).title;
-	if (!variantList.includes(normalizeValue)) {
+function rewriteMoePointArg(arg: ParameterToken, target: string, variants: ReadonlySet<string>): void {
+	const [category, display, modifier, ...extra] = readParameterFields(arg, true);
+	const original = literalFieldValue(category);
+	const value = original?.trim();
+	if (original === undefined || !value || extra.length || /[,，]/.test(target)) {
 		return;
 	}
-	if (parts.length === 1) {
-		temp.setValue(arg.name, `${target},${arg.value}`);
-	} else if (parts.length === 2) {
-		const second = parts[1];
-		if (MOEDIAN_MODIFIERS.has(second.trim())) {
-			temp.setValue(arg.name, `${target},${arg.value}`);
-		} else {
-			temp.setValue(arg.name, target === second ? target : `${target},${second}`);
+
+	const name = categoryName(value);
+	if (!name || !variants.has(name) || name === categoryName(target)) {
+		return;
+	}
+
+	let result = replaceLiteralField(category, original, target, arg.anon);
+	const label = display && literalFieldValue(display);
+	const hasModifierOnly = !modifier && label !== undefined && MOEDIAN_MODIFIERS.has(label.trim());
+	if (!display || hasModifierOnly) {
+		result += `,${escapeParameterEquals(value, arg.anon)}`;
+	}
+	// Keep an explicit label when dropping it would also remove a comment.
+	const redundantLabel = !hasModifierOnly && label === target && display.parts.every(({ literal, source }) => literal !== '' || source === '');
+	for (const field of redundantLabel ? [modifier] : [display, modifier]) {
+		if (field) {
+			result += field.separator + field.parts.map(({ source }) => source).join('');
 		}
-	} else if (parts.length === 3) {
-		temp.setValue(arg.name, target === parts[1] ? `${target},${parts[2]}` : `${target},${parts[1]},${parts[2]}`);
+	}
+	arg.setValue(result);
+}
+
+function updatePositionalCategories(
+	template: TranscludeToken,
+	target: string,
+	variants: ReadonlySet<string>,
+	first = 1,
+	suffix = '',
+): void {
+	for (const name of template.getKeys()) {
+		const arg = template.getArg(name);
+		if (arg && POSITIONAL_PARAMETER_RE.test(name) && Number(name) >= first) {
+			updateCategoryParameter(arg, target, variants, suffix);
+		}
 	}
 }
 
-export function updateZhTemplates(wikitext: WikiToken, target: string, variantList: string[]): void {
-	const param = wikitext.querySelector<ParameterToken>('parameter:regex("name, /^(?:声优|聲優|配音)$/")');
-	if (param) {
-		const value = param.value.trim();
-		const newValue = target.replace('配音角色', '');
-		if (variantList.includes(`${Parser.normalizeTitle(value).title}配音角色`)) {
-			param.setValue(param.lastChild!.text().replace(value, newValue));
+export function updateZhTemplates(wikitext: WikiToken, target: string, variants: ReadonlySet<string>): void {
+	if (target.endsWith('配音角色')) {
+		const voiceActor = target.slice(0, -'配音角色'.length);
+		for (const param of wikitext.querySelectorAll<ParameterToken>('parameter:regex("name, /^(?:声优|聲優|配音)$/")')) {
+			updateCategoryParameter(param, voiceActor, variants, '配音角色');
 		}
 	}
 
 	for (const temp of wikitext.querySelectorAll<TranscludeToken>('template:regex(name, /^Template:萌[点點]$/)')) {
-		for (const arg of temp.getAllArgs()) {
-			rewriteMoePointArg(temp, arg, target, variantList);
+		for (const name of temp.getKeys()) {
+			const arg = temp.getArg(name);
+			if (arg) {
+				rewriteMoePointArg(arg, target, variants);
+			}
 		}
 	}
 
 	for (const temp of wikitext.querySelectorAll<TranscludeToken>('template#Template:Cate')) {
-		for (const arg of temp.getAllArgs()) {
-			const normalizeValue = Parser.normalizeTitle(arg.value.trim()).title;
-			if (variantList.includes(normalizeValue) && arg.name !== '1') {
-				temp.setValue(arg.name, target);
-			}
-		}
+		updatePositionalCategories(temp, target, variants, 2);
 	}
 }
 
-export function updateCmTemplates(wikitext: WikiToken, target: string, variantList: string[]): void {
-	const temp1 = wikitext.querySelector<TranscludeToken>('template:regex(name, /^Template:[虚虛][拟擬]角色\\/作$/)');
-	if (temp1) {
-		for (const arg of temp1.getAllArgs()) {
-			if (variantList.includes(`${arg.value.trim()}角色`) && arg.name !== 'more') {
-				temp1.setValue(arg.name, target.replace(/角色$/, ''));
-			}
+export function updateCmTemplates(wikitext: WikiToken, target: string, variants: ReadonlySet<string>): void {
+	if (target.endsWith('角色')) {
+		const work = target.slice(0, -'角色'.length);
+		for (const temp of wikitext.querySelectorAll<TranscludeToken>('template:regex(name, /^Template:[虚虛][拟擬]角色\\/作$/)')) {
+			updatePositionalCategories(temp, work, variants, 1, '角色');
 		}
 	}
 
-	const temp2 = wikitext.querySelector<TranscludeToken>('template#Template:作品');
-	if (temp2) {
-		for (const arg of temp2.getAllArgs()) {
-			if (variantList.includes(arg.value.trim()) && arg.name !== '1') {
-				temp2.setValue(arg.name, target);
-			}
-		}
+	for (const temp of wikitext.querySelectorAll<TranscludeToken>('template#Template:作品, template#Template:作品相关文件, template#Template:作品相關文件')) {
+		updatePositionalCategories(temp, target, variants);
 	}
 }
 

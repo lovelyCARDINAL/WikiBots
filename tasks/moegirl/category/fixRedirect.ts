@@ -8,6 +8,7 @@ import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
 import { updatePageCategories } from '#lib/wiki/categories.ts';
+import { categoryName } from '#lib/wiki/categoryParameters.ts';
 import {
 	applyRedirectEdits,
 	updateCmTemplates,
@@ -24,7 +25,7 @@ interface RedirectCategoryPage {
 	title: string;
 	categoryinfo: { size: number };
 	revisions: Array<{ user: string; timestamp: string }>;
-	varianttitles: Record<string, string>;
+	varianttitles?: Record<string, string>;
 }
 
 interface MemberPage {
@@ -40,16 +41,19 @@ async function processCategoryRedirect(
 	contentData: Record<number, { content?: string; summary?: string }>,
 ): Promise<void> {
 	try {
-		const target = redirects?.find(({ from }) => from === title)?.to.replace('Category:', '');
-		if (!target) {
+		const redirect = redirects?.find(({ from }) => from === title);
+		const normalized = redirect && Parser.normalizeTitle(redirect.to);
+		if (!normalized?.valid || normalized.ns !== 14 || normalized.interwiki || redirect?.tofragment
+			|| normalized.fragment !== undefined || !normalized.main || normalized.title === Parser.normalizeTitle(title).title) {
 			console.warn(`${site} ${title}：找不到重定向目标`);
 			return;
 		}
+		const target = normalized.main;
 
 		const variant = new Set<string>(
-			Object.values(varianttitles).map((item) => item.replace(/Category:|分类:|分類:/, '')),
+			[title, ...Object.values(varianttitles ?? {})].map((item) => Parser.normalizeTitle(item).main),
 		);
-		const variantList = [...variant, ...Array.from(variant).map((item) => item.replaceAll(' ', '_'))];
+		const variantNames = new Set(Array.from(variant, categoryName).filter((name) => name !== undefined));
 
 		const members = await fetchPaginatedPages<MemberPage>(api, {
 			prop: 'revisions',
@@ -60,20 +64,25 @@ async function processCategoryRedirect(
 		}, { retry: 50 });
 
 		for (const { pageid, revisions } of members) {
-			const content = revisions?.[0]?.content;
+			const pending = contentData[pageid];
+			const content = pending?.content ?? revisions?.[0]?.content;
 			if (content === undefined) {
 				continue;
 			}
-			const wikitext = Parser.parse(contentData[pageid]?.content || content);
+			const wikitext = Parser.parse(content);
 			updatePageCategories(wikitext, target, variant);
 			if (site === 'zh') {
-				updateZhTemplates(wikitext, target, variantList);
+				updateZhTemplates(wikitext, target, variantNames);
 			} else {
-				updateCmTemplates(wikitext, target, variantList);
+				updateCmTemplates(wikitext, target, variantNames);
 			}
 
+			const updated = wikitext.toString();
+			if (updated === content) {
+				continue;
+			}
 			contentData[pageid] ||= {};
-			contentData[pageid].content = wikitext.toString();
+			contentData[pageid].content = updated;
 			const linkDiff = `[[${title.replace('Category:', 'Cat:')}]] → [[Cat:${target}]]`;
 			contentData[pageid].summary = contentData[pageid].summary
 				? `${contentData[pageid].summary}，${linkDiff}`

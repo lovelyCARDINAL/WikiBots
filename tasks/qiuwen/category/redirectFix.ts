@@ -2,7 +2,8 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
-import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
+import { categoryName, updateCategoryParameter } from '#lib/wiki/categoryParameters.ts';
+import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
@@ -63,53 +64,6 @@ export function extractSoftCategoryRedirect(wikitext: string): string | undefine
 	return undefined;
 }
 
-function updateCategoryParameter(arg: ParameterToken, target: string, targetName: string, variantNames: ReadonlySet<string>): void {
-	const parts: Array<{ text: string; comment?: string }> = [];
-	for (const node of arg.lastChild.childNodes) {
-		if (node.type === 'text') {
-			parts.push({ text: node.data });
-		} else if (node.type === 'comment') {
-			parts.push({ text: '', comment: node.toString() });
-		} else if (node.type === 'magic-word' && node.name === '=') {
-			parts.push({ text: '=' });
-		} else {
-			return;
-		}
-	}
-	const text = parts.map((part) => part.text).join('');
-	const value = text.trim();
-	if (!value) {
-		return;
-	}
-	// The template supplies the namespace, so colons in the parameter belong to the category name.
-	const normalized = Parser.normalizeTitle(`Category:${value}`);
-	if (!normalized.valid || normalized.fragment !== undefined || normalized.title === targetName || !variantNames.has(normalized.title)) {
-		return;
-	}
-
-	// Replace the visible text while keeping comments at their original offsets where possible.
-	const start = text.length - text.trimStart().length;
-	const end = [...text.trimEnd()].length;
-	const targetChars = [...target];
-	let offset = 0;
-	const replacement = parts.map(({ text: literal, comment }) => {
-		if (comment !== undefined) {
-			return comment;
-		}
-		const partStart = offset;
-		const { length } = [...literal];
-		offset += length;
-		if (offset <= start || partStart >= end) {
-			return literal;
-		}
-		const leading = literal.slice(0, Math.max(0, start - partStart));
-		const trailing = literal.slice(literal.length - Math.max(0, offset - end));
-		const name = targetChars.slice(Math.max(0, partStart - start), offset >= end ? undefined : offset - start).join('');
-		return leading + (arg.anon ? name.replaceAll('=', '{{=}}') : name) + trailing;
-	}).join('');
-	arg.setValue(replacement);
-}
-
 /**
  * Rewrite category-valued template parameters on Qiuwen templates
  * (`{{依分類劃分的年份}}`/`{{Year by category}}`, `{{依分類劃分的世紀}}`,
@@ -117,8 +71,7 @@ function updateCategoryParameter(arg: ParameterToken, target: string, targetName
  * when they match any variant of the redirected category.
  */
 export function updateQiuwenTemplates(wikitext: WikiToken, target: string, variants: Set<string>): void {
-	const targetName = Parser.normalizeTitle(`Category:${target}`).title;
-	const variantNames = new Set(Array.from(variants, (item) => Parser.normalizeTitle(`Category:${item}`).title));
+	const variantNames = new Set(Array.from(variants, categoryName).filter((name) => name !== undefined));
 	for (const tpl of wikitext.querySelectorAll<TranscludeToken>('template')) {
 		const rule = QIUWEN_CATEGORY_TEMPLATE_RULES.find(({ pattern }) => pattern.test(tpl.name));
 		if (!rule) {
@@ -127,7 +80,7 @@ export function updateQiuwenTemplates(wikitext: WikiToken, target: string, varia
 		const paramNames = new Set(rule.getParams(tpl));
 		for (const arg of tpl.getAllArgs()) {
 			if (paramNames.has(arg.name)) {
-				updateCategoryParameter(arg, target, targetName, variantNames);
+				updateCategoryParameter(arg, target, variantNames);
 			}
 		}
 	}
