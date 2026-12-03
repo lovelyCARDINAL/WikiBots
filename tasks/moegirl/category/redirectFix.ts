@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
+import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import {
 	categoryName,
@@ -97,32 +98,25 @@ export function updateCmTemplates(wikitext: WikiToken, target: string, variants:
 	}
 }
 
-export async function applyRedirectEdits(
-	api: MediaWikiApi,
-	site: string,
-	contentData: Record<number, { content?: string; summary?: string }>,
-): Promise<void> {
-	await mapLimit(Object.entries(contentData), 5, async ([pageid, { content: text, summary }]) => {
-		try {
-			const { data } = await api.postWithToken('csrf', {
-				action: 'edit',
-				pageid,
-				text,
-				summary,
-				minor: true,
-				bot: true,
-				nocreate: true,
-				tags: 'Bot',
-				watchlist: 'nochange',
-			}, { retry: 50, noCache: true });
-			console.log(JSON.stringify(data));
-			if (data?.edit?.result && data.edit.result !== 'Success') {
-				console.error(`${site} ${pageid} 编辑未成功:`, JSON.stringify(data));
-				process.exitCode = 1;
-			}
-		} catch (error) {
-			console.error(`${site} ${pageid} 编辑失败:`, error instanceof Error ? error.message : String(error));
-			process.exitCode = 1;
-		}
+export interface CategoryRedirectEdit {
+	content: string;
+	summary: string;
+	revid: number;
+}
+
+export async function applyRedirectEdits(api: MediaWikiApi, contentData: Record<number, CategoryRedirectEdit>): Promise<void> {
+	await mapLimit(Object.entries(contentData), 5, async ([pageid, { content: text, summary, revid }]) => {
+		await safePostWithToken(api, 'csrf', {
+			action: 'edit',
+			pageid,
+			text,
+			baserevid: revid,
+			summary,
+			minor: true,
+			bot: true,
+			nocreate: true,
+			tags: 'Bot',
+			watchlist: 'nochange',
+		}, { retry: 50, noCache: true, skipEditConflict: true });
 	});
 }
