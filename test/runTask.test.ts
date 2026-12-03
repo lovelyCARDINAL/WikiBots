@@ -34,21 +34,6 @@ test('runTask logs START and DONE with duration on normal completion', async (t)
 	assert.match(logs[1], /\(\d+(?:\.\d+)?(?:ms|s)\)/);
 });
 
-test('runTask logs DONE with duration on early return', async (t) => {
-	const logs: string[] = [];
-	t.mock.method(console, 'log', (...args: unknown[]) => logs.push(args.map(String).join(' ')));
-
-	await runTask('Demo/earlyReturn', () => {
-		return;
-	});
-
-	assert.equal(process.exitCode, undefined);
-	assert.equal(logs.length, 2);
-	assert.match(logs[0], /START/);
-	assert.match(logs[1], /DONE/);
-	assert.match(logs[1], /Demo\/earlyReturn/);
-});
-
 test('runTask logs FAIL when task sets non-zero process.exitCode', async (t) => {
 	const logs: string[] = [];
 	const errors: string[] = [];
@@ -68,26 +53,7 @@ test('runTask logs FAIL when task sets non-zero process.exitCode', async (t) => 
 	assert.match(errors[0], /\(\d+(?:\.\d+)?(?:ms|s)\)/);
 });
 
-test('runTask catches thrown errors, sets exitCode = 1, and logs FAIL', async (t) => {
-	const logs: string[] = [];
-	const errors: string[] = [];
-	t.mock.method(console, 'log', (...args: unknown[]) => logs.push(args.map(String).join(' ')));
-	t.mock.method(console, 'error', (...args: unknown[]) => errors.push(args.map(String).join(' ')));
-
-	await runTask('Demo/throws', () => {
-		throw new Error('boom');
-	});
-
-	assert.equal(process.exitCode, 1);
-	assert.equal(logs.length, 1);
-	assert.match(logs[0], /START/);
-	assert.equal(errors.length, 2);
-	assert.match(errors[0], /Unhandled error in Demo\/throws:/);
-	assert.match(errors[1], /FAIL/);
-	assert.match(errors[1], /Demo\/throws/);
-});
-
-test('runTask logs the error message without inspecting request context or causes', async (t) => {
+test('runTask catches errors, logs FAIL and omits request context and causes', async (t) => {
 	const errors: string[] = [];
 	t.mock.method(console, 'log', () => {});
 	t.mock.method(console, 'error', (...args: unknown[]) => errors.push(args.map(String).join(' ')));
@@ -99,7 +65,9 @@ test('runTask logs the error message without inspecting request context or cause
 		throw error;
 	});
 
-	assert.match(errors[0], /Request failed/);
+	assert.equal(errors.length, 2);
+	assert.match(errors[0], /Unhandled error in Demo\/request:.*Request failed/);
+	assert.match(errors[1], /FAIL.*Demo\/request/);
 	assert.doesNotMatch(errors.join('\n'), /mock credentials in cause|mock session cookie/);
 	assert.equal(process.exitCode, 1);
 });

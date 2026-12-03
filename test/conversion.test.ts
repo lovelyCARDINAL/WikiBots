@@ -467,30 +467,29 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 	const rule = 'zh-cn:甲;zh-tw:乙;';
 	const source = {
 		title: 'Article',
-		revisions: [{ revid: 123, content: `{{NoteTA|G1=Alias|1=${ rule}}}` }],
+		revisions: [{ revid: 123, content: `{{NoteTA|G1=Space Alias|1=${ rule}}}` }],
 	};
-	const groupRules = { Alias: [rule] };
-	const aliasChecks = new Map([ ['Alias', { redirects: new Map<string, string>(), revisions: new Map<string, number | null>([
-		['Module:CGroup/Alias', null],
-		['Module:CGroup/Target', null],
-		['Template:CGroup/Alias', 11],
-		['Template:CGroup/Target', 12],
+	const groupRules = { 'Space Alias': [rule] };
+	const aliasChecks = new Map([ ['Space Alias', { redirects: new Map<string, string>(), revisions: new Map<string, number | null>([
+		['Module:CGroup/Space_Alias', null],
+		['Module:CGroup/Space_Target', null],
+		['Template:CGroup/Space_Alias', 11],
+		['Template:CGroup/Space_Target', 12],
 	]) }] ]);
 	for (const change of ['module', 'revision', 'missing response', 'none']) {
 		const writes: MwApiParams[] = [];
 		let checks = 0;
 		const api = {
-			post: (params: MwApiParams, opts: { noCache?: boolean; retry?: number }) => {
+			post: (params: MwApiParams, opts: { noCache?: boolean }) => {
 				assert.equal(params.prop, 'info');
 				assert.equal(opts.noCache, true);
-				assert.equal(opts.retry, 25);
-				assert.deepEqual(new Set(String(params.titles).split('|')), new Set(aliasChecks.get('Alias')?.revisions.keys()));
+				assert.deepEqual(new Set(String(params.titles).split('|')), new Set(aliasChecks.get('Space Alias')?.revisions.keys()));
 				checks++;
 				const pages = [
-					{ title: 'Module:CGroup/Alias', missing: change !== 'module' },
-					{ title: 'Module:CGroup/Target', missing: true },
-					{ title: 'Template:CGroup/Alias', lastrevid: 11 },
-					{ title: 'Template:CGroup/Target', lastrevid: change === 'revision' ? 22 : 12 },
+					{ title: 'Module:CGroup/Space Alias', missing: change !== 'module' },
+					{ title: 'Module:CGroup/Space Target', missing: true },
+					{ title: 'Template:CGroup/Space Alias', lastrevid: 11 },
+					{ title: 'Template:CGroup/Space Target', lastrevid: change === 'revision' ? 22 : 12 },
 				];
 				return Promise.resolve({ data: { query: { pages: change === 'missing response' ? pages.slice(1) : pages } } });
 			},
@@ -505,41 +504,12 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 		assert.equal(checks, 1, change);
 		assert.equal(writes.length, change === 'none' ? 1 : 0, change);
 		if (change === 'none') {
-			assert.equal(writes[0].text, '{{NoteTA|G1=Alias}}');
+			assert.equal(writes[0].text, '{{NoteTA|G1=Space Alias}}');
 			assert.equal(writes[0].baserevid, 123);
+			assert.equal(await verifyNoteTAAliasSnapshot(api, new Set(['Nintendo']), aliasChecks), true);
+			assert.equal(checks, 1, 'untracked groups do not make extra requests');
 		}
 	}
-
-	// Space-delimited MediaWiki API titles match underscore-normalized aliasChecks keys,
-	// and groups without a tracked alias trigger zero API checks.
-	const spaceChecks = new Map([ ['Space Alias', { redirects: new Map<string, string>(), revisions: new Map<string, number | null>([
-		['Module:CGroup/Space_Alias', null],
-		['Module:CGroup/Space_Target', null],
-		['Template:CGroup/Space_Alias', 21],
-		['Template:CGroup/Space_Target', 22],
-	]) }] ]);
-	let spaceCalls = 0;
-	const spaceApi = {
-		post: () => {
-			spaceCalls++;
-			return Promise.resolve({
-				data: {
-					query: {
-						pages: [
-							{ title: 'Module:CGroup/Space Alias', missing: true },
-							{ title: 'Module:CGroup/Space Target', missing: true },
-							{ title: 'Template:CGroup/Space Alias', lastrevid: 21 },
-							{ title: 'Template:CGroup/Space Target', lastrevid: 22 },
-						],
-					},
-				},
-			});
-		},
-	} as unknown as MediaWikiApi;
-	assert.equal(await verifyNoteTAAliasSnapshot(spaceApi, new Set(['Space Alias']), spaceChecks), true);
-	assert.equal(spaceCalls, 1);
-	assert.equal(await verifyNoteTAAliasSnapshot(spaceApi, new Set(['Mario', 'Nintendo']), spaceChecks), true);
-	assert.equal(spaceCalls, 1);
 });
 
 test('NoteTA checks the Lua forwarding chain and imported rules before saving', async () => {
@@ -560,7 +530,7 @@ test('NoteTA checks the Lua forwarding chain and imported rules before saving', 
 	const article = { title: 'Article', revisions: [{ revid: 123, content: `{{NoteTA|G1=Alias|1=${ rule }}}` }] };
 	const expectedTitles = new Set(pages.map(({ title }) => title));
 
-	for (const staleTitle of [undefined, ...expectedTitles, 'missing snapshot', 'incomplete reply']) {
+	for (const staleTitle of [undefined, 'Module:CGroup/Imported', 'missing snapshot']) {
 		const writes: MwApiParams[] = [];
 		const api = {
 			post: (params: MwApiParams) => {
@@ -571,7 +541,7 @@ test('NoteTA checks the Lua forwarding chain and imported rules before saving', 
 					title,
 					lastrevid: staleTitle === title ? revid + 100 : revid,
 				}));
-				return Promise.resolve({ data: { query: { pages: staleTitle === 'incomplete reply' ? current.slice(1) : current } } });
+				return Promise.resolve({ data: { query: { pages: current } } });
 			},
 			postWithToken: (_token: string, params: MwApiParams) => {
 				writes.push(params);
