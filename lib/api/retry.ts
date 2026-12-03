@@ -59,6 +59,11 @@ function assertEditSuccess(data: unknown): void {
 	}
 }
 
+function isEditConflict(error: unknown): boolean {
+	return error instanceof MediaWikiApiError && error.errors.length > 0
+		&& error.errors.every(({ code }) => code === 'editconflict');
+}
+
 function assertRevisionDeleteSuccess(
 	data: { revisiondelete?: { status?: string; items?: Array<{ status?: string }> } },
 	expectedItems: number,
@@ -113,8 +118,7 @@ async function safePostWithToken<T = unknown>(
 		console.log(JSON.stringify(data));
 		return res;
 	} catch (error) {
-		if (skipEditConflict && params.action === 'edit' && error instanceof MediaWikiApiError
-			&& error.errors.length > 0 && error.errors.every(({ code }) => code === 'editconflict')) {
+		if (skipEditConflict && params.action === 'edit' && isEditConflict(error)) {
 			console.warn(`${label} 跳过: 编辑冲突`);
 			return undefined;
 		}
@@ -130,6 +134,7 @@ export {
 	withRetry,
 	queryWithRetry,
 	assertEditSuccess,
+	isEditConflict,
 	assertRevisionDeleteSuccess,
 	safePostWithToken,
 };

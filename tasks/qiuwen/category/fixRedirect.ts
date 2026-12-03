@@ -9,13 +9,18 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
 import { updatePageCategories } from '#lib/wiki/categories.ts';
+import {
+	queueCategoryRedirectEdit,
+	type CategoryRedirectEdit,
+	type CategoryRedirectMember,
+	type CategoryRedirectRewrite,
+} from '#lib/wiki/categoryRedirectEdits.ts';
 import { deniesBotEdit } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
 	updateQiuwenTemplates,
-	type CategoryRedirectEdit,
 } from './redirectFix.ts';
 
 useQiuwenParser();
@@ -48,11 +53,6 @@ interface RedirectCategoryPage {
 	categoryinfo?: { size: number };
 	revisions?: Array<{ user?: string; timestamp?: string }>;
 	varianttitles?: Record<string, string>;
-}
-
-interface MemberPage {
-	pageid: number;
-	revisions?: Array<{ content?: string; revid?: number }>;
 }
 
 function resolveCategoryTarget(
@@ -95,7 +95,14 @@ async function processCategoryRedirect(
 			Object.values(varianttitles ?? { zh: title }).map((item) => item.replace(/^(?:Category|分类|分類):/i, '')),
 		);
 
-		const members = await fetchPaginatedPages<MemberPage>(api, {
+		const rewrite: CategoryRedirectRewrite = {
+			linkDiff: `[[${title.replace(/^Category:/, 'Cat:')}]] → [[Cat:${target}]]`,
+			apply(wikitext) {
+				updatePageCategories(wikitext, target, variant);
+				updateQiuwenTemplates(wikitext, target, variant);
+			},
+		};
+		const members = await fetchPaginatedPages<CategoryRedirectMember>(api, {
 			prop: 'revisions',
 			generator: 'categorymembers',
 			rvprop: 'ids|content',
@@ -103,32 +110,10 @@ async function processCategoryRedirect(
 			gcmlimit: '500',
 		}, { retry: 50 });
 
-		for (const { pageid, revisions } of members) {
-			const revision = revisions?.[0];
-			const pending = contentData[pageid];
-			const content = pending?.content ?? revision?.content;
-			const revid = pending?.revid ?? revision?.revid;
-			if (typeof content !== 'string' || !revid) {
-				continue;
+		for (const member of members) {
+			if (queueCategoryRedirectEdit(contentData, member, rewrite, deniesBotEdit)) {
+				console.log(`qiuwen ${member.pageid}: ${title} → ${target}`);
 			}
-			const wikitext = Parser.parse(content);
-			if (!pending && deniesBotEdit(wikitext)) {
-				continue;
-			}
-			updatePageCategories(wikitext, target, variant);
-			updateQiuwenTemplates(wikitext, target, variant);
-			const after = wikitext.toString();
-			if (after === content) {
-				continue;
-			}
-
-			const linkDiff = `[[${title.replace(/^Category:/, 'Cat:')}]] → [[Cat:${target}]]`;
-			contentData[pageid] = {
-				content: after,
-				revid,
-				summary: pending ? `${pending.summary}，${linkDiff}` : `修复分类重定向：${linkDiff}`,
-			};
-			console.log(`qiuwen ${pageid}: ${title} → ${target}`);
 		}
 	} catch (error) {
 		console.error(`qiuwen ${title} 处理失败:`, error instanceof Error ? error.message : String(error));

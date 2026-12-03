@@ -10,6 +10,7 @@ import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
 import { isEditableAnchorPage, saveTalkPage } from '#lib/wiki/anchor/wiki.ts';
 import { deniesBotEdit as pageDeniesBotEdit } from '#lib/wiki/bots.ts';
 import { updatePageCategories } from '#lib/wiki/categories.ts';
+import { queueCategoryRedirectEdit, type CategoryRedirectEdit } from '#lib/wiki/categoryRedirectEdits.ts';
 import { buildConversionAliases } from '#lib/wiki/language-conversion/collect.ts';
 import {
 	normalizeConversionRule,
@@ -87,7 +88,11 @@ describe('qiuwen tasks', () => {
 		} as unknown as MediaWikiApi;
 
 		await applyRedirectEdits(mockApi, {
-			42: { content: '[[Category:新分类]]', summary: '修复分类重定向：[[Cat:旧分类]] → [[Cat:新分类]]', revid: 99 },
+			42: {
+				content: '[[Category:新分类]]',
+				revid: 99,
+				rewrites: [{ linkDiff: '[[Cat:旧分类]] → [[Cat:新分类]]', apply: () => {} }],
+			},
 		});
 		assert.equal(posted.length, 1);
 		assert.equal('tags' in posted[0], false);
@@ -194,27 +199,64 @@ describe('qiuwen tasks', () => {
 		assert.equal(root.toString(), '{{Category2| <!--旧分类-->𠮷{{=}}新分类<!--末尾--> }} {{Stub category|category = 𠮷<!--中间-->=新分类 }} {{Category2|旧{{动态参数}}分类}}');
 	});
 
-	it('skips a conflicting category edit and still sends other pages with their own base revisions', async () => {
+	it('replays category and template fixes on fresh revisions and respects new bot opt-outs', async () => {
 		const initialExitCode = process.exitCode;
-		const edits = new Map<string, string>();
+		const requests: string[] = [];
+		const edits: FormData[] = [];
+		const latestContent: Record<string, string> = {
+			42: '用户新增内容\n{{Category2|旧分类}}\n[[Category:另一旧分类|新排序键]]',
+			43: '{{Nobots}}\n[[Category:旧分类]]',
+			44: '已由用户修复\n[[Category:新分类]]',
+			45: '再次冲突\n[[Category:旧分类]]',
+		};
 		const api = client(async (input) => {
 			assert.ok(input instanceof Request);
 			if (input.method === 'GET') {
 				return json({ query: { tokens: { csrftoken: 'test-token' } } });
 			}
 			const body = await input.formData();
+			if (body.get('action') === 'query') {
+				const pageid = String(body.get('pageids'));
+				requests.push(`read ${pageid}`);
+				assert.equal(body.get('rvprop'), 'ids|content');
+				assert.equal(body.get('rvslots'), 'main');
+				return json({ query: { pages: {
+					[pageid]: { pageid: Number(pageid), revisions: [{ revid: 200, slots: { main: { content: latestContent[pageid] } } }] },
+				} } });
+			}
 			const pageid = String(body.get('pageid'));
-			assert.equal(edits.has(pageid), false);
-			edits.set(pageid, String(body.get('baserevid')));
-			return pageid === '42'
+			const base = body.get('baserevid');
+			requests.push(`edit ${pageid}@${base}`);
+			edits.push(body);
+			return base === '99' || pageid === '45'
 				? json({ errors: [{ code: 'editconflict', text: 'A newer revision exists' }] })
 				: json({ edit: { result: 'Success' } });
 		});
-		await applyRedirectEdits(api, {
-			42: { content: '[[Category:新分类]]', summary: '迁移分类', revid: 99 },
-			43: { content: '[[Category:新分类]]', summary: '迁移分类', revid: 101 },
-		});
-		assert.deepEqual(edits, new Map([ ['42', '99'], ['43', '101'] ]));
+		const pending: Record<number, CategoryRedirectEdit> = {};
+		for (const pageid of [42, 43, 44, 45, 46]) {
+			const member = { pageid, revisions: [{ content: '[[Category:旧分类]]\n[[Category:另一旧分类]]', revid: pageid === 46 ? 101 : 99 }] };
+			for (const [source, target] of [ ['旧分类', '新分类'], ['另一旧分类', '另一新分类'] ]) {
+				const variants = new Set([source]);
+				assert.ok(queueCategoryRedirectEdit(pending, member, {
+					linkDiff: `${source} → ${target}`,
+					apply(wikitext) {
+						updatePageCategories(wikitext, target, variants);
+						updateQiuwenTemplates(wikitext, target, variants);
+					},
+				}));
+			}
+		}
+		await applyRedirectEdits(api, pending);
+		assert.deepEqual(requests, [
+			'edit 42@99', 'read 42', 'edit 42@200',
+			'edit 43@99', 'read 43',
+			'edit 44@99', 'read 44',
+			'edit 45@99', 'read 45', 'edit 45@200',
+			'edit 46@101',
+		]);
+		assert.equal(String(edits[1].get('text')).replaceAll('\r\n', '\n'), '用户新增内容\n{{Category2|新分类}}\n[[Category:另一新分类|新排序键]]');
+		assert.equal(edits[1].get('summary'), '[Bot] 修复分类重定向：旧分类 → 新分类，另一旧分类 → 另一新分类');
+		assert.equal(edits[5].get('summary'), '[Bot] 修复分类重定向：旧分类 → 新分类');
 		assert.equal(process.exitCode, initialExitCode);
 	});
 

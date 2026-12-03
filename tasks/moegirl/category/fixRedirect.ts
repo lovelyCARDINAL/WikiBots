@@ -11,11 +11,13 @@ import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/medi
 import { updatePageCategories } from '#lib/wiki/categories.ts';
 import { categoryName } from '#lib/wiki/categoryParameters.ts';
 import {
-	applyRedirectEdits,
-	updateCmTemplates,
-	updateZhTemplates,
+	applyCategoryRedirectEdits,
+	queueCategoryRedirectEdit,
 	type CategoryRedirectEdit,
-} from './redirectFix.ts';
+	type CategoryRedirectMember,
+	type CategoryRedirectRewrite,
+} from '#lib/wiki/categoryRedirectEdits.ts';
+import { updateCmTemplates, updateZhTemplates } from './redirectFix.ts';
 
 Parser.config = 'moegirl';
 Parser.conversionTable = new Map(moegirlParserConfig.conversionTable);
@@ -29,11 +31,6 @@ interface RedirectCategoryPage {
 	categoryinfo: { size: number };
 	revisions: Array<{ user: string; timestamp: string }>;
 	varianttitles?: Record<string, string>;
-}
-
-interface MemberPage {
-	pageid: number;
-	revisions?: Array<{ content?: string; revid?: number }>;
 }
 
 async function processCategoryRedirect(
@@ -58,7 +55,15 @@ async function processCategoryRedirect(
 		);
 		const variantNames = new Set(Array.from(variant, categoryName).filter((name) => name !== undefined));
 
-		const members = await fetchPaginatedPages<MemberPage>(api, {
+		const updateTemplates = site === 'zh' ? updateZhTemplates : updateCmTemplates;
+		const rewrite: CategoryRedirectRewrite = {
+			linkDiff: `[[${title.replace('Category:', 'Cat:')}]] → [[Cat:${target}]]`,
+			apply(wikitext) {
+				updatePageCategories(wikitext, target, variant);
+				updateTemplates(wikitext, target, variantNames);
+			},
+		};
+		const members = await fetchPaginatedPages<CategoryRedirectMember>(api, {
 			prop: 'revisions',
 			generator: 'categorymembers',
 			rvprop: 'ids|content',
@@ -66,33 +71,10 @@ async function processCategoryRedirect(
 			gcmlimit: '500',
 		}, { retry: 50 });
 
-		for (const { pageid, revisions } of members) {
-			const revision = revisions?.[0];
-			const pending = contentData[pageid];
-			const content = pending?.content ?? revision?.content;
-			const revid = pending?.revid ?? revision?.revid;
-			if (typeof content !== 'string' || !revid) {
-				continue;
+		for (const member of members) {
+			if (queueCategoryRedirectEdit(contentData, member, rewrite)) {
+				console.log(`${site} ${member.pageid}: ${title} → ${target}`);
 			}
-			const wikitext = Parser.parse(content);
-			updatePageCategories(wikitext, target, variant);
-			if (site === 'zh') {
-				updateZhTemplates(wikitext, target, variantNames);
-			} else {
-				updateCmTemplates(wikitext, target, variantNames);
-			}
-
-			const updated = wikitext.toString();
-			if (updated === content) {
-				continue;
-			}
-			const linkDiff = `[[${title.replace('Category:', 'Cat:')}]] → [[Cat:${target}]]`;
-			contentData[pageid] = {
-				content: updated,
-				revid,
-				summary: pending ? `${pending.summary}，${linkDiff}` : `修复分类重定向：${linkDiff}`,
-			};
-			console.log(`${site} ${pageid}: ${title} → ${target}`);
 		}
 	} catch (error) {
 		console.error(`${site} ${title} 处理失败:`, error instanceof Error ? error.message : String(error));
@@ -158,7 +140,7 @@ async function processSite(
 		const editCount = Object.keys(contentData).length;
 		if (editCount > 0) {
 			console.info(`${site}: 提交第 ${batchIndex}/${totalBatches} 批（${editCount}个页面）`);
-			await applyRedirectEdits(api, contentData);
+			await applyCategoryRedirectEdits(api, contentData, { site, concurrency: 5, changeTag: 'Bot' });
 		}
 	}
 }
