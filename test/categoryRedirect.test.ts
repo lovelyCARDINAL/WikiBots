@@ -27,6 +27,10 @@ it('updates Moegirl Cate and MoePoint parameters without changing positions, lab
 	const reparsed = Parser.parse(root.toString());
 	updateZhTemplates(reparsed, '目标分类', variants('新=分类'));
 	assert.match(reparsed.toString(), /\{\{萌点\|目标分类,旧分类\|目标分类,旧分类，黑幕\|目标分类,\{\{lang\|en\|A,B\}\},b/);
+
+	const multiline = Parser.parse('{{萌点\n|旧分类\n|旧分类 ,黑幕\n|其他\n}}');
+	updateZhTemplates(multiline, '新分类', variants('旧分类'));
+	assert.equal(multiline.toString(), '{{萌点\n|新分类,旧分类\n|新分类,旧分类 ,黑幕\n|其他\n}}');
 });
 
 it('rewrites only voice actor categories whose targets retain the suffix', () => {

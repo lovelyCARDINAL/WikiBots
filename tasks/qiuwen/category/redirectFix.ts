@@ -77,9 +77,9 @@ export function updateQiuwenTemplates(wikitext: WikiToken, target: string, varia
 		if (!rule) {
 			continue;
 		}
-		const paramNames = new Set(rule.getParams(tpl));
-		for (const arg of tpl.getAllArgs()) {
-			if (paramNames.has(arg.name)) {
+		for (const name of rule.getParams(tpl)) {
+			const arg = tpl.getArg(name);
+			if (arg) {
 				updateCategoryParameter(arg, target, variantNames);
 			}
 		}
