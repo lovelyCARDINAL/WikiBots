@@ -8,6 +8,7 @@ import { BotMediaWikiApi, MAX_RETRY_AFTER_MS, RateLimitBudgetExceededError, crea
 import paginate from '#lib/api/paginate.ts';
 import { getAbuseFilterDetails, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/abuse-filter/abuseFilter.ts';
 import { safePost } from '#moegirl/report/broken-file-links/client.ts';
+import { hidePages } from '#moegirl/suppress/suppressHelper.ts';
 
 const endpoint = 'https://wiki.example.invalid/api.php';
 const retryOptions = { retry: 3, retryDelay: 0, onRetry: () => {} };
@@ -223,9 +224,13 @@ test('ambiguous write outcomes and permanent errors are not replayed', async () 
 	}
 });
 
-test('a dropped reply can be retried for revision-guarded replacement or purge', async () => {
+test('a dropped reply can be retried for replacement, null edit, purge, and page deletion', async () => {
 	for (const params of [
 		{ action: 'edit', title: 'Page', text: 'fixed replacement', baserevid: 123 },
+		{ action: 'edit', title: 'Page', text: 'unguarded replacement' },
+		{ action: 'edit', title: 'Page', text: 'replacement', baserevid: 123, basetimestamp: '2026-12-03T06:00:00Z' },
+		{ action: 'delete', title: 'Page' },
+		{ action: 'delete', pageid: 123 },
 		{ action: 'edit', title: 'Page', appendtext: '' },
 		{ action: 'purge', titles: 'Page' },
 	]) {
@@ -246,9 +251,7 @@ test('writes without safe replay semantics do not repeat after a dropped reply',
 	for (const params of [
 		new URLSearchParams({ action: 'edit', section: 'new', text: 'new message', baserevid: '123' }),
 		{ action: 'edit', prependtext: 'new warning', baserevid: 123 },
-		{ action: 'edit', text: 'unguarded replacement' },
-		{ action: 'edit', text: 'replacement', baserevid: 123, basetimestamp: '2026-12-03T06:00:00Z' },
-		{ action: 'delete', title: 'Page' },
+		{ action: 'protect', title: 'Page', protections: 'edit=sysop' },
 	]) {
 		let posts = 0;
 		const api = client(() => {
@@ -258,6 +261,31 @@ test('writes without safe replay semantics do not repeat after a dropped reply',
 		await assert.rejects(() => api.post(params));
 		assert.equal(posts, 1);
 	}
+});
+
+test('page deletion retries transport errors but stops when the API denies permission', async () => {
+	let deletions = 0;
+	const api = client(() => Promise.resolve(++deletions === 1
+		? html('Gateway error', 503)
+		: json({ errors: [{ code: 'permissiondenied', text: 'Forbidden' }] }, 403)));
+	await assert.rejects(() => api.post({ action: 'delete', title: 'Page' }));
+	assert.equal(deletions, 2);
+});
+
+test('the HTML page deletion fallback retries a transient gateway error', async () => {
+	let deletes = 0;
+	const api = client((input) => {
+		assert.ok(input instanceof Request);
+		if (new URL(input.url).pathname === '/api.php') {
+			return Promise.resolve(json({ query: { allpages: [{ title: 'User:Test' }] } }));
+		}
+		if (input.method === 'GET') {
+			return Promise.resolve(html('<input name="wpEditToken" value="mock-token"><input name="wpConfirmationRevId" value="123">'));
+		}
+		return Promise.resolve(++deletes === 1 ? html('Gateway error', 503) : html('<title>操作完成</title>'));
+	});
+	await hidePages(api, 'Test');
+	assert.equal(deletes, 2);
 });
 
 test('a timed-out new section is not submitted twice', async () => {

@@ -1,6 +1,6 @@
 import { load } from 'cheerio';
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
-import { isRetryableReadError } from '#lib/api/mediaWikiApi.ts';
+import { WRITE_MAX_ATTEMPTS, isRetryableReadError, isRetryableWriteTransportError } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { withRetry } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
@@ -60,19 +60,24 @@ const deleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<void>
 		throw new Error(`Missing delete form for ${title}`);
 	}
 	const wpConfirmationRevId = $('[name="wpConfirmationRevId"]').attr('value');
-	const { response: { status, data } } = await zhapi.request.post('/index.php', {
-		title,
-		action: 'delete',
-		wpDeleteReasonList: 'other',
-		wpReason: '被隐藏的用户',
-		wpSuppress: '1',
-		wpConfirmB: '删除页面',
-		wpEditToken,
-		...wpConfirmationRevId ? { wpConfirmationRevId } : {},
-	}, {
-		query: { title, action: 'delete' },
-		responseType: 'text',
-	});
+	const { response: { status, data } } = await withRetry(
+		() => zhapi.request.post('/index.php', {
+			title,
+			action: 'delete',
+			wpDeleteReasonList: 'other',
+			wpReason: '被隐藏的用户',
+			wpSuppress: '1',
+			wpConfirmB: '删除页面',
+			wpEditToken,
+			...wpConfirmationRevId ? { wpConfirmationRevId } : {},
+		}, {
+			query: { title, action: 'delete' },
+			responseType: 'text',
+		}),
+		WRITE_MAX_ATTEMPTS,
+		`deleteUserPage:post(${title})`,
+		isRetryableWriteTransportError,
+	);
 	const resHtml = typeof data === 'string' ? data : '';
 	if (!resHtml.includes('<title>操作完成')) {
 		const $res = load(resHtml);

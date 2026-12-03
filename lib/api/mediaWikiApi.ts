@@ -154,18 +154,18 @@ function actionField(params: RequestQuery | ActionParams | undefined, key: strin
 	return (params as Record<string, unknown> | undefined)?.[key];
 }
 
-/** Allow uncertain-result replay only when both submissions target the same state. */
+/** Actions allowed to replay after a transient failure with an uncertain outcome. */
 function canReplayWrite(params: ActionParams, query?: RequestQuery): boolean {
 	// Do not guess how MediaWiki resolves competing body and URL parameters.
 	if (query !== undefined) {
 		return false;
 	}
 	const read = (key: string) => actionField(params, key);
-	if (['action', 'section', 'text', 'baserevid'].some((key) => Array.isArray(read(key)))) {
+	if (['action', 'section', 'text'].some((key) => Array.isArray(read(key)))) {
 		return false;
 	}
 	const action = read('action');
-	if (action === 'purge' || action === 'watch' && read('expiry') === undefined) {
+	if (action === 'delete' || action === 'purge' || action === 'watch' && read('expiry') === undefined) {
 		return true;
 	}
 	if (action !== 'edit') {
@@ -177,22 +177,20 @@ function canReplayWrite(params: ActionParams, query?: RequestQuery): boolean {
 		|| read('recreate') !== undefined || append !== undefined && append !== '' || prepend !== undefined && prepend !== '') {
 		return false;
 	}
+	// Keep any revision check the caller supplied, but do not require one
+	// for a replacement to qualify for a transport retry.
 	const text = read('text');
-	if (text === undefined && (append === '' || prepend === '')) {
-		return true; // A null edit does not add text.
-	}
-	const base = read('baserevid');
-	// baserevid alone detects even self-conflicts after a prior successful
-	// submission. With basetimestamp, MediaWiki can ignore self-conflicts.
-	return typeof text === 'string' && (typeof base === 'string' || typeof base === 'number')
-		&& /^[1-9]\d*$/.test(String(base)) && read('basetimestamp') === undefined;
+	return typeof text === 'string' || text === undefined && (append === '' || prepend === '');
+}
+
+export function isRetryableWriteTransportError(error: unknown): boolean {
+	return error instanceof Error && !(error instanceof RateLimitBudgetExceededError)
+		&& !exceedsRetryAfterBudget(error) && isRetryableTransportError(error);
 }
 
 function writeRetryPredicate(params: ActionParams, query?: RequestQuery) {
 	const replay = canReplayWrite(params, query);
-	return (error: Error) => isRetryableWriteError(error) || replay
-		&& !(error instanceof RateLimitBudgetExceededError) && !exceedsRetryAfterBudget(error)
-		&& isRetryableTransportError(error);
+	return (error: Error) => isRetryableWriteError(error) || replay && isRetryableWriteTransportError(error);
 }
 
 export type BotMediaWikiConfig = MediaWikiNodeInitConfig & {
