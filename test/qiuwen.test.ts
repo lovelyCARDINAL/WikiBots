@@ -418,6 +418,42 @@ describe('qiuwen tasks', () => {
 		assert.equal(posted[3].summary, '[Bot] 移除Template:Unregistered CGroup');
 	});
 
+	it('repairs a mixed-script CGroup before updating its unregistered notice', async () => {
+		const posted: MwApiParams[] = [];
+		const mockApi = {
+			post: (params: MwApiParams) => {
+				if (params.action === 'parse') {
+					assert.equal(params.variant, 'zh-hans');
+					assert.equal(params.text, '<div data-idx="0">美国總統</div>\n<div data-idx="1">未登記</div>');
+					return Promise.resolve({ data: { parse: { text: '<div data-idx="0">美国总统</div><div data-idx="1">未登记</div>' } } });
+				}
+				assert.equal(params.titles, 'Talk:测试条目');
+				return Promise.resolve({ data: { query: { pages: [{
+					title: 'Talk:测试条目',
+					revisions: [{ revid: 102, content: '{{Unregistered CGroup|美国總統}}\n讨论内容' }],
+				}] } } });
+			},
+			postWithToken: (_token: string, params: MwApiParams) => {
+				posted.push(params);
+				return Promise.resolve({ data: { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+		await processSingleNoteTAPage(
+			mockApi,
+			{ title: '测试条目', revisions: [{ revid: 100, content: '{{NoteTA|G1= 美国總統 |G2=未登記|G3=美國總統}}' }] },
+			{ 美国总统: [], 美國總統: [], PresidentsUS: [] },
+			{ 美国总统: 'PresidentsUS', 美國總統: 'PresidentsUS' },
+			new Set(['Talk:测试条目']),
+			null,
+			['Template:NoteTA'],
+			{ unregisteredTemplate: 'Template:Unregistered CGroup' },
+		);
+		assert.deepEqual(posted.map(({ title, text }) => [title, text]), [
+			['测试条目', '{{NoteTA|G1= 美国总统 |G2=未登記|G3=美國總統}}'],
+			['Talk:测试条目', '{{Unregistered CGroup|未登記}}\n讨论内容'],
+		]);
+	});
+
 	it('language-conversion helpers support Qiuwen zh-sg, zh-mo, and zh-my variants', async () => {
 		useQiuwenParser();
 
