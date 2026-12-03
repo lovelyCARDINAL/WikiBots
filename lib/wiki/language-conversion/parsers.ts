@@ -230,7 +230,7 @@ function getWikiRedirect(root: WikiToken): string | null {
 	return root.querySelector<RedirectTargetToken>('redirect-target')?.link.toString() ?? null;
 }
 
-function getLuaRedirect(cleaned: string): string | null {
+function getLuaRedirect(cleaned: string): { target: string; loadsTarget: boolean } | null {
 	const requireCall = cleaned.match(/^\s*return\s+require\b\s*/);
 	if (requireCall) {
 		let start = requireCall[0].length;
@@ -241,17 +241,38 @@ function getLuaRedirect(cleaned: string): string | null {
 		const literal = readLuaStringAt(cleaned, start);
 		if (literal && /^Module:CGroup\//i.test(literal.value.trim())
 			&& (parenthesized ? /^\s*\)\s*;?\s*$/ : /^\s*;?\s*$/).test(cleaned.slice(literal.end))) {
-			return literal.value.trim();
+			return { target: literal.value.trim(), loadsTarget: true };
 		}
 	}
 	const namedTable = cleaned.match(/^\s*return\s*\{\s*name\s*=\s*/);
 	if (namedTable) {
 		const literal = readLuaStringAt(cleaned, namedTable[0].length);
 		if (literal?.value.trim() && /^\s*[,;]?\s*\}\s*;?\s*$/.test(cleaned.slice(literal.end))) {
-			return `Module:CGroup/${literal.value.trim()}`;
+			return { target: `Module:CGroup/${literal.value.trim()}`, loadsTarget: false };
 		}
 	}
 	return null;
+}
+
+// Both NoteTA implementations fall back to a template if the Lua data has no content.
+function hasReturnedContentTable(code: string): boolean {
+	const lastReturn = [...code.matchAll(/\breturn\s*\{/g)].at(-1);
+	if (!lastReturn) {
+		return false;
+	}
+	let depth = 1;
+	let hasContent = false;
+	for (let i = lastReturn.index + lastReturn[0].length; i < code.length; i++) {
+		if (depth === 1 && /[{,;]/.test(code[i - 1]) && /^\s*content\s*=\s*\{/.test(code.slice(i))) {
+			hasContent = true;
+		}
+		if (code[i] === '{') {
+			depth++;
+		} else if (code[i] === '}' && --depth === 0) {
+			return hasContent && /^\s*;?\s*$/.test(code.slice(i + 1));
+		}
+	}
+	return false;
 }
 
 /**
@@ -263,6 +284,8 @@ function parseLuaCGroup(luaSource: string): {
 	transclusions: string[];
 	redirectTo: string | null;
 	error: string | null;
+	loadsTarget?: boolean;
+	hasNoteTAContent?: boolean;
 } {
 	if (!luaSource || typeof luaSource !== 'string') {
 		return { rules: [], transclusions: [], redirectTo: null, error: 'Empty module' };
@@ -270,9 +293,10 @@ function parseLuaCGroup(luaSource: string): {
 
 	const cleaned = stripLuaComments(luaSource);
 	const wikiRedirect = /^\s*#/.test(luaSource) ? getWikiRedirect(Parser.parse(luaSource)) : null;
-	const redirectTo = wikiRedirect ?? getLuaRedirect(cleaned);
+	const luaRedirect = getLuaRedirect(cleaned);
+	const redirectTo = wikiRedirect ?? luaRedirect?.target;
 	if (redirectTo) {
-		return { rules: [], transclusions: [], redirectTo, error: null };
+		return { rules: [], transclusions: [], redirectTo, error: null, loadsTarget: !wikiRedirect && luaRedirect?.loadsTarget };
 	}
 
 	const code = maskLuaStrings(cleaned);
@@ -298,6 +322,7 @@ function parseLuaCGroup(luaSource: string): {
 		rules: [...new Set(rules)],
 		transclusions: [...new Set(transclusions)],
 		redirectTo: null,
+		hasNoteTAContent: hasReturnedContentTable(code),
 		error: !/\breturn\b/.test(code) || !rules.length && !transclusions.length && !/\breturn\s*\{/.test(code)
 			? '无法识别的转换组模块'
 			: null,

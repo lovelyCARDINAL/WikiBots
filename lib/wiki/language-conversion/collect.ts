@@ -36,6 +36,8 @@ export interface RawGroupEntry {
 	transclusions: string[];
 	redirectTo: string | null;
 	pageTitle: string;
+	noteTARedirect?: 'lua' | 'template';
+	hasNoteTAContent?: boolean;
 	error?: string;
 }
 
@@ -320,14 +322,23 @@ function parseSingleConversionPage(
 	let transclusions: string[];
 	let redirectTo: string | null;
 	let error: string | null = null;
+	let noteTARedirect: RawGroupEntry['noteTARedirect'];
+	let hasNoteTAContent: boolean | undefined;
 	if (meta.ns === 8) {
 		const variant = title.split('/')[1] ?? '';
 		({ rules, vocabularies, transclusions, redirectTo } = parseSystemConversionTable(content, variant));
 	} else if (meta.ns === 828) {
-		({ rules, transclusions, redirectTo, error } = parseLuaCGroup(content));
+		const parsed = parseLuaCGroup(content);
+		({ rules, transclusions, redirectTo, error, hasNoteTAContent } = parsed);
+		if (parsed.loadsTarget) {
+			noteTARedirect = 'lua';
+		}
 		vocabularies = extractVocabularies(rules);
 	} else {
 		({ rules, transclusions, redirectTo } = parseWikitextCGroup(content));
+		if (meta.ns === 10 && redirectTo) {
+			noteTARedirect = 'template';
+		}
 		vocabularies = extractVocabularies(rules);
 	}
 
@@ -354,7 +365,7 @@ function parseSingleConversionPage(
 	if (meta.ns !== 8) {
 		rawGroupData[getGroupNameFromTitle(title)] = error
 			? { rules: [], transclusions: [], redirectTo, pageTitle: title, error }
-			: { rules, transclusions, redirectTo, pageTitle: title };
+			: { rules, transclusions, redirectTo, pageTitle: title, noteTARedirect, hasNoteTAContent };
 	}
 
 	for (const vocab of vocabularies) {
@@ -478,4 +489,68 @@ export function resolveGroupRules(
 	}
 
 	return { groupRules, redirectAliases };
+}
+
+function getNoteTARedirectTarget(
+	page: RawGroupEntry,
+	rawGroups: Record<string, RawGroupEntry>,
+): string | undefined {
+	if (!page.redirectTo) {
+		return undefined;
+	}
+	const title = Parser.normalizeTitle(page.redirectTo).toString();
+	if (!CGROUP_PAGE_TITLE.test(title)) {
+		return undefined;
+	}
+	const group = getGroupNameFromTitle(title);
+	const target = rawGroups[group];
+	return target && !target.error && Parser.normalizeTitle(target.pageTitle).toString() === title ? group : undefined;
+}
+
+function loadsSameNoteTAModule(
+	alias: string,
+	canonical: string,
+	rawGroups: Record<string, RawGroupEntry>,
+): boolean {
+	const visited = new Set<string>();
+	let group = alias;
+	while (group !== canonical) {
+		const page = rawGroups[group];
+		if (visited.has(group) || page?.noteTARedirect !== 'lua') {
+			return false;
+		}
+		visited.add(group);
+		const next = getNoteTARedirectTarget(page, rawGroups);
+		if (!next || !/^Module:/i.test(rawGroups[next].pageTitle)) {
+			return false;
+		}
+		group = next;
+	}
+	return rawGroups[canonical]?.hasNoteTAContent === true;
+}
+
+/** Retain proved runtime aliases in NoteTA without changing the canonical report inventory. */
+export function getNoteTAGroupRules(
+	rawGroups: Record<string, RawGroupEntry>,
+	groupRules: Record<string, string[]>,
+	redirectAliases: Record<string, string>,
+	moduleTitles: ReadonlySet<string>,
+): Record<string, string[]> {
+	const rules = Object.assign(Object.create(null) as Record<string, string[]>, groupRules);
+	for (const [alias, canonical] of Object.entries(redirectAliases)) {
+		if (!Object.hasOwn(groupRules, canonical)) {
+			continue;
+		}
+		const source = rawGroups[alias];
+		const target = rawGroups[canonical];
+		if (loadsSameNoteTAModule(alias, canonical, rawGroups)
+			|| source?.noteTARedirect === 'template'
+				&& target && /^Template:/i.test(target.pageTitle)
+				&& !target.redirectTo
+				&& getNoteTARedirectTarget(source, rawGroups) === canonical
+				&& [alias, canonical].every((name) => !moduleTitles.has(Parser.normalizeTitle(`Module:CGroup/${ name}`).title))) {
+			rules[alias] = groupRules[canonical];
+		}
+	}
+	return rules;
 }

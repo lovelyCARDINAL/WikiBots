@@ -8,6 +8,7 @@ import {
 	fetchNoteTAArticles,
 	fetchRevisionPages,
 	fetchTemplateRedirects,
+	getNoteTAGroupRules,
 	parseAllConversionPages,
 	resolveGroupRules,
 } from '#lib/wiki/language-conversion/collect.ts';
@@ -359,6 +360,45 @@ test('Wiki module redirects and aliases resolve before expanding included CGroup
 	assert.equal(parsed.conversionOfPage[old].redirectTo, target);
 	assert.equal(parsed.conversionOfPage[fragment].redirectTo, 'Module:CGroup/Target#说明');
 	assert.equal(processNoteTAArticle('{{NoteTA|G1=Old}}', { groupRules, groupAlias: redirectAliases }).content, '{{NoteTA|G1=Target}}');
+});
+
+test('NoteTA keeps proven runtime aliases but still corrects redirects that would load different data', async () => {
+	const rule = 'zh-cn:甲;zh-tw:乙;';
+	const pages = [
+		['Module:CGroup/Nintendo', `return { name = 'Nintendo', content = { Item(nil, '${ rule }') } }`],
+		['Module:CGroup/Mario', "return require('Module:CGroup/Nintendo')"],
+		['Module:CGroup/Older', "return require('Module:CGroup/Mario')"],
+		['Module:CGroup/NameOnly', "return { name = 'Nintendo' }"],
+		['Module:CGroup/NoData', 'return { metadata = { content = {} } }'],
+		['Module:CGroup/Fallback', "return require('Module:CGroup/NoData')"],
+		['Template:CGroup/Legacy', '#REDIRECT [[Template:CGroup/Nintendo]]'],
+		['Template:CGroup/TemplateTarget', `-{H|${ rule }}-`],
+		['Template:CGroup/TemplateAlias', '#REDIRECT [[Template:CGroup/TemplateTarget]]'],
+		['Template:CGroup/ShadowedAlias', '#REDIRECT [[Template:CGroup/TemplateTarget]]'],
+	].map(([title, content]) => ({ title, ns: title.startsWith('Module:') ? 828 : 10, revisions: [{ content }] }));
+	const api = { post: () => Promise.resolve({ data: { query: { pages } } }) } as unknown as MediaWikiApi;
+	const { rawGroupData } = await parseAllConversionPages(api, pages);
+	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData);
+	const noteTAGroupRules = getNoteTAGroupRules(rawGroupData, groupRules, redirectAliases, new Set([
+		...pages.filter((page) => page.ns === 828).map((page) => page.title),
+		'Module:CGroup/ShadowedAlias',
+	]));
+	assert.equal(Object.hasOwn(groupRules, 'Mario'), false);
+	assert.deepEqual(noteTAGroupRules.Mario, [rule]);
+	assert.deepEqual(noteTAGroupRules.Older, [rule]);
+	assert.deepEqual(noteTAGroupRules.TemplateAlias, [rule]);
+	for (const alias of ['NameOnly', 'Fallback', 'Legacy', 'ShadowedAlias']) {
+		assert.equal(Object.hasOwn(noteTAGroupRules, alias), false, alias);
+	}
+
+	const options = { groupRules: noteTAGroupRules, groupAlias: { ...redirectAliases, marioo: 'Nintendo' } };
+	const result = processNoteTAArticle(`{{NoteTA|G1=Mario|G2=TemplateAlias|1=${ rule }}}`, options);
+	assert.equal(result.content, '{{NoteTA|G1=Mario|G2=TemplateAlias}}');
+	assert.deepEqual(result.summaryParts, ['移除与公共转换组重复的NoteTA规则']);
+	assert.deepEqual(result.unregisteredGroups, []);
+	assert.equal(processNoteTAArticle('{{NoteTA|G1=Older}}', options).changed, false);
+	assert.equal(processNoteTAArticle('{{NoteTA|G1=Legacy|G2=NameOnly|G3=Marioo}}', options).content,
+		'{{NoteTA|G1=Nintendo|G2=Nintendo|G3=Nintendo}}');
 });
 
 test('NoteTA scans each registered template and deduplicates pages across templates and pagination', async () => {

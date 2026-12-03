@@ -14,6 +14,7 @@ import {
 	fetchRevisionPages,
 	fetchSystemConversionPages,
 	fetchTemplateRedirects,
+	getNoteTAGroupRules,
 	parseAllConversionPages,
 	resolveGroupRules,
 	type ConversionPageMeta,
@@ -103,6 +104,11 @@ export async function runLanguageConversionInspection(
 	];
 	const wikiRedirects = await fetchCGroupRedirects(api, redirectQueryTitles);
 	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData, wikiRedirects);
+	const moduleTitles = new Set([
+		...modPrefix.map((page) => page.title),
+		...active.filter((page) => page.ns === 828).map((page) => page.title),
+	].map((title) => Parser.normalizeTitle(title).title));
+	const noteTAGroupRules = getNoteTAGroupRules(rawGroupData, groupRules, redirectAliases, moduleTitles);
 
 	const groupAlias = await buildConversionAliases(
 		api,
@@ -188,7 +194,7 @@ export async function runLanguageConversionInspection(
 				(page) => processSingleNoteTAPage(
 					api,
 					page,
-					groupRules,
+					noteTAGroupRules,
 					groupAlias,
 					invalidTalkPages,
 					systemConversion,
