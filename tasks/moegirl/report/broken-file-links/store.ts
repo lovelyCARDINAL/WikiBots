@@ -73,6 +73,33 @@ async function getBaseRevId({ title, pageid }: { title?: string; pageid?: string
 	return page && !page.missing ? page.revisions?.[0]?.revid : undefined;
 }
 
+const GENERATED_TIME_LINE = /^\* 生成时间：[^\n]*$/m;
+
+function normalizeReportText(content: string): string {
+	return content.replaceAll('\r\n', '\n').replace(GENERATED_TIME_LINE, '* 生成时间：<normalized>').trimEnd();
+}
+
+async function reportMatches({ title, pageid, text }: { title?: string; pageid?: string; text: string }): Promise<boolean> {
+	type Revision = { content?: string; slots?: { main?: { content?: string } } };
+	const { data } = await safePost<{
+		query?: { pages?: Record<string, { missing?: boolean; invalid?: boolean; revisions?: Revision[] }> };
+	}>(zhapi, {
+		prop: 'revisions',
+		rvprop: 'content',
+		rvslots: 'main',
+		rvlimit: '1',
+		...pageid ? { pageids: pageid } : { titles: title },
+	}, { label: 'verify report edit' });
+	const pages = Object.values(data?.query?.pages ?? {});
+	const page = pages.length === 1 ? pages[0] : undefined;
+	if (!page || page.missing || page.invalid) {
+		return false;
+	}
+	const revision = page.revisions?.[0];
+	const content = revision?.slots?.main?.content ?? revision?.content;
+	return typeof content === 'string' && normalizeReportText(content) === normalizeReportText(text);
+}
+
 export async function editPage({ title, pageid, text, summary }: { title?: string; pageid?: string; text: string; summary: string }): Promise<boolean> {
 	const label = title ?? `pageid=${pageid}`;
 	const size = bytes(text);
@@ -80,45 +107,48 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 		console.warn(`  ! ${label} 体积 ${size} 字节，已超出软上限 ${SIZE_LIMIT}`);
 	}
 
-	for (let attempt = 0; attempt < 3; attempt++) {
-		const baserevid = await getBaseRevId({ title, pageid });
-		try {
-			const { data } = await zhapi.postWithToken('csrf', {
-				action: 'edit',
-				...pageid ? { pageid } : { title },
-				text,
-				summary,
-				bot: true,
-				notminor: true,
-				tags: 'Bot',
-				watchlist: 'nochange',
-				...baserevid && { baserevid },
-				starttimestamp: Math.floor(Date.now() / 1000),
-			}, { retry: 5, noCache: true });
+	const baserevid = await getBaseRevId({ title, pageid });
+	try {
+		const { data } = await zhapi.postWithToken('csrf', {
+			action: 'edit',
+			...pageid ? { pageid } : { title },
+			text,
+			summary,
+			bot: true,
+			notminor: true,
+			tags: 'Bot',
+			watchlist: 'nochange',
+			...baserevid && { baserevid },
+			starttimestamp: Math.floor(Date.now() / 1000),
+		}, { noCache: true });
 
-			if (data?.edit?.result === 'Success') {
-				console.log(`  ✓ ${label}（${size} 字节）→ revid ${data.edit.newrevid ?? ''}`);
-				return true;
-			}
-			console.error(`  ✗ ${label} 编辑失败，结果为 ${data?.edit?.result ?? '未知'}`);
-		} catch (error) {
-			const code = MediaWikiApiError.is(error) ? error.code : undefined;
-			if (code === 'editconflict' && attempt < 2) {
-				console.warn(`  ! ${label} 编辑冲突，重新取 baserevid 后重试`);
-				await sleep(3000);
-				continue;
-			}
-			if (code === 'ratelimited' && attempt < 2) {
-				console.warn(`  ! ${label} 触发限流，15s 后重试`);
-				await sleep(15_000);
-				continue;
-			}
-			console.error(`  ✗ ${label} 编辑失败：${error instanceof Error ? error.message : String(error)}`);
-			if (code === 'contenttoobig') {
-				console.error(`    实际 ${size} 字节。可调小 SIZE_LIMIT / GCM_LIMIT 压缩体积`);
-			}
+		if (data?.edit?.result === 'Success') {
+			console.log(`  ✓ ${label}（${size} 字节）→ revid ${data.edit.newrevid ?? ''}`);
+			return true;
 		}
-		return false;
+		console.error(`  ✗ ${label} 编辑失败，结果为 ${data?.edit?.result ?? '未知'}`);
+	} catch (error) {
+		const code = MediaWikiApiError.is(error) ? error.code : undefined;
+		if (code === 'editconflict') {
+			// The first attempt may have succeeded before its response was lost.
+			// Check the current text, without rebasing or issuing another edit.
+			try {
+				if (await reportMatches({ title, pageid, text })) {
+					console.log(`  ✓ ${label} 当前内容与预期一致`);
+					return true;
+				}
+			} catch (verificationError) {
+				const message = verificationError instanceof Error ? verificationError.message : String(verificationError);
+				console.warn(`  ! ${label} 编辑冲突，无法核实当前内容：${message}`);
+				return false;
+			}
+			console.warn(`  ! ${label} 编辑冲突，当前内容与预期不一致，跳过写入`);
+			return false;
+		}
+		console.error(`  ✗ ${label} 编辑失败：${error instanceof Error ? error.message : String(error)}`);
+		if (code === 'contenttoobig') {
+			console.error(`    实际 ${size} 字节。可调小 SIZE_LIMIT / GCM_LIMIT 压缩体积`);
+		}
 	}
 	return false;
 }

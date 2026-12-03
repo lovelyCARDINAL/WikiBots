@@ -1,12 +1,10 @@
-import { MediaWikiApiError, WikiSaikouError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
+import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { createApi } from '#lib/api/createApi.ts';
-import { isRetryableReadError } from '#lib/api/mediaWikiApi.ts';
-import { withRetry } from '#lib/api/retry.ts';
+import { queryWithRetry } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import readData from '#lib/runtime/readData.ts';
 
 export const DETAIL_CONCURRENCY = 3;
-export const MAX_RETRIES = 8;
 export const CACHE_TTL = 30 * 24 * 60 * 60 * 1000;
 export const REPORT_PAGEID = '555599';
 export const SIZE_LIMIT = 500_000;
@@ -23,30 +21,12 @@ export interface CacheEntry {
 	time: string | null;
 }
 
-class MissingQueryError extends Error {}
-
-/**
- * 统一的 POST 封装：捕获网关纯文本错误、网络抖动、5xx 与可重试 API error，做指数退避。
- */
 export function safePost<T = Record<string, unknown>>(
 	api: MediaWikiApi,
 	params: MwApiParams,
-	{ requireQuery = true, retries = MAX_RETRIES, label = '' }: { requireQuery?: boolean; retries?: number; label?: string } = {},
+	{ requireQuery = true, label = 'MediaWiki query' }: { requireQuery?: boolean; label?: string } = {},
 ) {
-	return withRetry(async () => {
-		const res = await api.post<T>(params, { retry: 1, noCache: true });
-		if (!res.data || typeof res.data !== 'object' || Array.isArray(res.data)) {
-			throw new Error('Invalid MediaWiki query response');
-		}
-		const errors = WikiSaikouError.extractMediaWikiApiErrors(res.data);
-		if (errors.length) {
-			throw new MediaWikiApiError(errors, res);
-		}
-		if (requireQuery && !(res.data as { query?: unknown }).query) {
-			throw new MissingQueryError('响应缺少 query 字段');
-		}
-		return res;
-	}, retries + 1, label || 'MediaWiki query', (error) => error instanceof MissingQueryError || isRetryableReadError(error));
+	return queryWithRetry<T>(api, params, { requireQuery, label });
 }
 
 const restoreLink = (title: string): string => `${RESTORE_PREFIX}${encodeURIComponent(title.replaceAll(' ', '_'))}`;

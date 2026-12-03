@@ -1,7 +1,7 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import paginate from '#lib/api/paginate.ts';
-import { safePostWithToken } from '#lib/api/retry.ts';
+import { queryWithRetry, safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS, formatCST, maxTimestamp, type DateInput } from '#lib/runtime/date.ts';
 
@@ -18,7 +18,6 @@ export const maintainerTime = {
 	365: new Date(now - 365 * DAY_MS).toISOString(),
 };
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 export const timestampCST = (timestamp: DateInput): string => formatCST(timestamp, true);
 export const userInfo = (user: string): string => `{{#Avatar:${user}|class=userlink-avatar-small}}{{User|${user}}}`;
 
@@ -31,26 +30,7 @@ export interface MaintainerQueryResponse {
 	};
 }
 
-export const safeMaintainerPost = async (api: MediaWikiApi, params: MwApiParams, attempts = 5): Promise<{ data: MaintainerQueryResponse }> => {
-	let lastErr: unknown;
-	for (let i = 1; i <= attempts; i++) {
-		try {
-			const res = await api.post(params, { retry: 10 });
-			if (res?.data?.query) {
-				return res;
-			}
-			throw new Error(`Missing query in API response: ${JSON.stringify(res?.data)?.slice(0, 200)}`);
-		} catch (err) {
-			lastErr = err;
-			if (i < attempts) {
-				const delay = Math.min(30000, 1000 * 2 ** (i - 1)) + Math.floor(Math.random() * 500);
-				console.warn(`API request failed (attempt ${i}/${attempts}), retrying in ${delay}ms:`, err instanceof Error ? err.message : String(err));
-				await sleep(delay);
-			}
-		}
-	}
-	throw lastErr;
-};
+export const safeMaintainerPost = (api: MediaWikiApi, params: MwApiParams) => queryWithRetry<MaintainerQueryResponse>(api, params, { label: 'Maintainer query' });
 
 export const queryContribs = async (
 	api: MediaWikiApi,
