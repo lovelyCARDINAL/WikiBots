@@ -1,10 +1,9 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { safePostWithToken } from '#lib/api/retry.ts';
-import mapLimit from '#lib/runtime/concurrency.ts';
 import { categoryName, updateCategoryParameter } from '#lib/wiki/categoryParameters.ts';
+import { applyCategoryRedirectEdits, type CategoryRedirectEdit } from '#lib/wiki/categoryRedirectEdits.ts';
 import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
-import { withBotSummary } from '#qiuwen/lib/bot.ts';
+import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 useQiuwenParser();
@@ -102,27 +101,14 @@ export function updateQiuwenTemplates(wikitext: WikiToken, target: string, varia
 	}
 }
 
-export interface CategoryRedirectEdit {
-	content: string;
-	summary: string;
-	revid: number;
-}
-
 export async function applyRedirectEdits(
 	api: MediaWikiApi,
 	contentData: Record<number, CategoryRedirectEdit>,
 ): Promise<void> {
-	await mapLimit(Object.entries(contentData), 1, async ([pageid, { content: text, summary, revid }]) => {
-		await safePostWithToken(api, 'csrf', {
-			action: 'edit',
-			pageid,
-			text,
-			baserevid: revid,
-			summary: withBotSummary(summary),
-			minor: true,
-			bot: true,
-			nocreate: true,
-			watchlist: 'nochange',
-		}, { retry: 50, noCache: true, skipEditConflict: true });
+	await applyCategoryRedirectEdits(api, contentData, {
+		site: 'qiuwen',
+		concurrency: 1,
+		formatSummary: withBotSummary,
+		deniesBotEdit,
 	});
 }

@@ -1,7 +1,4 @@
-import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { safePostWithToken } from '#lib/api/retry.ts';
-import mapLimit from '#lib/runtime/concurrency.ts';
 import {
 	categoryName,
 	escapeParameterEquals,
@@ -96,27 +93,4 @@ export function updateCmTemplates(wikitext: WikiToken, target: string, variants:
 	for (const temp of wikitext.querySelectorAll<TranscludeToken>('template#Template:作品, template#Template:作品相关文件, template#Template:作品相關文件')) {
 		updatePositionalCategories(temp, target, variants);
 	}
-}
-
-export interface CategoryRedirectEdit {
-	content: string;
-	summary: string;
-	revid: number;
-}
-
-export async function applyRedirectEdits(api: MediaWikiApi, contentData: Record<number, CategoryRedirectEdit>): Promise<void> {
-	await mapLimit(Object.entries(contentData), 5, async ([pageid, { content: text, summary, revid }]) => {
-		await safePostWithToken(api, 'csrf', {
-			action: 'edit',
-			pageid,
-			text,
-			baserevid: revid,
-			summary,
-			minor: true,
-			bot: true,
-			nocreate: true,
-			tags: 'Bot',
-			watchlist: 'nochange',
-		}, { retry: 50, noCache: true, skipEditConflict: true });
-	});
 }
