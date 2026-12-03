@@ -144,6 +144,13 @@ describe('qiuwen tasks', () => {
 {{Other template|parent=19世纪各年日本|subcat=1830年各国|category=19世纪各年日本|1=19世纪各年日本}}`);
 	});
 
+	it('ignores shadowed duplicate parameters in Qiuwen templates', () => {
+		useQiuwenParser();
+		const root = Parser.parse('{{Category2|1=旧分类|1=实际分类}} {{Year by category|parent=旧分类|parent=实际分类}}');
+		updateQiuwenTemplates(root, '新分类', new Set(['旧分类']));
+		assert.equal(root.toString(), '{{Category2|1=旧分类|1=实际分类}} {{Year by category|parent=旧分类|parent=实际分类}}');
+	});
+
 	it('escapes equals signs in anonymous category parameters and repairs already escaped names', () => {
 		useQiuwenParser();
 		const root = Parser.parse('{{Category2|旧分类|排序}} {{Cat nav 10years|旧分类|2020}} {{Category2|1=旧分类|2=排序}} {{Stub category|category=旧分类}}');
