@@ -6,6 +6,7 @@ import moegirlParserConfig from '#lib/config/parser/moegirl.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
 import { updatePageCategories } from '#lib/wiki/categories.ts';
 import { categoryName } from '#lib/wiki/categoryParameters.ts';
@@ -13,12 +14,14 @@ import {
 	applyRedirectEdits,
 	updateCmTemplates,
 	updateZhTemplates,
+	type CategoryRedirectEdit,
 } from './redirectFix.ts';
 
 Parser.config = 'moegirl';
 Parser.conversionTable = new Map(moegirlParserConfig.conversionTable);
 
 const SITE_LIST = ['zh', 'cm'] as const;
+const CATEGORY_BATCH_SIZE = 500;
 
 interface RedirectCategoryPage {
 	pageid: number;
@@ -30,18 +33,18 @@ interface RedirectCategoryPage {
 
 interface MemberPage {
 	pageid: number;
-	revisions: Array<{ content: string }>;
+	revisions?: Array<{ content?: string; revid?: number }>;
 }
 
 async function processCategoryRedirect(
 	api: MediaWikiApi,
 	site: typeof SITE_LIST[number],
 	{ title, varianttitles }: RedirectCategoryPage,
-	redirects: MwRedirectItem[] | undefined,
-	contentData: Record<number, { content?: string; summary?: string }>,
+	redirects: MwRedirectItem[],
+	contentData: Record<number, CategoryRedirectEdit>,
 ): Promise<void> {
 	try {
-		const redirect = redirects?.find(({ from }) => from === title);
+		const redirect = redirects.find(({ from }) => from === title);
 		const normalized = redirect && Parser.normalizeTitle(redirect.to);
 		if (!normalized?.valid || normalized.ns !== 14 || normalized.interwiki || redirect?.tofragment
 			|| normalized.fragment !== undefined || !normalized.main || normalized.title === Parser.normalizeTitle(title).title) {
@@ -58,15 +61,17 @@ async function processCategoryRedirect(
 		const members = await fetchPaginatedPages<MemberPage>(api, {
 			prop: 'revisions',
 			generator: 'categorymembers',
-			rvprop: 'content',
+			rvprop: 'ids|content',
 			gcmtitle: title,
 			gcmlimit: '500',
 		}, { retry: 50 });
 
 		for (const { pageid, revisions } of members) {
+			const revision = revisions?.[0];
 			const pending = contentData[pageid];
-			const content = pending?.content ?? revisions?.[0]?.content;
-			if (content === undefined) {
+			const content = pending?.content ?? revision?.content;
+			const revid = pending?.revid ?? revision?.revid;
+			if (typeof content !== 'string' || !revid) {
 				continue;
 			}
 			const wikitext = Parser.parse(content);
@@ -81,12 +86,12 @@ async function processCategoryRedirect(
 			if (updated === content) {
 				continue;
 			}
-			contentData[pageid] ||= {};
-			contentData[pageid].content = updated;
 			const linkDiff = `[[${title.replace('Category:', 'Cat:')}]] → [[Cat:${target}]]`;
-			contentData[pageid].summary = contentData[pageid].summary
-				? `${contentData[pageid].summary}，${linkDiff}`
-				: `修复分类重定向：${linkDiff}`;
+			contentData[pageid] = {
+				content: updated,
+				revid,
+				summary: pending ? `${pending.summary}，${linkDiff}` : `修复分类重定向：${linkDiff}`,
+			};
 			console.log(`${site} ${pageid}: ${title} → ${target}`);
 		}
 	} catch (error) {
@@ -131,15 +136,31 @@ async function processSite(
 		return;
 	}
 
-	const { data: redirectRes } = await api.post<MwQueryResponse<{ redirects?: MwRedirectItem[] }>>({
-		redirects: true,
-		pageids: pages.map(({ pageid }) => String(pageid)),
-	}, { retry: 50 });
-	const redirects = redirectRes?.query?.redirects;
+	const totalBatches = Math.ceil(pages.length / CATEGORY_BATCH_SIZE);
+	for (let i = 0; i < pages.length; i += CATEGORY_BATCH_SIZE) {
+		const batchIndex = i / CATEGORY_BATCH_SIZE + 1;
+		const batchPages = pages.slice(i, i + CATEGORY_BATCH_SIZE);
+		console.info(`${site}: 开始处理第 ${batchIndex}/${totalBatches} 批（${batchPages.length}个分类）`);
 
-	const contentData: Record<number, { content?: string; summary?: string }> = {};
-	await mapLimit(pages, 5, (page) => processCategoryRedirect(api, site, page, redirects, contentData));
-	await applyRedirectEdits(api, site, contentData);
+		const redirects: MwRedirectItem[] = [];
+		for (const batch of splitAndJoin(batchPages.map(({ pageid }) => pageid), 50)) {
+			const { data: redirectRes } = await api.post<MwQueryResponse<{ redirects?: MwRedirectItem[] }>>({
+				redirects: true,
+				pageids: batch,
+			}, { retry: 50 });
+			if (redirectRes?.query?.redirects) {
+				redirects.push(...redirectRes.query.redirects);
+			}
+		}
+
+		const contentData: Record<number, CategoryRedirectEdit> = {};
+		await mapLimit(batchPages, 5, (page) => processCategoryRedirect(api, site, page, redirects, contentData));
+		const editCount = Object.keys(contentData).length;
+		if (editCount > 0) {
+			console.info(`${site}: 提交第 ${batchIndex}/${totalBatches} 批（${editCount}个页面）`);
+			await applyRedirectEdits(api, contentData);
+		}
+	}
 }
 
 await runTask('Category/fixRedirect', async () => {

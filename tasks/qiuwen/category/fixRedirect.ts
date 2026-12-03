@@ -40,6 +40,8 @@ const SKIP_MAINTENANCE_CATEGORIES = new Set([
 	'Category:错误的已重定向分类',
 ]);
 
+const CATEGORY_BATCH_SIZE = 200;
+
 interface RedirectCategoryPage {
 	pageid: number;
 	title: string;
@@ -55,10 +57,10 @@ interface MemberPage {
 
 function resolveCategoryTarget(
 	page: RedirectCategoryPage,
-	redirects: MwRedirectItem[] | undefined,
+	redirects: MwRedirectItem[],
 	contentByPageId: Map<number, string>,
 ): string | undefined {
-	const redirect = redirects?.find(({ from }) => from === page.title);
+	const redirect = redirects.find(({ from }) => from === page.title);
 	if (redirect) {
 		const target = Parser.normalizeTitle(redirect.to);
 		if (target.valid && target.ns === 14 && !target.interwiki && !redirect.tofragment && target.fragment === undefined) {
@@ -73,7 +75,7 @@ function resolveCategoryTarget(
 async function processCategoryRedirect(
 	api: MediaWikiApi,
 	page: RedirectCategoryPage,
-	redirects: MwRedirectItem[] | undefined,
+	redirects: MwRedirectItem[],
 	contentByPageId: Map<number, string>,
 	contentData: Record<number, CategoryRedirectEdit>,
 ): Promise<void> {
@@ -178,33 +180,44 @@ if (import.meta.main) {
 			return;
 		}
 
-		const redirects: MwRedirectItem[] = [];
-		const contentByPageId = new Map<number, string>();
-		for (const batch of splitAndJoin(pages.map(({ pageid }) => String(pageid)), 50)) {
-			const { data: targetRes } = await api.post<MwQueryResponse<{
-				redirects?: MwRedirectItem[];
-				pages?: Record<string, { pageid?: number; revisions?: Array<{ content?: string }> }>
-					| Array<{ pageid?: number; revisions?: Array<{ content?: string }> }>;
-			}>>({
-				prop: 'revisions',
-				rvprop: 'content',
-				redirects: true,
-				pageids: batch,
-			}, { retry: 50 });
-			if (targetRes?.query?.redirects) {
-				redirects.push(...targetRes.query.redirects);
-			}
-			const rawPages = targetRes?.query?.pages;
-			for (const p of Array.isArray(rawPages) ? rawPages : Object.values(rawPages ?? {})) {
-				const content = p.revisions?.[0]?.content;
-				if (typeof p.pageid === 'number' && typeof content === 'string') {
-					contentByPageId.set(p.pageid, content);
+		const totalBatches = Math.ceil(pages.length / CATEGORY_BATCH_SIZE);
+		for (let i = 0; i < pages.length; i += CATEGORY_BATCH_SIZE) {
+			const batchIndex = i / CATEGORY_BATCH_SIZE + 1;
+			const batchPages = pages.slice(i, i + CATEGORY_BATCH_SIZE);
+			console.info(`qiuwen: 开始处理第 ${batchIndex}/${totalBatches} 批（${batchPages.length}个分类）`);
+
+			const redirects: MwRedirectItem[] = [];
+			const contentByPageId = new Map<number, string>();
+			for (const batch of splitAndJoin(batchPages.map(({ pageid }) => pageid), 50)) {
+				const { data: targetRes } = await api.post<MwQueryResponse<{
+					redirects?: MwRedirectItem[];
+					pages?: Record<string, { pageid?: number; revisions?: Array<{ content?: string }> }>
+						| Array<{ pageid?: number; revisions?: Array<{ content?: string }> }>;
+				}>>({
+					prop: 'revisions',
+					rvprop: 'content',
+					redirects: true,
+					pageids: batch,
+				}, { retry: 50 });
+				if (targetRes?.query?.redirects) {
+					redirects.push(...targetRes.query.redirects);
+				}
+				const rawPages = targetRes?.query?.pages;
+				for (const p of Array.isArray(rawPages) ? rawPages : Object.values(rawPages ?? {})) {
+					const content = p.revisions?.[0]?.content;
+					if (typeof p.pageid === 'number' && typeof content === 'string') {
+						contentByPageId.set(p.pageid, content);
+					}
 				}
 			}
-		}
 
-		const contentData: Record<number, CategoryRedirectEdit> = {};
-		await mapLimit(pages, 1, (page) => processCategoryRedirect(api, page, redirects, contentByPageId, contentData));
-		await applyRedirectEdits(api, contentData);
+			const contentData: Record<number, CategoryRedirectEdit> = {};
+			await mapLimit(batchPages, 1, (page) => processCategoryRedirect(api, page, redirects, contentByPageId, contentData));
+			const editCount = Object.keys(contentData).length;
+			if (editCount > 0) {
+				console.info(`qiuwen: 提交第 ${batchIndex}/${totalBatches} 批（${editCount}个页面）`);
+				await applyRedirectEdits(api, contentData);
+			}
+		}
 	});
 }
