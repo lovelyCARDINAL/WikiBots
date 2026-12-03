@@ -550,27 +550,57 @@ function collectNoteTARuleChecks(
 	redirectAliases: Record<string, string>,
 	expected = new Map<string, number | null>(),
 ): PageRevisionChecks | null {
-	const pending = new Set([alias]);
-	for (const group of pending) {
-		const page = rawGroups[group];
-		if (!page?.revid || page.error) {
-			return null;
+	const recordPage = (page: RawGroupEntry): boolean => {
+		if (!page.revid || page.error) {
+			return false;
 		}
 		const { title } = Parser.normalizeTitle(page.pageTitle);
 		if (expected.has(title) && expected.get(title) !== page.revid) {
-			return null;
+			return false;
 		}
 		expected.set(title, page.revid);
-		if (Object.hasOwn(redirectAliases, group)) {
-			const target = getNoteTARedirectTarget(page, rawGroups);
-			if (!target || (redirectAliases[target] ?? target) !== redirectAliases[group]) {
+		return true;
+	};
+
+	const visited = new Set<string>();
+	let current = alias;
+	while (Object.hasOwn(redirectAliases, current)) {
+		if (visited.has(current)) {
+			return null;
+		}
+		visited.add(current);
+		const page = rawGroups[current];
+		if (!page || !recordPage(page)) {
+			return null;
+		}
+		const target = getNoteTARedirectTarget(page, rawGroups);
+		if (!target || (redirectAliases[target] ?? target) !== redirectAliases[current]) {
+			return null;
+		}
+		current = target;
+	}
+
+	const pending = new Set([current]);
+	for (const group of pending) {
+		const page = rawGroups[group];
+		if (!page || !recordPage(page)) {
+			return null;
+		}
+		if (page.redirectTo) {
+			continue;
+		}
+		for (const rawDep of page.transclusions) {
+			const dep = Object.hasOwn(rawGroups, rawDep) || Object.hasOwn(redirectAliases, rawDep)
+				? rawDep
+				: rawDep.replaceAll('_', ' ');
+			const resolved = redirectAliases[dep] ?? dep;
+			if (!Object.hasOwn(rawGroups, resolved)) {
+				continue;
+			}
+			if (dep !== resolved && Object.hasOwn(rawGroups, dep) && !recordPage(rawGroups[dep])) {
 				return null;
 			}
-			pending.add(target);
-		} else {
-			for (const dependency of page.transclusions) {
-				pending.add(dependency);
-			}
+			pending.add(resolved);
 		}
 	}
 	return expected;

@@ -557,6 +557,60 @@ test('NoteTA checks the Lua forwarding chain and imported rules before saving', 
 	}
 });
 
+test('NoteTA alias snapshot ignores missing transclusions and resolves wikiRedirects and underscore transclusions', async () => {
+	const rule = 'zh-cn:甲;zh-tw:乙;';
+	const pages = [
+		{ title: 'Module:CGroup/Alias', ns: 828, revisions: [{ content: "return require('Module:CGroup/Target')", revid: 1 }] },
+		{ title: 'Module:CGroup/Target', ns: 828, revisions: [{ content: "import('Missing'); import('WikiRedir'); return { content = {} }", revid: 2 }] },
+		{ title: 'Module:CGroup/CanonicalDep', ns: 828, revisions: [{ content: `return { content = { Item(nil, '${ rule }') } }`, revid: 3 }] },
+		{ title: 'Template:CGroup/TplAlias', ns: 10, revisions: [{ content: '#REDIRECT [[Template:CGroup/TplTarget]]', revid: 4 }] },
+		{ title: 'Template:CGroup/TplTarget', ns: 10, revisions: [{ content: '{{CGroup/Star_Wars}}', revid: 5 }] },
+		{ title: 'Template:CGroup/Star Wars', ns: 10, revisions: [{ content: `-{H|${ rule }}-`, revid: 6 }] },
+	];
+	const scanApi = { post: () => Promise.resolve({ data: { query: { pages } } }) } as unknown as MediaWikiApi;
+	const { rawGroupData } = await parseAllConversionPages(scanApi, pages);
+	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData, { WikiRedir: 'CanonicalDep' });
+	const moduleTitles = new Set(pages.filter((page) => page.ns === 828).map((page) => page.title));
+	const plan = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, moduleTitles);
+
+	assert.deepEqual(Object.fromEntries(plan.aliasChecks.get('Alias') ?? []), {
+		'Module:CGroup/Alias': 1,
+		'Module:CGroup/Target': 2,
+		'Module:CGroup/CanonicalDep': 3,
+	});
+	assert.deepEqual(Object.fromEntries(plan.aliasChecks.get('TplAlias') ?? []), {
+		'Module:CGroup/TplAlias': null,
+		'Module:CGroup/TplTarget': null,
+		'Template:CGroup/TplAlias': 4,
+		'Template:CGroup/TplTarget': 5,
+		'Template:CGroup/Star_Wars': 6,
+	});
+
+	const article = { title: 'Article', revisions: [{ revid: 123, content: `{{NoteTA|G1=Alias|1=${ rule }}}` }] };
+	const writes: MwApiParams[] = [];
+	const api = {
+		post: () => Promise.resolve({
+			data: {
+				query: {
+					pages: [
+						{ title: 'Module:CGroup/Alias', lastrevid: 1 },
+						{ title: 'Module:CGroup/Target', lastrevid: 2 },
+						{ title: 'Module:CGroup/CanonicalDep', lastrevid: 3 },
+					],
+				},
+			},
+		}),
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	await processSingleNoteTAPage(api, article, plan.rules, redirectAliases, new Set(), null, ['Template:NoteTA'], {
+		validateGroupSnapshot: (groups) => verifyNoteTAAliasSnapshot(api, groups, plan.aliasChecks),
+	});
+	assert.deepEqual(writes.map(({ text }) => text), ['{{NoteTA|G1=Alias}}']);
+});
+
 test('NoteTA scans each registered template and deduplicates pages across templates and pagination', async () => {
 	const canonical = 'Template:NoteTA';
 	const alias = 'Template:Noteta';
