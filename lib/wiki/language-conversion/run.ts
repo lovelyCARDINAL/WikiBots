@@ -17,7 +17,7 @@ import {
 	getNoteTAGroupPlan,
 	parseAllConversionPages,
 	resolveGroupRules,
-	verifyNoteTATemplateAliases,
+	verifyNoteTAAliasSnapshot,
 	type ConversionPageMeta,
 	type ConversionQueryResult,
 } from './collect.ts';
@@ -188,7 +188,7 @@ export async function runLanguageConversionInspection(
 	const pageOptions: ProcessSingleNoteTAOptions = {
 		...noteTAOptions,
 		unregisteredTemplate,
-		validateGroupSnapshot: (groups) => verifyNoteTATemplateAliases(api, groups, noteTAPlan.templateChecks),
+		validateGroupSnapshot: (groups) => verifyNoteTAAliasSnapshot(api, groups, noteTAPlan.aliasChecks),
 	};
 	await mapLimit(revisionChunks, 2, async (titlesBatch) => {
 		try {

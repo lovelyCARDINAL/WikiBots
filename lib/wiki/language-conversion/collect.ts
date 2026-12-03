@@ -541,7 +541,40 @@ function loadsSameNoteTAModule(
 	return rawGroups[canonical]?.hasNoteTAContent === true;
 }
 
-export type NoteTATemplateChecks = ReadonlyMap<string, ReadonlyMap<string, number | null>>;
+type PageRevisionChecks = ReadonlyMap<string, number | null>;
+type NoteTAAliasChecks = ReadonlyMap<string, PageRevisionChecks | null>;
+
+function collectNoteTARuleChecks(
+	alias: string,
+	rawGroups: Record<string, RawGroupEntry>,
+	redirectAliases: Record<string, string>,
+	expected = new Map<string, number | null>(),
+): PageRevisionChecks | null {
+	const pending = new Set([alias]);
+	for (const group of pending) {
+		const page = rawGroups[group];
+		if (!page?.revid || page.error) {
+			return null;
+		}
+		const { title } = Parser.normalizeTitle(page.pageTitle);
+		if (expected.has(title) && expected.get(title) !== page.revid) {
+			return null;
+		}
+		expected.set(title, page.revid);
+		if (Object.hasOwn(redirectAliases, group)) {
+			const target = getNoteTARedirectTarget(page, rawGroups);
+			if (!target || (redirectAliases[target] ?? target) !== redirectAliases[group]) {
+				return null;
+			}
+			pending.add(target);
+		} else {
+			for (const dependency of page.transclusions) {
+				pending.add(dependency);
+			}
+		}
+	}
+	return expected;
+}
 
 /** Retain proved runtime aliases in NoteTA without changing the canonical report inventory. */
 export function getNoteTAGroupPlan(
@@ -549,9 +582,9 @@ export function getNoteTAGroupPlan(
 	groupRules: Record<string, string[]>,
 	redirectAliases: Record<string, string>,
 	moduleTitles: ReadonlySet<string>,
-): { rules: Record<string, string[]>; templateChecks: NoteTATemplateChecks } {
+): { rules: Record<string, string[]>; aliasChecks: NoteTAAliasChecks } {
 	const rules = Object.assign(Object.create(null) as Record<string, string[]>, groupRules);
-	const templateChecks = new Map<string, ReadonlyMap<string, number | null>>();
+	const aliasChecks = new Map<string, PageRevisionChecks | null>();
 	for (const [alias, canonical] of Object.entries(redirectAliases)) {
 		if (!Object.hasOwn(groupRules, canonical)) {
 			continue;
@@ -560,6 +593,7 @@ export function getNoteTAGroupPlan(
 		const target = rawGroups[canonical];
 		if (loadsSameNoteTAModule(alias, canonical, rawGroups)) {
 			rules[alias] = groupRules[canonical];
+			aliasChecks.set(alias, collectNoteTARuleChecks(alias, rawGroups, redirectAliases));
 			continue;
 		}
 		if (source?.noteTARedirect !== 'template' || !source.revid
@@ -572,24 +606,28 @@ export function getNoteTAGroupPlan(
 			continue;
 		}
 		rules[alias] = groupRules[canonical];
-		templateChecks.set(alias, new Map<string, number | null>([
-			...modules.map((title): [string, null] => [title, null]),
-			[Parser.normalizeTitle(source.pageTitle).title, source.revid],
-			[Parser.normalizeTitle(target.pageTitle).title, target.revid],
-		]));
+		const expected = new Map<string, number | null>(modules.map((title) => [title, null]));
+		aliasChecks.set(alias, collectNoteTARuleChecks(alias, rawGroups, redirectAliases, expected));
 	}
-	return { rules, templateChecks };
+	return { rules, aliasChecks };
 }
 
-/** Check only template aliases used by an impending edit; an incomplete reply is unsafe. */
-export async function verifyNoteTATemplateAliases(
+/** Check the sources of aliases used by an impending edit. */
+export async function verifyNoteTAAliasSnapshot(
 	api: MediaWikiApi,
 	groups: ReadonlySet<string>,
-	checks: NoteTATemplateChecks,
+	checks: NoteTAAliasChecks,
 ): Promise<boolean> {
 	const expected = new Map<string, number | null>();
 	for (const group of groups) {
-		for (const [title, revid] of checks.get(group) ?? []) {
+		const groupChecks = checks.get(group);
+		if (groupChecks === null) {
+			return false;
+		}
+		for (const [title, revid] of groupChecks ?? []) {
+			if (expected.has(title) && expected.get(title) !== revid) {
+				return false;
+			}
 			expected.set(title, revid);
 		}
 	}

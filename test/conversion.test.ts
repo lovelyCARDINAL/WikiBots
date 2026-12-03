@@ -11,7 +11,7 @@ import {
 	getNoteTAGroupPlan,
 	parseAllConversionPages,
 	resolveGroupRules,
-	verifyNoteTATemplateAliases,
+	verifyNoteTAAliasSnapshot,
 } from '#lib/wiki/language-conversion/collect.ts';
 import {
 	normalizeConversionRule,
@@ -388,7 +388,7 @@ test('NoteTA keeps proven runtime aliases but still corrects redirects that woul
 	const api = { post: () => Promise.resolve({ data: { query: { pages } } }) } as unknown as MediaWikiApi;
 	const { rawGroupData } = await parseAllConversionPages(api, pages);
 	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData);
-	const { rules: noteTAGroupRules, templateChecks } = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, new Set([
+	const { rules: noteTAGroupRules, aliasChecks } = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, new Set([
 		...pages.filter((page) => page.ns === 828).map((page) => page.title.replaceAll(' ', '_')),
 		'Module:CGroup/ShadowedAlias',
 	]));
@@ -399,10 +399,17 @@ test('NoteTA keeps proven runtime aliases but still corrects redirects that woul
 	assert.deepEqual(noteTAGroupRules.FragmentAlias, [rule]);
 	assert.deepEqual(noteTAGroupRules['SW Alias'], [rule]);
 	assert.deepEqual(noteTAGroupRules['Space Alias'], [rule]);
-	assert.equal(templateChecks.has('FragmentAlias'), true);
-	assert.equal(templateChecks.has('Space Alias'), true);
-	assert.equal(templateChecks.has('Mario'), false);
-	assert.equal(templateChecks.has('SW Alias'), false);
+	assert.equal(aliasChecks.has('FragmentAlias'), true);
+	assert.equal(aliasChecks.has('Space Alias'), true);
+	assert.deepEqual(Object.fromEntries(aliasChecks.get('Older') ?? []), {
+		'Module:CGroup/Older': 3,
+		'Module:CGroup/Mario': 2,
+		'Module:CGroup/Nintendo': 1,
+	});
+	assert.deepEqual(Object.fromEntries(aliasChecks.get('SW Alias') ?? []), {
+		'Module:CGroup/SW_Alias': 16,
+		'Module:CGroup/Star_Wars': 15,
+	});
 	for (const alias of ['NameOnly', 'Fallback', 'Legacy', 'ShadowedAlias', 'DoubleAlias', 'ToModule', 'WikiModRedirect']) {
 		assert.equal(Object.hasOwn(noteTAGroupRules, alias), false, alias);
 	}
@@ -429,7 +436,7 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 		revisions: [{ revid: 123, content: `{{NoteTA|G1=Alias|1=${ rule}}}` }],
 	};
 	const groupRules = { Alias: [rule] };
-	const templateChecks = new Map([ ['Alias', new Map<string, number | null>([
+	const aliasChecks = new Map([ ['Alias', new Map<string, number | null>([
 		['Module:CGroup/Alias', null],
 		['Module:CGroup/Target', null],
 		['Template:CGroup/Alias', 11],
@@ -443,7 +450,7 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 				assert.equal(params.prop, 'info');
 				assert.equal(opts.noCache, true);
 				assert.equal(opts.retry, 25);
-				assert.deepEqual(new Set(String(params.titles).split('|')), new Set(templateChecks.get('Alias')?.keys()));
+				assert.deepEqual(new Set(String(params.titles).split('|')), new Set(aliasChecks.get('Alias')?.keys()));
 				checks++;
 				const pages = [
 					{ title: 'Module:CGroup/Alias', missing: change !== 'module' },
@@ -459,7 +466,7 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 			},
 		} as unknown as MediaWikiApi;
 		await processSingleNoteTAPage(api, source, groupRules, {}, new Set(), null, ['Template:NoteTA'], {
-			validateGroupSnapshot: (groups) => verifyNoteTATemplateAliases(api, groups, templateChecks),
+			validateGroupSnapshot: (groups) => verifyNoteTAAliasSnapshot(api, groups, aliasChecks),
 		});
 		assert.equal(checks, 1, change);
 		assert.equal(writes.length, change === 'none' ? 1 : 0, change);
@@ -469,8 +476,8 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 		}
 	}
 
-	// Space-delimited MediaWiki API titles match underscore-normalized templateChecks keys,
-	// and canonical/Lua groups trigger zero API checks.
+	// Space-delimited MediaWiki API titles match underscore-normalized aliasChecks keys,
+	// and groups without a tracked alias trigger zero API checks.
 	const spaceChecks = new Map([ ['Space Alias', new Map<string, number | null>([
 		['Module:CGroup/Space_Alias', null],
 		['Module:CGroup/Space_Target', null],
@@ -495,10 +502,59 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 			});
 		},
 	} as unknown as MediaWikiApi;
-	assert.equal(await verifyNoteTATemplateAliases(spaceApi, new Set(['Space Alias']), spaceChecks), true);
+	assert.equal(await verifyNoteTAAliasSnapshot(spaceApi, new Set(['Space Alias']), spaceChecks), true);
 	assert.equal(spaceCalls, 1);
-	assert.equal(await verifyNoteTATemplateAliases(spaceApi, new Set(['Mario', 'Nintendo']), spaceChecks), true);
+	assert.equal(await verifyNoteTAAliasSnapshot(spaceApi, new Set(['Mario', 'Nintendo']), spaceChecks), true);
 	assert.equal(spaceCalls, 1);
+});
+
+test('NoteTA checks the Lua forwarding chain and imported rules before saving', async () => {
+	const rule = 'zh-cn:甲;zh-tw:乙;';
+	const pages = [
+		['Alias', "return require('Module:CGroup/Forward')"],
+		['Forward', "return require('Module:CGroup/Target')"],
+		['Target', "import('Imported'); return { content = {} }"],
+		['Imported', `return { content = { Item(nil, '${ rule }') } }`],
+	].map(([name, content], i) => ({ title: `Module:CGroup/${name}`, ns: 828, revisions: [{ content, revid: i + 1 }] }));
+	const scanApi = { post: () => Promise.resolve({ data: { query: { pages } } }) } as unknown as MediaWikiApi;
+	const { rawGroupData } = await parseAllConversionPages(scanApi, pages);
+	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData);
+	const moduleTitles = new Set(pages.map(({ title }) => title));
+	const plan = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, moduleTitles);
+	const article = { title: 'Article', revisions: [{ revid: 123, content: `{{NoteTA|G1=Alias|1=${ rule }}}` }] };
+	const expectedTitles = new Set(pages.map(({ title }) => title));
+
+	for (const staleTitle of [undefined, ...expectedTitles, 'missing snapshot', 'incomplete reply']) {
+		const writes: MwApiParams[] = [];
+		const api = {
+			post: (params: MwApiParams) => {
+				assert.notEqual(staleTitle, 'missing snapshot');
+				assert.equal(params.prop, 'info');
+				assert.deepEqual(new Set(String(params.titles).split('|')), expectedTitles);
+				const current = pages.map(({ title, revisions: [{ revid }] }) => ({
+					title,
+					lastrevid: staleTitle === title ? revid + 100 : revid,
+				}));
+				return Promise.resolve({ data: { query: { pages: staleTitle === 'incomplete reply' ? current.slice(1) : current } } });
+			},
+			postWithToken: (_token: string, params: MwApiParams) => {
+				writes.push(params);
+				return Promise.resolve({ data: { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+		const checks = staleTitle === 'missing snapshot'
+			? getNoteTAGroupPlan(
+				{ ...rawGroupData, Imported: { ...rawGroupData.Imported, revid: undefined } },
+				groupRules,
+				redirectAliases,
+				moduleTitles,
+			).aliasChecks
+			: plan.aliasChecks;
+		await processSingleNoteTAPage(api, article, plan.rules, redirectAliases, new Set(), null, ['Template:NoteTA'], {
+			validateGroupSnapshot: (groups) => verifyNoteTAAliasSnapshot(api, groups, checks),
+		});
+		assert.deepEqual(writes.map(({ text }) => text), staleTitle === undefined ? ['{{NoteTA|G1=Alias}}'] : [], staleTitle);
+	}
 });
 
 test('NoteTA scans each registered template and deduplicates pages across templates and pagination', async () => {
