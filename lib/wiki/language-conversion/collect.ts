@@ -36,6 +36,7 @@ export interface RawGroupEntry {
 	transclusions: string[];
 	redirectTo: string | null;
 	pageTitle: string;
+	revid?: number;
 	noteTARedirect?: 'lua' | 'template';
 	hasNoteTAContent?: boolean;
 	error?: string;
@@ -46,6 +47,7 @@ export interface QueryPage {
 	ns?: number;
 	missing?: boolean;
 	touched?: string;
+	lastrevid?: number;
 	revisions?: Array<{ revid?: number; content?: string }>;
 	redirects?: Array<{ title?: string; ns?: number }>;
 }
@@ -365,7 +367,11 @@ function parseSingleConversionPage(
 	if (meta.ns !== 8) {
 		rawGroupData[getGroupNameFromTitle(title)] = error
 			? { rules: [], transclusions: [], redirectTo, pageTitle: title, error }
-			: { rules, transclusions, redirectTo, pageTitle: title, noteTARedirect, hasNoteTAContent };
+			: {
+				rules, transclusions, redirectTo, pageTitle: title,
+				revid: page.revisions?.[0]?.revid,
+				noteTARedirect, hasNoteTAContent,
+			};
 	}
 
 	for (const vocab of vocabularies) {
@@ -395,7 +401,7 @@ export async function parseAllConversionPages(
 		for await (const data of paginate<ConversionQueryResult>(api, {
 			prop: 'revisions',
 			titles: titlesBatch,
-			rvprop: 'content',
+			rvprop: 'ids|content',
 		})) {
 			for (const page of Object.values(data?.query?.pages || {})) {
 				if (page.title && (page.revisions?.length || !pages.has(page.title))) {
@@ -453,6 +459,12 @@ function collectTranscludedRules(
 	}
 }
 
+function getCGroupRedirectTitle(page: RawGroupEntry, redirect: string): string {
+	const title = Parser.normalizeTitle(redirect);
+	// Template transclusion loads the whole redirect target, not a linked section.
+	return page.noteTARedirect === 'template' && /^Template:/i.test(title.title) ? title.title : title.toString();
+}
+
 export function resolveGroupRules(
 	rawGroupData: Record<string, RawGroupEntry>,
 	wikiRedirects: Record<string, string> = {},
@@ -466,7 +478,7 @@ export function resolveGroupRules(
 	const targets: Record<string, string | null> = Object.assign(Object.create(null), wikiRedirects);
 	for (const [groupName, page] of Object.entries(rawGroupData)) {
 		if (page.redirectTo) {
-			const target = Parser.normalizeTitle(page.redirectTo).toString();
+			const target = getCGroupRedirectTitle(page, page.redirectTo);
 			targets[groupName] = CGROUP_PAGE_TITLE.test(target) ? getGroupNameFromTitle(target) : null;
 		} else if (!page.error) {
 			delete targets[groupName];
@@ -498,7 +510,7 @@ function getNoteTARedirectTarget(
 	if (!page.redirectTo) {
 		return undefined;
 	}
-	const title = Parser.normalizeTitle(page.redirectTo).toString();
+	const title = getCGroupRedirectTitle(page, page.redirectTo);
 	if (!CGROUP_PAGE_TITLE.test(title)) {
 		return undefined;
 	}
@@ -529,28 +541,68 @@ function loadsSameNoteTAModule(
 	return rawGroups[canonical]?.hasNoteTAContent === true;
 }
 
+export type NoteTATemplateChecks = ReadonlyMap<string, ReadonlyMap<string, number | null>>;
+
 /** Retain proved runtime aliases in NoteTA without changing the canonical report inventory. */
-export function getNoteTAGroupRules(
+export function getNoteTAGroupPlan(
 	rawGroups: Record<string, RawGroupEntry>,
 	groupRules: Record<string, string[]>,
 	redirectAliases: Record<string, string>,
 	moduleTitles: ReadonlySet<string>,
-): Record<string, string[]> {
+): { rules: Record<string, string[]>; templateChecks: NoteTATemplateChecks } {
 	const rules = Object.assign(Object.create(null) as Record<string, string[]>, groupRules);
+	const templateChecks = new Map<string, ReadonlyMap<string, number | null>>();
 	for (const [alias, canonical] of Object.entries(redirectAliases)) {
 		if (!Object.hasOwn(groupRules, canonical)) {
 			continue;
 		}
 		const source = rawGroups[alias];
 		const target = rawGroups[canonical];
-		if (loadsSameNoteTAModule(alias, canonical, rawGroups)
-			|| source?.noteTARedirect === 'template'
-				&& target && /^Template:/i.test(target.pageTitle)
-				&& !target.redirectTo
-				&& getNoteTARedirectTarget(source, rawGroups) === canonical
-				&& [alias, canonical].every((name) => !moduleTitles.has(Parser.normalizeTitle(`Module:CGroup/${ name}`).title))) {
+		if (loadsSameNoteTAModule(alias, canonical, rawGroups)) {
 			rules[alias] = groupRules[canonical];
+			continue;
+		}
+		if (source?.noteTARedirect !== 'template' || !source.revid
+			|| !target?.revid || !/^Template:/i.test(target.pageTitle)
+			|| target.redirectTo || getNoteTARedirectTarget(source, rawGroups) !== canonical) {
+			continue;
+		}
+		const modules = [alias, canonical].map((name) => Parser.normalizeTitle(`Module:CGroup/${ name}`).title);
+		if (modules.some((title) => moduleTitles.has(title))) {
+			continue;
+		}
+		rules[alias] = groupRules[canonical];
+		templateChecks.set(alias, new Map<string, number | null>([
+			...modules.map((title): [string, null] => [title, null]),
+			[Parser.normalizeTitle(source.pageTitle).title, source.revid],
+			[Parser.normalizeTitle(target.pageTitle).title, target.revid],
+		]));
+	}
+	return { rules, templateChecks };
+}
+
+/** Check only template aliases used by an impending edit; an incomplete reply is unsafe. */
+export async function verifyNoteTATemplateAliases(
+	api: MediaWikiApi,
+	groups: ReadonlySet<string>,
+	checks: NoteTATemplateChecks,
+): Promise<boolean> {
+	const expected = new Map<string, number | null>();
+	for (const group of groups) {
+		for (const [title, revid] of checks.get(group) ?? []) {
+			expected.set(title, revid);
 		}
 	}
-	return rules;
+	for (const titles of splitAndJoin([...expected.keys()], 50)) {
+		const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles }, { noCache: true });
+		const pages = new Map(Object.values(data?.query?.pages ?? {}).map((page) => [page.title, page]));
+		for (const title of titles.split('|')) {
+			const page = pages.get(title);
+			const revid = expected.get(title);
+			if (!page || (revid === null ? page.missing !== true : page.missing || page.lastrevid !== revid)) {
+				return false;
+			}
+		}
+	}
+	return true;
 }

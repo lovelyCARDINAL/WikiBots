@@ -14,9 +14,10 @@ import {
 	fetchRevisionPages,
 	fetchSystemConversionPages,
 	fetchTemplateRedirects,
-	getNoteTAGroupRules,
+	getNoteTAGroupPlan,
 	parseAllConversionPages,
 	resolveGroupRules,
+	verifyNoteTATemplateAliases,
 	type ConversionPageMeta,
 	type ConversionQueryResult,
 } from './collect.ts';
@@ -43,7 +44,7 @@ export interface RunLanguageConversionOptions {
 	duplicatedReportPage: string;
 	unregisteredTemplate?: string;
 	reportOptions?: UpdateReportOptions;
-	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate'>;
+	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate' | 'validateGroupSnapshot'>;
 }
 
 /**
@@ -108,7 +109,7 @@ export async function runLanguageConversionInspection(
 		...modPrefix.map((page) => page.title),
 		...active.filter((page) => page.ns === 828).map((page) => page.title),
 	].map((title) => Parser.normalizeTitle(title).title));
-	const noteTAGroupRules = getNoteTAGroupRules(rawGroupData, groupRules, redirectAliases, moduleTitles);
+	const noteTAPlan = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, moduleTitles);
 
 	const groupAlias = await buildConversionAliases(
 		api,
@@ -184,7 +185,11 @@ export async function runLanguageConversionInspection(
 		{ length: Math.ceil(activeNoteTAPages.length / 100) },
 		(_, idx) => activeNoteTAPages.slice(idx * 100, (idx + 1) * 100),
 	);
-	const pageOptions = { ...noteTAOptions, unregisteredTemplate };
+	const pageOptions: ProcessSingleNoteTAOptions = {
+		...noteTAOptions,
+		unregisteredTemplate,
+		validateGroupSnapshot: (groups) => verifyNoteTATemplateAliases(api, groups, noteTAPlan.templateChecks),
+	};
 	await mapLimit(revisionChunks, 2, async (titlesBatch) => {
 		try {
 			const pages = await fetchRevisionPages(api, titlesBatch, 'ids|content');
@@ -194,7 +199,7 @@ export async function runLanguageConversionInspection(
 				(page) => processSingleNoteTAPage(
 					api,
 					page,
-					noteTAGroupRules,
+					noteTAPlan.rules,
 					groupAlias,
 					invalidTalkPages,
 					systemConversion,

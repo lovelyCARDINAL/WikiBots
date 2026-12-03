@@ -26,6 +26,7 @@ interface NoteTAContext {
 	summaryParts: string[];
 	unregisteredGroups: Set<string>;
 	activeGroupRules: Set<string>;
+	usedGroups: Set<string>;
 	seenNoteTARules: Set<string>;
 	activeTerms: Set<string>;
 	ruleByTerm: Map<string, string | null>;
@@ -73,6 +74,7 @@ function resolveGroupParam(
 	for (const rule of ctx.groupRules[targetGroup] || []) {
 		ctx.activeGroupRules.add(rule);
 	}
+	ctx.usedGroups.add(targetGroup);
 }
 
 function getNormalizedConverterRule(conv: WikiToken, allowedLangs: ReadonlySet<string>): NormalizedConversionRule | null {
@@ -311,7 +313,7 @@ function hoistOrDeduplicateConverter(
 function processNoteTAArticle(
 	content: string,
 	{ groupRules, groupAlias, noteTATemplates, systemConversion = null }: ProcessNoteTAOptions,
-): { changed: boolean; content: string; summaryParts: string[]; unregisteredGroups: string[] } {
+): { changed: boolean; content: string; summaryParts: string[]; unregisteredGroups: string[]; usedGroups: ReadonlySet<string> } {
 	const noteTATemplateSet = new Set(Array.from(noteTATemplates ?? ['Template:NoteTA'], (title) => Parser.normalizeTitle(title).title));
 	const allowedLangs = getSupportedLangCodes();
 	const root = Parser.parse(content);
@@ -323,6 +325,7 @@ function processNoteTAArticle(
 		summaryParts: [],
 		unregisteredGroups: new Set<string>(),
 		activeGroupRules: new Set<string>(),
+		usedGroups: new Set<string>(),
 		seenNoteTARules: new Set<string>(),
 		activeTerms: new Set<string>(),
 		ruleByTerm: new Map<string, string | null>(),
@@ -389,6 +392,7 @@ function processNoteTAArticle(
 		content: ctx.changed ? root.toString() : content,
 		summaryParts: [...new Set(ctx.summaryParts)],
 		unregisteredGroups: [...ctx.unregisteredGroups],
+		usedGroups: ctx.usedGroups,
 	};
 }
 

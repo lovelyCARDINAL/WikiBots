@@ -24,6 +24,7 @@ export interface ProcessSingleNoteTAOptions {
 	tags?: string | null;
 	formatSummary?: (summary: string) => string;
 	unregisteredTemplate?: string;
+	validateGroupSnapshot?: (groups: ReadonlySet<string>) => Promise<boolean>;
 }
 
 async function editPage(api: MediaWikiApi, params: MwApiParams) {
@@ -177,6 +178,7 @@ export async function processSingleNoteTAPage(
 		tags = DEFAULT_TAGS,
 		formatSummary,
 		unregisteredTemplate = DEFAULT_UNREGISTERED_TEMPLATE,
+		validateGroupSnapshot,
 	}: ProcessSingleNoteTAOptions = {},
 ): Promise<void> {
 	const pageTitle = page.title;
@@ -191,6 +193,12 @@ export async function processSingleNoteTAPage(
 		noteTATemplates,
 		systemConversion,
 	});
+	const talkTitle = Parser.normalizeTitle(pageTitle).toTalkPage().title;
+	const needsTalkCheck = result.unregisteredGroups.length > 0 || invalidTalkPages.has(talkTitle);
+	if ((result.changed || needsTalkCheck) && validateGroupSnapshot && !await validateGroupSnapshot(result.usedGroups)) {
+		console.warn(`跳过 ${pageTitle}：公共转换组模板来源已变化或无法确认。`);
+		return;
+	}
 	if (result.changed) {
 		const rawSummary = result.summaryParts.join('；');
 		const params: MwApiParams = {
@@ -210,8 +218,7 @@ export async function processSingleNoteTAPage(
 		await editPage(api, params).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
 	}
 
-	const talkTitle = Parser.normalizeTitle(pageTitle).toTalkPage().title;
-	if (!result.unregisteredGroups.length && !invalidTalkPages.has(talkTitle)) {
+	if (!needsTalkCheck) {
 		return;
 	}
 
