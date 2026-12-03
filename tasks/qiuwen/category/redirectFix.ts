@@ -3,13 +3,14 @@ import Parser from 'wikiparser-node';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { categoryName, updateCategoryParameter } from '#lib/wiki/categoryParameters.ts';
-import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
+import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 useQiuwenParser();
 
 const CATEGORY_REDIRECT_TEMPLATE_RE = /^Template:(?:分类重定向|分類重定向|分類重新導向|Category[ _]redirect|CR|分)$/i;
+const CAT_NAV_TEMPLATE_RE = /^Template:Cat[ _]nav[ _]10years$/i;
 
 interface CategoryTemplateRule {
 	pattern: RegExp;
@@ -24,7 +25,7 @@ const QIUWEN_CATEGORY_TEMPLATE_RULES: readonly CategoryTemplateRule[] = [
 	},
 	{
 		// {{Cat nav 10years}} -> [[Category:{{{parent|{{{1}}}}}}|{{{year|{{{2}}}}}}]]
-		pattern: /^Template:Cat[ _]nav[ _]10years$/i,
+		pattern: CAT_NAV_TEMPLATE_RE,
 		getParams: (tpl) => tpl.hasArg('parent') ? ['parent'] : ['1'],
 	},
 	{
@@ -64,6 +65,21 @@ export function extractSoftCategoryRedirect(wikitext: string): string | undefine
 	return undefined;
 }
 
+function isInsideUnusedParameter(tpl: TranscludeToken): boolean {
+	for (let node = tpl.parentNode; node; node = node.parentNode) {
+		if (node.type !== 'parameter-value' || node.parentNode?.type !== 'parameter') {
+			continue;
+		}
+		const arg = node.parentNode as ParameterToken;
+		const parent = arg.parentNode;
+		if (parent?.type === 'template' && (parent.getArg(arg.name) !== arg
+			|| arg.name === '1' && CAT_NAV_TEMPLATE_RE.test(parent.name) && parent.hasArg('parent'))) {
+			return true;
+		}
+	}
+	return false;
+}
+
 /**
  * Rewrite category-valued template parameters on Qiuwen templates
  * (`{{依分類劃分的年份}}`/`{{Year by category}}`, `{{依分類劃分的世紀}}`,
@@ -74,7 +90,7 @@ export function updateQiuwenTemplates(wikitext: WikiToken, target: string, varia
 	const variantNames = new Set(Array.from(variants, categoryName).filter((name) => name !== undefined));
 	for (const tpl of wikitext.querySelectorAll<TranscludeToken>('template')) {
 		const rule = QIUWEN_CATEGORY_TEMPLATE_RULES.find(({ pattern }) => pattern.test(tpl.name));
-		if (!rule) {
+		if (!rule || isInsideUnusedParameter(tpl)) {
 			continue;
 		}
 		for (const name of rule.getParams(tpl)) {

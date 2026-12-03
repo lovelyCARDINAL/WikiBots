@@ -3,6 +3,7 @@ import Parser from 'wikiparser-node';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import {
 	categoryName,
+	escapeParameterEquals,
 	literalFieldValue,
 	readParameterFields,
 	replaceLiteralField,
@@ -30,12 +31,12 @@ function rewriteMoePointArg(arg: ParameterToken, target: string, variants: Reado
 
 	const label = display && literalFieldValue(display);
 	const hasModifierOnly = !modifier && label !== undefined && MOEDIAN_MODIFIERS.has(label.trim());
-	let result = replaceLiteralField(
-		category,
-		original,
-		!display || hasModifierOnly ? `${target},${value}` : target,
-		arg.anon,
-	);
+	let result = replaceLiteralField(category, original, target, arg.anon);
+	if (!display || hasModifierOnly) {
+		const displayName = escapeParameterEquals(value, arg.anon);
+		const trimmed = result.trimEnd();
+		result = `${trimmed},${displayName}${result.slice(trimmed.length)}`;
+	}
 	// Keep an explicit label when dropping it would also remove a comment.
 	const redundantLabel = !hasModifierOnly && label === target && display.parts.every(({ literal, source }) => literal !== '' || source === '');
 	for (const field of redundantLabel ? [modifier] : [display, modifier]) {
