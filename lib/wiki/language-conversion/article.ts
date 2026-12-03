@@ -10,6 +10,7 @@ import {
 
 const ALLOWED_CONVERTER_FLAGS = new Set(['A', 'H', 'S']);
 const PREFERRED_TRADITIONAL_VARIANTS = ['zh-tw', 'zh-hant', 'zh-hk', 'zh-mo'];
+const ACTIVE_GROUP_PARAM = /^G(?:[1-9]|[12]\d|30)$/;
 
 export interface ProcessNoteTAOptions {
 	groupRules: Record<string, string[]>;
@@ -50,7 +51,7 @@ function resolveGroupParam(
 	arg: ParameterToken,
 	rawVal: string,
 	ctx: NoteTAContext,
-): void {
+): string | undefined {
 	let targetGroup = rawVal;
 	if (!Object.hasOwn(ctx.groupRules, targetGroup)) {
 		const resolved = ctx.groupAlias[targetGroup] || ctx.groupAlias[normalizeGroupName(targetGroup)];
@@ -83,6 +84,7 @@ function resolveGroupParam(
 		ctx.activeGroupRules.add(rule);
 	}
 	ctx.usedGroups.add(targetGroup);
+	return targetGroup;
 }
 
 function getNormalizedConverterRule(conv: WikiToken, allowedLangs: ReadonlySet<string>): NormalizedConversionRule | null {
@@ -348,6 +350,7 @@ function processNoteTAArticle(
 			continue;
 		}
 		noteTATokens.push(tpl);
+		const resolvedGroups = new Map<string, string>();
 		for (const param of tpl.getKeys()) {
 			const arg = tpl.getArg(param);
 			const value = arg?.value.trim();
@@ -355,7 +358,10 @@ function processNoteTAArticle(
 				continue;
 			}
 			if (/^G[1-9]\d*$/.test(param)) {
-				resolveGroupParam(arg, value, ctx);
+				const group = resolveGroupParam(arg, value, ctx);
+				if (group && ACTIVE_GROUP_PARAM.test(param)) {
+					resolvedGroups.set(param, group);
+				}
 			} else if (/^(?:[1-9]|[12]\d|30)$/.test(param)) {
 				const rule = normalizeConversionRule(value, allowedLangs);
 				if (rule) {
@@ -364,6 +370,17 @@ function processNoteTAArticle(
 					registerRuleTerms(rule, ctx);
 				}
 			}
+		}
+		// NoteTA applies groups in numeric order. Keep the last occurrence so an
+		// intervening group cannot change the winning conversion after deduplication.
+		const seenGroups = new Set<string>();
+		for (const [param, group] of [...resolvedGroups].sort(([left], [right]) => Number(right.slice(1)) - Number(left.slice(1)))) {
+			if (seenGroups.has(group) && tpl.getArgs(param).size === 1 && !tpl.getArg(param)?.querySelector('comment')) {
+				tpl.removeArg(param);
+				ctx.summaryParts.push('移除重复的公共转换组');
+				ctx.changed = true;
+			}
+			seenGroups.add(group);
 		}
 	}
 

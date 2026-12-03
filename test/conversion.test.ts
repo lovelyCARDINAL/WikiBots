@@ -80,6 +80,25 @@ test('conversion aliases reject a partial parse reply before they can drive edit
 	await assert.rejects(buildConversionAliases(api, ['組甲', '組乙']), /Incomplete group name conversion for zh-hans: 1\/2/);
 });
 
+test('NoteTA removes repeated resolved groups in numeric order, preserving conversion precedence', () => {
+	const options = {
+		groupRules: { PresidentsUS: [], USState: [] },
+		groupAlias: { US_Senators: 'PresidentsUS' },
+	};
+	const result = processNoteTAArticle('{{NoteTA\n|G3=US_Senators\n|G2=USState\n|G1=PresidentsUS\n|G31=PresidentsUS\n}}', options);
+	assert.equal(result.content, '{{NoteTA\n|G3=PresidentsUS\n|G2=USState\n|G31=PresidentsUS\n}}');
+	assert.deepEqual(result.summaryParts, ['修正公共转换组名：US_Senators→PresidentsUS', '移除重复的公共转换组']);
+	assert.equal(processNoteTAArticle(result.content, options).changed, false);
+	assert.equal(processNoteTAArticle('{{NoteTA|G1=PresidentsUS|G2=PresidentsUS}}', options).content,
+		'{{NoteTA|G2=PresidentsUS}}');
+	for (const source of [
+		'{{NoteTA|G1=USState|G1=PresidentsUS|G3=PresidentsUS}}',
+		'{{NoteTA|G1=PresidentsUS<!-- 保留说明 -->|G3=PresidentsUS}}',
+	]) {
+		assert.equal(processNoteTAArticle(source, options).content, source);
+	}
+});
+
 test('conversion aliases keep only explicit redirects when parse is disabled', async () => {
 	const requested: string[] = [];
 	const api = {
@@ -460,7 +479,7 @@ test('NoteTA keeps proven runtime aliases but still corrects redirects that woul
 		assert.deepEqual(deduped.summaryParts, ['移除与公共转换组重复的NoteTA规则']);
 	}
 	assert.equal(processNoteTAArticle('{{NoteTA|G1=Legacy|G2=NameOnly|G3=Marioo}}', options).content,
-		'{{NoteTA|G1=Nintendo|G2=Nintendo|G3=Nintendo}}');
+		'{{NoteTA|G3=Nintendo}}');
 });
 
 test('NoteTA saves deduplication only while a referenced template alias snapshot is current', async () => {
