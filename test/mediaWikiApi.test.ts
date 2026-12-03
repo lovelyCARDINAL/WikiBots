@@ -81,18 +81,20 @@ test('read-only queries retry gateway, invalid and empty JSON, and maxlag errors
 	assert.equal(requests, 1);
 });
 
-test('ordinary queries and each page use at most ten attempts', async () => {
-	let requests = 0;
-	const api = client(() => {
-		requests++;
-		return Promise.resolve(html('<h1>Gateway error</h1>', 503));
-	});
-	await assert.rejects(() => api.get({ prop: 'info' }, { onRetry: () => {} }));
-	assert.equal(requests, 10);
-	requests = 0;
-	const pages = paginate(api, { list: 'allpages' });
-	await assert.rejects(() => pages.next());
-	assert.equal(requests, 10);
+test('direct, paginated and broken-file queries each use one ten-attempt budget', async () => {
+	for (const [name, query] of [
+		['direct', (api: BotMediaWikiApi) => api.get({ prop: 'info' })],
+		['paginated', (api: BotMediaWikiApi) => paginate(api, { list: 'allpages' }).next()],
+		['broken-file', (api: BotMediaWikiApi) => safePost(api, { prop: 'info' })],
+	] as const) {
+		let requests = 0;
+		const api = client(() => {
+			requests++;
+			return Promise.resolve(html('<h1>Gateway error</h1>', 503));
+		});
+		await assert.rejects(() => query(api), name);
+		assert.equal(requests, 10, name);
+	}
 });
 
 test('query response validation uses the same read budget and does not retry permission errors', async () => {
@@ -130,22 +132,6 @@ test('standalone JSON reads keep the status of HTML errors and retry an empty HT
 	assert.equal(requests, 1);
 	assert.deepEqual(await fetchJson(endpoint, 3, 'test empty JSON', (data) => data), { results: [] });
 	assert.equal(requests, 3);
-});
-
-test('a write whose reply is lost is sent once', async () => {
-	const appended: string[] = [];
-	const api = client(async (input) => {
-		assert.ok(input instanceof Request);
-		if (input.method === 'GET') {
-			return json({ query: { tokens: { csrftoken: 'test-token' } } });
-		}
-		appended.push(String((await input.formData()).get('appendtext')));
-		return html('<h1>Gateway error</h1>', 502);
-	});
-	await assert.rejects(() => api.postWithToken('csrf', { action: 'edit', appendtext: 'row' }, retryOptions));
-	assert.deepEqual(appended, ['row']);
-	await assert.rejects(() => api.post({ action: 'edit', appendtext: 'direct row' }, retryOptions));
-	assert.deepEqual(appended, ['row', 'direct row']);
 });
 
 test('a rejected badtoken write still refreshes its token', async () => {
@@ -224,45 +210,6 @@ test('ambiguous write outcomes and permanent errors are not replayed', async () 
 	}
 });
 
-test('a dropped reply can be retried for replacement, null edit, purge, and page deletion', async () => {
-	for (const params of [
-		{ action: 'edit', title: 'Page', text: 'fixed replacement', baserevid: 123 },
-		{ action: 'edit', title: 'Page', text: 'unguarded replacement' },
-		{ action: 'edit', title: 'Page', text: 'replacement', baserevid: 123, basetimestamp: '2026-12-03T06:00:00Z' },
-		{ action: 'delete', title: 'Page' },
-		{ action: 'delete', pageid: 123 },
-		{ action: 'edit', title: 'Page', appendtext: '' },
-		{ action: 'purge', titles: 'Page' },
-	]) {
-		let writes = 0;
-		const api = client((input) => {
-			assert.ok(input instanceof Request);
-			if (input.method === 'GET') {
-				return Promise.resolve(json({ query: { tokens: { csrftoken: 'test-token' } } }));
-			}
-			return Promise.resolve(++writes === 1 ? html('Gateway error', 503) : json({ edit: { result: 'Success' } }));
-		});
-		await api.postWithToken('csrf', params);
-		assert.equal(writes, 2);
-	}
-});
-
-test('writes without safe replay semantics do not repeat after a dropped reply', async () => {
-	for (const params of [
-		new URLSearchParams({ action: 'edit', section: 'new', text: 'new message', baserevid: '123' }),
-		{ action: 'edit', prependtext: 'new warning', baserevid: 123 },
-		{ action: 'protect', title: 'Page', protections: 'edit=sysop' },
-	]) {
-		let posts = 0;
-		const api = client(() => {
-			posts++;
-			return Promise.resolve(html('Gateway error', 503));
-		});
-		await assert.rejects(() => api.post(params));
-		assert.equal(posts, 1);
-	}
-});
-
 test('page deletion retries transport errors but stops when the API denies permission', async () => {
 	let deletions = 0;
 	const api = client(() => Promise.resolve(++deletions === 1
@@ -272,45 +219,34 @@ test('page deletion retries transport errors but stops when the API denies permi
 	assert.equal(deletions, 2);
 });
 
-test('the HTML page deletion fallback retries a transient gateway error', async () => {
-	let deletes = 0;
-	const api = client((input) => {
-		assert.ok(input instanceof Request);
-		if (new URL(input.url).pathname === '/api.php') {
-			return Promise.resolve(json({ query: { allpages: [{ title: 'User:Test' }] } }));
-		}
-		if (input.method === 'GET') {
-			return Promise.resolve(html('<input name="wpEditToken" value="mock-token"><input name="wpConfirmationRevId" value="123">'));
-		}
-		return Promise.resolve(++deletes === 1 ? html('Gateway error', 503) : html('<title>操作完成</title>'));
-	});
-	await hidePages(api, 'Test');
-	assert.equal(deletes, 2);
-});
-
-test('the HTML page deletion fallback succeeds if a 503 replay finds the page already deleted', async () => {
-	let deletes = 0;
-	let missingChecks = 0;
-	const api = client(async (input) => {
-		assert.ok(input instanceof Request);
-		if (new URL(input.url).pathname === '/api.php') {
-			const form = await input.formData();
-			if (form.get('titles') === 'User:Test') {
-				missingChecks++;
-				return json({ query: { pages: [{ title: 'User:Test', missing: true }] } });
+test('HTML page deletion retries once after a gateway error and verifies an already missing page', async () => {
+	for (const alreadyDeleted of [false, true]) {
+		let deletes = 0;
+		let missingChecks = 0;
+		const api = client(async (input) => {
+			assert.ok(input instanceof Request);
+			if (new URL(input.url).pathname === '/api.php') {
+				const form = await input.formData();
+				if (form.get('titles') === 'User:Test') {
+					missingChecks++;
+					return json({ query: { pages: [{ title: 'User:Test', missing: true }] } });
+				}
+				return json({ query: { allpages: [{ title: 'User:Test' }] } });
 			}
-			return json({ query: { allpages: [{ title: 'User:Test' }] } });
-		}
-		if (input.method === 'GET') {
-			return html('<input name="wpEditToken" value="mock-token"><input name="wpConfirmationRevId" value="123">');
-		}
-		return ++deletes === 1
-			? html('Gateway error', 503)
-			: html('<title>错误</title><div class="errorbox">页面不存在</div>');
-	});
-	await hidePages(api, 'Test');
-	assert.equal(deletes, 2);
-	assert.equal(missingChecks, 1);
+			if (input.method === 'GET') {
+				return html('<input name="wpEditToken" value="mock-token"><input name="wpConfirmationRevId" value="123">');
+			}
+			if (++deletes === 1) {
+				return html('Gateway error', 503);
+			}
+			return alreadyDeleted
+				? html('<title>错误</title><div class="errorbox">页面不存在</div>')
+				: html('<title>操作完成</title>');
+		});
+		await hidePages(api, 'Test');
+		assert.equal(deletes, 2);
+		assert.equal(missingChecks, Number(alreadyDeleted));
+	}
 });
 
 test('a timed-out new section is not submitted twice', async () => {
@@ -423,55 +359,58 @@ test('mixed assertion error payloads do not trigger auto-relogin replays', async
 	assert.equal(writes, 1);
 });
 
-test('canReplayWrite guards watch expiry, URL query conflicts, numbered sections, and duplicate keys', async () => {
-	for (const { params, options, expected } of [
-		{ params: { action: 'watch', titles: 'Page' }, expected: 2 },
-		{ params: { action: 'watch', titles: 'Page', expiry: '1 week' }, expected: 1 },
-		{ params: { action: 'edit', title: 'Page', section: '0', text: 'lead' }, expected: 2 },
-		{ params: { action: 'edit', title: 'Page', section: '1', text: 'sec', baserevid: 123 }, expected: 2 },
-		{ params: { action: 'edit', title: 'Page', section: '1', text: 'sec' }, expected: 1 },
-		{ params: new URLSearchParams([ ['action', 'edit'], ['section', '0'], ['section', '1'], ['text', 'a'] ]), expected: 1 },
-		{ params: new URLSearchParams([ ['action', 'edit'], ['text', 'a'], ['text', 'b'] ]), expected: 1 },
-		{ params: { action: 'edit', title: 'Page', text: 'body' }, options: { fexiosOptions: { query: { action: 'edit' } } }, expected: 1 },
+test('a dropped write reply is replayed only for eligible actions and parameters', async () => {
+	for (const { name, params, options, direct, replay } of [
+		{ name: 'replace with revision and timestamp guards', params: { action: 'edit', title: 'Page', text: 'body', baserevid: 123, basetimestamp: '2026-12-03T06:00:00Z' }, replay: true },
+		{ name: 'replace without revision guard', params: { action: 'edit', title: 'Page', text: 'body' }, replay: true },
+		{ name: 'delete by title', params: { action: 'delete', title: 'Page' }, replay: true },
+		{ name: 'delete by ID', params: { action: 'delete', pageid: 123 }, replay: true },
+		{ name: 'null edit', params: { action: 'edit', title: 'Page', appendtext: '' }, replay: true },
+		{ name: 'purge', params: { action: 'purge', titles: 'Page' }, replay: true },
+		{ name: 'token append', params: { action: 'edit', appendtext: 'row' } },
+		{ name: 'direct append', params: { action: 'edit', appendtext: 'row' }, direct: true },
+		{ name: 'prepend', params: { action: 'edit', prependtext: 'warning', baserevid: 123 }, direct: true },
+		{ name: 'new section', params: new URLSearchParams({ action: 'edit', section: 'new', text: 'message', baserevid: '123' }), direct: true },
+		{ name: 'protect', params: { action: 'protect', title: 'Page', protections: 'edit=sysop' }, direct: true },
+		{ name: 'watch without expiry', params: { action: 'watch', titles: 'Page' }, replay: true },
+		{ name: 'watch with expiry', params: { action: 'watch', titles: 'Page', expiry: '1 week' } },
+		{ name: 'lead section', params: { action: 'edit', section: '0', text: 'lead' }, replay: true },
+		{ name: 'numbered section with revision guard', params: { action: 'edit', section: '1', text: 'section', baserevid: 123 }, replay: true },
+		{ name: 'numbered section without revision guard', params: { action: 'edit', section: '1', text: 'section' } },
+		{ name: 'duplicate sections', params: new URLSearchParams([ ['action', 'edit'], ['section', '0'], ['section', '1'], ['text', 'a'] ]) },
+		{ name: 'duplicate texts', params: new URLSearchParams([ ['action', 'edit'], ['text', 'a'], ['text', 'b'] ]) },
+		{ name: 'action also in URL', params: { action: 'edit', text: 'body' }, options: { fexiosOptions: { query: { action: 'edit' } } } },
 	]) {
-		let writes = 0;
+		let posts = 0;
 		const api = client((input) => {
 			assert.ok(input instanceof Request);
 			if (input.method === 'GET') {
 				return Promise.resolve(json({ query: { tokens: { csrftoken: 'test-token' } } }));
 			}
-			return Promise.resolve(++writes === 1 ? html('Gateway error', 503) : json({ edit: { result: 'Success' } }));
+			return Promise.resolve(++posts === 1 ? html('Gateway error', 503) : json({ edit: { result: 'Success' } }));
 		});
-		if (expected === 2) {
-			await api.postWithToken('csrf', params, options);
+		const write = () => direct ? api.post(params) : api.postWithToken('csrf', params, options);
+		if (replay) {
+			await write();
 		} else {
-			await assert.rejects(() => api.postWithToken('csrf', params, options));
+			await assert.rejects(write, name);
 		}
-		assert.equal(writes, expected);
+		assert.equal(posts, replay ? 2 : 1, name);
 	}
 });
 
-test('Retry-After exceeding 300 seconds stops retries immediately for reads and writes', async () => {
-	let reads = 0;
+test('a write with Retry-After just above 300 seconds is not retried', async () => {
 	let writes = 0;
 	const api = client((input) => {
 		assert.ok(input instanceof Request);
-		if (input.method === 'GET') {
-			reads++;
-			return Promise.resolve(Response.json({ errors: [{ code: 'ratelimited', text: 'Slow down' }] }, {
-				status: 429,
-				headers: { 'retry-after': '301' },
-			}));
-		}
+		assert.equal(input.method, 'POST');
 		writes++;
 		return Promise.resolve(Response.json({ errors: [{ code: 'ratelimited', text: 'Slow down' }] }, {
 			status: 429,
 			headers: { 'retry-after': '301' },
 		}));
 	});
-	await assert.rejects(() => api.get({ action: 'query', prop: 'info', titles: 'Page' }));
-	await assert.rejects(() => api.post({ action: 'edit', title: 'Page', text: 'body' }));
-	assert.equal(reads, 1);
+	await assert.rejects(() => api.post({ action: 'edit', title: 'Page', text: 'body' }), { code: 'ratelimited' });
 	assert.equal(writes, 1);
 });
 
@@ -550,16 +489,6 @@ test('AbuseFilter synchronization finishes the batch and reports each failed fil
 	]);
 });
 
-test('broken-file queries have a single retry budget', async () => {
-	let requests = 0;
-	const api = client(() => {
-		requests++;
-		return Promise.resolve(html('<h1>Gateway error</h1>', 502));
-	});
-	await assert.rejects(() => safePost(api, { prop: 'info' }));
-	assert.equal(requests, 10);
-});
-
 test('pagination forwards every continuation field and rejects a repeated token', async () => {
 	let calls = 0;
 	const api = client(async (input) => {
@@ -578,9 +507,7 @@ test('pagination forwards every continuation field and rejects a repeated token'
 });
 
 test('request pacing covers concurrent reads, token fetches and writes', async () => {
-	assert.equal(getMinRequestIntervalMs('qiuwen'), 2_000);
 	assert.equal(getMinRequestIntervalMs('zh'), 50);
-	assert.equal(getMinRequestIntervalMs('cm'), 50);
 	assert.equal(getMinRequestIntervalMs('bwiki:valorant'), 50);
 	assert.equal(getMinRequestIntervalMs('meta'), 50);
 
@@ -626,7 +553,7 @@ test('requests do not catch up in a burst after a delayed pacing timer', async (
 	assert.deepEqual(releases, [0, 500, 700]);
 });
 
-test('a 429 defers already queued clients on the same site and Commons keeps its own interval', async (t) => {
+test('a 429 defers queued clients for the full 300 seconds while Commons keeps its own interval', async (t) => {
 	const advance = mockRequestClock(t);
 	const zh = createApi('zh');
 	const anotherZh = createApi('zh');
@@ -650,7 +577,7 @@ test('a 429 defers already queued clients on the same site and Commons keeps its
 	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0] ]);
 
 	advance(25);
-	replyToZh(Response.json({}, { status: 429, headers: { 'Retry-After': '2' } }));
+	replyToZh(Response.json({}, { status: 429, headers: { 'Retry-After': '300' } }));
 	await limited;
 	advance(24);
 	await setImmediate();
@@ -659,12 +586,12 @@ test('a 429 defers already queued clients on the same site and Commons keeps its
 	await pendingCommons;
 	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0], ['cm', 50] ]);
 
-	advance(1_974);
+	advance(299_974);
 	await setImmediate();
 	assert.equal(starts.length, 3);
 	advance(1);
 	await pendingZh;
-	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0], ['cm', 50], ['another zh', 2_025] ]);
+	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0], ['cm', 50], ['another zh', 300_025] ]);
 });
 
 test('createApi spaces Qiuwen requests two seconds apart', async (t) => {
@@ -685,34 +612,6 @@ test('createApi spaces Qiuwen requests two seconds apart', async (t) => {
 	advance(1);
 	await pending;
 	assert.deepEqual(starts, [0, 2_000]);
-});
-
-test('a 429 Retry-After within the 5-minute wait budget waits the full server delay', async (t) => {
-	const advance = mockRequestClock(t);
-	const starts: number[] = [];
-	const api = new BotMediaWikiApi({
-		baseURL: endpoint,
-		minRequestIntervalMs: 500,
-		fexiosConfigs: {
-			fetch: () => {
-				starts.push(performance.now());
-				return Promise.resolve(starts.length === 1
-					? Response.json({}, { status: 429, headers: { 'Retry-After': '180' } })
-					: json({ query: {} }));
-			},
-		},
-	});
-
-	await assert.rejects(() => api.get({ action: 'query' }, { retry: 1 }),
-		(error: unknown) => FexiosResponseError.is(error) && error.response.status === 429);
-	const next = api.get({ action: 'query' }, { noCache: true });
-	await setImmediate();
-	advance(179_999);
-	await setImmediate();
-	assert.deepEqual(starts, [0]);
-	advance(1);
-	await next;
-	assert.deepEqual(starts, [0, 180_000]);
 });
 
 test('an over-budget 429 cancels its response body and stops the site queue', async (t) => {

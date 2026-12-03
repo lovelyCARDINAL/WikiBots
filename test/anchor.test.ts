@@ -288,7 +288,7 @@ test('isArchiveSubpagePath matches date and prefixed archive paths while excludi
 	assert.equal(isArchiveSubpagePath('子版/存档'), false);
 });
 
-test('talk notice writes require the read revision or create a new page without overwriting it', async () => {
+test('talk notices use guarded edits and delete only empty existing pages when allowed', async () => {
 	const writes: FormData[] = [];
 	const api = client(async (input) => {
 		assert.ok(input instanceof Request);
@@ -298,69 +298,37 @@ test('talk notice writes require the read revision or create a new page without 
 		const form = await input.formData();
 		if (form.get('action') === 'query') {
 			assert.equal(form.get('meta'), 'userinfo');
-			return json({ query: { userinfo: { rights: ['edit'] } } });
+			return json({ query: { userinfo: { rights: ['edit', 'delete'] } } });
 		}
-		assert.equal(form.get('action'), 'edit');
 		writes.push(form);
+		if (form.get('action') === 'delete') {
+			return form.get('title') === 'Talk:Protected'
+				? json({ error: { code: 'permissiondenied', info: 'Cannot delete' } })
+				: json({ 'delete': { title: form.get('title'), logid: 1 } });
+		}
 		return json({ edit: { result: 'Success' } });
 	});
-	await saveTalkPage(api, 'Talk:Example', { content: '', addedCount: 0, removedCount: 1, templateRemoved: true }, 42);
+	const removed = { addedCount: 0, removedCount: 1, templateRemoved: true };
+	await saveTalkPage(api, 'Talk:Blanked', { ...removed, content: '  \n' }, 42, { tags: 'Bot' });
+	await saveTalkPage(api, 'Talk:Remaining', { ...removed, content: '== 讨论 ==\n' }, 43);
+	await saveTalkPage(api, 'Talk:Protected', { ...removed, content: '' }, 44);
 	await saveTalkPage(api, 'Talk:New', { content: '{{Broken anchors}}', addedCount: 1, removedCount: 0, templateRemoved: false });
 
-	assert.equal(writes.length, 2);
-	assert.equal(writes[0].get('baserevid'), '42');
-	assert.equal(writes[0].get('text'), '');
-	assert.ok(writes[0].has('nocreate'));
-	assert.ok(!writes[0].has('createonly'));
-	assert.ok(writes[1].has('createonly'));
-	assert.ok(!writes[1].has('nocreate'));
-});
-
-test('talk notice cleanup deletes blank talk pages when permitted and falls back to blanking if denied', async () => {
-	const deleteCalls: FormData[] = [];
-	const adminApi = client(async (input) => {
-		assert.ok(input instanceof Request);
-		if (input.method === 'GET') {
-			return json({ query: { tokens: { csrftoken: 'test-token' } } });
-		}
-		const form = await input.formData();
-		if (form.get('action') === 'query') {
-			return json({ query: { userinfo: { rights: ['edit', 'delete'] } } });
-		}
-		deleteCalls.push(form);
-		return form.get('action') === 'delete'
-			? json({ 'delete': { title: form.get('title'), logid: 1 } })
-			: json({ edit: { result: 'Success' } });
-	});
-	await saveTalkPage(adminApi, 'Talk:Blanked', { content: '  \n', addedCount: 0, removedCount: 1, templateRemoved: true }, 42, { tags: 'Bot' });
-	await saveTalkPage(adminApi, 'Talk:Remaining', { content: '== 讨论 ==\n', addedCount: 0, removedCount: 1, templateRemoved: true }, 43, { tags: 'Bot' });
-	assert.equal(deleteCalls.length, 2);
-	assert.equal(deleteCalls[0].get('action'), 'delete');
-	assert.equal(deleteCalls[0].get('title'), 'Talk:Blanked');
-	assert.equal(deleteCalls[0].get('tags'), 'Bot');
-	assert.equal(deleteCalls[1].get('action'), 'edit');
-	assert.equal(String(deleteCalls[1].get('text')).replace(/\r\n/g, '\n'), '== 讨论 ==\n');
-
-	const fallbackCalls: FormData[] = [];
-	const deniedApi = client(async (input) => {
-		assert.ok(input instanceof Request);
-		if (input.method === 'GET') {
-			return json({ query: { tokens: { csrftoken: 'test-token' } } });
-		}
-		const form = await input.formData();
-		if (form.get('action') === 'query') {
-			return json({ query: { userinfo: { rights: ['edit', 'delete'] } } });
-		}
-		fallbackCalls.push(form);
-		if (form.get('action') === 'delete') {
-			return json({ error: { code: 'permissiondenied', info: 'Cannot delete' } });
-		}
-		return json({ edit: { result: 'Success' } });
-	});
-	await saveTalkPage(deniedApi, 'Talk:Protected', { content: '', addedCount: 0, removedCount: 1, templateRemoved: true }, 44);
-	assert.deepEqual(fallbackCalls.map((f) => f.get('action')), ['delete', 'edit']);
-	assert.equal(fallbackCalls[1].get('baserevid'), '44');
-	assert.equal(fallbackCalls[1].get('text'), '');
+	assert.deepEqual(writes.map((form) => [form.get('action'), form.get('title')]), [
+		['delete', 'Talk:Blanked'],
+		['edit', 'Talk:Remaining'],
+		['delete', 'Talk:Protected'],
+		['edit', 'Talk:Protected'],
+		['edit', 'Talk:New'],
+	]);
+	assert.equal(writes[0].get('tags'), 'Bot');
+	assert.equal(String(writes[1].get('text')).replace(/\r\n/g, '\n'), '== 讨论 ==\n');
+	assert.equal(writes[3].get('baserevid'), '44');
+	assert.equal(writes[3].get('text'), '');
+	assert.ok(writes[3].has('nocreate'));
+	assert.ok(!writes[3].has('createonly'));
+	assert.ok(writes[4].has('createonly'));
+	assert.ok(!writes[4].has('nocreate'));
 });
 
 function variantClient(convert: (anchor: string) => string | undefined, onRequest: (text: string) => void): BotMediaWikiApi {
