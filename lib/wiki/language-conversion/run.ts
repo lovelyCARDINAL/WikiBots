@@ -143,6 +143,44 @@ export async function processNoteTABatches(
 const DEFAULT_MAIN_CATEGORY = 'Category:公共转换组模块';
 const TOUCHED_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
 
+export async function selectActiveNoteTAPages(
+	api: MediaWikiApi,
+	noteTAPages: ReadonlyMap<string, string | undefined>,
+	invalidTalkPages: ReadonlySet<string>,
+	cutoffMs: number,
+): Promise<string[]> {
+	const activePages = new Set<string>();
+	const knownSubjects = new Set<string>();
+	for (const [title, touched] of noteTAPages) {
+		const subject = Parser.normalizeTitle(title);
+		knownSubjects.add(subject.title);
+		if ((touched ? Date.parse(touched) : 0) >= cutoffMs || invalidTalkPages.has(subject.toTalkPage().title)) {
+			activePages.add(title);
+		}
+	}
+
+	// A stale notice may outlive NoteTA on its subject. Check that those subjects still exist.
+	const noticeOnly = [...new Set([...invalidTalkPages].map((title) => Parser.normalizeTitle(title).toSubjectPage().title))]
+		.filter((title) => !knownSubjects.has(title));
+	await mapLimit(splitAndJoin(noticeOnly, 500), 3, async (titles) => {
+		try {
+			const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles }, { retry: 25 });
+			for (const page of Object.values(data?.query?.pages || {})) {
+				if (page?.title && !page.missing) {
+					activePages.add(page.title);
+				}
+			}
+		} catch (err) {
+			if (isGlobalReadDenied(err)) {
+				throw err;
+			}
+			console.warn('Error fetching info batch:', err instanceof Error ? err.message : String(err));
+			process.exitCode = 1;
+		}
+	});
+	return [...activePages];
+}
+
 export interface RunLanguageConversionOptions {
 	mainCategory?: string;
 	conversionListPage: string;
@@ -252,37 +290,8 @@ export async function runLanguageConversionInspection(
 	}
 
 	const noteTAPages = await fetchNoteTAArticles(api, noteTATemplates);
-	const candidatePages = [
-		...new Set([
-			...noteTAPages,
-			...Array.from(invalidTalkPages, (talkTitle) => Parser.normalizeTitle(talkTitle).toSubjectPage().title),
-		]),
-	];
-	console.log(`Found ${noteTAPages.length} NoteTA article(s), filtering by touched >= 90 days...`);
-
-	const cutoffMs = Date.now() - TOUCHED_LOOKBACK_MS;
-	const activeNoteTAPages: string[] = [];
-	await mapLimit(splitAndJoin(candidatePages, 500), 3, async (titlesBatch) => {
-		try {
-			const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles: titlesBatch }, { retry: 25 });
-			for (const page of Object.values(data?.query?.pages || {})) {
-				if (!page?.title || page.missing) {
-					continue;
-				}
-				const talkTitle = Parser.normalizeTitle(page.title).toTalkPage().title;
-				const touchedMs = page.touched ? Date.parse(page.touched) : 0;
-				if (touchedMs >= cutoffMs || invalidTalkPages.has(talkTitle)) {
-					activeNoteTAPages.push(page.title);
-				}
-			}
-		} catch (err) {
-			if (isGlobalReadDenied(err)) {
-				throw err;
-			}
-			console.warn('Error fetching info batch:', err instanceof Error ? err.message : String(err));
-			process.exitCode = 1;
-		}
-	});
+	console.log(`Found ${noteTAPages.size} NoteTA article(s), filtering by touched >= 90 days...`);
+	const activeNoteTAPages = await selectActiveNoteTAPages(api, noteTAPages, invalidTalkPages, Date.now() - TOUCHED_LOOKBACK_MS);
 
 	console.log(`Checking ${activeNoteTAPages.length} recently touched NoteTA article(s) in batches of 100...`);
 

@@ -3,6 +3,7 @@ import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import { queryTemplateTransclusions } from '#lib/wiki/transcludedIn.ts';
 import { extractAnchors, rewriteAnchorLinks, type ExtractAnchorsOptions, type FixAnchorConfig } from './index.ts';
 import { createAnchorPageRun, type AnchorPageRun } from './pageRun.ts';
 import {
@@ -29,37 +30,21 @@ export function isArchiveSubpagePath(path: string): boolean {
 	return rest.length === 0 && YEAR.test(name) && MONTH.test(month);
 }
 
-async function collectTemplateBoards(api: MediaWikiApi, tpl: string, boards: Set<string>): Promise<void> {
-	const eititle = tpl.startsWith('Template:') ? tpl : `Template:${tpl}`;
-	for await (const data of paginate(api, {
-		list: 'embeddedin',
-		eititle,
-		eifilterredir: 'nonredirects',
-		eilimit: 'max',
-	})) {
-		for (const item of data?.query?.embeddedin || []) {
-			if (!item.title) {
-				continue;
-			}
-			const norm = Parser.normalizeTitle(item.title).title;
-			const subpagePath = norm.split('/').slice(1);
-			const path = subpagePath.join('/');
-			const lastSegments = subpagePath.slice(-2);
-			if (!AUXILIARY_PATH.test(path) && !subpagePath.some((part) => ARCHIVE_NAME.test(part))
-				&& !isArchiveSubpagePath(lastSegments.join('/')) && !isArchiveSubpagePath(lastSegments.at(-1) ?? '')) {
-				boards.add(norm);
-			}
-		}
-	}
-}
-
 async function collectArchiveBoards(
 	api: MediaWikiApi,
 	botConfig: FixAnchorConfig,
 ): Promise<string[]> {
 	const boards = new Set(botConfig.archivePages.map((t) => Parser.normalizeTitle(t).title));
-	for (const tpl of botConfig.archiveTemplates) {
-		await collectTemplateBoards(api, tpl, boards);
+	const templates = botConfig.archiveTemplates.map((tpl) => tpl.startsWith('Template:') ? tpl : `Template:${tpl}`);
+	for await (const { title } of queryTemplateTransclusions(api, templates, { nonRedirects: true })) {
+		const norm = Parser.normalizeTitle(title).title;
+		const subpagePath = norm.split('/').slice(1);
+		const path = subpagePath.join('/');
+		const lastSegments = subpagePath.slice(-2);
+		if (!AUXILIARY_PATH.test(path) && !subpagePath.some((part) => ARCHIVE_NAME.test(part))
+			&& !isArchiveSubpagePath(lastSegments.join('/')) && !isArchiveSubpagePath(lastSegments.at(-1) ?? '')) {
+			boards.add(norm);
+		}
 	}
 	return [...boards];
 }
