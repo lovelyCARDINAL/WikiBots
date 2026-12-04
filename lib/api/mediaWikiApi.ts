@@ -62,6 +62,10 @@ export class RateLimitBudgetExceededError extends Error {
 	}
 }
 
+export function isFatalWikiAccessError(error: unknown): boolean {
+	return isGlobalReadDenied(error) || error instanceof RateLimitBudgetExceededError;
+}
+
 function exceedsRetryAfterBudget(error: Error): boolean {
 	return (parseRetryAfterMs(error, Number.MAX_SAFE_INTEGER) ?? 0) > MAX_RETRY_AFTER_MS;
 }
