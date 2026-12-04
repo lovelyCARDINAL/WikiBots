@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers';
 import { load } from 'cheerio';
-import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
+import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
+import { BotMediaWikiApi, RateLimitBudgetExceededError } from '#lib/api/mediaWikiApi.ts';
+import logger from '#lib/runtime/logger.ts';
 import { isArchiveSubpagePath, runArchiveAnchorRepair } from '#lib/wiki/anchor/archive.ts';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
 import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
@@ -302,7 +305,7 @@ test('talk notices use guarded edits and delete only empty existing pages when a
 		}
 		writes.push(form);
 		if (form.get('action') === 'delete') {
-			return form.get('title') === 'Talk:Protected'
+			return form.get('title') === 'Talk:SweepProtected'
 				? json({ error: { code: 'permissiondenied', info: 'Cannot delete' } })
 				: json({ 'delete': { title: form.get('title'), logid: 1 } });
 		}
@@ -311,14 +314,14 @@ test('talk notices use guarded edits and delete only empty existing pages when a
 	const removed = { addedCount: 0, removedCount: 1, templateRemoved: true };
 	await saveTalkPage(api, 'Talk:Blanked', { ...removed, content: '  \n' }, 42, { tags: 'Bot' });
 	await saveTalkPage(api, 'Talk:Remaining', { ...removed, content: '== 讨论 ==\n' }, 43);
-	await saveTalkPage(api, 'Talk:Protected', { ...removed, content: '' }, 44);
+	await saveTalkPage(api, 'Talk:SweepProtected', { ...removed, content: '' }, 44);
 	await saveTalkPage(api, 'Talk:New', { content: '{{Broken anchors}}', addedCount: 1, removedCount: 0, templateRemoved: false });
 
 	assert.deepEqual(writes.map((form) => [form.get('action'), form.get('title')]), [
 		['delete', 'Talk:Blanked'],
 		['edit', 'Talk:Remaining'],
-		['delete', 'Talk:Protected'],
-		['edit', 'Talk:Protected'],
+		['delete', 'Talk:SweepProtected'],
+		['edit', 'Talk:SweepProtected'],
 		['edit', 'Talk:New'],
 	]);
 	assert.equal(writes[0].get('tags'), 'Bot');
@@ -461,3 +464,453 @@ test('an explicitly disabled parse action degrades without repeated conversion r
 	assert.equal((await resolve(new Set(['樂曲']), new Set(['乐曲']))).size, 0);
 	assert.equal(attempts, 1);
 });
+
+test('archive anchor repair continues after a protected backlink and recomputes a conflict on the fresh revision', async (t) => {
+	const warn = t.mock.method(logger, 'warn', () => {});
+	const titles = ['Protected', 'Conflicted', 'One', 'Two', 'Three', 'Later'];
+	const writes: MwApiParams[] = [];
+	let readAgain = false;
+	const api = {
+		post: (params: MwApiParams, options: { noCache?: boolean }) => {
+			if (params.list === 'allpages') {
+				return Promise.resolve({ data: { query: { allpages: [{ title: readAgain ? 'Board/2025' : 'Board/Archive' }] } } });
+			}
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: titles.map((title) => ({ title })) } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: 'Board' }] } } });
+			}
+			assert.equal(options.noCache, true);
+			const title = String(params.titles);
+			const [revid, content] = title === 'Board' ? [1, '== Current ==']
+				: title === 'Board/Archive' || title === 'Board/2025' ? [1, '== Old ==']
+					: title === 'Conflicted' && readAgain ? [2, 'New text [[Board#Old]]'] : [1, '[[Board#Old]]'];
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions: [{ revid, content }] }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			assert.equal(warn.mock.callCount(), 0);
+			writes.push(params);
+			if (params.title === 'Protected') {
+				return Promise.reject(new MediaWikiApiError([{ code: 'protectedpage', text: 'Page is protected' }]));
+			}
+			if (params.title === 'Conflicted' && params.baserevid === 1) {
+				readAgain = true;
+				return Promise.reject(new MediaWikiApiError([{ code: 'editconflict', text: 'Edit conflict' }]));
+			}
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	const { exitCode } = process;
+	await runArchiveAnchorRepair(api, 'Board', {
+		ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+	}, { deniesEdit: () => false });
+	assert.equal(process.exitCode, exitCode);
+	assert.ok(writes.some(({ title }) => title === 'Later'));
+	assert.deepEqual(writes.filter(({ title }) => title === 'Conflicted').map(({ baserevid, text }) => [baserevid, text]), [
+		[1, '[[Board/Archive#Old]]'], [2, 'New text [[Board/2025#Old]]'],
+	]);
+	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
+		'锚点页面处理汇总：跳过 1 项，失败 0 项。', '[跳过] Protected：Page is protected',
+	]);
+});
+
+for (const unexpected of [false, true]) {
+	test(`scheduled anchor repair isolates backlink and sweep failures (${unexpected ? 'keeps' : 'advances'} checkpoint)`, async (t) => {
+		const warn = t.mock.method(logger, 'warn', () => {});
+		let now = Date.parse('2026-12-04T03:00:00Z');
+		t.mock.method(Date, 'now', () => now);
+		const oldTime = new Date(now - 60 * 60 * 1000).toISOString();
+		const newTime = new Date(now - 10 * 60 * 1000).toISOString();
+		let checkpoint = { 'fix-anchor': oldTime, 'file-info': oldTime } as Record<string, string>;
+		const checkpointWrites: Array<Record<string, string>> = [];
+		let unprotected = false;
+		let overLimit = false;
+		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
+			assert.ok(url.endsWith('/contents/data/time-qiuwen.json'));
+			if (init.method === 'PUT') {
+				const { content, sha } = JSON.parse(String(init.body)) as { content: string; sha: string };
+				assert.equal(sha, 'test-sha');
+				checkpoint = JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>;
+				checkpointWrites.push(checkpoint);
+				return json({});
+			}
+			assert.equal(init.method, 'GET');
+			return json({ type: 'file', sha: 'test-sha', encoding: 'base64', content: Buffer.from(JSON.stringify(checkpoint)).toString('base64') });
+		});
+		const backlinks = ['Protected', 'Linker1', 'Linker2', 'Linker3', 'LaterLinker'];
+		const talks = ['Talk:SweepProtected', 'Talk:Other1', 'Talk:Other2', 'Talk:LaterTalk'];
+		const writes: string[] = [];
+		const api = client(async (input) => {
+			assert.ok(input instanceof Request);
+			if (input.method === 'GET') {
+				return json({ query: { tokens: { csrftoken: 'test-token' } } });
+			}
+			const body = await input.formData();
+			const title = String(body.get('titles'));
+			if (body.get('action') === 'edit') {
+				const edited = String(body.get('title'));
+				writes.push(edited);
+				assert.equal(warn.mock.callCount(), 0);
+				if (!unprotected && (edited === 'Protected' || edited === 'Talk:SweepProtected')) {
+					return json({ errors: [{ code: unexpected && edited.startsWith('Talk:') ? 'testfailure' : 'protectedpage', text: 'Cannot edit' }] });
+				}
+				return json({ edit: { result: 'Success' } });
+			}
+			if (body.get('meta') === 'userinfo') {
+				return json({ query: { userinfo: { rights: [] } } });
+			}
+			switch (body.get('list')) {
+				case 'recentchanges':
+					return json({ query: { recentchanges: unprotected ? [] : [{ title: 'Target' }] } });
+				case 'backlinks':
+					return json({ query: { backlinks: overLimit ? Array.from({ length: 2001 }, (_, i) => ({ title: `Link${i}` })) : backlinks.map((page) => ({ title: page })) } });
+				case 'embeddedin':
+					return json({ query: { embeddedin: overLimit ? [] : talks.map((page) => ({ title: page })) } });
+			}
+			if (body.get('prop') === 'redirects') {
+				return json({ query: { pages: [{ title }] } });
+			}
+			assert.equal(body.get('prop'), 'revisions');
+			const revisions = title === 'Target'
+				? [{ revid: 11, timestamp: newTime, content: '== New title ==' }, { revid: 10, timestamp: oldTime, content: '== Old title ==' }]
+				: [{ revid: 20, content: talks.includes(title) ? '{{Broken anchors\n|links=\n* [[Target#Old title]]\n}}\nKeep this note.'
+					: backlinks.includes(title) ? '[[Target#Old title]]' : 'Other text' }];
+			return json({ query: { pages: [{ title, revisions }] } });
+		});
+		const { exitCode } = process;
+		t.after(() => {
+			process.exitCode = exitCode;
+		});
+		const run = () => runAnchorRepair(api, undefined, {
+			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+		}, { deniesEdit: () => false, checkpointPath: 'data/time-qiuwen.json' });
+		await run();
+		assert.ok(writes.includes('LaterLinker'));
+		assert.ok(writes.includes('Talk:LaterTalk'));
+		assert.equal(checkpointWrites.length, unexpected ? 0 : 1);
+		const firstKey = Object.keys(checkpoint).find((key) => key.startsWith('fix-anchor:deferred:'));
+		if (!unexpected) {
+			assert.match(firstKey ?? '', /^fix-anchor:deferred:[a-f0-9-]+:Target$/u);
+			assert.deepEqual(checkpoint, {
+				'fix-anchor': '2026-12-04T02:58:00.000Z', 'file-info': oldTime, [firstKey!]: oldTime,
+			});
+		}
+		assert.equal(process.exitCode, unexpected ? 1 : exitCode);
+		assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
+			`锚点页面处理汇总：跳过 ${unexpected ? 1 : 2} 项，失败 ${unexpected ? 1 : 0} 项。`,
+			'[跳过] Protected：Cannot edit',
+			`[${unexpected ? '失败' : '跳过'}] Talk:SweepProtected：Cannot edit`,
+		]);
+		if (!unexpected) {
+			unprotected = true;
+			overLimit = true;
+			now += 10 * 60 * 1000;
+			writes.length = 0;
+			warn.mock.resetCalls();
+			await run();
+			assert.equal(writes.includes('Protected'), false);
+			const secondKey = Object.keys(checkpoint).find((key) => key.startsWith('fix-anchor:deferred:'));
+			assert.match(secondKey ?? '', /^fix-anchor:deferred:[a-f0-9-]+:Target$/u);
+			assert.notEqual(secondKey, firstKey);
+			assert.deepEqual(checkpointWrites.at(-1), {
+				'fix-anchor': '2026-12-04T03:08:00.000Z', 'file-info': oldTime, [secondKey!]: oldTime,
+			});
+
+			// Even with no new target edits, the pending window survives to the next complete scan.
+			overLimit = false;
+			now += 10 * 60 * 1000;
+			warn.mock.resetCalls();
+			await run();
+			assert.ok(writes.includes('Protected'));
+			assert.deepEqual(checkpointWrites.at(-1), {
+				'fix-anchor': '2026-12-04T03:18:00.000Z', 'file-info': oldTime,
+			});
+		}
+	});
+}
+
+test('anchor notification creation conflict rereads the talk page without losing its new text', async () => {
+	const writes: MwApiParams[] = [];
+	let created = false;
+	const newer = '== Kept ==\nA separate section.';
+	const older = '== Kept ==\nA separate section.\n== Removed ==\nOriginal material.';
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }] } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: params.titles }] } } });
+			}
+			assert.equal(params.prop, 'revisions');
+			const title = String(params.titles);
+			const recent = new Date().toISOString();
+			const revisions = title === 'Target' ? [
+				{ revid: 2, content: newer, timestamp: recent },
+				{ revid: 1, content: older, timestamp: recent },
+			] : title === 'Linker' ? [{ revid: 3, content: '[[Target#Removed]]' }]
+				: created ? [{ revid: 4, content: 'New discussion.' }] : undefined;
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			if (!created) {
+				created = true;
+				return Promise.reject(new MediaWikiApiError([{ code: 'articleexists', text: 'Already exists' }]));
+			}
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+
+	await runAnchorRepair(api, 'Target', { ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [] }, { deniesEdit: () => false });
+	assert.deepEqual(writes.map(({ title, createonly, baserevid }) => [title, createonly, baserevid]), [
+		['Talk:Linker', true, undefined], ['Talk:Linker', undefined, 4],
+	]);
+	assert.match(String(writes.at(-1)?.text), /\[\[Target#Removed/);
+	assert.match(String(writes.at(-1)?.text), /New discussion\./);
+});
+
+test('ordinary anchor conflict rechecks the target before replaying the backlink edit', async () => {
+	let restored = false;
+	let historyReads = 0;
+	const writes: MwApiParams[] = [];
+	const recent = new Date().toISOString();
+	const api = {
+		post: (params: MwApiParams, options: { noCache?: boolean }) => {
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }] } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: params.titles }] } } });
+			}
+			assert.equal(params.prop, 'revisions');
+			assert.equal(options.noCache, true);
+			const title = String(params.titles);
+			if (title === 'Target' && params.rvdir === 'older') {
+				historyReads++;
+			}
+			const revisions = title === 'Target' ? [
+				...restored ? [{ revid: 3, timestamp: recent, content: '== Old title ==' }] : [],
+				{ revid: 2, timestamp: recent, content: '== New title ==' },
+				{ revid: 1, timestamp: recent, content: '== Old title ==' },
+			] : [{ revid: restored ? 5 : 4, content: '[[Target#Old title]]' }];
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			if (!restored) {
+				restored = true;
+				return Promise.reject(new MediaWikiApiError([{ code: 'editconflict', text: 'Edit conflict' }]));
+			}
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	await runAnchorRepair(api, 'Target', { ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [] }, { deniesEdit: () => false });
+	assert.deepEqual(writes.map(({ title, baserevid, text }) => [title, baserevid, text]), [
+		['Linker', 4, '[[Target#New_title]]'],
+	]);
+	assert.equal(historyReads, 2);
+});
+
+for (const archive of [true, false]) {
+	test(`fatal error stops a pending ${archive ? 'archive edit in another board' : 'ordinary talk-page edit'}`, { timeout: 2000 }, async () => {
+		const fatal = archive ? new RateLimitBudgetExceededError(500_000, 300_000)
+			: new MediaWikiApiError([{ code: 'readapidenied', text: 'API access lost' }]);
+		const waiting = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const writes: string[] = [];
+		const pendingTitle = archive ? 'Pending' : 'Talk:Pending';
+		const recent = new Date().toISOString();
+		let writeSignal: AbortSignal | undefined;
+		const api = {
+			post: async (params: MwApiParams) => {
+				const title = String(params.titles);
+				if (params.list === 'allpages') {
+					return { data: { query: { allpages: [{ title: `${String(params.apprefix)}Archive` }] } } };
+				}
+				if (params.list === 'backlinks') {
+					const backlinks = archive ? [{ title: params.bltitle === 'BoardA' ? 'Failing' : 'Pending' }]
+						: [{ title: 'Failing' }, { title: 'Pending' }];
+					return { data: { query: { backlinks } } };
+				}
+				if (params.prop === 'redirects') {
+					return { data: { query: { pages: [{ title }] } } };
+				}
+				assert.equal(params.prop, 'revisions');
+				if (title === pendingTitle) {
+					waiting.resolve();
+					await release.promise;
+				}
+				const revisions = archive
+					? [{ revid: 1, content: title.endsWith('/Archive') ? '== Old ==' : title.startsWith('Board') ? '== Current =='
+						: title === 'Failing' ? '[[BoardA#Old]]' : '[[BoardB#Old]]' }]
+					: title === 'Target' ? [
+						{ revid: 2, timestamp: recent, content: '== Kept ==\nA separate section.' },
+						{ revid: 1, timestamp: recent, content: '== Kept ==\nA separate section.\n== Removed ==\nOriginal material.' },
+					] : title.startsWith('Talk:') ? undefined : [{ revid: 1, content: '[[Target#Removed]]' }];
+				return { data: { query: { pages: [{ title, revisions }] } } };
+			},
+			postWithToken: async (_token: string, params: MwApiParams, opts: { signal?: AbortSignal }) => {
+				writes.push(String(params.title));
+				if (params.title === (archive ? 'Failing' : 'Talk:Failing')) {
+					writeSignal = opts.signal;
+					await waiting.promise;
+					// Release the other callback after the rejection has reached the page runner.
+					setImmediate(() => release.resolve());
+					throw fatal;
+				}
+				return { data: { edit: { result: 'Success' } } };
+			},
+		} as unknown as MediaWikiApi;
+		const config = { ignorePages: [], archivePages: ['BoardA', 'BoardB'], archiveSubpages: [], archiveTemplates: [] };
+		const options = { deniesEdit: () => false };
+		await assert.rejects(
+			archive ? runArchiveAnchorRepair(api, undefined, config, options) : runAnchorRepair(api, 'Target', config, options),
+			(error) => error === fatal,
+		);
+		assert.deepEqual(writes, [archive ? 'Failing' : 'Talk:Failing']);
+		assert.equal(writeSignal?.reason, fatal);
+	});
+}
+
+for (const truncated of [false, true]) {
+	test(`anchor checkpoint ${truncated ? 'retains a window beyond the revision cap' : 'keeps a concurrent re-deferral of the same window'}`, async (t) => {
+		const warn = t.mock.method(logger, 'warn', () => {});
+		const now = Date.parse('2026-12-04T03:00:00Z');
+		t.mock.method(Date, 'now', () => now);
+		const since = '2026-10-30T02:00:00.000Z';
+		const priorKey = truncated ? 'fix-anchor:pending:Target:With colon' : 'fix-anchor:deferred:older-run:Target:With colon';
+		const concurrentKey = 'fix-anchor:deferred:other-run:Target:With colon';
+		const oldCheckpoint = '2026-12-04T02:00:00.000Z';
+		const laterCheckpoint = '2026-12-04T03:02:00.000Z';
+		const initial: Record<string, string> = { 'fix-anchor': oldCheckpoint, [priorKey]: since };
+		const concurrent: Record<string, string> = {
+			'fix-anchor': laterCheckpoint, [priorKey]: since, [concurrentKey]: since, 'file-info': oldCheckpoint,
+		};
+		let reads = 0;
+		const stored: Array<Record<string, string>> = [];
+		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
+			assert.ok(url.endsWith('/contents/data/time-qiuwen.json'));
+			if (init.method === 'GET') {
+				const content = ++reads === 1 || truncated ? initial : concurrent;
+				return json({ type: 'file', sha: String(reads), encoding: 'base64', content: Buffer.from(JSON.stringify(content)).toString('base64') });
+			}
+			assert.equal(init.method, 'PUT');
+			const { content } = JSON.parse(String(init.body)) as { content: string };
+			stored.push(JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>);
+			return json({});
+		});
+		let historyReads = 0;
+		const api = {
+			post: (params: MwApiParams) => {
+				if (params.list === 'recentchanges' || params.list === 'embeddedin') {
+					return Promise.resolve({ data: { query: { [params.list]: [] } } });
+				}
+				assert.equal(params.prop, 'revisions');
+				assert.equal(params.titles, 'Target:With colon');
+				const timestamp = '2026-12-04T01:00:00.000Z';
+				if (!truncated) {
+					return Promise.resolve({ data: { query: { pages: [{ revisions: [{ revid: 1, timestamp, content: '== Old ==' }] }] } } });
+				}
+				const pageIndex = historyReads++;
+				const revisions = Array.from({ length: 50 }, (_, i) => ({ revid: 300 - pageIndex * 50 - i, timestamp, content: '== Unchanged ==' }));
+				return Promise.resolve({ data: { query: { pages: [{ revisions }] }, 'continue': { rvcontinue: String(historyReads) } } });
+			},
+			postWithToken: () => {
+				throw new Error('Incomplete or unchanged anchor history must not cause a Wiki write');
+			},
+		} as unknown as MediaWikiApi;
+		await runAnchorRepair(api, undefined, {
+			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+		}, { deniesEdit: () => false, checkpointPath: 'data/time-qiuwen.json' });
+
+		if (truncated) {
+			assert.equal(historyReads, 4);
+			assert.equal(stored.length, 1);
+			const key = Object.keys(stored[0]).find((entry) => entry.startsWith('fix-anchor:deferred:'));
+			assert.match(key ?? '', /:Target:With colon$/u);
+			assert.deepEqual(stored[0], { 'fix-anchor': '2026-12-04T02:58:00.000Z', [key!]: since });
+			assert.match(String(warn.mock.calls[0]?.arguments[0]), /\[\[Target:With colon\]\].*修订历史达到读取上限.*保留待补扫/u);
+		} else {
+			assert.equal(reads, 2);
+			assert.deepEqual(stored, [{ 'fix-anchor': laterCheckpoint, [concurrentKey]: since, 'file-info': oldCheckpoint }]);
+			assert.equal(warn.mock.callCount(), 0);
+		}
+	});
+}
+
+for (const scheduled of [true, false]) {
+	test(`${scheduled ? 'scheduled' : 'manual'} anchor repair applies proven renames even when the revision window is incomplete`, async (t) => {
+		const now = Date.parse('2026-12-04T03:00:00Z');
+		t.mock.method(Date, 'now', () => now);
+		const start = '2026-12-04T01:00:00.000Z';
+		const saved: Array<Record<string, string>> = [];
+		const warn = t.mock.method(logger, 'warn', () => {});
+		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
+			assert.ok(scheduled && url.endsWith('/contents/data/time-qiuwen.json'));
+			if (init.method === 'GET') {
+				const content = Buffer.from(JSON.stringify({ 'fix-anchor': start })).toString('base64');
+				return json({ type: 'file', sha: 'test', encoding: 'base64', content });
+			}
+			assert.equal(init.method, 'PUT');
+			const { content } = JSON.parse(String(init.body)) as { content: string };
+			saved.push(JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>);
+			return json({});
+		});
+		const timestamp = '2026-12-04T02:00:00.000Z';
+		const writes: MwApiParams[] = [];
+		let historyReads = 0;
+		const api = {
+			post: (params: MwApiParams) => {
+				const reply = (query: Record<string, unknown>) => Promise.resolve({ data: { query } });
+				if (params.list === 'recentchanges') {
+					return reply({ recentchanges: [{ title: 'Target' }] });
+				}
+				if (params.list === 'embeddedin') {
+					return reply({ embeddedin: [] });
+				}
+				if (params.list === 'backlinks') {
+					return reply({ backlinks: [{ title: 'Linker' }] });
+				}
+				if (params.prop === 'redirects') {
+					return reply({ pages: [{ title: 'Target' }] });
+				}
+				assert.equal(params.prop, 'revisions');
+				const title = String(params.titles);
+				if (title === 'Target' && params.rvdir === 'older') {
+					const offset = historyReads++ * 50;
+					assert.ok(historyReads <= 4, 'do not bypass the revision cap to look for guessed renames');
+					const revisions = Array.from({ length: 50 }, (_, i) => ({
+						revid: 600 - offset - i,
+						timestamp,
+						content: offset + i === 0 ? '== New title ==' : '== Old title ==',
+					}));
+					return Promise.resolve({ data: { query: { pages: [{ title, revisions }] }, 'continue': { rvcontinue: String(historyReads) } } });
+				}
+				const revisions = title === 'Target' ? [{ revid: 600, content: '== New title ==' }]
+					: title === 'Linker' ? [{ revid: 777, content: '[[Target#Old title]] [[Target#new TITLE]]' }] : [];
+				return reply({ pages: [{ title, revisions }] });
+			},
+			postWithToken: (_token: string, params: MwApiParams) => {
+				writes.push(params);
+				return Promise.resolve({ data: { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+		await runAnchorRepair(api, scheduled ? undefined : 'Target', {
+			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+		}, { deniesEdit: () => false, checkpointPath: 'data/time-qiuwen.json' });
+		assert.deepEqual(writes.map(({ title, baserevid, text }) => [title, baserevid, text]), [
+			['Linker', 777, '[[Target#New_title]] [[Target#new TITLE]]'],
+		]);
+		assert.equal(historyReads, 4);
+		assert.match(String(warn.mock.calls[0]?.arguments[0]), /\[\[Target\]\].*仅处理已确认的变更/u);
+		if (scheduled) {
+			const pendingKey = Object.keys(saved[0] ?? {}).find((entry) => entry.startsWith('fix-anchor:deferred:'));
+			assert.ok(pendingKey?.endsWith(':Target'));
+			assert.deepEqual(saved, [{ 'fix-anchor': '2026-12-04T02:58:00.000Z', [pendingKey!]: start }]);
+		} else {
+			assert.deepEqual(saved, []);
+		}
+	});
+}

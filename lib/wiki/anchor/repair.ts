@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
@@ -18,6 +19,7 @@ import {
 	updateBrokenAnchorsTalkPage,
 	type FixAnchorConfig,
 } from './index.ts';
+import { createAnchorPageRun, type AnchorPageRun } from './pageRun.ts';
 import { createVariantRenameResolver, type ResolveVariantRenames } from './variant.ts';
 import {
 	computePageAnchorState,
@@ -34,8 +36,27 @@ import {
 } from './wiki.ts';
 
 const TIME_KEY = 'fix-anchor';
+const LEGACY_PENDING_PREFIX = `${TIME_KEY}:pending:`;
+const DEFERRED_PREFIX = `${TIME_KEY}:deferred:`;
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_LINK_FROM = 2000;
+
+function pendingTarget(key: string): string | undefined {
+	if (key.startsWith(LEGACY_PENDING_PREFIX)) {
+		return key.slice(LEGACY_PENDING_PREFIX.length);
+	}
+	if (key.startsWith(DEFERRED_PREFIX)) {
+		const separator = key.indexOf(':', DEFERRED_PREFIX.length);
+		if (separator >= 0) {
+			return key.slice(separator + 1);
+		}
+	}
+	return undefined;
+}
+
+function historyLimitMessage(title: string, sinceIso: string): string {
+	return `[[${title}]]：修订历史达到读取上限，未能覆盖 ${sinceIso} 起的扫描窗口。`;
+}
 
 interface AnchorRepairOptions extends AnchorTaskOptions {
 	checkpointPath?: string;
@@ -88,28 +109,30 @@ interface ProcessCandidateOptions {
 	options: AnchorRepairOptions;
 }
 
-async function processCandidatePage({
+async function rewriteCandidatePage({
 	api,
 	pageTitle,
 	targetTitle,
 	normalizedTarget,
 	targetTitles,
-	state: { renameMap, brokenAnchors, finalAnchors },
+	state: { renameMap, finalAnchors, historyTruncated },
 	fuzzyMap,
 	resolveVariantRenames,
 	getHistoricalRenames,
 	options,
-}: ProcessCandidateOptions): Promise<void> {
-	const { sectionLinkTemplates, deniesEdit, formatSummary, tags, removeNoticeTemplate } = options;
+}: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string } | undefined> {
+	const { sectionLinkTemplates, deniesEdit, formatSummary, tags } = options;
 	const revision = await fetchPageRevision(api, pageTitle);
 	const content = revision?.content;
 	if (!revision?.revid || !content || deniesEdit(content)) {
-		return;
+		return undefined;
 	}
 
-	const parsedPageTitle = Parser.normalizeTitle(pageTitle);
-	const isSelf = parsedPageTitle.title === normalizedTarget;
-	const unresolved = collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates);
+	const isSelf = Parser.normalizeTitle(pageTitle).title === normalizedTarget;
+	// An incomplete window still proves the explicit renames it contains. Do not
+	// infer additional renames from older history, variants or fuzzy matches.
+	const unresolved = historyTruncated ? new Set<string>()
+		: collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates);
 	const resolved = new Map(renameMap);
 	if (unresolved.size) {
 		const historicalRenames = await getHistoricalRenames();
@@ -131,10 +154,11 @@ async function processCandidatePage({
 	}
 
 	const { changed, content: latestContent, replacements } = rewriteAnchorLinks(
-		content, targetTitles, resolved, isSelf, finalAnchors, sectionLinkTemplates && { templateNames: sectionLinkTemplates },
+		content, targetTitles, resolved, isSelf, historyTruncated ? undefined : finalAnchors, sectionLinkTemplates && { templateNames: sectionLinkTemplates },
 	);
 	if (changed) {
 		const summary = `修复指向[[${targetTitle}]]的失效章节锚点（${replacements.length}处）`;
+		signal.throwIfAborted();
 		const { data } = await api.postWithToken('csrf', {
 			action: 'edit',
 			title: pageTitle,
@@ -146,11 +170,32 @@ async function processCandidatePage({
 			nocreate: true,
 			...tags && { tags },
 			watchlist: 'nochange',
-		}, { retry: 25, noCache: true });
+		}, { retry: 25, noCache: true, signal });
 		assertEditSuccess(data);
 		console.log(JSON.stringify(data));
 	}
 
+	return { changed, latestContent };
+}
+
+async function processCandidatePage(
+	input: ProcessCandidateOptions,
+	pageRun: AnchorPageRun,
+	refreshTarget: () => Promise<TargetSnapshot>,
+	onProtected?: () => void,
+): Promise<void> {
+	const { api, pageTitle, normalizedTarget, options } = input;
+	const { sectionLinkTemplates, deniesEdit, removeNoticeTemplate } = options;
+	const result = await pageRun.attempt(pageTitle, async (retry) => {
+		const current = retry ? { ...input, ...await refreshTarget() } : input;
+		const rewritten = await rewriteCandidatePage(current, pageRun.signal);
+		return rewritten && { rewritten, current };
+	}, { onProtected });
+	if (!result) {
+		return;
+	}
+	const { rewritten, current } = result;
+	const parsedPageTitle = Parser.normalizeTitle(pageTitle);
 	if (parsedPageTitle.isTalkPage()) {
 		return;
 	}
@@ -158,30 +203,59 @@ async function processCandidatePage({
 	if (!isEditableAnchorPage(talkTitle, options.skipNamespaces)) {
 		return;
 	}
-	const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
-	if (!remainingBroken.length && !changed) {
-		return;
-	}
+	await pageRun.attempt(talkTitle, async (retry) => {
+		const latestContent = retry ? await fetchPageContent(api, pageTitle) : rewritten.latestContent;
+		if (!latestContent || retry && deniesEdit(latestContent)) {
+			return;
+		}
+		const { targetTitles, state: { brokenAnchors, finalAnchors } } = retry ? await refreshTarget() : current;
+		const isSelf = parsedPageTitle.title === normalizedTarget;
+		const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
+		if (!remainingBroken.length && !rewritten.changed) {
+			return;
+		}
 
-	const talkRevision = await fetchPageRevision(api, talkTitle);
-	if (talkRevision && (!talkRevision.revid || typeof talkRevision.content !== 'string')) {
-		return;
-	}
-	const talkContent = talkRevision?.content ?? '';
-	if (!talkContent && !remainingBroken.length || deniesEdit(talkContent, remainingBroken.length > 0)) {
-		return;
-	}
+		const talkRevision = await fetchPageRevision(api, talkTitle);
+		if (talkRevision && (!talkRevision.revid || typeof talkRevision.content !== 'string')) {
+			return;
+		}
+		const talkContent = talkRevision?.content ?? '';
+		if (!talkContent && !remainingBroken.length || deniesEdit(talkContent, remainingBroken.length > 0)) {
+			return;
+		}
 
-	const talkResult = updateBrokenAnchorsTalkPage(talkContent, {
-		addLinks: remainingBroken,
-		removeTemplate: removeNoticeTemplate,
-		subjectTitle: pageTitle,
-		isStillBroken: (linkTitle, linkAnchor) => !targetTitles.has(linkTitle)
-			|| !finalAnchors.has(linkAnchor) && pageHasLinkTo(latestContent, linkTitle, linkAnchor, pageTitle, sectionLinkTemplates),
-	});
-	if (talkResult.changed) {
-		await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid, options);
-	}
+		const talkResult = updateBrokenAnchorsTalkPage(talkContent, {
+			addLinks: remainingBroken,
+			removeTemplate: removeNoticeTemplate,
+			subjectTitle: pageTitle,
+			isStillBroken: (linkTitle, linkAnchor) => !targetTitles.has(linkTitle)
+				|| !finalAnchors.has(linkAnchor) && pageHasLinkTo(latestContent, linkTitle, linkAnchor, pageTitle, sectionLinkTemplates),
+		});
+		if (talkResult.changed) {
+			await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid, { ...options, signal: pageRun.signal });
+		}
+	}, { onProtected });
+}
+
+type TargetSnapshot = Pick<ProcessCandidateOptions, 'state' | 'targetTitles' | 'fuzzyMap' | 'getHistoricalRenames'>;
+
+function targetSnapshot(
+	api: MediaWikiApi,
+	targetTitle: string,
+	state: PageAnchorState,
+	targetTitles: Set<string>,
+	options: AnchorRepairOptions,
+	force: boolean,
+): TargetSnapshot {
+	let historicalPromise: Promise<Map<string, string>> | undefined;
+	return {
+		state,
+		targetTitles,
+		fuzzyMap: buildFuzzyAnchorMap(state.finalAnchors),
+		getHistoricalRenames: () => historicalPromise ??= resolveHistoricalRenames(
+			api, targetTitle, undefined, state.finalAnchors, force ? Infinity : undefined, options.anchorOptions,
+		),
+	};
 }
 
 async function processTargetPage(
@@ -191,8 +265,11 @@ async function processTargetPage(
 	ignoredPages: Set<string>,
 	resolveVariantRenames: ResolveVariantRenames,
 	options: AnchorRepairOptions,
+	pageRun: AnchorPageRun,
+	sinceIso: string,
 	force = false,
-): Promise<void> {
+	onDeferred?: () => void,
+): Promise<boolean> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle, options.skipNamespaces);
 	const includeTitle = (title: string): boolean => isEditableAnchorPage(title, options.skipNamespaces)
@@ -205,25 +282,33 @@ async function processTargetPage(
 		logger.warn(`${c.page(targetTitle)} has more than ${c.num(MAX_LINK_FROM)} backlinks. Run with this target page to check them explicitly.`);
 	}
 	const candidates = new Set([normalizedTarget, ...sectionRedirects, ...backlinks]);
-	const fuzzyMap = buildFuzzyAnchorMap(state.finalAnchors);
-
-	let historicalPromise: Promise<Map<string, string>> | undefined;
-	const getHistoricalRenames = (): Promise<Map<string, string>> => historicalPromise ??= resolveHistoricalRenames(
-		api, targetTitle, undefined, state.finalAnchors, force ? Infinity : undefined, options.anchorOptions,
-	);
+	const snapshot = targetSnapshot(api, targetTitle, state, targetTitles, options, force);
+	let warnedAboutHistoryLimit = state.historyTruncated;
+	const refreshTarget = async () => {
+		const [freshState, links] = await Promise.all([
+			computePageAnchorState(api, targetTitle, sinceIso, options.anchorOptions),
+			getTargetLinks(api, targetTitle, options.skipNamespaces),
+		]);
+		if (freshState.historyTruncated) {
+			onDeferred?.();
+			if (!warnedAboutHistoryLimit) {
+				warnedAboutHistoryLimit = true;
+				logger.warn(`${historyLimitMessage(targetTitle, sinceIso)}仅处理已确认的变更。`);
+			}
+		}
+		return targetSnapshot(api, targetTitle, freshState, links.titles, options, force);
+	};
 
 	await mapLimit([...candidates].filter(includeTitle), 5, (pageTitle) => processCandidatePage({
+		...snapshot,
 		api,
 		pageTitle,
 		targetTitle,
 		normalizedTarget,
-		targetTitles,
-		state,
-		fuzzyMap,
 		resolveVariantRenames,
-		getHistoricalRenames,
 		options,
-	}));
+	}, pageRun, refreshTarget, onDeferred));
+	return !exceededLimit;
 }
 
 async function sweepTalkPage(
@@ -232,6 +317,7 @@ async function sweepTalkPage(
 	anchorCache: Map<string, Set<string>>,
 	getTargetAnchors: (targetTitle: string) => Promise<Set<string>>,
 	options: AnchorRepairOptions,
+	signal: AbortSignal,
 ): Promise<void> {
 	const subjectTitle = Parser.normalizeTitle(talkTitle).toSubjectPage().title;
 	const [talkRevision, subjectContent] = await Promise.all([
@@ -266,11 +352,11 @@ async function sweepTalkPage(
 			&& !anchorCache.get(linkTitle)?.has(linkAnchor),
 	});
 	if (talkResult.changed) {
-		await saveTalkPage(api, talkTitle, talkResult, talkRevision.revid, options);
+		await saveTalkPage(api, talkTitle, talkResult, talkRevision.revid, { ...options, signal });
 	}
 }
 
-async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRepairOptions): Promise<void> {
+async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRepairOptions, pageRun: AnchorPageRun): Promise<void> {
 	const talkPages: string[] = [];
 	for await (const data of paginate(api, { list: 'embeddedin', eititle: 'Template:Broken anchors', eilimit: 'max' })) {
 		for (const item of data?.query?.embeddedin || []) {
@@ -290,25 +376,31 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRe
 	}
 
 	const anchorCache = new Map<string, Set<string>>();
-	const getTargetAnchors = async (targetTitle: string): Promise<Set<string>> => {
+	const makeLookup = (cache: Map<string, Set<string>>) => async (targetTitle: string): Promise<Set<string>> => {
 		const norm = Parser.normalizeTitle(targetTitle).title;
-		if (anchorCache.has(norm)) {
-			return anchorCache.get(norm)!;
+		if (cache.has(norm)) {
+			return cache.get(norm)!;
 		}
 		const content = await fetchPageContent(api, norm, true, options.skipNamespaces);
 		const anchors = content ? extractAnchors(content, options.anchorOptions).all : new Set<string>();
-		anchorCache.set(norm, anchors);
+		cache.set(norm, anchors);
 		return anchors;
 	};
 
-	await mapLimit(talkPages, 3, (talkTitle) => sweepTalkPage(api, talkTitle, anchorCache, getTargetAnchors, options));
+	await mapLimit(talkPages, 3, (talkTitle) => pageRun.attempt(
+		talkTitle, (retry) => {
+			const cache = retry ? new Map<string, Set<string>>() : anchorCache;
+			return sweepTalkPage(api, talkTitle, cache, makeLookup(cache), options, pageRun.signal);
+		},
+	));
 }
 
-export async function runAnchorRepair(
+async function repairAnchors(
 	api: MediaWikiApi,
 	targetTitle: string | undefined,
 	botConfig: FixAnchorConfig,
 	options: AnchorRepairOptions,
+	pageRun: AnchorPageRun,
 ): Promise<void> {
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
 	const resolveVariantRenames = createVariantRenameResolver(api);
@@ -323,9 +415,13 @@ export async function runAnchorRepair(
 			logger.warn(`${c.page(targetTitle)} is in a namespace excluded from anchor repair.`);
 			return;
 		}
-		const state = await computePageAnchorState(api, targetTitle, new Date(minSinceMs).toISOString(), options.anchorOptions);
+		const sinceIso = new Date(minSinceMs).toISOString();
+		const state = await computePageAnchorState(api, targetTitle, sinceIso, options.anchorOptions);
+		if (state.historyTruncated) {
+			logger.warn(`${historyLimitMessage(targetTitle, sinceIso)}仅处理已确认的变更。`);
+		}
 		if (state.finalAnchors.size || state.brokenAnchors.size) {
-			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames, options, true);
+			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, true);
 		}
 		return;
 	}
@@ -336,7 +432,25 @@ export async function runAnchorRepair(
 	const sinceIso = new Date(Number.isFinite(lastMs) ? Math.max(lastMs, minSinceMs) : minSinceMs).toISOString();
 	const nowIso = new Date(nowMs - 2 * 60 * 1000).toISOString();
 
-	const targetPages = new Set<string>();
+	// Store the start of each deferred target's window alongside the checkpoint.
+	// This handles unprotection even if the original target appears in no new edits.
+	const observedEntries = new Map<string, string>();
+	const pending = new Map<string, string>();
+	const targetPages = new Map<string, string>();
+	for (const [key, value] of Object.entries(timeData)) {
+		const title = pendingTarget(key);
+		if (!title) {
+			continue;
+		}
+		observedEntries.set(key, value);
+		if (isAnchorScanAllowed(title, options.skipNamespaces) && !ignoredPages.has(title)) {
+			const previous = targetPages.get(title);
+			if (!previous || Date.parse(value) < Date.parse(previous)) {
+				targetPages.set(title, value);
+			}
+		}
+	}
+	const previouslyDeferred = new Set(targetPages.keys());
 	for await (const data of paginate(api, {
 		list: 'recentchanges',
 		rctype: 'edit',
@@ -350,33 +464,70 @@ export async function runAnchorRepair(
 			if (rc.title
 				&& isAnchorScanAllowed(rc.title, options.skipNamespaces)
 				&& !ignoredPages.has(Parser.normalizeTitle(rc.title).title)) {
-				targetPages.add(rc.title);
+				const { title } = Parser.normalizeTitle(rc.title);
+				if (!targetPages.has(title)) {
+					targetPages.set(title, sinceIso);
+				}
 			}
 		}
 	}
 
 	logger.step(`Checking ${c.num(targetPages.size)} page(s) since ${c.cyan(sinceIso)}...`);
-	await mapLimit([...targetPages], 3, async (pageTitle) => {
-		try {
-			const state = await computePageAnchorState(api, pageTitle, sinceIso, options.anchorOptions);
-			if (!state.renameMap.size && !state.brokenAnchors.size) {
-				return;
-			}
-			logger.info(`Detected anchor changes on ${c.page(pageTitle)}:`, {
-				renames: Object.fromEntries(state.renameMap),
-				removed: Object.fromEntries(state.brokenAnchors),
-			});
-			await processTargetPage(api, pageTitle, state, ignoredPages, resolveVariantRenames, options);
-		} catch (err) {
-			logger.error(`Error processing ${c.page(pageTitle)}:`, err instanceof Error ? err.message : String(err));
-			process.exitCode = 1;
+	await mapLimit([...targetPages], 3, ([pageTitle, targetSince]) => pageRun.attempt(pageTitle, async () => {
+		const state = await computePageAnchorState(api, pageTitle, targetSince, options.anchorOptions);
+		const defer = () => pending.set(pageTitle, targetSince);
+		if (state.historyTruncated) {
+			logger.warn(`${historyLimitMessage(pageTitle, targetSince)}仅处理已确认的变更，保留待补扫。`);
+			defer();
 		}
-	});
+		if (!state.renameMap.size && !state.brokenAnchors.size) {
+			return;
+		}
+		logger.info(`Detected anchor changes on ${c.page(pageTitle)}:`, {
+			renames: Object.fromEntries(state.renameMap),
+			removed: Object.fromEntries(state.brokenAnchors),
+		});
+		const scannedAll = await processTargetPage(
+			api, pageTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, targetSince, false, defer,
+		);
+		if (!scannedAll && previouslyDeferred.has(pageTitle)) {
+			// Backlinks were not scanned. Don't drop this previously deferred target.
+			defer();
+		}
+	}, { retryStaleWrite: false }));
 
 	logger.step('Sweeping {{Broken anchors}}...');
-	await cleanupResolvedBrokenAnchors(api, options);
+	await cleanupResolvedBrokenAnchors(api, options, pageRun);
 	if (!process.exitCode) {
 		logger.step(`Updating ${timePath} (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
-		await editTimeData(TIME_KEY, nowIso, timePath);
+		// One generation per run; a different run can re-defer the same title and timestamp
+		// without having its work removed by our checkpoint update.
+		const generation = pending.size ? randomUUID() : undefined;
+		await editTimeData(TIME_KEY, nowIso, timePath, (times) => {
+			for (const [key, value] of observedEntries) {
+				if (times[key] === value) {
+					delete times[key];
+				}
+			}
+			if (generation) {
+				for (const [title, value] of pending) {
+					times[`${DEFERRED_PREFIX}${generation}:${title}`] = value;
+				}
+			}
+		});
+	}
+}
+
+export async function runAnchorRepair(
+	api: MediaWikiApi,
+	targetTitle: string | undefined,
+	botConfig: FixAnchorConfig,
+	options: AnchorRepairOptions,
+): Promise<void> {
+	const pageRun = createAnchorPageRun();
+	try {
+		await repairAnchors(api, targetTitle, botConfig, options, pageRun);
+	} finally {
+		pageRun.report();
 	}
 }

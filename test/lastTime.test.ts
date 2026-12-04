@@ -65,3 +65,39 @@ test('getTimePath resolves site-specific checkpoint files including time-qiuwen.
 	await editTimeData('fix-anchor', updatedTime, qiuwenPath);
 	assert.deepEqual(times, { 'fix-anchor': updatedTime });
 });
+
+test('a related pending update is merged even after another run moves the checkpoint ahead', async (t) => {
+	const window = '2026-11-28T00:00:00Z';
+	const requested = '2026-11-30T00:00:00Z';
+	const newer = '2026-12-01T00:00:00Z';
+	const ours = 'fix-anchor:deferred:run-a:Topic';
+	const other = 'fix-anchor:deferred:run-b:Topic';
+	let times: Record<string, string> = { 'fix-anchor': requested };
+	let writes = 0;
+	t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
+		assert.ok(url.endsWith('/contents/data/time-qiuwen.json'));
+		if (init.method === 'GET') {
+			return Response.json({
+				type: 'file', sha: String(writes + 1), encoding: 'base64',
+				content: Buffer.from(JSON.stringify(times)).toString('base64'),
+			});
+		}
+		assert.equal(init.method, 'PUT');
+		const { sha, content } = JSON.parse(String(init.body)) as { sha: string; content: string };
+		assert.equal(sha, String(writes + 1));
+		if (++writes === 1) {
+			times = { 'fix-anchor': newer, [other]: window };
+			return new Response('conflict', { status: 409 });
+		}
+		times = JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>;
+		return Response.json({});
+	});
+	const { editTimeData } = await import('#lib/runtime/lastTime.ts');
+	const recordPending = (stored: Record<string, string>) => {
+		stored[ours] = window;
+	};
+	await editTimeData('fix-anchor', requested, 'data/time-qiuwen.json', recordPending);
+	await editTimeData('fix-anchor', requested, 'data/time-qiuwen.json', recordPending);
+	assert.deepEqual(times, { 'fix-anchor': newer, [other]: window, [ours]: window });
+	assert.equal(writes, 2);
+});

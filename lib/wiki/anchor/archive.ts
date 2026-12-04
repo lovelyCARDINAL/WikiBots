@@ -1,10 +1,10 @@
-import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { extractAnchors, rewriteAnchorLinks, type ExtractAnchorsOptions, type FixAnchorConfig } from './index.ts';
+import { createAnchorPageRun, type AnchorPageRun } from './pageRun.ts';
 import {
 	fetchPageContent, fetchPageRevision, getBacklinks, getTargetLinks, isAnchorScanAllowed, isEditableAnchorPage, type AnchorTaskOptions,
 } from './wiki.ts';
@@ -79,7 +79,7 @@ async function listArchiveSubpages(
 		apnamespace: String(parsed.ns),
 		apfilterredir: 'nonredirects',
 		aplimit: 'max',
-	})) {
+	}, { retry: 10, noCache: true })) {
 		for (const page of data?.query?.allpages || []) {
 			const title = page.title && Parser.normalizeTitle(page.title).title;
 			if (!title || !title.startsWith(prefix) || ignoredPages.has(title)) {
@@ -99,8 +99,9 @@ async function buildArchiveMap(
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
+	pageRun: AnchorPageRun,
 	anchorOptions?: ExtractAnchorsOptions,
-): Promise<Map<string, { title: string; anchor: string }>> {
+): Promise<Map<string, { title: string; anchor: string }> | undefined> {
 	const boardContent = await fetchPageContent(api, boardTitle);
 	if (!boardContent) {
 		return new Map();
@@ -112,21 +113,29 @@ async function buildArchiveMap(
 		return new Map();
 	}
 
-	const anchorOwners = new Map<string, Set<string>>();
-	await mapLimit(subpages, 5, async (subTitle) => {
+	const archives = await mapLimit(subpages, 5, (subTitle) => pageRun.attempt(subTitle, async () => {
 		const subContent = await fetchPageContent(api, subTitle);
-		if (!subContent) {
-			return;
+		if (subContent === undefined) {
+			throw new Error('无法读取存档子页内容');
 		}
-		for (const anchor of extractAnchors(subContent, anchorOptions).all) {
+		return { title: subTitle, anchors: extractAnchors(subContent, anchorOptions).all };
+	}, { retryStaleWrite: false }));
+
+	const anchorOwners = new Map<string, Set<string>>();
+	for (const archive of archives) {
+		if (!archive) {
+			// An unread archive could also own an anchor; never write from a partial map.
+			return undefined;
+		}
+		for (const anchor of archive.anchors) {
 			if (currentAnchors.has(anchor)) {
 				continue;
 			}
 			const owners = anchorOwners.get(anchor) ?? new Set<string>();
-			owners.add(subTitle);
+			owners.add(archive.title);
 			anchorOwners.set(anchor, owners);
 		}
-	});
+	}
 
 	const archiveMap = new Map<string, { title: string; anchor: string }>();
 	for (const [anchor, owners] of anchorOwners) {
@@ -144,11 +153,12 @@ async function processArchiveBoard(
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
 	options: AnchorTaskOptions,
+	pageRun: AnchorPageRun,
 	force = false,
 ): Promise<void> {
 	const { anchorOptions, sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
-	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, anchorOptions);
-	if (!archiveMap.size) {
+	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, anchorOptions);
+	if (!archiveMap?.size) {
 		return;
 	}
 
@@ -181,15 +191,22 @@ async function processArchiveBoard(
 
 	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${candidates.size} page(s)...`);
 
-	await mapLimit([...candidates], 5, async (pageTitle) => {
+	await mapLimit([...candidates], 5, (pageTitle) => pageRun.attempt(pageTitle, async (retry) => {
 		const revision = await fetchPageRevision(api, pageTitle);
 		const content = revision?.content;
 		if (!revision?.revid || !content || deniesEdit(content)) {
 			return;
 		}
 
+		const currentArchive = retry
+			? await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, anchorOptions)
+			: archiveMap;
+		if (!currentArchive?.size) {
+			return;
+		}
+		const currentTitles = retry ? (await getTargetLinks(api, boardTitle, skipNamespaces)).titles : targetTitles;
 		const result = rewriteAnchorLinks(
-			content, targetTitles, archiveMap, Parser.normalizeTitle(pageTitle).title === boardTitle, undefined, sectionLinkTemplates && {
+			content, currentTitles, currentArchive, Parser.normalizeTitle(pageTitle).title === boardTitle, undefined, sectionLinkTemplates && {
 				templateNames: sectionLinkTemplates,
 				onMixedArchiveTargets: (template) => console.warn(`[[${pageTitle}]]：章节链接指向多个页面，跳过 ${template}`),
 			},
@@ -199,6 +216,7 @@ async function processArchiveBoard(
 		}
 
 		const summary = `修复指向[[${boardTitle}]]已存档章节的链接（${result.replacements.length}处）`;
+		pageRun.signal.throwIfAborted();
 		const { data } = await api.postWithToken('csrf', {
 			action: 'edit',
 			title: pageTitle,
@@ -210,10 +228,10 @@ async function processArchiveBoard(
 			nocreate: true,
 			...tags && { tags },
 			watchlist: 'nochange',
-		}, { retry: 25, noCache: true });
+		}, { retry: 25, noCache: true, signal: pageRun.signal });
 		assertEditSuccess(data);
 		console.log(JSON.stringify(data));
-	});
+	}));
 }
 
 export async function runArchiveAnchorRepair(
@@ -232,12 +250,12 @@ export async function runArchiveAnchorRepair(
 
 	console.log(`Checking ${boards.length} archive board(s)...`);
 
-	await mapLimit(boards, 2, async (boardTitle) => {
-		try {
-			await processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages, options, force);
-		} catch (err) {
-			console.error(`Error processing archive board [[${boardTitle}]]:`, err instanceof Error ? err.message : String(err));
-			process.exitCode = 1;
-		}
-	});
+	const pageRun = createAnchorPageRun();
+	try {
+		await mapLimit(boards, 2, (boardTitle) => pageRun.attempt(
+			boardTitle, () => processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages, options, pageRun, force), { retryStaleWrite: false },
+		));
+	} finally {
+		pageRun.report();
+	}
 }
