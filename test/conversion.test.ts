@@ -331,6 +331,27 @@ test('updateInvalidCGroupTalkPage adds, updates, and removes Invalid CGroup temp
 	assert.equal(updateInvalidCGroupTalkPage(`${added.content }\n{{Invalid CGroup|Other}}`, []).content, '== 讨论 ==\n内容\n');
 });
 
+test('unregistered group notices escape literal separators with the parser and remain idempotent', () => {
+	const template = 'Template:Unregistered CGroup';
+	const group = 'IT\n1=zh-hans:360杀毒; zh-hant:360殺毒;\n2=其他 {{Test|name=value}}';
+	const old = `{{Unregistered CGroup|${group}}}\n讨论內容`;
+	const next = updateInvalidCGroupTalkPage(old, [group, 'Name=Other'], template);
+	const expected = '{{Unregistered CGroup|IT\n1{{=}}zh-hans:360杀毒; zh-hant:360殺毒;'
+		+ '\n2{{=}}其他 {{Test|name=value}}|Name{{=}}Other}}\n讨论內容';
+	assert.deepEqual(next, { changed: true, content: expected, removed: false });
+	const notice = Parser.parse(next.content).querySelectorAll('template')[0];
+	assert.deepEqual(notice.getKeys(), ['1', '2']);
+	assert.equal(notice.getValue('1'), 'IT\n1{{=}}zh-hans:360杀毒; zh-hant:360殺毒;\n2{{=}}其他 {{Test|name=value}}');
+	assert.equal(notice.getValue('2'), 'Name{{=}}Other');
+	assert.equal(updateInvalidCGroupTalkPage('', [group, 'Name{{=}}Other'], template).content, expected.split('\n讨论內容')[0]);
+	assert.deepEqual(updateInvalidCGroupTalkPage(expected, [group, 'Name=Other'], template), {
+		changed: false, content: expected, removed: false,
+	});
+	assert.deepEqual(updateInvalidCGroupTalkPage(expected, [], template), {
+		changed: true, content: '讨论內容', removed: true,
+	});
+});
+
 test('group collection ignores display conversions but keeps real CItems and global conversion tags', () => {
 	const display = 'zh-cn:甲;zh-tw:乙';
 	const group = parseWikitextCGroup([

@@ -37,14 +37,20 @@ export function updateInvalidCGroupTalkPage(
 		return { changed: true, content: root.toString(), removed: true };
 	}
 
-	const block = `{{${template.main}|${unregisteredGroups.join('|')}}}`;
+	const notice = Parser.parse(`{{${template.main}}}`).firstChild as TranscludeToken;
+	const escapedGroups = unregisteredGroups.map((group) => {
+		const arg = notice.newAnonArg(group);
+		arg.escape();
+		return arg.value.trim();
+	});
+	const block = notice.toString();
 	if (!existing) {
 		return { changed: true, content: talkContent.trim() ? `${block}\n${talkContent}` : block, removed: false };
 	}
 
 	const existingArgs = existing.getAllArgs().map((a) => (a.value || '').trim()).filter(Boolean);
-	const argsMatch = existingArgs.length === unregisteredGroups.length
-		&& unregisteredGroups.every((g) => existingArgs.includes(g));
+	const argsMatch = existingArgs.length === escapedGroups.length
+		&& escapedGroups.every((g) => existingArgs.includes(g));
 	if (argsMatch && !duplicates.length) {
 		return { changed: false, content: talkContent, removed: false };
 	}
