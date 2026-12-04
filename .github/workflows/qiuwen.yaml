@@ -31,6 +31,7 @@ on:
           - nulledit-in-category
           - fix-redirect-category
           - fix-anchor
+          - nulledit-by-template
           - fix-archive-anchor
           - report-language-conversion
       target_page:
@@ -103,7 +104,9 @@ jobs:
           fi
 
   nulledit-by-template:
-    if: github.event.schedule == '55 19 * * 2'
+    if: |
+      github.event.schedule == '55 19 * * 2' ||
+      github.event.inputs.task == 'nulledit-by-template'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

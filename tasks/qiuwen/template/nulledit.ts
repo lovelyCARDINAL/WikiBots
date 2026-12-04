@@ -3,7 +3,7 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import { fetchConfigJson, withBotSummary } from '#qiuwen/lib/bot.ts';
+import { withBotSummary } from '#qiuwen/lib/bot.ts';
 
 const CONFIG_TITLE = 'User:星海/Bot/nulleditByTemplate.json';
 const DAY_MS = 86_400_000;
@@ -129,9 +129,39 @@ export async function nulleditByTemplate(api: MediaWikiApi, config: unknown): Pr
 	}
 }
 
+export async function runNulleditByTemplate(api: MediaWikiApi): Promise<void> {
+	const { data } = await api.post<{
+		query?: { pages?: Array<{
+			missing?: boolean;
+			revisions?: Array<{ slots?: { main?: { contentmodel?: string; content?: string } } }>;
+		}> };
+	}>({
+		action: 'query',
+		prop: 'revisions',
+		titles: CONFIG_TITLE,
+		rvprop: 'contentmodel|content',
+		rvslots: 'main',
+		formatversion: 2,
+	}, { noCache: true });
+	const page = data?.query?.pages?.[0];
+	if (!page || page.missing) {
+		throw new Error(`Missing configuration page: ${CONFIG_TITLE}`);
+	}
+	const slot = page.revisions?.[0]?.slots?.main;
+	if (slot?.contentmodel !== 'json' || typeof slot.content !== 'string') {
+		throw new Error(`Expected readable JSON content at ${CONFIG_TITLE}`);
+	}
+	let config: unknown;
+	try {
+		config = JSON.parse(slot.content) as unknown;
+	} catch (cause) {
+		throw new Error(`Invalid JSON at ${CONFIG_TITLE}`, { cause });
+	}
+	await nulleditByTemplate(api, config);
+}
+
 if (import.meta.main) {
 	await runTask('qiuwen/template/nulledit', async () => {
-		const api = await createAndLogin('qiuwen', 'bot');
-		await nulleditByTemplate(api, await fetchConfigJson<unknown>(api, CONFIG_TITLE, []));
+		await runNulleditByTemplate(await createAndLogin('qiuwen', 'bot'));
 	});
 }
