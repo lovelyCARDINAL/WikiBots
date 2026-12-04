@@ -332,6 +332,52 @@ test('updateInvalidCGroupTalkPage adds, updates, and removes Invalid CGroup temp
 	assert.equal(updateInvalidCGroupTalkPage(`${added.content }\n{{Invalid CGroup|Other}}`, []).content, '== 讨论 ==\n内容\n');
 });
 
+test('unregistered group notices encode multiline labels and retain only controlled equals escapes', () => {
+	const template = 'Template:Unregistered CGroup';
+	const group = 'IT\n1=zh-hans:360杀毒; zh-hant:360殺毒;\n2=其他 {{Test|name=value}}';
+	const old = `{{Unregistered CGroup|${group}}}\n讨论內容`;
+	const next = updateInvalidCGroupTalkPage(old, [group, 'Name=Other', '正常 Group_2 / G-2'], template);
+	const encoded = 'IT&#10;1{{=}}zh-hans&#58;360杀毒&#59; zh-hant&#58;360殺毒&#59;'
+		+ '&#10;2{{=}}其他 &#123;&#123;Test&#124;name{{=}}value&#125;&#125;';
+	const expected = `{{Unregistered CGroup|${encoded}|Name{{=}}Other|正常 Group_2 / G-2}}\n讨论內容`;
+	assert.deepEqual(next, { changed: true, content: expected, removed: false });
+	const root = Parser.parse(next.content);
+	const [notice, ...nestedTemplates] = root.querySelectorAll('template');
+	assert.deepEqual(nestedTemplates, []);
+	assert.deepEqual(notice.getKeys(), ['1', '2', '3']);
+	assert.equal(notice.getValue('1'), encoded);
+	assert.equal(notice.getValue('2'), 'Name{{=}}Other');
+	assert.equal(notice.getValue('3'), '正常 Group_2 / G-2');
+	assert.ok(root.querySelectorAll('magic-word').every((token) => token.name === '='));
+	assert.equal(updateInvalidCGroupTalkPage('', [group, 'Name{{=}}Other', '正常 Group_2 / G-2'], template).content, expected.split('\n讨论內容')[0]);
+	assert.deepEqual(updateInvalidCGroupTalkPage(expected, [group, 'Name=Other', '正常 Group_2 / G-2'], template), {
+		changed: false, content: expected, removed: false,
+	});
+	assert.deepEqual(updateInvalidCGroupTalkPage(expected, [], template), {
+		changed: true, content: '讨论內容', removed: true,
+	});
+});
+
+test('unregistered group notices keep markup-looking labels literal across a second parse and rewrite noncanonical old notices', () => {
+	const value = 'A __EXAMPLE__ [[Demo|label]] <small>word</small> &amp;';
+	const encoded = 'A &#95;&#95;EXAMPLE&#95;&#95; &#91;&#91;Demo&#124;label&#93;&#93; &#60;small&#62;word&#60;/small&#62; &#38;amp&#59;';
+	const result = updateInvalidCGroupTalkPage('', [value]);
+	assert.equal(result.content, `{{Invalid CGroup|${encoded}}}`);
+	const parameter = Parser.parse(result.content).querySelector('template')?.getValue('1');
+	// Simulate a notice template interpolating the already-expanded argument into a link.
+	const reparsedLabel = Parser.parse(`[[Module:CGroup/Example|${parameter}]]`);
+	assert.equal(reparsedLabel.querySelectorAll('link').length, 1);
+	assert.deepEqual(reparsedLabel.querySelectorAll('template,magic-word,html'), []);
+	// The full, malformed label need not be a valid link title.
+	const reparsedTitle = Parser.parse(`[[Module:CGroup/${parameter}|${parameter}]]`);
+	assert.deepEqual(reparsedTitle.querySelectorAll('template,magic-word,html'), []);
+	const explicitlyNumbered = '{{Invalid CGroup|1=Name}}';
+	assert.equal(updateInvalidCGroupTalkPage(explicitlyNumbered, ['Name']).changed, false);
+	assert.equal(updateInvalidCGroupTalkPage('{{Invalid CGroup|2=Name}}', ['Name']).content, '{{Invalid CGroup|Name}}');
+	const legacy = '{{Invalid CGroup|1=Name<!-- example -->}}\n讨论內容';
+	assert.equal(updateInvalidCGroupTalkPage(legacy, ['Name']).content, '{{Invalid CGroup|Name}}\n讨论內容');
+});
+
 test('group collection ignores display conversions but keeps real CItems and global conversion tags', () => {
 	const display = 'zh-cn:甲;zh-tw:乙';
 	const group = parseWikitextCGroup([
