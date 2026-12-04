@@ -344,7 +344,7 @@ describe('qiuwen tasks', () => {
 		);
 		assert.deepEqual(posted.map(({ action, title, reason }) => [action, title, reason]), [
 			['delete', 'Talk:锚点', '[Bot] [[QW:G5|G5]]：失效锚点已全部修复，移除{{Broken anchors}}并删除空白讨论页'],
-			['delete', 'Talk:转换', '[Bot] [[QW:G5|G5]]：移除{{Unregistered CGroup}}并删除空白讨论页'],
+			['delete', 'Talk:转换', '[Bot] [[QW:G5|G5]]：CGroup已全部修复，移除{{Unregistered CGroup}}并删除空白讨论页'],
 		]);
 		assert.ok(posted.every((params) => !('tags' in params) && !('summary' in params)));
 	});
