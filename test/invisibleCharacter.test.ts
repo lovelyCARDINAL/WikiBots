@@ -12,6 +12,7 @@ test('invisible-character cleanup skips unchanged pages and warns without failin
 	t.after(() => {
 		process.exitCode = exitCode;
 	});
+	process.exitCode = undefined;
 	const api = {
 		postWithToken: (_token: string, params: MwApiParams) => {
 			writes.push(params);
@@ -36,7 +37,7 @@ test('invisible-character cleanup skips unchanged pages and warns without failin
 		'edit(pageid=12) 跳过: 页面受保护', 'edit(pageid=13) 跳过: 页面受保护',
 	]);
 	assert.equal(error.mock.callCount(), 0);
-	assert.equal(process.exitCode, exitCode);
+	assert.equal(process.exitCode, undefined);
 });
 
 test('invisible-character cleanup still marks unexpected or mixed edit errors as failures', async (t) => {
@@ -46,6 +47,7 @@ test('invisible-character cleanup still marks unexpected or mixed edit errors as
 	t.after(() => {
 		process.exitCode = exitCode;
 	});
+	process.exitCode = undefined;
 	const api = {
 		postWithToken: () => Promise.reject(new MediaWikiApiError([
 			{ code: 'protectedpage', text: 'Edit denied' }, { code: 'assertbotfailed', text: 'Bot session lost' },

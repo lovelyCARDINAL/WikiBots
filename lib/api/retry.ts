@@ -97,8 +97,9 @@ const PAGE_PROTECTION_CODES = new Set(['protectedpage', 'cascadeprotected']);
 
 /**
  * Execute a token-authenticated MediaWiki write action without aborting sibling tasks.
- * Logs the response JSON, checks `edit.result` when applicable, and sets `process.exitCode = 1`
- * on any exception or non-Success edit result so remaining items still run before exiting.
+ * Logs the response JSON and checks `edit.result` when applicable.
+ * With the corresponding skip option enabled, edit conflicts or page protection errors are logged as warnings
+ * without changing the exit code. Other failures set `process.exitCode = 1` so remaining items still run before exiting.
  */
 async function safePostWithToken<T = unknown>(
 	api: MediaWikiApi,
