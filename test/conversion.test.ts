@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { test } from 'node:test';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
@@ -24,6 +25,7 @@ import {
 	type SystemConversionIndex,
 } from '#lib/wiki/language-conversion/helpers.ts';
 import { processSingleNoteTAPage, updateConversionReport } from '#lib/wiki/language-conversion/report.ts';
+import { processNoteTABatches } from '#lib/wiki/language-conversion/run.ts';
 
 Parser.config = 'moegirl';
 
@@ -876,4 +878,199 @@ test('fetchRevisionPages retries an unread continuation remainder without refetc
 	const singleRemainder = await fetchRevisionPages(partialContinueApi, ['A', 'B']);
 	assert.deepEqual(singleRemainder.map((p) => p.title), ['A', 'B']);
 	assert.deepEqual(requestedBatches.slice(2), [ ['B'] ]);
+});
+
+test('NoteTA batches isolate skipped writes, retry only with fresh revisions and summarize at the end', async (t) => {
+	const warn = t.mock.method(console, 'warn', () => {});
+	const events: string[] = [];
+	const readAgain: string[] = [];
+	const writes: MwApiParams[] = [];
+	const names = ['Protected', 'Conflict', 'Conflicts again', 'Talk collision', 'Already fixed', 'Later page'];
+	const recognized = '{{NoteTA|G1=Valid|G2=Valid}}';
+	const unregistered = '{{NoteTA|G1=Missing}}';
+	const page = (title: string, revid: number, content: string) => ({ title, revisions: [{ revid, content }] });
+	const initialPages = names.map((title) => page(title, 1, title === 'Talk collision' ? unregistered : recognized));
+	let talkExists = false;
+	const api = {
+		post: (params: MwApiParams, options: { noCache?: boolean }) => {
+			if (Array.isArray(params.titles)) {
+				return Promise.resolve({ data: { query: { pages: initialPages } } });
+			}
+			assert.equal(options.noCache, true);
+			const title = String(params.titles);
+			readAgain.push(title);
+			const revision = title === 'Talk:Talk_collision'
+				? talkExists ? page(title, 3, 'Someone created this talk page.') : { title, missing: true }
+				: page(title, 2, title === 'Talk collision' ? unregistered : title === 'Already fixed' ? '{{NoteTA|G2=Valid}}' : `${recognized}\nNew text`);
+			return Promise.resolve({ data: { query: { pages: [revision] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			events.push(String(params.title));
+			assert.equal(warn.mock.callCount(), 0);
+			const reject = (code: string) => Promise.reject(new MediaWikiApiError([{ code, text: code }]));
+			switch (params.title) {
+				case 'Protected':
+					return reject('protectedpage');
+				case 'Conflict':
+					if (params.baserevid === 1) {
+						return reject('editconflict');
+					}
+					break;
+				case 'Conflicts again':
+				case 'Already fixed':
+					return reject('editconflict');
+				case 'Talk:Talk_collision':
+					if (params.createonly) {
+						talkExists = true;
+						return reject('articleexists');
+					}
+					break;
+			}
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	const originalCode = process.exitCode;
+	await processNoteTABatches(api, names, (input) => processSingleNoteTAPage(api, input, { Valid: [] }, {}, new Set()));
+	assert.equal(process.exitCode, originalCode);
+	assert.ok(events.includes('Later page'));
+	assert.deepEqual(writes.filter(({ title }) => title === 'Conflict').map(({ baserevid, text }) => [baserevid, text]), [
+		[1, '{{NoteTA|G2=Valid}}'], [2, '{{NoteTA|G2=Valid}}\nNew text'],
+	]);
+	assert.deepEqual(writes.filter(({ title }) => title === 'Conflicts again').map(({ baserevid }) => baserevid), [1, 2]);
+	assert.deepEqual(writes.filter(({ title }) => title === 'Talk:Talk_collision')
+		.map(({ createonly, baserevid, text }) => [createonly, baserevid, text]), [
+		[true, undefined, '{{Invalid CGroup|Missing}}'],
+		[undefined, 3, '{{Invalid CGroup|Missing}}\nSomeone created this talk page.'],
+	]);
+	assert.equal(readAgain.filter((title) => title === 'Talk collision').length, 1);
+	assert.equal(readAgain.filter((title) => title === 'Already fixed').length, 1);
+	assert.equal(writes.filter(({ title }) => title === 'Already fixed').length, 1);
+	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
+		'NoteTA 页面处理汇总：跳过 2 页，失败 0 页。',
+		'[跳过] Conflicts again：editconflict', '[跳过] Protected：protectedpage',
+	]);
+});
+
+test('NoteTA reports failures by actual talk-page title and keeps unknown failures visible to CI', async (t) => {
+	const warn = t.mock.method(console, 'warn', () => {});
+	const seen: string[] = [];
+	const api = {
+		post: (params: MwApiParams) => Promise.resolve({ data: {
+			query: {
+				pages: Array.isArray(params.titles)
+					? params.titles.map((title) => ({ title, revisions: [{ revid: 1, content: '{{NoteTA|G1=Missing}}' }] }))
+					: [{ title: params.titles, missing: true }],
+			},
+		} }),
+		postWithToken: (_token: string, { title }: MwApiParams) => {
+			seen.push(String(title));
+			const code = title === 'Talk:Blocked' ? 'protectedpage' : 'unknownfailure';
+			return Promise.reject(new MediaWikiApiError([{ code, text: code }]));
+		},
+	} as unknown as MediaWikiApi;
+	const { exitCode } = process;
+	try {
+		await processNoteTABatches(api, ['Blocked', 'Problem'], (input) => processSingleNoteTAPage(api, input, {}, {}, new Set()));
+		assert.equal(process.exitCode, 1);
+		assert.equal(seen.length, 2);
+		assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
+			'NoteTA 页面处理汇总：跳过 1 页，失败 1 页。',
+			'[跳过] Talk:Blocked：protectedpage', '[失败] Talk:Problem：unknownfailure',
+		]);
+	} finally {
+		process.exitCode = exitCode;
+	}
+});
+
+test('NoteTA does not treat a global API denial as a skipped page', async () => {
+	const denied = new MediaWikiApiError([{ code: 'assertbotfailed', text: 'Bot session lost' }]);
+	const api = {
+		post: () => Promise.resolve({ data: { query: { pages: [{
+			title: 'Article', revisions: [{ revid: 1, content: '{{NoteTA|G1=Valid|G2=Valid}}' }],
+		}] } } }),
+		postWithToken: () => Promise.reject(denied),
+	} as unknown as MediaWikiApi;
+	await assert.rejects(
+		processNoteTABatches(api, ['Article'], (input) => processSingleNoteTAPage(api, input, { Valid: [] }, {}, new Set())),
+		{ cause: denied },
+	);
+});
+
+test('NoteTA fatal write stops queued pages and guards article and talk writes across batches', { timeout: 1000 }, async () => {
+	const articleReady = Promise.withResolvers<void>();
+	const talkReady = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	const denied = new MediaWikiApiError([{ code: 'assertbotfailed', text: 'Bot session lost' }]);
+	const titles = ['Fatal', ...Array.from({ length: 99 }, (_, index) => `First${index}`), 'Delayed article', 'Delayed talk', 'Queued page'];
+	const visited: Array<string | undefined> = [];
+	const writes: string[] = [];
+	const valid = '{{NoteTA|G1=Valid|G2=Valid}}';
+	const api = {
+		post: (params: MwApiParams) => {
+			const value = params.titles;
+			if (Array.isArray(value)) {
+				const selected = value[0] === 'Fatal' ? ['Fatal'] : ['Delayed article', 'Delayed talk', 'Dummy 1', 'Dummy 2', 'Dummy 3', 'Queued page'];
+				const pages = selected.map((title) => ({
+					title, revisions: [{ revid: 1, content: title === 'Delayed talk' ? '{{NoteTA|G1=Missing}}' : title.startsWith('Dummy') ? 'Nothing to do.' : valid }],
+				}));
+				return Promise.resolve({ data: { query: { pages } } });
+			}
+			assert.equal(value, 'Talk:Delayed_talk');
+			talkReady.resolve();
+			return resume.promise.then(() => ({ data: { query: { pages: [{ title: value, missing: true }] } } }));
+		},
+		postWithToken: async (_token: string, { title }: MwApiParams, { signal }: { signal: AbortSignal }) => {
+			writes.push(String(title));
+			assert.equal(title, 'Fatal');
+			assert.equal(signal.aborted, false);
+			signal.addEventListener('abort', () => resume.resolve(), { once: true });
+			await Promise.all([articleReady.promise, talkReady.promise]);
+			throw denied;
+		},
+	} as unknown as MediaWikiApi;
+	await assert.rejects(processNoteTABatches(api, titles, async (input, signal) => {
+		visited.push(input.title);
+		if (input.title?.startsWith('Dummy')) {
+			await resume.promise;
+			return;
+		}
+		await processSingleNoteTAPage(api, input, { Valid: [] }, {}, new Set(), null, undefined, {
+			signal,
+			validateGroupSnapshot: async () => {
+				if (input.title === 'Delayed article') {
+					articleReady.resolve();
+					await resume.promise;
+				}
+				return true;
+			},
+		});
+	}), { cause: denied });
+	assert.deepEqual(writes, ['Fatal']);
+	assert.ok(!visited.includes('Queued page'));
+});
+
+test('NoteTA aborts a batch when delete-rights lookup fails globally, without blanking the talk page', async () => {
+	const denied = new MediaWikiApiError([{ code: 'readapidenied', text: 'Global read denial' }]);
+	const writes: MwApiParams[] = [];
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.meta === 'userinfo') {
+				return Promise.reject(denied);
+			}
+			const page = Array.isArray(params.titles)
+				? { title: 'Resolved', revisions: [{ revid: 1, content: '{{NoteTA|G1=Valid}}' }] }
+				: { title: 'Talk:Resolved', revisions: [{ revid: 2, content: '{{Invalid CGroup|Old}}' }] };
+			return Promise.resolve({ data: { query: { pages: [page] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+
+	await assert.rejects(processNoteTABatches(api, ['Resolved'], (input, signal) => processSingleNoteTAPage(
+		api, input, { Valid: [] }, {}, new Set(['Talk:Resolved']), null, undefined, { signal },
+	)), { cause: denied, title: 'Talk:Resolved' });
+	assert.deepEqual(writes, []);
 });

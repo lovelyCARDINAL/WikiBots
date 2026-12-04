@@ -1,7 +1,7 @@
 import process from 'node:process';
-import type { MediaWikiApi } from 'wiki-saikou';
+import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
+import { isFatalWikiAccessError, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -20,6 +20,7 @@ import {
 	verifyNoteTAAliasSnapshot,
 	type ConversionPageMeta,
 	type ConversionQueryResult,
+	type QueryPage,
 } from './collect.ts';
 import {
 	fetchSystemConversionIndex,
@@ -28,12 +29,116 @@ import {
 import {
 	buildConversionListReport,
 	buildDuplicatedVocabReport,
+	fetchRevisionPage,
+	NoteTAWriteError,
 	processSingleNoteTAPage,
 	updateConversionReport,
 	type ProcessSingleNoteTAOptions,
 	type UpdateReportOptions,
 } from './report.ts';
 import { DEFAULT_UNREGISTERED_TEMPLATE } from './talkPage.ts';
+
+const STALE_WRITE_CODES = new Set(['editconflict', 'articleexists', 'pagedeleted']);
+const PAGE_SKIP_CODES = new Set([...STALE_WRITE_CODES, 'protectedpage', 'cascadeprotected', 'protectednamespace', 'titleprotected', 'missingtitle']);
+
+function hasOnlyWriteCodes(error: unknown, codes: ReadonlySet<string>): error is NoteTAWriteError {
+	return error instanceof NoteTAWriteError && MediaWikiApiError.is(error.cause)
+		&& error.cause.errors.length > 0 && error.cause.errors.every(({ code }) => codes.has(code));
+}
+
+function isFatalNoteTAError(error: unknown): boolean {
+	const original = error instanceof NoteTAWriteError ? error.cause : error;
+	return isFatalWikiAccessError(original);
+}
+
+export async function processNoteTABatches(
+	api: MediaWikiApi,
+	titles: string[],
+	processPage: (page: QueryPage, signal: AbortSignal) => Promise<void>,
+): Promise<void> {
+	const revisionChunks: string[][] = [];
+	for (let i = 0; i < titles.length; i += 100) {
+		revisionChunks.push(titles.slice(i, i + 100));
+	}
+	const pageIssues: Array<{ title: string; message: string; skipped: boolean }> = [];
+	const controller = new AbortController();
+	const { signal } = controller;
+	try {
+		await mapLimit(revisionChunks, 2, async (titlesBatch) => {
+			if (signal.aborted) {
+				return;
+			}
+			let pages: QueryPage[];
+			try {
+				pages = await fetchRevisionPages(api, titlesBatch);
+			} catch (error) {
+				if (signal.aborted) {
+					return;
+				}
+				if (isFatalNoteTAError(error)) {
+					controller.abort();
+					throw error;
+				}
+				console.error('Error reading NoteTA batch:', error instanceof Error ? error.message : String(error));
+				process.exitCode = 1;
+				return;
+			}
+			await mapLimit(pages, 5, async (page) => {
+				const { title } = page;
+				if (!title || signal.aborted) {
+					return;
+				}
+				try {
+					try {
+						await processPage(page, signal);
+					} catch (error) {
+						if (signal.aborted || !hasOnlyWriteCodes(error, STALE_WRITE_CODES)) {
+							throw error;
+						}
+						// The old edit payload may be stale. Recompute from the latest subject
+						// and discussion revisions once; never resubmit a stale replacement.
+						const latest = await fetchRevisionPage(api, title);
+						if (signal.aborted) {
+							return;
+						}
+						if (latest.missing) {
+							throw error;
+						}
+						if (typeof latest.revisions?.[0]?.content !== 'string') {
+							throw new Error(`无法读取最新页面内容：${title}`, { cause: error });
+						}
+						await processPage(latest, signal);
+					}
+				} catch (error) {
+					if (signal.aborted) {
+						return;
+					}
+					if (isFatalNoteTAError(error)) {
+						controller.abort();
+						throw error;
+					}
+					const skipped = hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
+					pageIssues.push({
+						title: error instanceof NoteTAWriteError ? error.title : title,
+						message: error instanceof Error ? error.message : String(error),
+						skipped,
+					});
+					if (!skipped) {
+						process.exitCode = 1;
+					}
+				}
+			});
+		});
+	} finally {
+		if (pageIssues.length) {
+			const skippedCount = pageIssues.filter(({ skipped }) => skipped).length;
+			console.warn(`NoteTA 页面处理汇总：跳过 ${skippedCount} 页，失败 ${pageIssues.length - skippedCount} 页。`);
+			for (const { title, message, skipped } of pageIssues.sort((a, b) => a.title.localeCompare(b.title))) {
+				console.warn(`[${skipped ? '跳过' : '失败'}] ${title}：${message}`);
+			}
+		}
+	}
+}
 
 const DEFAULT_MAIN_CATEGORY = 'Category:公共转换组模块';
 const TOUCHED_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
@@ -44,7 +149,7 @@ export interface RunLanguageConversionOptions {
 	duplicatedReportPage: string;
 	unregisteredTemplate?: string;
 	reportOptions?: UpdateReportOptions;
-	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate' | 'validateGroupSnapshot'>;
+	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate' | 'validateGroupSnapshot' | 'signal'>;
 }
 
 /**
@@ -181,38 +286,19 @@ export async function runLanguageConversionInspection(
 
 	console.log(`Checking ${activeNoteTAPages.length} recently touched NoteTA article(s) in batches of 100...`);
 
-	const revisionChunks = Array.from(
-		{ length: Math.ceil(activeNoteTAPages.length / 100) },
-		(_, idx) => activeNoteTAPages.slice(idx * 100, (idx + 1) * 100),
-	);
 	const pageOptions: ProcessSingleNoteTAOptions = {
 		...noteTAOptions,
 		unregisteredTemplate,
 		validateGroupSnapshot: (groups) => verifyNoteTAAliasSnapshot(api, groups, noteTAPlan.aliasChecks),
 	};
-	await mapLimit(revisionChunks, 2, async (titlesBatch) => {
-		try {
-			const pages = await fetchRevisionPages(api, titlesBatch, 'ids|content');
-			await mapLimit(
-				pages,
-				5,
-				(page) => processSingleNoteTAPage(
-					api,
-					page,
-					noteTAPlan.rules,
-					groupAlias,
-					invalidTalkPages,
-					systemConversion,
-					noteTATemplates,
-					pageOptions,
-				),
-			);
-		} catch (err) {
-			if (isGlobalReadDenied(err)) {
-				throw err;
-			}
-			console.error('Error processing NoteTA batch:', err instanceof Error ? err.message : String(err));
-			process.exitCode = 1;
-		}
-	});
+	await processNoteTABatches(api, activeNoteTAPages, (page, signal) => processSingleNoteTAPage(
+		api,
+		page,
+		noteTAPlan.rules,
+		groupAlias,
+		invalidTalkPages,
+		systemConversion,
+		noteTATemplates,
+		{ ...pageOptions, signal },
+	));
 }
