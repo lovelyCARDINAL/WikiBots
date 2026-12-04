@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
+import process from 'node:process';
 import { test } from 'node:test';
 import { load } from 'cheerio';
-import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
+import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
+import logger from '#lib/runtime/logger.ts';
 import { isArchiveSubpagePath, runArchiveAnchorRepair } from '#lib/wiki/anchor/archive.ts';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
 import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
@@ -302,7 +304,7 @@ test('talk notices use guarded edits and delete only empty existing pages when a
 		}
 		writes.push(form);
 		if (form.get('action') === 'delete') {
-			return form.get('title') === 'Talk:Protected'
+			return form.get('title') === 'Talk:SweepProtected'
 				? json({ error: { code: 'permissiondenied', info: 'Cannot delete' } })
 				: json({ 'delete': { title: form.get('title'), logid: 1 } });
 		}
@@ -311,14 +313,14 @@ test('talk notices use guarded edits and delete only empty existing pages when a
 	const removed = { addedCount: 0, removedCount: 1, templateRemoved: true };
 	await saveTalkPage(api, 'Talk:Blanked', { ...removed, content: '  \n' }, 42, { tags: 'Bot' });
 	await saveTalkPage(api, 'Talk:Remaining', { ...removed, content: '== 讨论 ==\n' }, 43);
-	await saveTalkPage(api, 'Talk:Protected', { ...removed, content: '' }, 44);
+	await saveTalkPage(api, 'Talk:SweepProtected', { ...removed, content: '' }, 44);
 	await saveTalkPage(api, 'Talk:New', { content: '{{Broken anchors}}', addedCount: 1, removedCount: 0, templateRemoved: false });
 
 	assert.deepEqual(writes.map((form) => [form.get('action'), form.get('title')]), [
 		['delete', 'Talk:Blanked'],
 		['edit', 'Talk:Remaining'],
-		['delete', 'Talk:Protected'],
-		['edit', 'Talk:Protected'],
+		['delete', 'Talk:SweepProtected'],
+		['edit', 'Talk:SweepProtected'],
 		['edit', 'Talk:New'],
 	]);
 	assert.equal(writes[0].get('tags'), 'Bot');
@@ -460,4 +462,169 @@ test('an explicitly disabled parse action degrades without repeated conversion r
 	assert.equal((await resolve(new Set(['繁體']), new Set(['繁体']))).size, 0);
 	assert.equal((await resolve(new Set(['樂曲']), new Set(['乐曲']))).size, 0);
 	assert.equal(attempts, 1);
+});
+
+test('archive anchor repair continues after a protected backlink and recomputes a conflict on the fresh revision', async (t) => {
+	const warn = t.mock.method(logger, 'warn', () => {});
+	const titles = ['Protected', 'Conflicted', 'One', 'Two', 'Three', 'Later'];
+	const writes: MwApiParams[] = [];
+	let readAgain = false;
+	const api = {
+		post: (params: MwApiParams, options: { noCache?: boolean }) => {
+			if (params.list === 'allpages') {
+				return Promise.resolve({ data: { query: { allpages: [{ title: 'Board/Archive' }] } } });
+			}
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: titles.map((title) => ({ title })) } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: 'Board' }] } } });
+			}
+			assert.equal(options.noCache, true);
+			const title = String(params.titles);
+			const [revid, content] = title === 'Board' ? [1, '== Current ==']
+				: title === 'Board/Archive' ? [1, '== Old ==']
+					: title === 'Conflicted' && readAgain ? [2, 'New text [[Board#Old]]'] : [1, '[[Board#Old]]'];
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions: [{ revid, content }] }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			assert.equal(warn.mock.callCount(), 0);
+			writes.push(params);
+			if (params.title === 'Protected') {
+				return Promise.reject(new MediaWikiApiError([{ code: 'protectedpage', text: 'Page is protected' }]));
+			}
+			if (params.title === 'Conflicted' && params.baserevid === 1) {
+				readAgain = true;
+				return Promise.reject(new MediaWikiApiError([{ code: 'editconflict', text: 'Edit conflict' }]));
+			}
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	const { exitCode } = process;
+	await runArchiveAnchorRepair(api, 'Board', {
+		ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+	}, { deniesEdit: () => false });
+	assert.equal(process.exitCode, exitCode);
+	assert.ok(writes.some(({ title }) => title === 'Later'));
+	assert.deepEqual(writes.filter(({ title }) => title === 'Conflicted').map(({ baserevid, text }) => [baserevid, text]), [
+		[1, '[[Board/Archive#Old]]'], [2, 'New text [[Board/Archive#Old]]'],
+	]);
+	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
+		'锚点页面处理汇总：跳过 1 项，失败 0 项。', '[跳过] Protected：Page is protected',
+	]);
+});
+
+for (const unexpected of [false, true]) {
+	test(`scheduled anchor repair isolates backlink and sweep failures (${unexpected ? 'keeps' : 'advances'} checkpoint)`, async (t) => {
+		const warn = t.mock.method(logger, 'warn', () => {});
+		let checkpointWrites = 0;
+		t.mock.method(globalThis, 'fetch', (_: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
+			if (init.method === 'PUT') {
+				checkpointWrites++;
+				return json({});
+			}
+			assert.equal(init.method, 'GET');
+			return json({ type: 'file', sha: 'test-sha', encoding: 'base64', content: Buffer.from('{}').toString('base64') });
+		});
+		const oldTime = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+		const newTime = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+		const backlinks = ['Protected', 'Linker1', 'Linker2', 'Linker3', 'LaterLinker'];
+		const talks = ['Talk:SweepProtected', 'Talk:Other1', 'Talk:Other2', 'Talk:LaterTalk'];
+		const writes: string[] = [];
+		const api = client(async (input) => {
+			assert.ok(input instanceof Request);
+			if (input.method === 'GET') {
+				return json({ query: { tokens: { csrftoken: 'test-token' } } });
+			}
+			const body = await input.formData();
+			const title = String(body.get('titles'));
+			if (body.get('action') === 'edit') {
+				const edited = String(body.get('title'));
+				writes.push(edited);
+				assert.equal(warn.mock.callCount(), 0);
+				if (edited === 'Protected' || edited === 'Talk:SweepProtected') {
+					return json({ errors: [{ code: unexpected && edited.startsWith('Talk:') ? 'testfailure' : 'protectedpage', text: 'Cannot edit' }] });
+				}
+				return json({ edit: { result: 'Success' } });
+			}
+			if (body.get('meta') === 'userinfo') {
+				return json({ query: { userinfo: { rights: [] } } });
+			}
+			switch (body.get('list')) {
+				case 'recentchanges':
+					return json({ query: { recentchanges: [{ title: 'Target' }] } });
+				case 'backlinks':
+					return json({ query: { backlinks: backlinks.map((page) => ({ title: page })) } });
+				case 'embeddedin':
+					return json({ query: { embeddedin: talks.map((page) => ({ title: page })) } });
+			}
+			if (body.get('prop') === 'redirects') {
+				return json({ query: { pages: [{ title }] } });
+			}
+			assert.equal(body.get('prop'), 'revisions');
+			const revisions = title === 'Target'
+				? [{ revid: 11, timestamp: newTime, content: '== New title ==' }, { revid: 10, timestamp: oldTime, content: '== Old title ==' }]
+				: [{ revid: 20, content: talks.includes(title) ? '{{Broken anchors\n|links=\n* [[Target#Old title]]\n}}\nKeep this note.'
+					: backlinks.includes(title) ? '[[Target#Old title]]' : 'Other text' }];
+			return json({ query: { pages: [{ title, revisions }] } });
+		});
+		const { exitCode } = process;
+		try {
+			await runAnchorRepair(api, undefined, {
+				ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+			}, { deniesEdit: () => false });
+			assert.ok(writes.includes('LaterLinker'));
+			assert.ok(writes.includes('Talk:LaterTalk'));
+			assert.equal(checkpointWrites, unexpected ? 0 : 1);
+			assert.equal(process.exitCode, unexpected ? 1 : exitCode);
+			assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
+				`锚点页面处理汇总：跳过 ${unexpected ? 1 : 2} 项，失败 ${unexpected ? 1 : 0} 项。`,
+				'[跳过] Protected：Cannot edit',
+				`[${unexpected ? '失败' : '跳过'}] Talk:SweepProtected：Cannot edit`,
+			]);
+		} finally {
+			process.exitCode = exitCode;
+		}
+	});
+}
+
+test('anchor notification creation conflict rereads the talk page without losing its new text', async () => {
+	const writes: MwApiParams[] = [];
+	let created = false;
+	const newer = '== Kept ==\nA separate section.';
+	const older = '== Kept ==\nA separate section.\n== Removed ==\nOriginal material.';
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }] } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: params.titles }] } } });
+			}
+			assert.equal(params.prop, 'revisions');
+			const title = String(params.titles);
+			const recent = new Date().toISOString();
+			const revisions = title === 'Target' ? [
+				{ revid: 2, content: newer, timestamp: recent },
+				{ revid: 1, content: older, timestamp: recent },
+			] : title === 'Linker' ? [{ revid: 3, content: '[[Target#Removed]]' }]
+				: created ? [{ revid: 4, content: 'New discussion.' }] : undefined;
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			if (!created) {
+				created = true;
+				return Promise.reject(new MediaWikiApiError([{ code: 'articleexists', text: 'Already exists' }]));
+			}
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+
+	await runAnchorRepair(api, 'Target', { ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [] }, { deniesEdit: () => false });
+	assert.deepEqual(writes.map(({ title, createonly, baserevid }) => [title, createonly, baserevid]), [
+		['Talk:Linker', true, undefined], ['Talk:Linker', undefined, 4],
+	]);
+	assert.match(String(writes.at(-1)?.text), /\[\[Target#Removed/);
+	assert.match(String(writes.at(-1)?.text), /New discussion\./);
 });

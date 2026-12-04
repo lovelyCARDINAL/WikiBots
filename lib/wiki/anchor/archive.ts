@@ -1,10 +1,10 @@
-import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { extractAnchors, rewriteAnchorLinks, type ExtractAnchorsOptions, type FixAnchorConfig } from './index.ts';
+import { createAnchorPageRun, type AnchorPageRun } from './pageRun.ts';
 import {
 	fetchPageContent, fetchPageRevision, getBacklinks, getTargetLinks, isAnchorScanAllowed, isEditableAnchorPage, type AnchorTaskOptions,
 } from './wiki.ts';
@@ -144,6 +144,7 @@ async function processArchiveBoard(
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
 	options: AnchorTaskOptions,
+	pageRun: AnchorPageRun,
 	force = false,
 ): Promise<void> {
 	const { anchorOptions, sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
@@ -181,7 +182,7 @@ async function processArchiveBoard(
 
 	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${candidates.size} page(s)...`);
 
-	await mapLimit([...candidates], 5, async (pageTitle) => {
+	await mapLimit([...candidates], 5, (pageTitle) => pageRun.attempt(pageTitle, async () => {
 		const revision = await fetchPageRevision(api, pageTitle);
 		const content = revision?.content;
 		if (!revision?.revid || !content || deniesEdit(content)) {
@@ -213,7 +214,7 @@ async function processArchiveBoard(
 		}, { retry: 25, noCache: true });
 		assertEditSuccess(data);
 		console.log(JSON.stringify(data));
-	});
+	}));
 }
 
 export async function runArchiveAnchorRepair(
@@ -232,12 +233,12 @@ export async function runArchiveAnchorRepair(
 
 	console.log(`Checking ${boards.length} archive board(s)...`);
 
-	await mapLimit(boards, 2, async (boardTitle) => {
-		try {
-			await processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages, options, force);
-		} catch (err) {
-			console.error(`Error processing archive board [[${boardTitle}]]:`, err instanceof Error ? err.message : String(err));
-			process.exitCode = 1;
-		}
-	});
+	const pageRun = createAnchorPageRun();
+	try {
+		await mapLimit(boards, 2, (boardTitle) => pageRun.attempt(
+			boardTitle, () => processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages, options, pageRun, force), false,
+		));
+	} finally {
+		pageRun.report();
+	}
 }

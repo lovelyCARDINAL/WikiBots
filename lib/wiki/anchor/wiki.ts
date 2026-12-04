@@ -73,7 +73,7 @@ export async function fetchPageRevision(
 		titles: title,
 		rvprop: 'ids|content',
 		...redirects && { redirects: true },
-	}, { retry: 15 });
+	}, { retry: 15, noCache: true });
 	const page = Object.values(data?.query?.pages || {})[0];
 	return page && (page.ns === undefined || !skipNamespaces?.has(page.ns)) ? page.revisions?.[0] : undefined;
 }

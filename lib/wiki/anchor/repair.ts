@@ -18,6 +18,7 @@ import {
 	updateBrokenAnchorsTalkPage,
 	type FixAnchorConfig,
 } from './index.ts';
+import { createAnchorPageRun, type AnchorPageRun } from './pageRun.ts';
 import { createVariantRenameResolver, type ResolveVariantRenames } from './variant.ts';
 import {
 	computePageAnchorState,
@@ -88,27 +89,26 @@ interface ProcessCandidateOptions {
 	options: AnchorRepairOptions;
 }
 
-async function processCandidatePage({
+async function rewriteCandidatePage({
 	api,
 	pageTitle,
 	targetTitle,
 	normalizedTarget,
 	targetTitles,
-	state: { renameMap, brokenAnchors, finalAnchors },
+	state: { renameMap, finalAnchors },
 	fuzzyMap,
 	resolveVariantRenames,
 	getHistoricalRenames,
 	options,
-}: ProcessCandidateOptions): Promise<void> {
-	const { sectionLinkTemplates, deniesEdit, formatSummary, tags, removeNoticeTemplate } = options;
+}: ProcessCandidateOptions): Promise<{ changed: boolean; latestContent: string } | undefined> {
+	const { sectionLinkTemplates, deniesEdit, formatSummary, tags } = options;
 	const revision = await fetchPageRevision(api, pageTitle);
 	const content = revision?.content;
 	if (!revision?.revid || !content || deniesEdit(content)) {
-		return;
+		return undefined;
 	}
 
-	const parsedPageTitle = Parser.normalizeTitle(pageTitle);
-	const isSelf = parsedPageTitle.title === normalizedTarget;
+	const isSelf = Parser.normalizeTitle(pageTitle).title === normalizedTarget;
 	const unresolved = collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates);
 	const resolved = new Map(renameMap);
 	if (unresolved.size) {
@@ -151,6 +151,17 @@ async function processCandidatePage({
 		console.log(JSON.stringify(data));
 	}
 
+	return { changed, latestContent };
+}
+
+async function processCandidatePage(input: ProcessCandidateOptions, pageRun: AnchorPageRun): Promise<void> {
+	const { api, pageTitle, normalizedTarget, targetTitles, state: { brokenAnchors, finalAnchors }, options } = input;
+	const { sectionLinkTemplates, deniesEdit, removeNoticeTemplate } = options;
+	const rewritten = await pageRun.attempt(pageTitle, () => rewriteCandidatePage(input));
+	if (!rewritten) {
+		return;
+	}
+	const parsedPageTitle = Parser.normalizeTitle(pageTitle);
 	if (parsedPageTitle.isTalkPage()) {
 		return;
 	}
@@ -158,30 +169,37 @@ async function processCandidatePage({
 	if (!isEditableAnchorPage(talkTitle, options.skipNamespaces)) {
 		return;
 	}
-	const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
-	if (!remainingBroken.length && !changed) {
-		return;
-	}
+	await pageRun.attempt(talkTitle, async (retry) => {
+		const latestContent = retry ? await fetchPageContent(api, pageTitle) : rewritten.latestContent;
+		if (!latestContent || retry && deniesEdit(latestContent)) {
+			return;
+		}
+		const isSelf = parsedPageTitle.title === normalizedTarget;
+		const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
+		if (!remainingBroken.length && !rewritten.changed) {
+			return;
+		}
 
-	const talkRevision = await fetchPageRevision(api, talkTitle);
-	if (talkRevision && (!talkRevision.revid || typeof talkRevision.content !== 'string')) {
-		return;
-	}
-	const talkContent = talkRevision?.content ?? '';
-	if (!talkContent && !remainingBroken.length || deniesEdit(talkContent, remainingBroken.length > 0)) {
-		return;
-	}
+		const talkRevision = await fetchPageRevision(api, talkTitle);
+		if (talkRevision && (!talkRevision.revid || typeof talkRevision.content !== 'string')) {
+			return;
+		}
+		const talkContent = talkRevision?.content ?? '';
+		if (!talkContent && !remainingBroken.length || deniesEdit(talkContent, remainingBroken.length > 0)) {
+			return;
+		}
 
-	const talkResult = updateBrokenAnchorsTalkPage(talkContent, {
-		addLinks: remainingBroken,
-		removeTemplate: removeNoticeTemplate,
-		subjectTitle: pageTitle,
-		isStillBroken: (linkTitle, linkAnchor) => !targetTitles.has(linkTitle)
-			|| !finalAnchors.has(linkAnchor) && pageHasLinkTo(latestContent, linkTitle, linkAnchor, pageTitle, sectionLinkTemplates),
+		const talkResult = updateBrokenAnchorsTalkPage(talkContent, {
+			addLinks: remainingBroken,
+			removeTemplate: removeNoticeTemplate,
+			subjectTitle: pageTitle,
+			isStillBroken: (linkTitle, linkAnchor) => !targetTitles.has(linkTitle)
+				|| !finalAnchors.has(linkAnchor) && pageHasLinkTo(latestContent, linkTitle, linkAnchor, pageTitle, sectionLinkTemplates),
+		});
+		if (talkResult.changed) {
+			await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid, options);
+		}
 	});
-	if (talkResult.changed) {
-		await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid, options);
-	}
 }
 
 async function processTargetPage(
@@ -191,6 +209,7 @@ async function processTargetPage(
 	ignoredPages: Set<string>,
 	resolveVariantRenames: ResolveVariantRenames,
 	options: AnchorRepairOptions,
+	pageRun: AnchorPageRun,
 	force = false,
 ): Promise<void> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
@@ -223,7 +242,7 @@ async function processTargetPage(
 		resolveVariantRenames,
 		getHistoricalRenames,
 		options,
-	}));
+	}, pageRun));
 }
 
 async function sweepTalkPage(
@@ -270,7 +289,7 @@ async function sweepTalkPage(
 	}
 }
 
-async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRepairOptions): Promise<void> {
+async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRepairOptions, pageRun: AnchorPageRun): Promise<void> {
 	const talkPages: string[] = [];
 	for await (const data of paginate(api, { list: 'embeddedin', eititle: 'Template:Broken anchors', eilimit: 'max' })) {
 		for (const item of data?.query?.embeddedin || []) {
@@ -301,14 +320,17 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRe
 		return anchors;
 	};
 
-	await mapLimit(talkPages, 3, (talkTitle) => sweepTalkPage(api, talkTitle, anchorCache, getTargetAnchors, options));
+	await mapLimit(talkPages, 3, (talkTitle) => pageRun.attempt(
+		talkTitle, () => sweepTalkPage(api, talkTitle, anchorCache, getTargetAnchors, options),
+	));
 }
 
-export async function runAnchorRepair(
+async function repairAnchors(
 	api: MediaWikiApi,
 	targetTitle: string | undefined,
 	botConfig: FixAnchorConfig,
 	options: AnchorRepairOptions,
+	pageRun: AnchorPageRun,
 ): Promise<void> {
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
 	const resolveVariantRenames = createVariantRenameResolver(api);
@@ -325,7 +347,7 @@ export async function runAnchorRepair(
 		}
 		const state = await computePageAnchorState(api, targetTitle, new Date(minSinceMs).toISOString(), options.anchorOptions);
 		if (state.finalAnchors.size || state.brokenAnchors.size) {
-			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames, options, true);
+			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, true);
 		}
 		return;
 	}
@@ -356,27 +378,36 @@ export async function runAnchorRepair(
 	}
 
 	logger.step(`Checking ${c.num(targetPages.size)} page(s) since ${c.cyan(sinceIso)}...`);
-	await mapLimit([...targetPages], 3, async (pageTitle) => {
-		try {
-			const state = await computePageAnchorState(api, pageTitle, sinceIso, options.anchorOptions);
-			if (!state.renameMap.size && !state.brokenAnchors.size) {
-				return;
-			}
-			logger.info(`Detected anchor changes on ${c.page(pageTitle)}:`, {
-				renames: Object.fromEntries(state.renameMap),
-				removed: Object.fromEntries(state.brokenAnchors),
-			});
-			await processTargetPage(api, pageTitle, state, ignoredPages, resolveVariantRenames, options);
-		} catch (err) {
-			logger.error(`Error processing ${c.page(pageTitle)}:`, err instanceof Error ? err.message : String(err));
-			process.exitCode = 1;
+	await mapLimit([...targetPages], 3, (pageTitle) => pageRun.attempt(pageTitle, async () => {
+		const state = await computePageAnchorState(api, pageTitle, sinceIso, options.anchorOptions);
+		if (!state.renameMap.size && !state.brokenAnchors.size) {
+			return;
 		}
-	});
+		logger.info(`Detected anchor changes on ${c.page(pageTitle)}:`, {
+			renames: Object.fromEntries(state.renameMap),
+			removed: Object.fromEntries(state.brokenAnchors),
+		});
+		await processTargetPage(api, pageTitle, state, ignoredPages, resolveVariantRenames, options, pageRun);
+	}, false));
 
 	logger.step('Sweeping {{Broken anchors}}...');
-	await cleanupResolvedBrokenAnchors(api, options);
+	await cleanupResolvedBrokenAnchors(api, options, pageRun);
 	if (!process.exitCode) {
 		logger.step(`Updating ${timePath} (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
 		await editTimeData(TIME_KEY, nowIso, timePath);
+	}
+}
+
+export async function runAnchorRepair(
+	api: MediaWikiApi,
+	targetTitle: string | undefined,
+	botConfig: FixAnchorConfig,
+	options: AnchorRepairOptions,
+): Promise<void> {
+	const pageRun = createAnchorPageRun();
+	try {
+		await repairAnchors(api, targetTitle, botConfig, options, pageRun);
+	} finally {
+		pageRun.report();
 	}
 }
