@@ -72,7 +72,6 @@ await runTask('Navbox/fixName', async () => {
 					summary: `修复Navbox模板name参数：${name} → ${titleValue}`,
 				}, {
 					retry: 50,
-					noCache: true,
 				});
 			}
 		});

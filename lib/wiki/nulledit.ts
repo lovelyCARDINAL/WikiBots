@@ -28,6 +28,6 @@ export async function nullEditPages(
 			summary,
 			watchlist: 'nochange',
 			...tags === undefined ? {} : { tags },
-		}, { retry, noCache: true, skipProtectedPage: true });
+		}, { retry, skipProtectedPage: true });
 	});
 }

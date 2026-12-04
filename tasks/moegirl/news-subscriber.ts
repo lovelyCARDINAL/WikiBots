@@ -75,7 +75,6 @@ await runTask('News/subscriber', async () => {
 				watchlist: 'nochange',
 			}, {
 				retry: 50,
-				noCache: true,
 			});
 		}
 	}));

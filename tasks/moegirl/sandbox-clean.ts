@@ -41,7 +41,6 @@ function pageEdit(api: MediaWikiApi, title: string) {
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }
 
@@ -101,7 +100,6 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 					watchlist: 'nochange',
 				}, {
 					retry: 50,
-					noCache: true,
 				});
 				if (!deletion?.data.delete?.title) {
 					throw new Error(`Could not confirm deletion of ${title}`);
@@ -122,7 +120,6 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 				watchlist: 'nochange',
 			}, {
 				retry: 50,
-				noCache: true,
 			});
 		});
 	}
@@ -157,7 +154,6 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 				watchlist: 'nochange',
 			}, {
 				retry: 50,
-				noCache: true,
 			});
 		}
 		const content = revisions?.[0]?.content;

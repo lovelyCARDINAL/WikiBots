@@ -127,7 +127,6 @@ await runTask('Report/songCounter', async () => {
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 	
 });

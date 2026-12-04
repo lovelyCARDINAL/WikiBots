@@ -28,7 +28,6 @@ await runTask('Clean/brokenRedirectDelete', async () => {
 					watchlist: 'nochange',
 				}, {
 					retry: 50,
-					noCache: true,
 				});
 			}
 		});

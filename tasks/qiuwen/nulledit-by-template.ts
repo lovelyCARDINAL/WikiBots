@@ -81,7 +81,7 @@ async function selectPages(api: MediaWikiApi, rule: Rule): Promise<number[]> {
 		formatversion: 2,
 		...minAgeDays === undefined ? {} : { rvprop: 'timestamp', curtimestamp: true },
 		...excludeCategories.length ? { clcategories: excludeCategories.join('|'), cllimit: 'max' } : {},
-	}, { noCache: true })) {
+	})) {
 		if (data.warnings) {
 			throw new Error(`MediaWiki warned while querying template transclusions: ${JSON.stringify(data.warnings)}`);
 		}
@@ -135,7 +135,7 @@ export async function runNulleditByTemplate(api: MediaWikiApi): Promise<void> {
 		rvprop: 'contentmodel|content',
 		rvslots: 'main',
 		formatversion: 2,
-	}, { noCache: true });
+	});
 	const page = data?.query?.pages?.[0];
 	if (!page || page.missing) {
 		throw new Error(`Missing configuration page: ${CONFIG_TITLE}`);

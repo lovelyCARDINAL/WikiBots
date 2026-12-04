@@ -76,7 +76,7 @@ export async function saveOrDeleteTalkPage(
 		}
 		try {
 			signal?.throwIfAborted();
-			const { data } = await api.postWithToken('csrf', deleteParams, { retry: 25, noCache: true, signal });
+			const { data } = await api.postWithToken('csrf', deleteParams, { retry: 25, signal });
 			console.log(JSON.stringify(data));
 			return { deleted: true };
 		} catch (error) {
@@ -110,7 +110,7 @@ export async function saveOrDeleteTalkPage(
 		params.tags = tags;
 	}
 	signal?.throwIfAborted();
-	const { data } = await api.postWithToken('csrf', params, { retry: 25, noCache: true, signal });
+	const { data } = await api.postWithToken('csrf', params, { retry: 25, signal });
 	assertEditSuccess(data);
 	console.log(JSON.stringify(data));
 	return { deleted: false };
@@ -143,7 +143,6 @@ export async function removeDeletionTemplate(api: MediaWikiApi, pageid: number, 
 		summary: '无法自动删除，请至[[萌娘百科_talk:讨论版/操作申请]]提请维护人员删除。',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }
 
@@ -159,6 +158,5 @@ export async function deletePageById(api: MediaWikiApi, pageid: number, reason: 
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }

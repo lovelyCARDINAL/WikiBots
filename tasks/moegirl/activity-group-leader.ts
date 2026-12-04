@@ -43,7 +43,6 @@ async function updateData(zhapi: MediaWikiApi, text: string): Promise<void> {
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }
 

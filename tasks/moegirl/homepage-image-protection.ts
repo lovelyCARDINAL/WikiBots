@@ -76,7 +76,6 @@ async function pageProtect(cmapi: MediaWikiApi, title: string, protections: stri
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }
 
@@ -93,7 +92,6 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 		notminor: true,
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 	return Boolean(result);
 }

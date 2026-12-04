@@ -58,7 +58,6 @@ async function updateData(zhapi: MediaWikiApi, title: string, text: string): Pro
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }
 

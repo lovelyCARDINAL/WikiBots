@@ -81,7 +81,6 @@ await runTask('Report/badDisplayTitle', async () => {
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 
 });

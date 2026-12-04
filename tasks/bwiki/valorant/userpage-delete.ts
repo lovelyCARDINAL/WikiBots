@@ -16,7 +16,6 @@ await runTask('bwiki/valorant/userpageDelete', async () => {
 			watchlist: 'nochange',
 		}, {
 			retry: 50,
-			noCache: true,
 		});
 		console.log(JSON.stringify(data));
 	};

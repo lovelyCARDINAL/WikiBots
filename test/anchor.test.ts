@@ -471,7 +471,7 @@ test('archive anchor repair continues after a protected backlink and recomputes 
 	const writes: MwApiParams[] = [];
 	let readAgain = false;
 	const api = {
-		post: (params: MwApiParams, options: { noCache?: boolean }) => {
+		post: (params: MwApiParams) => {
 			if (params.list === 'allpages') {
 				return Promise.resolve({ data: { query: { allpages: [{ title: readAgain ? 'Board/2025' : 'Board/Archive' }] } } });
 			}
@@ -481,7 +481,6 @@ test('archive anchor repair continues after a protected backlink and recomputes 
 			if (params.prop === 'redirects') {
 				return Promise.resolve({ data: { query: { pages: [{ title: 'Board' }] } } });
 			}
-			assert.equal(options.noCache, true);
 			const title = String(params.titles);
 			const [revid, content] = title === 'Board' ? [1, '== Current ==']
 				: title === 'Board/Archive' || title === 'Board/2025' ? [1, '== Old ==']
@@ -677,7 +676,7 @@ test('ordinary anchor conflict rechecks the target before replaying the backlink
 	const writes: MwApiParams[] = [];
 	const recent = new Date().toISOString();
 	const api = {
-		post: (params: MwApiParams, options: { noCache?: boolean }) => {
+		post: (params: MwApiParams) => {
 			if (params.list === 'backlinks') {
 				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }] } } });
 			}
@@ -685,7 +684,6 @@ test('ordinary anchor conflict rechecks the target before replaying the backlink
 				return Promise.resolve({ data: { query: { pages: [{ title: params.titles }] } } });
 			}
 			assert.equal(params.prop, 'revisions');
-			assert.equal(options.noCache, true);
 			const title = String(params.titles);
 			if (title === 'Target' && params.rvdir === 'older') {
 				historyReads++;

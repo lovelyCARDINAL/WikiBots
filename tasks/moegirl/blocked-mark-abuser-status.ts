@@ -89,7 +89,6 @@ await runTask('Blocked/markAbuserStatus', async () => {
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 
 });

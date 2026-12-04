@@ -42,7 +42,6 @@ async function protect(site: Site, title: string, protections: string | Protecti
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }
 

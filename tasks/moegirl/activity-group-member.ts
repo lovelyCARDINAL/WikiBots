@@ -39,7 +39,6 @@ async function edit(api: MediaWikiApi, pageid: string, text: string): Promise<vo
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }
 
