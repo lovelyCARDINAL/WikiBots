@@ -1,6 +1,6 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { assertEditSuccess } from '#lib/api/retry.ts';
+import { assertEditSuccess, queryWithRetry } from '#lib/api/retry.ts';
 import { deniesBotEdit } from '#lib/wiki/bots.ts';
 import { saveOrDeleteTalkPage } from '#lib/wiki/deletePage.ts';
 import { resolveSimplifiedGroupNames } from './aliases.ts';
@@ -34,10 +34,11 @@ async function editPage(api: MediaWikiApi, params: MwApiParams) {
 	return res;
 }
 
-async function fetchRevisionPage(api: MediaWikiApi, title: string): Promise<QueryPage> {
-	const { data } = await api.post<ConversionQueryResult>(
+export async function fetchRevisionPage(api: MediaWikiApi, title: string): Promise<QueryPage> {
+	const { data } = await queryWithRetry<ConversionQueryResult>(
+		api,
 		{ prop: 'revisions', titles: title, rvprop: 'ids|content' },
-		{ retry: 25 },
+		{ label: `NoteTA revisions: ${title}` },
 	);
 	const page = Object.values(data?.query?.pages || {})[0];
 	if (!page?.title) {
@@ -165,6 +166,23 @@ export function buildDuplicatedVocabReport(vocabOwners: Map<string, Set<string>>
 	};
 }
 
+export class NoteTAWriteError extends Error {
+	readonly title: string;
+
+	constructor(title: string, original: unknown) {
+		super(original instanceof Error ? original.message : String(original), { cause: original });
+		this.title = title;
+	}
+}
+
+async function writeNoteTAPage(title: string, write: () => Promise<unknown>): Promise<void> {
+	try {
+		await write();
+	} catch (error) {
+		throw new NoteTAWriteError(title, error);
+	}
+}
+
 export async function processSingleNoteTAPage(
 	api: MediaWikiApi,
 	page: QueryPage,
@@ -223,7 +241,10 @@ export async function processSingleNoteTAPage(
 		if (tags) {
 			params.tags = tags;
 		}
-		await editPage(api, params).then(({ data: editRes }) => console.log(JSON.stringify(editRes)));
+		await writeNoteTAPage(pageTitle, async () => {
+			const { data } = await editPage(api, params);
+			console.log(JSON.stringify(data));
+		});
 	}
 
 	if (!needsTalkCheck) {
@@ -251,7 +272,7 @@ export async function processSingleNoteTAPage(
 		? `移除${unregisteredTemplate}`
 		: `标记未登记的公共转换组：${result.unregisteredGroups.join('、')}`;
 	const rawDeleteReason = `移除${unregisteredTemplate}并删除空白讨论页`;
-	await saveOrDeleteTalkPage(api, {
+	await writeNoteTAPage(talkTitle, () => saveOrDeleteTalkPage(api, {
 		title: talkTitle,
 		content: talkRes.content,
 		baseRevisionId: talkPage.missing ? undefined : requireBaseRevision(talkPage),
@@ -259,5 +280,5 @@ export async function processSingleNoteTAPage(
 		summary: formatSummary ? formatSummary(rawTalkSummary) : rawTalkSummary,
 		deleteReason: formatSummary ? formatSummary(rawDeleteReason) : rawDeleteReason,
 		tags,
-	});
+	}));
 }
