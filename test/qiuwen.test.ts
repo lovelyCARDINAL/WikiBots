@@ -415,7 +415,7 @@ describe('qiuwen tasks', () => {
 		talkContent = String(posted[2].text);
 		await inspectArticle('{{NoteTA|G1=IT}}', earlierNotice);
 		assert.equal(posted[3].text, '讨论内容');
-		assert.equal(posted[3].summary, '[Bot] 移除Template:Unregistered CGroup');
+		assert.equal(posted[3].summary, '[Bot] 移除{{Unregistered CGroup}}');
 	});
 
 	it('repairs a mixed-script CGroup before updating its unregistered notice', async () => {

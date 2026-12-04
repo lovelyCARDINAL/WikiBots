@@ -89,10 +89,11 @@ test('NoteTA removes repeated resolved groups in numeric order, preserving conve
 	};
 	const result = processNoteTAArticle('{{NoteTA\n|G3=US_Senators\n|G2=USState\n|G1=PresidentsUS\n|G31=PresidentsUS\n}}', options);
 	assert.equal(result.content, '{{NoteTA\n|G3=PresidentsUS\n|G2=USState\n|G31=PresidentsUS\n}}');
-	assert.deepEqual(result.summaryParts, ['修正公共转换组名：US_Senators→PresidentsUS', '移除重复的公共转换组']);
+	assert.deepEqual(result.summaryParts, ['修正公共转换组名：US_Senators→PresidentsUS', '移除重复的公共转换组：PresidentsUS=US_Senators']);
 	assert.equal(processNoteTAArticle(result.content, options).changed, false);
-	assert.equal(processNoteTAArticle('{{NoteTA|G1=PresidentsUS|G2=PresidentsUS}}', options).content,
-		'{{NoteTA|G2=PresidentsUS}}');
+	const sameName = processNoteTAArticle('{{NoteTA|G1=PresidentsUS|G2=PresidentsUS}}', options);
+	assert.equal(sameName.content, '{{NoteTA|G2=PresidentsUS}}');
+	assert.deepEqual(sameName.summaryParts, ['移除重复的公共转换组：PresidentsUS=PresidentsUS']);
 	for (const source of [
 		'{{NoteTA|G1=USState|G1=PresidentsUS|G3=PresidentsUS}}',
 		'{{NoteTA|G1=PresidentsUS<!-- 保留说明 -->|G3=PresidentsUS}}',
@@ -786,8 +787,10 @@ test('cleared Invalid CGroup talk pages are deleted when permitted and blanked o
 		if (canDelete) {
 			assert.equal(calls[0].title, 'Talk:Demo');
 			assert.equal(calls[0].tags, 'Bot');
+			assert.equal(calls[0].reason, '移除{{Invalid CGroup}}并删除空白讨论页');
 		} else {
 			assert.equal(calls[0].text, '');
+			assert.equal(calls[0].summary, '移除{{Invalid CGroup}}');
 			assert.equal(calls[0].baserevid, 21);
 		}
 	}

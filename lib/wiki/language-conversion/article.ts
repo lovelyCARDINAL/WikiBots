@@ -350,7 +350,7 @@ function processNoteTAArticle(
 			continue;
 		}
 		noteTATokens.push(tpl);
-		const resolvedGroups = new Map<string, string>();
+		const resolvedGroups = new Map<string, { group: string; originalName: string }>();
 		for (const param of tpl.getKeys()) {
 			const arg = tpl.getArg(param);
 			const value = arg?.value.trim();
@@ -360,7 +360,7 @@ function processNoteTAArticle(
 			if (/^G[1-9]\d*$/.test(param)) {
 				const group = resolveGroupParam(arg, value, ctx);
 				if (group && ACTIVE_GROUP_PARAM.test(param)) {
-					resolvedGroups.set(param, group);
+					resolvedGroups.set(param, { group, originalName: value });
 				}
 			} else if (/^(?:[1-9]|[12]\d|30)$/.test(param)) {
 				const rule = normalizeConversionRule(value, allowedLangs);
@@ -373,14 +373,16 @@ function processNoteTAArticle(
 		}
 		// NoteTA applies groups in numeric order. Keep the last occurrence so an
 		// intervening group cannot change the winning conversion after deduplication.
-		const seenGroups = new Set<string>();
-		for (const [param, group] of [...resolvedGroups].sort(([left], [right]) => Number(right.slice(1)) - Number(left.slice(1)))) {
-			if (seenGroups.has(group) && tpl.getArgs(param).size === 1 && !tpl.getArg(param)?.querySelector('comment')) {
+		const keptNames = new Map<string, string>();
+		for (const [param, { group, originalName }] of [...resolvedGroups].sort(([left], [right]) => Number(right.slice(1)) - Number(left.slice(1)))) {
+			const keptName = keptNames.get(group);
+			if (keptName === undefined) {
+				keptNames.set(group, originalName);
+			} else if (tpl.getArgs(param).size === 1 && !tpl.getArg(param)?.querySelector('comment')) {
 				tpl.removeArg(param);
-				ctx.summaryParts.push('移除重复的公共转换组');
+				ctx.summaryParts.push(`移除重复的公共转换组：${originalName}=${keptName}`);
 				ctx.changed = true;
 			}
-			seenGroups.add(group);
 		}
 	}
 

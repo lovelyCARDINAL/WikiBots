@@ -273,10 +273,11 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
+	const templateRef = `{{${Parser.normalizeTitle(unregisteredTemplate, 10).main}}}`;
 	const rawTalkSummary = talkRes.removed
-		? `移除${unregisteredTemplate}`
+		? `移除${templateRef}`
 		: `标记未登记的公共转换组：${result.unregisteredGroups.join('、')}`;
-	const rawDeleteReason = `移除${unregisteredTemplate}并删除空白讨论页`;
+	const rawDeleteReason = `移除${templateRef}并删除空白讨论页`;
 	await writeNoteTAPage(talkTitle, () => saveOrDeleteTalkPage(api, {
 		title: talkTitle,
 		content: talkRes.content,
