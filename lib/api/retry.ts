@@ -93,17 +93,21 @@ interface MediaWikiQueryData {
 }
 
 type PostWithTokenOptions = Parameters<MediaWikiApi['postWithToken']>[2];
+const PAGE_PROTECTION_CODES = new Set(['protectedpage', 'cascadeprotected']);
 
 /**
  * Execute a token-authenticated MediaWiki write action without aborting sibling tasks.
- * Logs the response JSON, checks `edit.result` when applicable, and sets `process.exitCode = 1`
- * on any exception or non-Success edit result so remaining items still run before exiting.
+ * Logs the response JSON and checks `edit.result` when applicable.
+ * With the corresponding skip option enabled, edit conflicts or page protection errors are logged as warnings
+ * without changing the exit code. Other failures set `process.exitCode = 1` so remaining items still run before exiting.
  */
 async function safePostWithToken<T = unknown>(
 	api: MediaWikiApi,
 	tokenType: MwTokenName,
 	params: MwApiParams,
-	{ skipEditConflict = false, ...options }: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean } = {
+	{
+		skipEditConflict = false, skipProtectedPage = false, ...options
+	}: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean; skipProtectedPage?: boolean } = {
 		noCache: true,
 	},
 ) {
@@ -120,6 +124,11 @@ async function safePostWithToken<T = unknown>(
 	} catch (error) {
 		if (skipEditConflict && params.action === 'edit' && isEditConflict(error)) {
 			console.warn(`${label} 跳过: 编辑冲突`);
+			return undefined;
+		}
+		if (skipProtectedPage && params.action === 'edit' && MediaWikiApiError.is(error)
+			&& error.errors.length > 0 && error.errors.every(({ code }) => PAGE_PROTECTION_CODES.has(code))) {
+			console.warn(`${label} 跳过: 页面受保护`);
 			return undefined;
 		}
 		const msg = error instanceof Error ? error.message : String(error);
