@@ -1,4 +1,5 @@
 import { env } from 'node:process';
+import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin, type SiteKey } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
@@ -24,7 +25,34 @@ const replaceSpecialCharacters = (wikitext: string, pageid: number, setting: Rec
 	}
 };
 
-await runTask('Clean/invisibleCharacter', async () => {
+export async function cleanInvisibleCharacterPage(
+	api: MediaWikiApi,
+	pageid: number,
+	wikitext: string,
+	setting: Record<string, number[] | undefined>,
+): Promise<void> {
+	const text = replaceSpecialCharacters(wikitext, pageid, setting);
+	if (text === wikitext) {
+		return;
+	}
+	await safePostWithToken(api, 'csrf', {
+		action: 'edit',
+		pageid,
+		text,
+		minor: true,
+		bot: true,
+		nocreate: true,
+		tags: 'Bot',
+		summary: '移除不可见字符',
+		watchlist: 'nochange',
+	}, {
+		retry: 50,
+		noCache: true,
+		skipProtectedPage: true,
+	});
+}
+
+async function cleanInvisibleCharacters(): Promise<void> {
 	const api = await createAndLogin(site, 'bot');
         
 	const { data: { query: { recentchanges, pages: [{ revisions: [{ content }] }] } } } = await api.post<{
@@ -67,20 +95,7 @@ await runTask('Clean/invisibleCharacter', async () => {
 				const { pageid, revisions } = page;
 				if (revisions.length) {
 					const { content: wikitext } = revisions[0];
-					await safePostWithToken(api, 'csrf', {
-						action: 'edit',
-						pageid,
-						text: replaceSpecialCharacters(wikitext, pageid, setting),
-						minor: true,
-						bot: true,
-						nocreate: true,
-						tags: 'Bot',
-						summary: '移除不可见字符',
-						watchlist: 'nochange',
-					}, {
-						retry: 50,
-						noCache: true,
-					});
+					await cleanInvisibleCharacterPage(api, pageid, wikitext, setting);
 				}
 			});
 		});
@@ -88,4 +103,7 @@ await runTask('Clean/invisibleCharacter', async () => {
 		console.log('No pages has invisible characters.');
 	}
 
-});
+}
+if (import.meta.main) {
+	await runTask('Clean/invisibleCharacter', cleanInvisibleCharacters);
+}
