@@ -5,7 +5,7 @@ import config from '#lib/config/index.ts';
 import { elapsedDays } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
-import { normalizeFilterRules, syncAbuseFilterRules } from './abuseFilter.ts';
+import { normalizeFilterRules, syncAbuseFilterRules } from './lib/abuse-filter.ts';
 
 const SITE_LIST = ['en', 'ja', 'lb'] as const;
 

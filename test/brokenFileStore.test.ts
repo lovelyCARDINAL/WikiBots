@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { zhapi } from '#moegirl/report/broken-file-links/client.ts';
-import { buildIndexText, volumeText } from '#moegirl/report/broken-file-links/format.ts';
-import { editPage } from '#moegirl/report/broken-file-links/store.ts';
+import { zhapi } from '#moegirl/lib/broken-file-links-client.ts';
+import { buildIndexText, volumeText } from '#moegirl/lib/broken-file-links-format.ts';
+import { editPage } from '#moegirl/lib/broken-file-links-store.ts';
 
 function json(data: object, status = 200): Response {
 	return Response.json(data, { status, headers: { 'retry-after': '0' } });

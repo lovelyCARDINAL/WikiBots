@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node --import ./lib/runtime/colorConsole.ts --tls-cipher-list=DEFAULT@SECLEVEL=1",
     "bot": "node scripts/run.ts",
-    "test": "npm run bot -- personal/test",
+    "test": "npm run bot -- test",
     "test:unit": "node --test test/*.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint --flag unstable_native_nodejs_ts_config lib tasks scripts test --exit-on-fatal-error --max-warnings 0",

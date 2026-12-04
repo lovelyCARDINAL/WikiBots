@@ -46,4 +46,4 @@ jobs:
         env:
           BWIKI_API_USER_AGENT: ${{ secrets.BWIKI_API_USER_AGENT }}
           BWIKI_VALORANT_BOT: ${{ secrets.BWIKI_VALORANT_BOT }}
-        run: npm run bot -- bwiki:valorant/userpageDelete
+        run: npm run bot -- bwiki:valorant/userpage-delete

@@ -14,7 +14,7 @@ import {
 	sleep,
 	zhapi,
 	type CacheEntry,
-} from './client.ts';
+} from './lib/broken-file-links-client.ts';
 import {
 	buildIndexText,
 	CATEGORY,
@@ -26,13 +26,13 @@ import {
 	volumeTitle,
 	type PageFileEntry,
 	type VolumeStat,
-} from './format.ts';
+} from './lib/broken-file-links-format.ts';
 import {
 	bytes,
 	editPage,
 	getIndexTitle,
 	pushData,
-} from './store.ts';
+} from './lib/broken-file-links-store.ts';
 
 const BATCH_SIZE = 50;
 const BATCH_CONCURRENCY = 3;

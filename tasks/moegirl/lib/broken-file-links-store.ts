@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { MediaWikiApiError } from 'wiki-saikou';
 import { getHttpStatus, getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
 import config from '#lib/config/index.ts';
-import { REPORT_PAGEID, safePost, SIZE_LIMIT, sleep, zhapi, type CacheEntry } from './client.ts';
+import { REPORT_PAGEID, safePost, SIZE_LIMIT, sleep, zhapi, type CacheEntry } from './broken-file-links-client.ts';
 
 const GH_OWNER = 'lovelyCARDINAL';
 const GH_REPO = 'WikiBots';

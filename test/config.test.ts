@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { useBwikiParser } from '#bwiki/lib/parser.ts';
+import { useBwikiParser } from '#bwiki/valorant/lib/parser.ts';
 import baseConfig, { type AppConfig } from '#lib/config/default.ts';
 import {
 	deepMerge,
