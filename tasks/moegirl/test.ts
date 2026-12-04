@@ -14,6 +14,5 @@ await runTask('Personal/test', async () => {
 		tags: 'Bot',
 	}, {
 		retry: 5,
-		noCache: true,
 	}).then(({ data }) => console.log(JSON.stringify(data)));
 });

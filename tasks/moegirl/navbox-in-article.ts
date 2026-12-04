@@ -96,7 +96,6 @@ await runTask('Navbox/article', async () => {
 			watchlist: 'nochange',
 		}, {
 			retry: 50,
-			noCache: true,
 		});
 	});
 });

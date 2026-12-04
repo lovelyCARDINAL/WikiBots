@@ -88,7 +88,6 @@ await runTask('Category/redirectTemplate', async () => {
 						watchlist: 'nochange',
 					}, {
 						retry: 50,
-						noCache: true,
 					});
 					console.log(JSON.stringify(data));
 					if (data?.edit?.result && data.edit.result !== 'Success') {

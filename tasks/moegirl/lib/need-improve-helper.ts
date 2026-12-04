@@ -138,7 +138,6 @@ async function publishReport(api: MediaWikiApi, pageid: string, text: string): P
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 	assertEditSuccess(data);
 	console.log(JSON.stringify(data));

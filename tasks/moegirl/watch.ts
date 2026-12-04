@@ -13,7 +13,6 @@ async function watch(api: MediaWikiApi, titles: string, unwatch = false) {
 		unwatch,
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }
 

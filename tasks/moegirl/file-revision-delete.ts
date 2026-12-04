@@ -87,7 +87,6 @@ await runTask('File/revisionDelete', async () => {
 					tags: 'Bot',
 				}, {
 					retry: 50,
-					noCache: true,
 				});
 				console.log(JSON.stringify(data.revisiondelete?.items
 					?.map(({ status, archivename, timestamp }) => ({ status, archivename, timestamp }))));

@@ -53,7 +53,6 @@ await runTask('News/protect', async () => {
 					watchlist: 'nochange',
 				}, {
 					retry: 50,
-					noCache: true,
 				});
 			},
 		);

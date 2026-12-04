@@ -22,7 +22,6 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 		bot: true,
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 }
 
@@ -261,7 +260,6 @@ await runTask('File/info', async () => {
 				watchlist: 'nochange',
 			}, {
 				retry: 50,
-				noCache: true,
 			});
 		}
 	}

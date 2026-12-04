@@ -82,7 +82,6 @@ await runTask('Clean/redirectDelete', async () => {
 				watchlist: 'nochange',
 			}, {
 				retry: 50,
-				noCache: true,
 			});
 		}
 	});

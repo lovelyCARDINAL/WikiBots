@@ -39,7 +39,6 @@ await runTask('Suppress/revokeUser', async () => {
 			tags: 'Bot',
 		}, {
 			retry: 50,
-			noCache: true,
 		});
 	});
 
@@ -67,7 +66,6 @@ await runTask('Suppress/revokeUser', async () => {
 		tags: 'Bot',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 
 });

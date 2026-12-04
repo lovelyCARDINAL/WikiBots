@@ -32,7 +32,7 @@ export interface ProcessSingleNoteTAOptions {
 
 async function editPage(api: MediaWikiApi, params: MwApiParams, signal?: AbortSignal) {
 	signal?.throwIfAborted();
-	const res = await api.postWithToken('csrf', params, { retry: 25, noCache: true, signal });
+	const res = await api.postWithToken('csrf', params, { retry: 25, signal });
 	assertEditSuccess(res.data);
 	return res;
 }

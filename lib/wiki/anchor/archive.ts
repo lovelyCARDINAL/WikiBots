@@ -64,7 +64,7 @@ async function listArchiveSubpages(
 		apnamespace: String(parsed.ns),
 		apfilterredir: 'nonredirects',
 		aplimit: 'max',
-	}, { retry: 10, noCache: true })) {
+	}, { retry: 10 })) {
 		for (const page of data?.query?.allpages || []) {
 			const title = page.title && Parser.normalizeTitle(page.title).title;
 			if (!title || !title.startsWith(prefix) || ignoredPages.has(title)) {
@@ -213,7 +213,7 @@ async function processArchiveBoard(
 			nocreate: true,
 			...tags && { tags },
 			watchlist: 'nochange',
-		}, { retry: 25, noCache: true, signal: pageRun.signal });
+		}, { retry: 25, signal: pageRun.signal });
 		assertEditSuccess(data);
 		console.log(JSON.stringify(data));
 	}));

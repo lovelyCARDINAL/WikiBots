@@ -177,7 +177,7 @@ export const deleteAvatar = async (cmapi: MediaWikiApi, username: string): Promi
 			action: 'avatardelete',
 			username,
 			reason: '被隐藏的用户',
-		}, { retry: 50, noCache: true });
+		}, { retry: 50 });
 		console.log(JSON.stringify(data));
 	} catch (error) {
 		if (MediaWikiApiError.is(error) && error.errors.every(({ code }) => code === 'viewavatar-noavatar')) {

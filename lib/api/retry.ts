@@ -43,7 +43,6 @@ function queryWithRetry<T>(
 		throw new TypeError('queryWithRetry only accepts MediaWiki queries');
 	}
 	return api.post<T>(params, {
-		noCache: true,
 		...requireQuery && { customEnv: { [QUERY_VALIDATION_KEY]: label || 'MediaWiki query' } },
 	});
 }
@@ -107,9 +106,7 @@ async function safePostWithToken<T = unknown>(
 	params: MwApiParams,
 	{
 		skipEditConflict = false, skipProtectedPage = false, ...options
-	}: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean; skipProtectedPage?: boolean } = {
-		noCache: true,
-	},
+	}: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean; skipProtectedPage?: boolean } = {},
 ) {
 	const target = params.title ?? (params.pageid !== undefined ? `pageid=${String(params.pageid)}` : params.user ?? '');
 	const label = `${String(params.action || tokenType)}${target ? `(${String(target)})` : ''}`;
