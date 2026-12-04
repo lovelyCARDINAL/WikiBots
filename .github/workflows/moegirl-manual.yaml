@@ -1,6 +1,6 @@
 name: "[moegirl] Manual"
 run-name: >-
-  [moegirl] ${{ inputs.task == 'personal-test' && 'test' || inputs.task }}${{ inputs.task == 'news-sender' && format(' (type={0})', inputs.number) || '' }}
+  [moegirl] ${{ inputs.task }}${{ inputs.task == 'news-sender' && format(' (type={0})', inputs.number) || '' }}
 
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
         required: true
         options:
           - news-sender
-          - personal-test
+          - test
       number:
         description: "Select a number for news-sender"
         type: choice
@@ -47,7 +47,7 @@ jobs:
         run: npm run bot -- news-sender
 
   personal-test:
-    if: github.event.inputs.task == 'personal-test'
+    if: github.event.inputs.task == 'test'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

@@ -1,18 +1,7 @@
 name: "[moegirl] Scheduled"
 run-name: >-
   ${{
-    (inputs.task && format('[moegirl] {0}',
-      (inputs.task == 'abuse-filter-global' && 'abuse-filter-sync')
-      || (inputs.task == 'fix-archive-anchor' && 'anchor-fix-archive')
-      || (inputs.task == 'category-redirect-template' && 'category-redirect-add-template')
-      || (inputs.task == 'file-revision-deletion' && 'file-revision-delete')
-      || (inputs.task == 'interface-protect' && 'interface-protection')
-      || (inputs.task == 'interface-messages' && 'interface-messages-sync')
-      || (inputs.task == 'internal-override-category' && 'update-override-category')
-      || (inputs.task == 'navbox-article' && 'navbox-in-article')
-      || (inputs.task == 'report-language-conversion' && 'language-conversion')
-      || inputs.task
-    ))
+    (inputs.task && format('[moegirl] {0}', inputs.task))
     || format('[moegirl] {0}',
       (github.event.schedule == '35 12 * * 2,6' && '20:35 abuse-filter-update')
       || (github.event.schedule == '35 15 10,25 * *' && '23:35 abuse-filter-sync')
@@ -75,26 +64,25 @@ on:
         type: choice
         required: true
         options:
+          - abuse-filter-sync
           - abuse-filter-update
-          - abuse-filter-global
           - activity-group-leader
           - activity-group-member
-          - fix-archive-anchor
+          - anchor-fix-archive
           - blocked-mark-abuser-status
           - blocked-remove-userrights
-          - category-redirect-template
-          - file-revision-deletion
-          - interface-protect
-          - interface-messages
-          - internal-override-category
+          - category-redirect-add-template
+          - file-revision-delete
+          - interface-messages-sync
+          - interface-protection
+          - language-conversion
           - navbox-fix-name
-          - navbox-article
+          - navbox-in-article
           - news-protection
           - news-subscriber
           - report-bad-display-title
           - report-bad-file-name
           - report-broken-file-links
-          - report-language-conversion
           - report-most-transcluded-pages
           - report-need-improve
           - report-need-improve-vtuber
@@ -102,10 +90,11 @@ on:
           - report-short-pages
           - report-tentative-title
           - suppress-page-log
-          - suppress-user-log
           - suppress-revoke-user
+          - suppress-user-log
+          - update-override-category
       target_page:
-        description: "Archive board to check (for fix-archive-anchor). Leave blank to run normally."
+        description: "Archive board to check (for anchor-fix-archive). Leave blank to run normally."
         type: string
         required: false
         default: ""
@@ -138,7 +127,7 @@ jobs:
   abuse-filter-global:
     if: |
       github.event.schedule == '35 15 10,25 * *' ||
-      github.event.inputs.task == 'abuse-filter-global'
+      github.event.inputs.task == 'abuse-filter-sync'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -155,7 +144,7 @@ jobs:
   thu-0555:
     if: |
       github.event.schedule == '55 21 * * 3' ||
-      contains(fromJSON('["activity-group-leader","fix-archive-anchor"]'), github.event.inputs.task)
+      contains(fromJSON('["activity-group-leader","anchor-fix-archive"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -174,7 +163,7 @@ jobs:
       - name: Run anchor-fix-archive
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'fix-archive-anchor')
+          (github.event_name == 'schedule' || github.event.inputs.task == 'anchor-fix-archive')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           TARGET_PAGE: ${{ inputs.target_page }}
@@ -231,7 +220,7 @@ jobs:
   category-redirect-template:
     if: |
       github.event.schedule == '35 4 * * 6' ||
-      github.event.inputs.task == 'category-redirect-template'
+      github.event.inputs.task == 'category-redirect-add-template'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -251,7 +240,7 @@ jobs:
       contents: write
     if: |
       github.event.schedule == '35 4 * * 4' ||
-      github.event.inputs.task == 'file-revision-deletion'
+      github.event.inputs.task == 'file-revision-delete'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -268,7 +257,7 @@ jobs:
   interface-protect:
     if: |
       github.event.schedule == '35 5 * * 1,5' ||
-      github.event.inputs.task == 'interface-protect'
+      github.event.inputs.task == 'interface-protection'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -286,7 +275,7 @@ jobs:
   interface-messages:
     if: |
       github.event.schedule == '35 0 10,25 * *' ||
-      github.event.inputs.task == 'interface-messages'
+      github.event.inputs.task == 'interface-messages-sync'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -306,7 +295,7 @@ jobs:
       contents: write
     if: |
       github.event.schedule == '35 7 2 * *' ||
-      github.event.inputs.task == 'internal-override-category'
+      github.event.inputs.task == 'update-override-category'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -340,7 +329,7 @@ jobs:
   navbox-article:
     if: |
       github.event.schedule == '35 7 5 * *' ||
-      (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-article')
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-in-article')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -473,7 +462,7 @@ jobs:
   sun-0555:
     if: |
       github.event.schedule == '55 21 * * 6' ||
-      github.event.inputs.task == 'report-language-conversion'
+      github.event.inputs.task == 'language-conversion'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

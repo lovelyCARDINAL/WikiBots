@@ -24,7 +24,7 @@ on:
         type: choice
         required: true
         options:
-          - valorant-userpage-deletion
+          - valorant-userpage-delete
 
 permissions:
   contents: read
@@ -33,7 +33,7 @@ jobs:
   valorant-userpage-deletion:
     if: |
       github.event_name == 'schedule' ||
-      github.event.inputs.task == 'valorant-userpage-deletion'
+      github.event.inputs.task == 'valorant-userpage-delete'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

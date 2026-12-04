@@ -1,13 +1,7 @@
 name: "[qiuwen] Scheduled"
 run-name: >-
   ${{
-    (inputs.task && format('[qiuwen] {0}',
-      (inputs.task == 'fix-redirect-category' && 'category-redirect-fix')
-      || (inputs.task == 'fix-anchor' && 'anchor-fix')
-      || (inputs.task == 'fix-archive-anchor' && 'anchor-fix-archive')
-      || (inputs.task == 'report-language-conversion' && 'language-conversion')
-      || inputs.task
-    ))
+    (inputs.task && format('[qiuwen] {0}', inputs.task))
     || format('[qiuwen] {0}',
       (github.event.schedule == '35 16 * * *' && '00:35 category-redirect-fix')
       || (github.event.schedule == '35 17 * * *' && '01:35 nulledit-in-category')
@@ -34,14 +28,14 @@ on:
         type: choice
         required: true
         options:
-          - nulledit-in-category
-          - fix-redirect-category
-          - fix-anchor
+          - anchor-fix
+          - anchor-fix-archive
+          - category-redirect-fix
+          - language-conversion
           - nulledit-by-template
-          - fix-archive-anchor
-          - report-language-conversion
+          - nulledit-in-category
       target_page:
-        description: "Page or archive board to check (for fix-anchor / fix-archive-anchor). Leave blank to run normally."
+        description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Leave blank to run normally."
         type: string
         required: false
         default: ""
@@ -73,7 +67,7 @@ jobs:
   fix-redirect-category:
     if: |
       github.event.schedule == '35 16 * * *' ||
-      github.event.inputs.task == 'fix-redirect-category'
+      github.event.inputs.task == 'category-redirect-fix'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -90,7 +84,7 @@ jobs:
       contents: write
     if: |
       github.event.schedule == '35 18 * * *' ||
-      github.event.inputs.task == 'fix-anchor'
+      github.event.inputs.task == 'anchor-fix'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -127,7 +121,7 @@ jobs:
   fix-archive-anchor:
     if: |
       github.event.schedule == '55 19 * * 3' ||
-      github.event.inputs.task == 'fix-archive-anchor'
+      github.event.inputs.task == 'anchor-fix-archive'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -149,7 +143,7 @@ jobs:
   report-language-conversion:
     if: |
       github.event.schedule == '55 19 * * 4' ||
-      github.event.inputs.task == 'report-language-conversion'
+      github.event.inputs.task == 'language-conversion'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
