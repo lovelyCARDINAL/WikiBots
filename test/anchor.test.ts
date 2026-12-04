@@ -839,3 +839,78 @@ for (const truncated of [false, true]) {
 		}
 	});
 }
+
+for (const scheduled of [true, false]) {
+	test(`${scheduled ? 'scheduled' : 'manual'} anchor repair applies proven renames even when the revision window is incomplete`, async (t) => {
+		const now = Date.parse('2026-12-04T03:00:00Z');
+		t.mock.method(Date, 'now', () => now);
+		const start = '2026-12-04T01:00:00.000Z';
+		const saved: Array<Record<string, string>> = [];
+		const warn = t.mock.method(logger, 'warn', () => {});
+		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
+			assert.ok(scheduled && url.endsWith('/contents/data/time-qiuwen.json'));
+			if (init.method === 'GET') {
+				const content = Buffer.from(JSON.stringify({ 'fix-anchor': start })).toString('base64');
+				return json({ type: 'file', sha: 'test', encoding: 'base64', content });
+			}
+			assert.equal(init.method, 'PUT');
+			const { content } = JSON.parse(String(init.body)) as { content: string };
+			saved.push(JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>);
+			return json({});
+		});
+		const timestamp = '2026-12-04T02:00:00.000Z';
+		const writes: MwApiParams[] = [];
+		let historyReads = 0;
+		const api = {
+			post: (params: MwApiParams) => {
+				const reply = (query: Record<string, unknown>) => Promise.resolve({ data: { query } });
+				if (params.list === 'recentchanges') {
+					return reply({ recentchanges: [{ title: 'Target' }] });
+				}
+				if (params.list === 'embeddedin') {
+					return reply({ embeddedin: [] });
+				}
+				if (params.list === 'backlinks') {
+					return reply({ backlinks: [{ title: 'Linker' }] });
+				}
+				if (params.prop === 'redirects') {
+					return reply({ pages: [{ title: 'Target' }] });
+				}
+				assert.equal(params.prop, 'revisions');
+				const title = String(params.titles);
+				if (title === 'Target' && params.rvdir === 'older') {
+					const offset = historyReads++ * 50;
+					assert.ok(historyReads <= 4, 'do not bypass the revision cap to look for guessed renames');
+					const revisions = Array.from({ length: 50 }, (_, i) => ({
+						revid: 600 - offset - i,
+						timestamp,
+						content: offset + i === 0 ? '== New title ==' : '== Old title ==',
+					}));
+					return Promise.resolve({ data: { query: { pages: [{ title, revisions }] }, 'continue': { rvcontinue: String(historyReads) } } });
+				}
+				const revisions = title === 'Target' ? [{ revid: 600, content: '== New title ==' }]
+					: title === 'Linker' ? [{ revid: 777, content: '[[Target#Old title]] [[Target#new TITLE]]' }] : [];
+				return reply({ pages: [{ title, revisions }] });
+			},
+			postWithToken: (_token: string, params: MwApiParams) => {
+				writes.push(params);
+				return Promise.resolve({ data: { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+		await runAnchorRepair(api, scheduled ? undefined : 'Target', {
+			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+		}, { deniesEdit: () => false, checkpointPath: 'data/time-qiuwen.json' });
+		assert.deepEqual(writes.map(({ title, baserevid, text }) => [title, baserevid, text]), [
+			['Linker', 777, '[[Target#New_title]] [[Target#new TITLE]]'],
+		]);
+		assert.equal(historyReads, 4);
+		assert.match(String(warn.mock.calls[0]?.arguments[0]), /\[\[Target\]\].*仅处理已确认的变更/u);
+		if (scheduled) {
+			const pendingKey = Object.keys(saved[0] ?? {}).find((entry) => entry.startsWith('fix-anchor:deferred:'));
+			assert.ok(pendingKey?.endsWith(':Target'));
+			assert.deepEqual(saved, [{ 'fix-anchor': '2026-12-04T02:58:00.000Z', [pendingKey!]: start }]);
+		} else {
+			assert.deepEqual(saved, []);
+		}
+	});
+}

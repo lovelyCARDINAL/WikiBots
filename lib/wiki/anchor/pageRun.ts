@@ -1,6 +1,6 @@
 import process from 'node:process';
 import { MediaWikiApiError } from 'wiki-saikou';
-import { isGlobalReadDenied, RateLimitBudgetExceededError } from '#lib/api/mediaWikiApi.ts';
+import { isFatalWikiAccessError } from '#lib/api/mediaWikiApi.ts';
 import logger from '#lib/runtime/logger.ts';
 
 const STALE_WRITE = new Set(['editconflict', 'articleexists', 'pagedeleted']);
@@ -42,7 +42,7 @@ export function createAnchorPageRun() {
 				// Nested pools must all see the same original fatal error.
 				signal.throwIfAborted();
 				const reason = error instanceof Error ? error.message : String(error);
-				if (isGlobalReadDenied(error) || error instanceof RateLimitBudgetExceededError) {
+				if (isFatalWikiAccessError(error)) {
 					issues.push({ title, skipped: false, reason });
 					controller.abort(error);
 					throw error;

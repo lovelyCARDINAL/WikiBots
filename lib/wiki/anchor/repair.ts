@@ -115,7 +115,7 @@ async function rewriteCandidatePage({
 	targetTitle,
 	normalizedTarget,
 	targetTitles,
-	state: { renameMap, finalAnchors },
+	state: { renameMap, finalAnchors, historyTruncated },
 	fuzzyMap,
 	resolveVariantRenames,
 	getHistoricalRenames,
@@ -129,7 +129,10 @@ async function rewriteCandidatePage({
 	}
 
 	const isSelf = Parser.normalizeTitle(pageTitle).title === normalizedTarget;
-	const unresolved = collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates);
+	// An incomplete window still proves the explicit renames it contains. Do not
+	// infer additional renames from older history, variants or fuzzy matches.
+	const unresolved = historyTruncated ? new Set<string>()
+		: collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates);
 	const resolved = new Map(renameMap);
 	if (unresolved.size) {
 		const historicalRenames = await getHistoricalRenames();
@@ -151,7 +154,7 @@ async function rewriteCandidatePage({
 	}
 
 	const { changed, content: latestContent, replacements } = rewriteAnchorLinks(
-		content, targetTitles, resolved, isSelf, finalAnchors, sectionLinkTemplates && { templateNames: sectionLinkTemplates },
+		content, targetTitles, resolved, isSelf, historyTruncated ? undefined : finalAnchors, sectionLinkTemplates && { templateNames: sectionLinkTemplates },
 	);
 	if (changed) {
 		const summary = `修复指向[[${targetTitle}]]的失效章节锚点（${replacements.length}处）`;
@@ -265,7 +268,7 @@ async function processTargetPage(
 	pageRun: AnchorPageRun,
 	sinceIso: string,
 	force = false,
-	onProtected?: () => void,
+	onDeferred?: () => void,
 ): Promise<boolean> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle, options.skipNamespaces);
@@ -280,13 +283,18 @@ async function processTargetPage(
 	}
 	const candidates = new Set([normalizedTarget, ...sectionRedirects, ...backlinks]);
 	const snapshot = targetSnapshot(api, targetTitle, state, targetTitles, options, force);
+	let warnedAboutHistoryLimit = state.historyTruncated;
 	const refreshTarget = async () => {
 		const [freshState, links] = await Promise.all([
 			computePageAnchorState(api, targetTitle, sinceIso, options.anchorOptions),
 			getTargetLinks(api, targetTitle, options.skipNamespaces),
 		]);
 		if (freshState.historyTruncated) {
-			throw new Error(historyLimitMessage(targetTitle, sinceIso));
+			onDeferred?.();
+			if (!warnedAboutHistoryLimit) {
+				warnedAboutHistoryLimit = true;
+				logger.warn(`${historyLimitMessage(targetTitle, sinceIso)}仅处理已确认的变更。`);
+			}
 		}
 		return targetSnapshot(api, targetTitle, freshState, links.titles, options, force);
 	};
@@ -299,7 +307,7 @@ async function processTargetPage(
 		normalizedTarget,
 		resolveVariantRenames,
 		options,
-	}, pageRun, refreshTarget, onProtected));
+	}, pageRun, refreshTarget, onDeferred));
 	return !exceededLimit;
 }
 
@@ -410,8 +418,7 @@ async function repairAnchors(
 		const sinceIso = new Date(minSinceMs).toISOString();
 		const state = await computePageAnchorState(api, targetTitle, sinceIso, options.anchorOptions);
 		if (state.historyTruncated) {
-			logger.warn(historyLimitMessage(targetTitle, sinceIso));
-			return;
+			logger.warn(`${historyLimitMessage(targetTitle, sinceIso)}仅处理已确认的变更。`);
 		}
 		if (state.finalAnchors.size || state.brokenAnchors.size) {
 			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, true);
@@ -470,9 +477,8 @@ async function repairAnchors(
 		const state = await computePageAnchorState(api, pageTitle, targetSince, options.anchorOptions);
 		const defer = () => pending.set(pageTitle, targetSince);
 		if (state.historyTruncated) {
-			logger.warn(`${historyLimitMessage(pageTitle, targetSince)}保留待补扫。`);
+			logger.warn(`${historyLimitMessage(pageTitle, targetSince)}仅处理已确认的变更，保留待补扫。`);
 			defer();
-			return;
 		}
 		if (!state.renameMap.size && !state.brokenAnchors.size) {
 			return;
