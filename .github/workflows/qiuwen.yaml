@@ -62,7 +62,7 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run nulledit-in-category
-        run: npm run bot -- qiuwen:category/nulledit
+        run: npm run bot -- qiuwen:nulledit/category
 
   fix-redirect-category:
     if: |
@@ -116,7 +116,7 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run nulledit-by-template
-        run: npm run bot -- qiuwen:template/nulledit
+        run: npm run bot -- qiuwen:nulledit/template
 
   fix-archive-anchor:
     if: |

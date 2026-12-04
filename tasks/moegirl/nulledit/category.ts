@@ -1,13 +1,13 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
+import { nullEditPages } from '#lib/wiki/nulledit.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
 
-await runTask('Category/nulledit', async () => {
+await runTask('nulledit/category', async () => {
 	const zhapi = await createAndLogin('zh', 'bot');
 
 	const { data: { query: { pages: [{ revisions: [{ content }] }] } } } = await zhapi.post<MwPageContentResponse>({
@@ -59,26 +59,7 @@ await runTask('Category/nulledit', async () => {
 					const pagelist = await queryCats(title);
 
 					if (pagelist.length) {
-						await mapLimit(
-							pagelist,
-							5,
-							async (pageid) => {
-								await safePostWithToken(api, 'csrf', {
-									action: 'edit',
-									pageid,
-									appendtext: '',
-									minor: true,
-									bot: true,
-									nocreate: true,
-									tags: 'Bot',
-									summary: '空编辑以刷新分类表',
-									watchlist: 'nochange',
-								}, {
-									retry: 50,
-									noCache: true,
-								});
-							},
-						);
+						await nullEditPages(api, pagelist, { concurrency: 5, retry: 50, tags: 'Bot' });
 					} else {
 						console.log(`Site:${site} Category:${title} is empty.`);
 					}
