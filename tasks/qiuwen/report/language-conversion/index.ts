@@ -1,7 +1,7 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { runLanguageConversionInspection } from '#lib/wiki/language-conversion/run.ts';
-import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
+import { deniesBotEdit, withBotSummary, withG5DeleteReason } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 useQiuwenParser();
@@ -26,6 +26,7 @@ if (import.meta.main) {
 				deniesEdit: deniesBotEdit,
 				tags: null,
 				formatSummary: withBotSummary,
+				formatDeleteReason: withG5DeleteReason,
 			},
 		});
 	});

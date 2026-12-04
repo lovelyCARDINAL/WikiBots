@@ -12,6 +12,11 @@ export function withBotSummary(summary: string): string {
 	return summary.startsWith(BOT_SUMMARY_PREFIX) ? summary : `${BOT_SUMMARY_PREFIX}${summary}`;
 }
 
+/** Mark automatic removal of an empty maintenance talk page as a technical deletion. */
+export function withG5DeleteReason(reason: string): string {
+	return withBotSummary(`[[QW:G5|G5]]：${reason}`);
+}
+
 /**
  * Resolve the configured Qiuwen bot account username (without bot-password `@suffix`).
  */
