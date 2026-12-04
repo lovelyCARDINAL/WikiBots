@@ -9,3 +9,4 @@
 | 02:35 | Daily | [fix-anchor](./anchor/fixAnchor.ts) | [qiuwen](../../.github/workflows/qiuwen.yaml) |
 | 03:55 | Thu | [fix-archive-anchor](./anchor/fixArchiveAnchor.ts) | [qiuwen](../../.github/workflows/qiuwen.yaml) |
 | 03:55 | Fri | [report-language-conversion](./report/language-conversion/index.ts) | [qiuwen](../../.github/workflows/qiuwen.yaml) |
+| 06:55 | Wed | [nulledit-by-template](./template/nulledit.ts) | [nulleditByTemplate.json](https://www.qiuwenbaike.cn/wiki/User:星海/Bot/nulleditByTemplate.json) |
