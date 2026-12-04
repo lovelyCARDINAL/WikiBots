@@ -83,7 +83,7 @@ async function selectPages(api: MediaWikiApi, rule: Rule): Promise<number[]> {
 		...excludeCategories.length ? { clcategories: excludeCategories.join('|'), cllimit: 'max' } : {},
 	}, { noCache: true })) {
 		if (data.warnings) {
-			throw new Error('MediaWiki warned while querying template transclusions');
+			throw new Error(`MediaWiki warned while querying template transclusions: ${JSON.stringify(data.warnings)}`);
 		}
 		if (minAgeDays !== undefined && cutoff === undefined) {
 			const now = Date.parse(data.curtimestamp ?? '');

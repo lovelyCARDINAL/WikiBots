@@ -124,3 +124,17 @@ test('fails before selecting or editing pages when station config cannot be trus
 		assert.equal(edits.length, 0);
 	}
 });
+
+test('reports MediaWiki query warnings and stops before any null edit', async () => {
+	const warnings = { main: { warnings: 'Too many templates' } };
+	const { api, queries, edits } = mockApi([{
+		warnings,
+		curtimestamp: '2026-12-04T00:00:00Z',
+		query: { pages: [{ pageid: 1, ns: 118, revisions: old }] },
+	}]);
+	await assert.rejects(nulleditByTemplate(api, [rule]), {
+		message: `MediaWiki warned while querying template transclusions: ${JSON.stringify(warnings)}`,
+	});
+	assert.equal(queries.length, 1);
+	assert.deepEqual(edits, []);
+});
