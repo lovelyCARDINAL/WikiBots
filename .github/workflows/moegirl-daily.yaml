@@ -3,18 +3,18 @@ run-name: >-
   ${{
     (inputs.task && format('[moegirl] {0}', inputs.task))
     || format('[moegirl] {0}',
-      (github.event.schedule == '35 19 * * *' && '03:35 userpage / redirect / invisible-character-zh')
-      || (github.event.schedule == '35 2 * * *' && '10:35 userpage / redirect / invisible-character-zh')
-      || (github.event.schedule == '35 9 * * *' && '17:35 userpage / redirect / invisible-character-zh')
-      || (github.event.schedule == '35 14 * * *' && '22:35 userpage / redirect / invisible-character-zh')
-      || (github.event.schedule == '35 18 * * *' && '02:35 file-info / nulledit')
-      || (github.event.schedule == '35 6 * * *' && '14:35 file-info / nulledit')
-      || (github.event.schedule == '35 13 * * *' && '21:35 file-info / nulledit')
-      || (github.event.schedule == '35 16 * * *' && '00:35 purge / mainpage / redirect')
-      || (github.event.schedule == '35 17 * * *' && '01:35 invisible-character-cm / watch / draft')
-      || (github.event.schedule == '50 20 * * *' && '04:50 sandbox / broken-redirect / maintainer')
-      || (github.event.schedule == '35 1 * * *' && '09:35 song / url-unquote')
-      || (github.event.schedule == '35 3 * * *' && '11:35 fix-anchor')
+      (github.event.schedule == '35 19 * * *' && '03:35 delete-userpage / delete-redirect / invisible-character-zh')
+      || (github.event.schedule == '35 2 * * *' && '10:35 delete-userpage / delete-redirect / invisible-character-zh')
+      || (github.event.schedule == '35 9 * * *' && '17:35 delete-userpage / delete-redirect / invisible-character-zh')
+      || (github.event.schedule == '35 14 * * *' && '22:35 delete-userpage / delete-redirect / invisible-character-zh')
+      || (github.event.schedule == '35 18 * * *' && '02:35 file-info / nulledit-in-category')
+      || (github.event.schedule == '35 6 * * *' && '14:35 file-info / nulledit-in-category')
+      || (github.event.schedule == '35 13 * * *' && '21:35 file-info / nulledit-in-category')
+      || (github.event.schedule == '35 16 * * *' && '00:35 purge / homepage-image-protection / category-redirect-fix')
+      || (github.event.schedule == '35 17 * * *' && '01:35 invisible-character-cm / watch / delete-draft')
+      || (github.event.schedule == '50 20 * * *' && '04:50 sandbox-clean / delete-broken-redirect / activity-maintainer')
+      || (github.event.schedule == '35 1 * * *' && '09:35 song-counter / url-unquote')
+      || (github.event.schedule == '35 3 * * *' && '11:35 anchor-fix')
       || github.event_name
     )
   }}
@@ -40,25 +40,25 @@ on:
         type: choice
         required: true
         options:
-          - userpage-deletion
-          - redirect-deletion
-          - invisible-character-zh
+          - activity-maintainer
+          - anchor-fix
+          - category-redirect-fix
+          - delete-broken-redirect
+          - delete-draft
+          - delete-redirect
+          - delete-userpage
           - file-info
+          - homepage-image-protection
+          - invisible-character-cm
+          - invisible-character-zh
           - nulledit-in-category
           - purge
-          - mainpage-image-protection
-          - fix-redirect-category
-          - invisible-character-cm
-          - watch
-          - draft-deletion
-          - clean-sandbox
-          - broken-redirect-deletion
-          - check-activities
+          - sandbox-clean
           - song-counter
           - url-unquote
-          - fix-anchor
+          - watch
       target_page:
-        description: "Page to check (for fix-anchor). Leave blank to run normally."
+        description: "Page to check (for anchor-fix). Leave blank to run normally."
         type: string
         required: false
         default: ""
@@ -74,7 +74,7 @@ jobs:
   daily-4x:
     if: |
       contains(fromJSON('["35 19 * * *","35 2 * * *","35 9 * * *","35 14 * * *"]'), github.event.schedule) ||
-      contains(fromJSON('["userpage-deletion","redirect-deletion","invisible-character-zh"]'), github.event.inputs.task)
+      contains(fromJSON('["delete-userpage","delete-redirect","invisible-character-zh"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -84,15 +84,15 @@ jobs:
       - name: Setup Bot
         id: setup-bot
         uses: ./.github/actions/setup-bot
-      - name: Run userpage-deletion
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'userpage-deletion'
+      - name: Run delete-userpage
+        if: github.event_name == 'schedule' || github.event.inputs.task == 'delete-userpage'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-userpage
-      - name: Run redirect-deletion
+      - name: Run delete-redirect
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'redirect-deletion')
+          (github.event_name == 'schedule' || github.event.inputs.task == 'delete-redirect')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-redirect
@@ -138,7 +138,7 @@ jobs:
   daily-0035:
     if: |
       github.event.schedule == '35 16 * * *' ||
-      contains(fromJSON('["purge","mainpage-image-protection","fix-redirect-category"]'), github.event.inputs.task)
+      contains(fromJSON('["purge","homepage-image-protection","category-redirect-fix"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -153,18 +153,18 @@ jobs:
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- purge
-      - name: Run mainpage-image-protection
+      - name: Run homepage-image-protection
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'mainpage-image-protection')
+          (github.event_name == 'schedule' || github.event.inputs.task == 'homepage-image-protection')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- homepage-image-protection
-      - name: Run fix-redirect-category
+      - name: Run category-redirect-fix
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'fix-redirect-category')
+          (github.event_name == 'schedule' || github.event.inputs.task == 'category-redirect-fix')
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
@@ -173,7 +173,7 @@ jobs:
   daily-0135:
     if: |
       github.event.schedule == '35 17 * * *' ||
-      contains(fromJSON('["invisible-character-cm","watch","draft-deletion"]'), github.event.inputs.task)
+      contains(fromJSON('["invisible-character-cm","watch","delete-draft"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -196,10 +196,10 @@ jobs:
         env:
           ZH_MAIN: ${{ secrets.ZH_MAIN }}
         run: npm run bot -- watch
-      - name: Run draft-deletion
+      - name: Run delete-draft
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'draft-deletion')
+          (github.event_name == 'schedule' || github.event.inputs.task == 'delete-draft')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-draft
@@ -207,7 +207,7 @@ jobs:
   daily-0450:
     if: |
       github.event.schedule == '50 20 * * *' ||
-      contains(fromJSON('["clean-sandbox","broken-redirect-deletion","check-activities"]'), github.event.inputs.task)
+      contains(fromJSON('["sandbox-clean","delete-broken-redirect","activity-maintainer"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -217,22 +217,22 @@ jobs:
       - name: Setup Bot
         id: setup-bot
         uses: ./.github/actions/setup-bot
-      - name: Run clean-sandbox
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'clean-sandbox'
+      - name: Run sandbox-clean
+        if: github.event_name == 'schedule' || github.event.inputs.task == 'sandbox-clean'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- sandbox-clean
-      - name: Run broken-redirect-deletion
+      - name: Run delete-broken-redirect
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'broken-redirect-deletion')
+          (github.event_name == 'schedule' || github.event.inputs.task == 'delete-broken-redirect')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-broken-redirect
-      - name: Run check-activities
+      - name: Run activity-maintainer
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'check-activities')
+          (github.event_name == 'schedule' || github.event.inputs.task == 'activity-maintainer')
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
@@ -271,7 +271,7 @@ jobs:
       contents: write
     if: |
       github.event.schedule == '35 3 * * *' ||
-      github.event.inputs.task == 'fix-anchor'
+      github.event.inputs.task == 'anchor-fix'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -280,7 +280,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run fix-anchor
+      - name: Run anchor-fix
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           TARGET_PAGE: ${{ inputs.target_page }}
