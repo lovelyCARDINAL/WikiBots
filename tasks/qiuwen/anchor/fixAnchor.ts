@@ -5,7 +5,7 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import { loadFixAnchorConfig } from '#lib/wiki/anchor/index.ts';
 import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
 import { getRequestedAnchorPage } from '#lib/wiki/anchor/wiki.ts';
-import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
+import { deniesBotEdit, withBotSummary, withG5DeleteReason } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import {
 	QIUWEN_ANCHOR_CONFIG_TITLE,
@@ -31,6 +31,7 @@ if (import.meta.main) {
 			checkpointPath: getTimePath('qiuwen'),
 			deniesEdit: deniesBotEdit,
 			formatSummary: withBotSummary,
+			formatDeleteReason: withG5DeleteReason,
 			removeNoticeTemplate: 'Template:Delete',
 		});
 	});

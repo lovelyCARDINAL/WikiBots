@@ -258,6 +258,7 @@ export interface SaveTalkPageOptions {
 	signal?: AbortSignal;
 	tags?: string;
 	formatSummary?: (summary: string) => string;
+	formatDeleteReason?: (reason: string) => string;
 }
 
 export interface AnchorTaskOptions extends SaveTalkPageOptions {
@@ -272,7 +273,7 @@ export async function saveTalkPage(
 	talkTitle: string,
 	talkResult: { content: string; addedCount: number; removedCount: number; templateRemoved: boolean },
 	baseRevisionId?: number,
-	{ tags, formatSummary, signal }: SaveTalkPageOptions = {},
+	{ tags, formatSummary, formatDeleteReason = formatSummary, signal }: SaveTalkPageOptions = {},
 ): Promise<void> {
 	const rawSummary = talkResult.templateRemoved
 		? '失效锚点已全部修复，移除{{Broken anchors}}提醒'
@@ -285,7 +286,7 @@ export async function saveTalkPage(
 		baseRevisionId,
 		allowDelete: talkResult.templateRemoved,
 		summary: formatSummary ? formatSummary(rawSummary) : rawSummary,
-		deleteReason: formatSummary ? formatSummary(rawDeleteReason) : rawDeleteReason,
+		deleteReason: formatDeleteReason?.(rawDeleteReason) ?? rawDeleteReason,
 		tags,
 		signal,
 	});

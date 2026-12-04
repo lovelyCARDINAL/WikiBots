@@ -833,7 +833,7 @@ test('cleared Invalid CGroup talk pages are deleted when permitted and blanked o
 		if (canDelete) {
 			assert.equal(calls[0].title, 'Talk:Demo');
 			assert.equal(calls[0].tags, 'Bot');
-			assert.equal(calls[0].reason, '移除{{Invalid CGroup}}并删除空白讨论页');
+			assert.equal(calls[0].reason, 'CGroup已全部修复，移除{{Invalid CGroup}}并删除空白讨论页');
 		} else {
 			assert.equal(calls[0].text, '');
 			assert.equal(calls[0].summary, '移除{{Invalid CGroup}}');
