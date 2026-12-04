@@ -63,7 +63,6 @@ await runTask('Interface/visibility', async () => {
 						watchlist: 'nochange',
 					}, {
 						retry: 25,
-						noCache: true,
 					});
 				}
 			},

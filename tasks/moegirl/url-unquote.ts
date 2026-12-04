@@ -18,7 +18,6 @@ async function edit(api: MediaWikiApi, title: string, text: string, summary?: st
 		watchlist: 'nochange',
 	}, {
 		retry: 25,
-		noCache: true,
 	});
 }
 

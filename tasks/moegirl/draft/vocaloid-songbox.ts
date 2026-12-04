@@ -51,7 +51,6 @@ await runTask('draft/VocaloidSongbox', async () => {
 				watchlist: 'nochange',
 			}, {
 				retry: 50,
-				noCache: true,
 			}).then(({ data }) => console.log(JSON.stringify(data)));
 		}
 	});

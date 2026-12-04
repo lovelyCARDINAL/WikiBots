@@ -6,6 +6,7 @@ import { createApi, getMinRequestIntervalMs } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import { BotMediaWikiApi, MAX_RETRY_AFTER_MS, RateLimitBudgetExceededError, createRequestPacer, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
+import { safePostWithToken } from '#lib/api/retry.ts';
 import { getAbuseFilterDetails, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/lib/abuse-filter.ts';
 import { safePost } from '#moegirl/lib/broken-file-links-client.ts';
 import { hidePages } from '#moegirl/lib/suppress-helper.ts';
@@ -132,6 +133,25 @@ test('standalone JSON reads keep the status of HTML errors and retry an empty HT
 	assert.equal(requests, 1);
 	assert.deepEqual(await fetchJson(endpoint, 3, 'test empty JSON', (data) => data), { results: [] });
 	assert.equal(requests, 3);
+});
+
+test('sequential writes reuse the token through the shared write helper', async (t) => {
+	t.mock.method(console, 'log', () => {});
+	let tokenRequests = 0;
+	const tokens: unknown[] = [];
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			return json({ query: { tokens: { csrftoken: `test-token-${++tokenRequests}` } } });
+		}
+		tokens.push((await input.formData()).get('token'));
+		return json({ edit: { result: 'Success' } });
+	});
+
+	await safePostWithToken(api, 'csrf', { action: 'edit', title: 'First', text: 'new content' });
+	await safePostWithToken(api, 'csrf', { action: 'edit', title: 'Second', text: 'new content' }, retryOptions);
+	assert.equal(tokenRequests, 1);
+	assert.deepEqual(tokens, ['test-token-1', 'test-token-1']);
 });
 
 test('a rejected badtoken write still refreshes its token', async () => {
@@ -572,7 +592,7 @@ test('a 429 defers queued clients for the full 300 seconds while Commons keeps i
 	await setImmediate();
 	const pendingZh = anotherZh.get({ action: 'query' });
 	await commons.get({ action: 'query' });
-	const pendingCommons = commons.get({ action: 'query' }, { noCache: true });
+	const pendingCommons = commons.get({ action: 'query' });
 	await setImmediate();
 	assert.deepEqual(starts, [ ['zh', 0], ['cm', 0] ]);
 
@@ -604,7 +624,7 @@ test('createApi spaces Qiuwen requests two seconds apart', async (t) => {
 	};
 
 	await qiuwen.get({ action: 'query' });
-	const pending = qiuwen.get({ action: 'query' }, { noCache: true });
+	const pending = qiuwen.get({ action: 'query' });
 	await setImmediate();
 	advance(1_999);
 	await setImmediate();
@@ -652,7 +672,7 @@ test('an over-budget 429 cancels its response body and stops the site queue', as
 	assert.equal(cancelBody.mock.callCount(), 1);
 	rejectCancellation(new Error('Response body cancellation failed'));
 	await setImmediate();
-	await assert.rejects(() => clientB.get({ action: 'query' }, { noCache: true }),
+	await assert.rejects(() => clientB.get({ action: 'query' }),
 		(error: unknown) => error instanceof RateLimitBudgetExceededError);
 	await otherSite.get({ action: 'query' });
 

@@ -91,7 +91,7 @@ export async function applyCategoryRedirectEdits(
 				nocreate: true,
 				...changeTag && { tags: changeTag },
 				watchlist: 'nochange',
-			}, { retry: 50, noCache: true });
+			}, { retry: 50 });
 			assertEditSuccess(data);
 			console.log(JSON.stringify(data));
 		};

@@ -44,7 +44,7 @@ export async function getTargetLinks(
 		titles: title,
 		rdprop: 'title|fragment',
 		rdlimit: 'max',
-	}, { retry: 10, noCache: true })) {
+	}, { retry: 10 })) {
 		for (const page of Object.values(data?.query?.pages || {})) {
 			for (const rd of page.redirects || []) {
 				if (rd.title && isAnchorScanAllowed(rd.title, skipNamespaces)) {
@@ -73,7 +73,7 @@ export async function fetchPageRevision(
 		titles: title,
 		rvprop: 'ids|content',
 		...redirects && { redirects: true },
-	}, { retry: 15, noCache: true });
+	}, { retry: 15 });
 	const page = Object.values(data?.query?.pages || {})[0];
 	return page && (page.ns === undefined || !skipNamespaces?.has(page.ns)) ? page.revisions?.[0] : undefined;
 }
@@ -148,7 +148,7 @@ async function* fetchPageRevisions(
 		rvprop: 'ids|timestamp|content',
 		rvlimit: '50',
 		rvdir: 'older',
-	}, { retry: 15, noCache: true })) {
+	}, { retry: 15 })) {
 		const page = Object.values(data?.query?.pages || {})[0];
 		const revisions = page?.revisions ?? [];
 		for (const [index, { revid, timestamp, content }] of revisions.entries()) {

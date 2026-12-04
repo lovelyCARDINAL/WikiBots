@@ -97,7 +97,6 @@ await runTask('Report/tentativeTitle', async () => {
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 
 });

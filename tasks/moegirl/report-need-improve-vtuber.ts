@@ -138,7 +138,6 @@ await runTask('Report/needImproveVtuber', async () => {
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		noCache: true,
 	});
 
 });

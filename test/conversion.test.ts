@@ -548,9 +548,8 @@ test('NoteTA saves deduplication only while a referenced template alias snapshot
 		const writes: MwApiParams[] = [];
 		let checks = 0;
 		const api = {
-			post: (params: MwApiParams, opts: { noCache?: boolean }) => {
+			post: (params: MwApiParams) => {
 				assert.equal(params.prop, 'info');
-				assert.equal(opts.noCache, true);
 				assert.deepEqual(new Set(String(params.titles).split('|')), new Set(aliasChecks.get('Space Alias')?.revisions.keys()));
 				checks++;
 				const pages = [
@@ -978,11 +977,10 @@ test('NoteTA batches isolate skipped writes, retry only with fresh revisions and
 	const initialPages = names.map((title) => page(title, 1, title === 'Talk collision' ? unregistered : recognized));
 	let talkExists = false;
 	const api = {
-		post: (params: MwApiParams, options: { noCache?: boolean }) => {
+		post: (params: MwApiParams) => {
 			if (Array.isArray(params.titles)) {
 				return Promise.resolve({ data: { query: { pages: initialPages } } });
 			}
-			assert.equal(options.noCache, true);
 			const title = String(params.titles);
 			readAgain.push(title);
 			const revision = title === 'Talk:Talk_collision'

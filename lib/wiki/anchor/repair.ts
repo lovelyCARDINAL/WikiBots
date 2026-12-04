@@ -170,7 +170,7 @@ async function rewriteCandidatePage({
 			nocreate: true,
 			...tags && { tags },
 			watchlist: 'nochange',
-		}, { retry: 25, noCache: true, signal });
+		}, { retry: 25, signal });
 		assertEditSuccess(data);
 		console.log(JSON.stringify(data));
 	}

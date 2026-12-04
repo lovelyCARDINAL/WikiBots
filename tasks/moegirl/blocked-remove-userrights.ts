@@ -33,7 +33,6 @@ await runTask('Blocked/removeUserrights', async () => {
 			tags: 'Bot',
 		}, {
 			retry: 50,
-			noCache: true,
 		});
 	});
 

@@ -82,7 +82,7 @@ await runTask('Suppress/userLog', async () => {
 				suppress: 'yes',
 				reason: 'test',
 				tags: 'Bot',
-			}, { retry: 50, noCache: true });
+			}, { retry: 50 });
 			console.log(JSON.stringify(data.revisiondelete?.items
 				?.map(({ status, id, action, type }) => ({ status, id, action, type }))));
 			assertRevisionDeleteSuccess(data, ids.split('|').length);

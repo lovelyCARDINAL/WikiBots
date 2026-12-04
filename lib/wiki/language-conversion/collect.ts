@@ -681,7 +681,7 @@ export async function verifyNoteTAAliasSnapshot(
 		}
 	}
 	for (const titles of splitAndJoin([...expected.keys()], 50)) {
-		const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles }, { retry: 25, noCache: true });
+		const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles }, { retry: 25 });
 		const pages = new Map(
 			Object.values(data?.query?.pages ?? {})
 				.filter((page): page is QueryPage & { title: string } => Boolean(page.title))
@@ -696,7 +696,7 @@ export async function verifyNoteTAAliasSnapshot(
 		}
 	}
 	for (const titles of splitAndJoin([...redirects.keys()], 50)) {
-		const { data } = await api.post<ConversionQueryResult>({ redirects: true, titles }, { retry: 25, noCache: true });
+		const { data } = await api.post<ConversionQueryResult>({ redirects: true, titles }, { retry: 25 });
 		const current = new Map<string, string>();
 		for (const { from, to, tofragment } of data?.query?.redirects ?? []) {
 			if (from && to && tofragment === undefined) {

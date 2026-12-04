@@ -120,7 +120,7 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 			watchlist: 'nochange',
 			...baserevid && { baserevid },
 			starttimestamp: Math.floor(Date.now() / 1000),
-		}, { noCache: true });
+		});
 
 		if (data?.edit?.result === 'Success') {
 			console.log(`  ✓ ${label}（${size} 字节）→ revid ${data.edit.newrevid ?? ''}`);
