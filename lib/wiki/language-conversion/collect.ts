@@ -4,6 +4,7 @@ import { isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { queryTemplateTransclusions } from '#lib/wiki/transcludedIn.ts';
 import {
 	getGroupNameFromTitle,
 	extractVocabularies,
@@ -183,23 +184,15 @@ export async function fetchTemplateRedirects(api: MediaWikiApi, templateTitle: s
 	return [...titles];
 }
 
-export async function fetchNoteTAArticles(api: MediaWikiApi, templateTitles: Iterable<string>): Promise<string[]> {
-	const articleTitles = new Set<string>();
-	for (const templateTitle of templateTitles) {
-		for await (const data of paginate(api, {
-			list: 'embeddedin',
-			eititle: templateTitle,
-			einamespace: '0',
-			eilimit: 'max',
-		})) {
-			for (const item of data?.query?.embeddedin || []) {
-				if (item.title) {
-					articleTitles.add(item.title);
-				}
-			}
-		}
+export async function fetchNoteTAArticles(
+	api: MediaWikiApi,
+	templateTitles: Iterable<string>,
+): Promise<Map<string, string | undefined>> {
+	const articles = new Map<string, string | undefined>();
+	for await (const { title, touched } of queryTemplateTransclusions(api, templateTitles, { namespace: 0, includeInfo: true })) {
+		articles.set(title, touched ?? articles.get(title));
 	}
-	return [...articleTitles];
+	return articles;
 }
 
 function isPageReadDenied(error: unknown): boolean {

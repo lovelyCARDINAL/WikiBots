@@ -25,7 +25,7 @@ import {
 	type SystemConversionIndex,
 } from '#lib/wiki/language-conversion/helpers.ts';
 import { processSingleNoteTAPage, updateConversionReport } from '#lib/wiki/language-conversion/report.ts';
-import { processNoteTABatches } from '#lib/wiki/language-conversion/run.ts';
+import { processNoteTABatches, selectActiveNoteTAPages } from '#lib/wiki/language-conversion/run.ts';
 
 Parser.config = 'moegirl';
 
@@ -694,9 +694,10 @@ test('NoteTA verifies Wiki redirects and includes rules from underscore transclu
 	}
 });
 
-test('NoteTA scans each registered template and deduplicates pages across templates and pagination', async () => {
+test('NoteTA queries registered templates together with touched and deduplicates continuation results', async () => {
 	const canonical = 'Template:NoteTA';
 	const alias = 'Template:Noteta';
+	const touched = '2026-12-01T00:00:00Z';
 	const queries: MwApiParams[] = [];
 	const api = {
 		post: (params: MwApiParams) => {
@@ -704,16 +705,43 @@ test('NoteTA scans each registered template and deduplicates pages across templa
 			if (params.prop === 'redirects') {
 				return Promise.resolve({ data: { query: { pages: [{ title: canonical, redirects: [{ title: alias }] }] } } });
 			}
-			const titles = params.eititle === alias ? ['Shared', 'Alias only'] : params.eicontinue ? ['Shared', 'Page two'] : ['Shared'];
+			assert.equal(params.generator, 'transcludedin');
+			assert.equal(params.prop, 'info');
+			assert.equal(params.gtinamespace, '0');
+			assert.equal(params.titles, `${canonical}|${alias}`);
+			const pages = params.gticontinue
+				? [{ title: 'Shared', ns: 0 }, { title: 'Alias only', ns: 0, touched }]
+				: [{ title: 'Shared', ns: 0, touched }, { title: 'Draft:Moved page', ns: 118, touched }];
 			return Promise.resolve({ data: {
-				query: { embeddedin: titles.map((title) => ({ title })) },
-				...params.eititle === canonical && !params.eicontinue ? { 'continue': { eicontinue: 'next' } } : {},
+				query: { pages },
+				...params.gticontinue ? {} : { 'continue': { gticontinue: 'next', 'continue': '||info' } },
 			} });
 		},
 	} as unknown as MediaWikiApi;
 	const templates = await fetchTemplateRedirects(api, canonical);
-	assert.deepEqual(await fetchNoteTAArticles(api, templates), ['Shared', 'Page two', 'Alias only']);
-	assert.deepEqual(queries.slice(1).map((q) => q.eititle), [canonical, canonical, alias]);
+	assert.deepEqual(await fetchNoteTAArticles(api, templates), new Map([ ['Shared', touched], ['Alias only', touched] ]));
+	assert.deepEqual(queries.slice(1).map((q) => [q.titles, q.gticontinue, q.continue]), [
+		[`${canonical}|${alias}`, undefined, undefined], [`${canonical}|${alias}`, 'next', '||info'],
+	]);
+});
+
+test('NoteTA checks existence only for notice subjects not already fetched by the generator', async () => {
+	const touched = '2026-12-01T00:00:00Z';
+	const old = '2026-08-01T00:00:00Z';
+	const pages = new Map([ ['Recent', touched], ['Old', old], ['Old with notice', old] ]);
+	const notices = new Set(['Talk:Old_with_notice', 'Talk:Notice_only', 'Talk:Missing']);
+	const api = {
+		post: (params: MwApiParams) => {
+			assert.equal(params.prop, 'info');
+			assert.equal(params.titles, 'Notice_only|Missing');
+			return Promise.resolve({ data: { query: { pages: [
+				{ title: 'Notice only' }, { title: 'Missing', missing: true },
+			] } } });
+		},
+	} as unknown as MediaWikiApi;
+	assert.deepEqual(await selectActiveNoteTAPages(api, pages, notices, Date.parse('2026-11-01T00:00:00Z')), [
+		'Recent', 'Old with notice', 'Notice only',
+	]);
 });
 
 test('processNoteTAArticle uses canonical and registered template titles without folding the entire name', () => {

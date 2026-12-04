@@ -590,10 +590,19 @@ describe('qiuwen tasks', () => {
 					},
 				});
 			}
-			if (body.get('list') === 'embeddedin') {
+			if (body.get('generator') === 'transcludedin') {
+				assert.equal(body.get('titles'), 'Template:Archives|Template:Archive_box');
+				assert.equal(body.get('gtishow'), '!redirect');
+				if (body.get('gticontinue')) {
+					assert.equal(body.get('gticontinue'), 'next');
+					return json({ query: { pages: [
+						{ title: 'Qiuwen talk:茶馆/其他' }, { title: 'Qiuwen talk:茶馆/其他/存档/2024年' },
+					] } });
+				}
 				return json({
+					'continue': { gticontinue: 'next', 'continue': '||' },
 					query: {
-						embeddedin: [
+						pages: [
 							{ title: 'NEA:《求知》/《每日求知》' },
 							{ title: 'User talk:Jiao' },
 							{ title: 'Qiuwen talk:茶馆/其他' },
@@ -668,7 +677,7 @@ describe('qiuwen tasks', () => {
 		});
 
 		const botConfig = {
-			archiveTemplates: ['Archives'],
+			archiveTemplates: ['Archives', 'Template:Archive box'],
 			archivePages: [],
 			archiveSubpages: [],
 			ignorePages: [],
@@ -694,6 +703,7 @@ describe('qiuwen tasks', () => {
 			formatSummary: withBotSummary,
 		});
 		assert.equal(fetchedRevisions.some((title) => title.startsWith('NEA') || title.startsWith('User talk:')), false);
+		assert.equal(fetchedRevisions.some((title) => title.endsWith('/存档/2024年')), false);
 		assert.deepEqual(editedTitles.toSorted(), ['User:冬梦雨/信报箱', '测试条目']);
 	});
 });
