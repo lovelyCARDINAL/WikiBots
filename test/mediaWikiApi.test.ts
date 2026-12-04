@@ -351,6 +351,58 @@ test('token fetch auto-relogins and succeeds after assertuserfailed', async () =
 	assert.equal(writes, 1);
 });
 
+test('a write with a cached token recovers when the BotPassword session expires', async () => {
+	let loginCount = 0;
+	let sessionExpired = false;
+	const tokenQueries: number[] = [];
+	const editTokens: unknown[] = [];
+	let successfulEdits = 0;
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			const type = new URL(input.url).searchParams.get('type');
+			if (type === 'login') {
+				return json({ query: { tokens: { logintoken: 'login-token' } } });
+			}
+			assert.equal(type, 'csrf');
+			tokenQueries.push(loginCount);
+			return sessionExpired
+				? json({ errors: [{ code: 'assertuserfailed', text: 'Session expired' }] })
+				: json({ query: { tokens: { csrftoken: `csrf-${loginCount}` } } });
+		}
+
+		const form = await input.formData();
+		if (form.get('action') === 'login') {
+			loginCount++;
+			sessionExpired = false;
+			return json({ login: { result: 'Success', lgusername: 'test-bot' } });
+		}
+		assert.equal(form.get('action'), 'edit');
+		assert.equal(form.get('assertuser'), 'test-bot');
+		const token = form.get('token');
+		editTokens.push(token);
+		if (sessionExpired) {
+			return json({ errors: [{ code: 'assertuserfailed', text: 'Session expired' }] });
+		}
+		if (token !== `csrf-${loginCount}`) {
+			return json({ errors: [{ code: 'badtoken', text: 'Invalid token' }] });
+		}
+		successfulEdits++;
+		return json({ edit: { result: 'Success' } });
+	});
+
+	await api.login('test-bot@bot', 'test-password');
+	await api.postWithToken('csrf', { action: 'edit', title: 'Page', appendtext: 'first row' });
+	sessionExpired = true;
+	const { data } = await api.postWithToken('csrf', { action: 'edit', title: 'Page', appendtext: 'second row' });
+	assert.deepEqual(data, { edit: { result: 'Success' } });
+	assert.equal(loginCount, 2);
+	assert.deepEqual(tokenQueries, [1, 2]);
+	// The SDK replays once after relogin; badtoken then triggers a fresh token.
+	assert.deepEqual(editTokens, ['csrf-1', 'csrf-1', 'csrf-1', 'csrf-2']);
+	assert.equal(successfulEdits, 2);
+});
+
 test('mixed assertion error payloads do not trigger auto-relogin replays', async () => {
 	let logins = 0;
 	let writes = 0;
