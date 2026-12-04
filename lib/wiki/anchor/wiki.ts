@@ -44,7 +44,7 @@ export async function getTargetLinks(
 		titles: title,
 		rdprop: 'title|fragment',
 		rdlimit: 'max',
-	})) {
+	}, { retry: 10, noCache: true })) {
 		for (const page of Object.values(data?.query?.pages || {})) {
 			for (const rd of page.redirects || []) {
 				if (rd.title && isAnchorScanAllowed(rd.title, skipNamespaces)) {
@@ -73,7 +73,7 @@ export async function fetchPageRevision(
 		titles: title,
 		rvprop: 'ids|content',
 		...redirects && { redirects: true },
-	}, { retry: 15 });
+	}, { retry: 15, noCache: true });
 	const page = Object.values(data?.query?.pages || {})[0];
 	return page && (page.ns === undefined || !skipNamespaces?.has(page.ns)) ? page.revisions?.[0] : undefined;
 }
@@ -121,6 +121,7 @@ export interface PageAnchorState {
 	renameMap: Map<string, string>;
 	brokenAnchors: Map<string, number | undefined>;
 	finalAnchors: Set<string>;
+	historyTruncated: boolean;
 }
 
 interface RevisionItem {
@@ -136,6 +137,7 @@ async function* fetchPageRevisions(
 	title: string,
 	maxRevisions: number,
 	sinceMs?: number,
+	onTruncated?: () => void,
 ): AsyncGenerator<RevisionItem> {
 	let count = 0;
 	for await (const data of paginate<{
@@ -146,14 +148,22 @@ async function* fetchPageRevisions(
 		rvprop: 'ids|timestamp|content',
 		rvlimit: '50',
 		rvdir: 'older',
-	}, { retry: 15 })) {
+	}, { retry: 15, noCache: true })) {
 		const page = Object.values(data?.query?.pages || {})[0];
-		for (const { revid, timestamp, content } of page?.revisions || []) {
-			if (typeof content === 'string') {
-				yield { revid, timestamp, content };
-				if (++count >= maxRevisions || sinceMs !== undefined && Date.parse(timestamp) < sinceMs) {
-					return;
+		const revisions = page?.revisions ?? [];
+		for (const [index, { revid, timestamp, content }] of revisions.entries()) {
+			if (typeof content !== 'string') {
+				continue;
+			}
+			yield { revid, timestamp, content };
+			if (sinceMs !== undefined && Date.parse(timestamp) < sinceMs) {
+				return;
+			}
+			if (++count >= maxRevisions) {
+				if (index + 1 < revisions.length || data.continue?.rvcontinue) {
+					onTruncated?.();
 				}
+				return;
 			}
 		}
 	}
@@ -166,14 +176,17 @@ export async function computePageAnchorState(
 	anchorOptions?: ExtractAnchorsOptions,
 ): Promise<PageAnchorState> {
 	const sinceMs = Date.parse(sinceIso);
-	const revs = await Array.fromAsync(fetchPageRevisions(api, title, MAX_REVISIONS_SCAN, sinceMs));
+	let historyTruncated = false;
+	const revs = await Array.fromAsync(fetchPageRevisions(api, title, MAX_REVISIONS_SCAN, sinceMs, () => {
+		historyTruncated = true;
+	}));
 
 	const chronological = [...revs].reverse();
 	const firstInWindowIdx = chronological.findIndex((r) => Date.parse(r.timestamp) >= sinceMs);
 	const relevant = firstInWindowIdx < 0 ? [] : chronological.slice(Math.max(0, firstInWindowIdx - 1));
 	if (relevant.length < 2) {
 		const finalAnchors = revs[0] ? extractAnchors(revs[0].content, anchorOptions).all : new Set<string>();
-		return { renameMap: new Map(), brokenAnchors: new Map(), finalAnchors };
+		return { renameMap: new Map(), brokenAnchors: new Map(), finalAnchors, historyTruncated };
 	}
 
 	const anchorSnapshots = relevant.map((r) => extractAnchors(r.content, anchorOptions));
@@ -197,7 +210,7 @@ export async function computePageAnchorState(
 			brokenAnchors.set(anchor, revid);
 		}
 	}
-	return { renameMap, brokenAnchors, finalAnchors };
+	return { renameMap, brokenAnchors, finalAnchors, historyTruncated };
 }
 
 /**
@@ -242,6 +255,7 @@ export async function resolveHistoricalRenames(
 }
 
 export interface SaveTalkPageOptions {
+	signal?: AbortSignal;
 	tags?: string;
 	formatSummary?: (summary: string) => string;
 }
@@ -258,7 +272,7 @@ export async function saveTalkPage(
 	talkTitle: string,
 	talkResult: { content: string; addedCount: number; removedCount: number; templateRemoved: boolean },
 	baseRevisionId?: number,
-	{ tags, formatSummary }: SaveTalkPageOptions = {},
+	{ tags, formatSummary, signal }: SaveTalkPageOptions = {},
 ): Promise<void> {
 	const rawSummary = talkResult.templateRemoved
 		? '失效锚点已全部修复，移除{{Broken anchors}}提醒'
@@ -273,5 +287,6 @@ export async function saveTalkPage(
 		summary: formatSummary ? formatSummary(rawSummary) : rawSummary,
 		deleteReason: formatSummary ? formatSummary(rawDeleteReason) : rawDeleteReason,
 		tags,
+		signal,
 	});
 }
