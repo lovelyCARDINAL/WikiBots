@@ -1,8 +1,8 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { NULL_EDIT_SUMMARY, nullEditPages } from '#lib/wiki/nulledit.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
 
 const CONFIG_TITLE = 'User:星海/Bot/nulleditByTemplate.json';
@@ -117,18 +117,9 @@ export async function nulleditByTemplate(api: MediaWikiApi, config: unknown): Pr
 		}
 	}
 	console.log(`按模板空编辑：${pageids.size} 个页面`);
-	for (const pageid of pageids) {
-		await safePostWithToken(api, 'csrf', {
-			action: 'edit',
-			pageid,
-			appendtext: '',
-			minor: true,
-			bot: true,
-			nocreate: true,
-			summary: withBotSummary('空编辑以刷新分类表'),
-			watchlist: 'nochange',
-		}, { noCache: true, skipProtectedPage: true });
-	}
+	await nullEditPages(api, pageids, {
+		summary: withBotSummary(NULL_EDIT_SUMMARY),
+	});
 }
 
 export async function runNulleditByTemplate(api: MediaWikiApi): Promise<void> {
@@ -163,7 +154,7 @@ export async function runNulleditByTemplate(api: MediaWikiApi): Promise<void> {
 }
 
 if (import.meta.main) {
-	await runTask('qiuwen/template/nulledit', async () => {
+	await runTask('qiuwen/nulledit/template', async () => {
 		await runNulleditByTemplate(await createAndLogin('qiuwen', 'bot'));
 	});
 }
