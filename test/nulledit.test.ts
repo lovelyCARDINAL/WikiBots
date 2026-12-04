@@ -23,7 +23,7 @@ test('shared null edits preserve the site summary, tag and retry settings', asyn
 	]);
 });
 
-test('shared null edits retain opt-in protected-page warnings and continue either way', async (t) => {
+test('shared null edits warn for protection but still fail on mixed errors and continue', async (t) => {
 	const warn = t.mock.method(console, 'warn', () => {});
 	const error = t.mock.method(console, 'error', () => {});
 	t.mock.method(console, 'log', () => {});
@@ -36,16 +36,29 @@ test('shared null edits retain opt-in protected-page warnings and continue eithe
 	const api = {
 		postWithToken: (_token: string, { pageid }: MwApiParams) => {
 			seen.push(pageid);
-			return pageid === 1
-				? Promise.reject(new MediaWikiApiError([{ code: 'protectedpage', text: 'Edit denied' }]))
-				: Promise.resolve({ data: { edit: { result: 'Success', nochange: true } } });
+			switch (pageid) {
+				case 1:
+					return Promise.reject(new MediaWikiApiError([{ code: 'protectedpage', text: 'Edit denied' }]));
+				case 2:
+					return Promise.reject(new MediaWikiApiError([{ code: 'cascadeprotected', text: 'Edit denied' }]));
+				case 4:
+					return Promise.reject(new MediaWikiApiError([
+						{ code: 'protectedpage', text: 'Edit denied' },
+						{ code: 'assertbotfailed', text: 'Bot session lost' },
+					]));
+				default:
+					return Promise.resolve({ data: { edit: { result: 'Success', nochange: true } } });
+			}
 		},
 	} as unknown as MediaWikiApi;
-	await nullEditPages(api, [1, 2], { skipProtectedPage: true });
+	await nullEditPages(api, [1, 2, 3]);
 	assert.equal(process.exitCode, undefined);
-	assert.equal(warn.mock.callCount(), 1);
-	await nullEditPages(api, [1, 2]);
+	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
+		'edit(pageid=1) 跳过: 页面受保护', 'edit(pageid=2) 跳过: 页面受保护',
+	]);
+	await nullEditPages(api, [4, 5]);
 	assert.equal(process.exitCode, 1);
-	assert.equal(error.mock.callCount(), 1);
-	assert.deepEqual(seen, [1, 2, 1, 2]);
+	assert.equal(warn.mock.callCount(), 2);
+	assert.equal(error.mock.calls[0]?.arguments[0], 'edit(pageid=4) 执行失败:');
+	assert.deepEqual(seen, [1, 2, 3, 4, 5]);
 });

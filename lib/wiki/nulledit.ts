@@ -7,7 +7,6 @@ export const NULL_EDIT_SUMMARY = '空编辑以刷新分类表';
 interface NullEditOptions {
 	concurrency?: number;
 	retry?: number;
-	skipProtectedPage?: boolean;
 	summary?: string;
 	tags?: string;
 }
@@ -16,7 +15,7 @@ interface NullEditOptions {
 export async function nullEditPages(
 	api: MediaWikiApi,
 	pageIds: Iterable<number>,
-	{ concurrency = 1, retry, skipProtectedPage, summary = NULL_EDIT_SUMMARY, tags }: NullEditOptions = {},
+	{ concurrency = 1, retry, summary = NULL_EDIT_SUMMARY, tags }: NullEditOptions = {},
 ): Promise<void> {
 	await mapLimit([...pageIds], concurrency, async (pageid) => {
 		await safePostWithToken(api, 'csrf', {
@@ -29,6 +28,6 @@ export async function nullEditPages(
 			summary,
 			watchlist: 'nochange',
 			...tags === undefined ? {} : { tags },
-		}, { retry, noCache: true, skipProtectedPage });
+		}, { retry, noCache: true, skipProtectedPage: true });
 	});
 }

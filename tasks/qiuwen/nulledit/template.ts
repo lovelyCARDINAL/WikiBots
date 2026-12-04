@@ -118,7 +118,6 @@ export async function nulleditByTemplate(api: MediaWikiApi, config: unknown): Pr
 	}
 	console.log(`按模板空编辑：${pageids.size} 个页面`);
 	await nullEditPages(api, pageids, {
-		skipProtectedPage: true,
 		summary: withBotSummary(NULL_EDIT_SUMMARY),
 	});
 }
