@@ -588,9 +588,14 @@ for (const unexpected of [false, true]) {
 		await run();
 		assert.ok(writes.includes('LaterLinker'));
 		assert.ok(writes.includes('Talk:LaterTalk'));
-		assert.deepEqual(checkpointWrites, unexpected ? [] : [{
-			'fix-anchor': '2026-12-04T02:58:00.000Z', 'file-info': oldTime, 'fix-anchor:pending:Target': oldTime,
-		}]);
+		assert.equal(checkpointWrites.length, unexpected ? 0 : 1);
+		const firstKey = Object.keys(checkpoint).find((key) => key.startsWith('fix-anchor:deferred:'));
+		if (!unexpected) {
+			assert.match(firstKey ?? '', /^fix-anchor:deferred:[a-f0-9-]+:Target$/u);
+			assert.deepEqual(checkpoint, {
+				'fix-anchor': '2026-12-04T02:58:00.000Z', 'file-info': oldTime, [firstKey!]: oldTime,
+			});
+		}
 		assert.equal(process.exitCode, unexpected ? 1 : exitCode);
 		assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
 			`锚点页面处理汇总：跳过 ${unexpected ? 1 : 2} 项，失败 ${unexpected ? 1 : 0} 项。`,
@@ -605,8 +610,11 @@ for (const unexpected of [false, true]) {
 			warn.mock.resetCalls();
 			await run();
 			assert.equal(writes.includes('Protected'), false);
+			const secondKey = Object.keys(checkpoint).find((key) => key.startsWith('fix-anchor:deferred:'));
+			assert.match(secondKey ?? '', /^fix-anchor:deferred:[a-f0-9-]+:Target$/u);
+			assert.notEqual(secondKey, firstKey);
 			assert.deepEqual(checkpointWrites.at(-1), {
-				'fix-anchor': '2026-12-04T03:08:00.000Z', 'file-info': oldTime, 'fix-anchor:pending:Target': oldTime,
+				'fix-anchor': '2026-12-04T03:08:00.000Z', 'file-info': oldTime, [secondKey!]: oldTime,
 			});
 
 			// Even with no new target edits, the pending window survives to the next complete scan.
@@ -763,5 +771,71 @@ for (const archive of [true, false]) {
 		);
 		assert.deepEqual(writes, [archive ? 'Failing' : 'Talk:Failing']);
 		assert.equal(writeSignal?.reason, fatal);
+	});
+}
+
+for (const truncated of [false, true]) {
+	test(`anchor checkpoint ${truncated ? 'retains a window beyond the revision cap' : 'keeps a concurrent re-deferral of the same window'}`, async (t) => {
+		const warn = t.mock.method(logger, 'warn', () => {});
+		const now = Date.parse('2026-12-04T03:00:00Z');
+		t.mock.method(Date, 'now', () => now);
+		const since = '2026-10-30T02:00:00.000Z';
+		const priorKey = truncated ? 'fix-anchor:pending:Target:With colon' : 'fix-anchor:deferred:older-run:Target:With colon';
+		const concurrentKey = 'fix-anchor:deferred:other-run:Target:With colon';
+		const oldCheckpoint = '2026-12-04T02:00:00.000Z';
+		const laterCheckpoint = '2026-12-04T03:02:00.000Z';
+		const initial: Record<string, string> = { 'fix-anchor': oldCheckpoint, [priorKey]: since };
+		const concurrent: Record<string, string> = {
+			'fix-anchor': laterCheckpoint, [priorKey]: since, [concurrentKey]: since, 'file-info': oldCheckpoint,
+		};
+		let reads = 0;
+		const stored: Array<Record<string, string>> = [];
+		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
+			assert.ok(url.endsWith('/contents/data/time-qiuwen.json'));
+			if (init.method === 'GET') {
+				const content = ++reads === 1 || truncated ? initial : concurrent;
+				return json({ type: 'file', sha: String(reads), encoding: 'base64', content: Buffer.from(JSON.stringify(content)).toString('base64') });
+			}
+			assert.equal(init.method, 'PUT');
+			const { content } = JSON.parse(String(init.body)) as { content: string };
+			stored.push(JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>);
+			return json({});
+		});
+		let historyReads = 0;
+		const api = {
+			post: (params: MwApiParams) => {
+				if (params.list === 'recentchanges' || params.list === 'embeddedin') {
+					return Promise.resolve({ data: { query: { [params.list]: [] } } });
+				}
+				assert.equal(params.prop, 'revisions');
+				assert.equal(params.titles, 'Target:With colon');
+				const timestamp = '2026-12-04T01:00:00.000Z';
+				if (!truncated) {
+					return Promise.resolve({ data: { query: { pages: [{ revisions: [{ revid: 1, timestamp, content: '== Old ==' }] }] } } });
+				}
+				const pageIndex = historyReads++;
+				const revisions = Array.from({ length: 50 }, (_, i) => ({ revid: 300 - pageIndex * 50 - i, timestamp, content: '== Unchanged ==' }));
+				return Promise.resolve({ data: { query: { pages: [{ revisions }] }, 'continue': { rvcontinue: String(historyReads) } } });
+			},
+			postWithToken: () => {
+				throw new Error('Incomplete or unchanged anchor history must not cause a Wiki write');
+			},
+		} as unknown as MediaWikiApi;
+		await runAnchorRepair(api, undefined, {
+			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+		}, { deniesEdit: () => false, checkpointPath: 'data/time-qiuwen.json' });
+
+		if (truncated) {
+			assert.equal(historyReads, 4);
+			assert.equal(stored.length, 1);
+			const key = Object.keys(stored[0]).find((entry) => entry.startsWith('fix-anchor:deferred:'));
+			assert.match(key ?? '', /:Target:With colon$/u);
+			assert.deepEqual(stored[0], { 'fix-anchor': '2026-12-04T02:58:00.000Z', [key!]: since });
+			assert.match(String(warn.mock.calls[0]?.arguments[0]), /\[\[Target:With colon\]\].*修订历史达到读取上限.*保留待补扫/u);
+		} else {
+			assert.equal(reads, 2);
+			assert.deepEqual(stored, [{ 'fix-anchor': laterCheckpoint, [concurrentKey]: since, 'file-info': oldCheckpoint }]);
+			assert.equal(warn.mock.callCount(), 0);
+		}
 	});
 }

@@ -1,4 +1,5 @@
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
+import { isGlobalReadDenied, RateLimitBudgetExceededError } from '#lib/api/mediaWikiApi.ts';
 import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
 import type { MwPageContentResponse, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -19,7 +20,13 @@ export function hasDeleteRight(api: MediaWikiApi): Promise<boolean> {
 			).then(({ data }) => {
 				const rights = data?.query?.userinfo?.rights;
 				return Array.isArray(rights) && rights.includes('delete');
-			}).catch(() => false)
+			}).catch((error: unknown) => {
+				if (isGlobalReadDenied(error) || error instanceof RateLimitBudgetExceededError) {
+					deleteRightsCache.delete(api);
+					throw error;
+				}
+				return false;
+			})
 			: Promise.resolve(false);
 		deleteRightsCache.set(api, cached);
 	}

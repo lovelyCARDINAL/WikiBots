@@ -54,11 +54,15 @@ async function editTimeData(
 		}
 		for (let attempt = 1; attempt <= maxRetries; attempt++) {
 			const { times, sha } = await fetchTimeData(timePath);
-			if (Object.hasOwn(times, type) && Date.parse(times[type]) >= nextTime) {
+			const current = Object.hasOwn(times, type) ? times[type] : undefined;
+			const timestamp = current && Date.parse(current) >= nextTime ? current : value;
+			const obj = { ...times };
+			updateRelated?.(obj);
+			obj[type] = timestamp;
+			if (Object.keys(obj).length === Object.keys(times).length
+				&& Object.entries(obj).every(([key, val]) => Object.hasOwn(times, key) && times[key] === val)) {
 				return;
 			}
-			const obj = { ...times, [type]: value };
-			updateRelated?.(obj);
 			const content = `${JSON.stringify(obj, null, '\t')}\n`;
 			try {
 				await putRepoFile(timePath, {
@@ -66,7 +70,7 @@ async function editTimeData(
 					content,
 					sha,
 				});
-				logger.success(`Updated ${c.cyan(timePath)} (${c.yellowBright(type)} = ${c.greenBright(value)})`);
+				logger.success(`Updated ${c.cyan(timePath)} (${c.yellowBright(type)} = ${c.greenBright(timestamp)})`);
 				return;
 			} catch (err: unknown) {
 				if (getHttpStatus(err) === 409 && attempt < maxRetries) {

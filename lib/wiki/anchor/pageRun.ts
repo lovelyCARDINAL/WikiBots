@@ -41,7 +41,9 @@ export function createAnchorPageRun() {
 			} catch (error) {
 				// Nested pools must all see the same original fatal error.
 				signal.throwIfAborted();
+				const reason = error instanceof Error ? error.message : String(error);
 				if (isGlobalReadDenied(error) || error instanceof RateLimitBudgetExceededError) {
+					issues.push({ title, skipped: false, reason });
 					controller.abort(error);
 					throw error;
 				}
@@ -49,7 +51,7 @@ export function createAnchorPageRun() {
 				if (hasOnlyCodes(error, PROTECTED_WRITE)) {
 					onProtected?.();
 				}
-				issues.push({ title, skipped, reason: error instanceof Error ? error.message : String(error) });
+				issues.push({ title, skipped, reason });
 				if (!skipped) {
 					// Keep the previous incremental checkpoint if a temporary or unknown
 					// failure could leave backlinks behind.

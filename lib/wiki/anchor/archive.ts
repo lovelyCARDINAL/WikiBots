@@ -99,8 +99,9 @@ async function buildArchiveMap(
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
+	pageRun: AnchorPageRun,
 	anchorOptions?: ExtractAnchorsOptions,
-): Promise<Map<string, { title: string; anchor: string }>> {
+): Promise<Map<string, { title: string; anchor: string }> | undefined> {
 	const boardContent = await fetchPageContent(api, boardTitle);
 	if (!boardContent) {
 		return new Map();
@@ -112,21 +113,29 @@ async function buildArchiveMap(
 		return new Map();
 	}
 
-	const anchorOwners = new Map<string, Set<string>>();
-	await mapLimit(subpages, 5, async (subTitle) => {
+	const archives = await mapLimit(subpages, 5, (subTitle) => pageRun.attempt(subTitle, async () => {
 		const subContent = await fetchPageContent(api, subTitle);
-		if (!subContent) {
-			return;
+		if (subContent === undefined) {
+			throw new Error('无法读取存档子页内容');
 		}
-		for (const anchor of extractAnchors(subContent, anchorOptions).all) {
+		return { title: subTitle, anchors: extractAnchors(subContent, anchorOptions).all };
+	}, { retryStaleWrite: false }));
+
+	const anchorOwners = new Map<string, Set<string>>();
+	for (const archive of archives) {
+		if (!archive) {
+			// An unread archive could also own an anchor; never write from a partial map.
+			return undefined;
+		}
+		for (const anchor of archive.anchors) {
 			if (currentAnchors.has(anchor)) {
 				continue;
 			}
 			const owners = anchorOwners.get(anchor) ?? new Set<string>();
-			owners.add(subTitle);
+			owners.add(archive.title);
 			anchorOwners.set(anchor, owners);
 		}
-	});
+	}
 
 	const archiveMap = new Map<string, { title: string; anchor: string }>();
 	for (const [anchor, owners] of anchorOwners) {
@@ -148,8 +157,8 @@ async function processArchiveBoard(
 	force = false,
 ): Promise<void> {
 	const { anchorOptions, sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
-	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, anchorOptions);
-	if (!archiveMap.size) {
+	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, anchorOptions);
+	if (!archiveMap?.size) {
 		return;
 	}
 
@@ -190,9 +199,9 @@ async function processArchiveBoard(
 		}
 
 		const currentArchive = retry
-			? await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, anchorOptions)
+			? await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, anchorOptions)
 			: archiveMap;
-		if (!currentArchive.size) {
+		if (!currentArchive?.size) {
 			return;
 		}
 		const currentTitles = retry ? (await getTargetLinks(api, boardTitle, skipNamespaces)).titles : targetTitles;

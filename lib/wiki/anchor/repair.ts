@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
@@ -35,9 +36,27 @@ import {
 } from './wiki.ts';
 
 const TIME_KEY = 'fix-anchor';
-const PENDING_PREFIX = `${TIME_KEY}:pending:`;
+const LEGACY_PENDING_PREFIX = `${TIME_KEY}:pending:`;
+const DEFERRED_PREFIX = `${TIME_KEY}:deferred:`;
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_LINK_FROM = 2000;
+
+function pendingTarget(key: string): string | undefined {
+	if (key.startsWith(LEGACY_PENDING_PREFIX)) {
+		return key.slice(LEGACY_PENDING_PREFIX.length);
+	}
+	if (key.startsWith(DEFERRED_PREFIX)) {
+		const separator = key.indexOf(':', DEFERRED_PREFIX.length);
+		if (separator >= 0) {
+			return key.slice(separator + 1);
+		}
+	}
+	return undefined;
+}
+
+function historyLimitMessage(title: string, sinceIso: string): string {
+	return `[[${title}]]：修订历史达到读取上限，未能覆盖 ${sinceIso} 起的扫描窗口。`;
+}
 
 interface AnchorRepairOptions extends AnchorTaskOptions {
 	checkpointPath?: string;
@@ -266,6 +285,9 @@ async function processTargetPage(
 			computePageAnchorState(api, targetTitle, sinceIso, options.anchorOptions),
 			getTargetLinks(api, targetTitle, options.skipNamespaces),
 		]);
+		if (freshState.historyTruncated) {
+			throw new Error(historyLimitMessage(targetTitle, sinceIso));
+		}
 		return targetSnapshot(api, targetTitle, freshState, links.titles, options, force);
 	};
 
@@ -387,6 +409,10 @@ async function repairAnchors(
 		}
 		const sinceIso = new Date(minSinceMs).toISOString();
 		const state = await computePageAnchorState(api, targetTitle, sinceIso, options.anchorOptions);
+		if (state.historyTruncated) {
+			logger.warn(historyLimitMessage(targetTitle, sinceIso));
+			return;
+		}
 		if (state.finalAnchors.size || state.brokenAnchors.size) {
 			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, true);
 		}
@@ -401,12 +427,23 @@ async function repairAnchors(
 
 	// Store the start of each deferred target's window alongside the checkpoint.
 	// This handles unprotection even if the original target appears in no new edits.
-	const priorPending = new Map(Object.entries(timeData)
-		.filter(([key]) => key.startsWith(PENDING_PREFIX))
-		.map(([key, value]) => [key.slice(PENDING_PREFIX.length), value]));
+	const observedEntries = new Map<string, string>();
 	const pending = new Map<string, string>();
-	const targetPages = new Map([...priorPending].filter(([title]) => isAnchorScanAllowed(title, options.skipNamespaces) && !ignoredPages.has(title),
-	));
+	const targetPages = new Map<string, string>();
+	for (const [key, value] of Object.entries(timeData)) {
+		const title = pendingTarget(key);
+		if (!title) {
+			continue;
+		}
+		observedEntries.set(key, value);
+		if (isAnchorScanAllowed(title, options.skipNamespaces) && !ignoredPages.has(title)) {
+			const previous = targetPages.get(title);
+			if (!previous || Date.parse(value) < Date.parse(previous)) {
+				targetPages.set(title, value);
+			}
+		}
+	}
+	const previouslyDeferred = new Set(targetPages.keys());
 	for await (const data of paginate(api, {
 		list: 'recentchanges',
 		rctype: 'edit',
@@ -431,6 +468,12 @@ async function repairAnchors(
 	logger.step(`Checking ${c.num(targetPages.size)} page(s) since ${c.cyan(sinceIso)}...`);
 	await mapLimit([...targetPages], 3, ([pageTitle, targetSince]) => pageRun.attempt(pageTitle, async () => {
 		const state = await computePageAnchorState(api, pageTitle, targetSince, options.anchorOptions);
+		const defer = () => pending.set(pageTitle, targetSince);
+		if (state.historyTruncated) {
+			logger.warn(`${historyLimitMessage(pageTitle, targetSince)}保留待补扫。`);
+			defer();
+			return;
+		}
 		if (!state.renameMap.size && !state.brokenAnchors.size) {
 			return;
 		}
@@ -438,11 +481,10 @@ async function repairAnchors(
 			renames: Object.fromEntries(state.renameMap),
 			removed: Object.fromEntries(state.brokenAnchors),
 		});
-		const defer = () => pending.set(pageTitle, targetSince);
 		const scannedAll = await processTargetPage(
 			api, pageTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, targetSince, false, defer,
 		);
-		if (!scannedAll && priorPending.has(pageTitle)) {
+		if (!scannedAll && previouslyDeferred.has(pageTitle)) {
 			// Backlinks were not scanned. Don't drop this previously deferred target.
 			defer();
 		}
@@ -452,18 +494,18 @@ async function repairAnchors(
 	await cleanupResolvedBrokenAnchors(api, options, pageRun);
 	if (!process.exitCode) {
 		logger.step(`Updating ${timePath} (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
+		// One generation per run; a different run can re-defer the same title and timestamp
+		// without having its work removed by our checkpoint update.
+		const generation = pending.size ? randomUUID() : undefined;
 		await editTimeData(TIME_KEY, nowIso, timePath, (times) => {
-			// Avoid removing an entry newly changed by a concurrent checkpoint writer.
-			for (const [title, value] of priorPending) {
-				const key = `${PENDING_PREFIX}${title}`;
-				if (!pending.has(title) && times[key] === value) {
+			for (const [key, value] of observedEntries) {
+				if (times[key] === value) {
 					delete times[key];
 				}
 			}
-			for (const [title, value] of pending) {
-				const key = `${PENDING_PREFIX}${title}`;
-				if (!times[key] || Date.parse(value) < Date.parse(times[key])) {
-					times[key] = value;
+			if (generation) {
+				for (const [title, value] of pending) {
+					times[`${DEFERRED_PREFIX}${generation}:${title}`] = value;
 				}
 			}
 		});
