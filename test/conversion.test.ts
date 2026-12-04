@@ -694,7 +694,7 @@ test('NoteTA verifies Wiki redirects and includes rules from underscore transclu
 	}
 });
 
-test('NoteTA queries registered templates together with touched and deduplicates continuation results', async () => {
+test('NoteTA queries registered templates together and keeps the newest valid touched across continuation', async () => {
 	const canonical = 'Template:NoteTA';
 	const alias = 'Template:Noteta';
 	const touched = '2026-12-01T00:00:00Z';
@@ -709,9 +709,16 @@ test('NoteTA queries registered templates together with touched and deduplicates
 			assert.equal(params.prop, 'info');
 			assert.equal(params.gtinamespace, '0');
 			assert.equal(params.titles, `${canonical}|${alias}`);
-			const pages = params.gticontinue
-				? [{ title: 'Shared', ns: 0 }, { title: 'Alias only', ns: 0, touched }]
-				: [{ title: 'Shared', ns: 0, touched }, { title: 'Draft:Moved page', ns: 118, touched }];
+			const pages = params.gticontinue ? [
+				{ title: 'Shared', ns: 0, touched: '2026-07-01T00:00:00Z' },
+				{ title: 'Recovered', ns: 0, touched },
+				{ title: 'Invalid only', ns: 0, touched: 'invalid' },
+				{ title: 'Alias only', ns: 0, touched },
+			] : [
+				{ title: 'Shared', ns: 0, touched },
+				{ title: 'Recovered', ns: 0, touched: 'invalid' },
+				{ title: 'Draft:Moved page', ns: 118, touched },
+			];
 			return Promise.resolve({ data: {
 				query: { pages },
 				...params.gticontinue ? {} : { 'continue': { gticontinue: 'next', 'continue': '||info' } },
@@ -719,7 +726,9 @@ test('NoteTA queries registered templates together with touched and deduplicates
 		},
 	} as unknown as MediaWikiApi;
 	const templates = await fetchTemplateRedirects(api, canonical);
-	assert.deepEqual(await fetchNoteTAArticles(api, templates), new Map([ ['Shared', touched], ['Alias only', touched] ]));
+	assert.deepEqual(await fetchNoteTAArticles(api, templates), new Map([
+		['Shared', touched], ['Recovered', touched], ['Invalid only', undefined], ['Alias only', touched],
+	]));
 	assert.deepEqual(queries.slice(1).map((q) => [q.titles, q.gticontinue, q.continue]), [
 		[`${canonical}|${alias}`, undefined, undefined], [`${canonical}|${alias}`, 'next', '||info'],
 	]);

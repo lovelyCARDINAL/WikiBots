@@ -190,7 +190,9 @@ export async function fetchNoteTAArticles(
 ): Promise<Map<string, string | undefined>> {
 	const articles = new Map<string, string | undefined>();
 	for await (const { title, touched } of queryTemplateTransclusions(api, templateTitles, { namespace: 0, includeInfo: true })) {
-		articles.set(title, touched ?? articles.get(title));
+		const previous = articles.get(title);
+		const timestamp = Date.parse(touched ?? '');
+		articles.set(title, Number.isFinite(timestamp) && (!previous || timestamp > Date.parse(previous)) ? touched : previous);
 	}
 	return articles;
 }
