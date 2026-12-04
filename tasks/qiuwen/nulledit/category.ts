@@ -1,9 +1,9 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { NULL_EDIT_SUMMARY, nullEditPages } from '#lib/wiki/nulledit.ts';
 import { fetchConfigJson, withBotSummary } from '#qiuwen/lib/bot.ts';
 
 const CONFIG_TITLE = 'User:星海/Bot/nulleditInCategory.json';
@@ -52,7 +52,7 @@ async function queryCategoryPageIds(api: MediaWikiApi, title: string): Promise<n
 }
 
 if (import.meta.main) {
-	await runTask('qiuwen/category/nulledit', async () => {
+	await runTask('qiuwen/nulledit/category', async () => {
 		const api = await createAndLogin('qiuwen', 'bot');
 		const setting = await fetchConfigJson<NulleditConfig>(api, CONFIG_TITLE, []);
 		const catlist = [...new Set([...resolveConfiguredCategories(setting), ...BUILTIN_EMPTY_CHECK_CATEGORIES])];
@@ -65,20 +65,9 @@ if (import.meta.main) {
 			return pageIds;
 		});
 
-		await mapLimit([...new Set(categories.flat())], 1, async (pageid) => {
-			await safePostWithToken(api, 'csrf', {
-				action: 'edit',
-				pageid,
-				appendtext: '',
-				minor: true,
-				bot: true,
-				nocreate: true,
-				summary: withBotSummary('空编辑以刷新分类表'),
-				watchlist: 'nochange',
-			}, {
-				retry: 50,
-				noCache: true,
-			});
+		await nullEditPages(api, new Set(categories.flat()), {
+			retry: 50,
+			summary: withBotSummary(NULL_EDIT_SUMMARY),
 		});
 	});
 }

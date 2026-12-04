@@ -133,7 +133,7 @@ jobs:
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
-        run: npm run bot -- category/nulledit
+        run: npm run bot -- nulledit/category
 
   daily-0035:
     if: |
