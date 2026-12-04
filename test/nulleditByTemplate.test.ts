@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { nulleditByTemplate, runNulleditByTemplate } from '#qiuwen/nulledit/template.ts';
+import { nulleditByTemplate, runNulleditByTemplate } from '#qiuwen/nulledit-by-template.ts';
 
 const rule = {
 	templates: ['Template:Draft', 'Template:Draft article'],

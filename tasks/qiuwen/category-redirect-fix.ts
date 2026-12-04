@@ -21,7 +21,7 @@ import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
 	updateQiuwenTemplates,
-} from './redirectFix.ts';
+} from './lib/category-redirect-rules.ts';
 
 useQiuwenParser();
 

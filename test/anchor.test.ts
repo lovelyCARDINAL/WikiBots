@@ -15,7 +15,7 @@ import { createVariantRenameResolver } from '#lib/wiki/anchor/variant.ts';
 import {
 	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, saveTalkPage,
 } from '#lib/wiki/anchor/wiki.ts';
-import { MOEGIRL_SKIP_NAMESPACES } from '#moegirl/anchor/config.ts';
+import { MOEGIRL_SKIP_NAMESPACES } from '#moegirl/lib/anchor-config.ts';
 
 Parser.config = 'moegirl';
 

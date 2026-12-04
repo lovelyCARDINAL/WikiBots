@@ -6,7 +6,7 @@ import { loadFixAnchorConfig } from '#lib/wiki/anchor/index.ts';
 import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
 import { getRequestedAnchorPage } from '#lib/wiki/anchor/wiki.ts';
 import { deniesBotEdit } from '#lib/wiki/bots.ts';
-import { MOEGIRL_SKIP_NAMESPACES } from './config.ts';
+import { MOEGIRL_SKIP_NAMESPACES } from './lib/anchor-config.ts';
 
 if (import.meta.main) {
 	Parser.config = 'moegirl';

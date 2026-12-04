@@ -44,7 +44,7 @@ jobs:
         env:
           TYPE: ${{ github.event.inputs.number }}
           ZH_BOT: ${{ secrets.ZH_BOT }}
-        run: npm run bot -- news/sender
+        run: npm run bot -- news-sender
 
   personal-test:
     if: github.event.inputs.task == 'personal-test'
@@ -59,4 +59,4 @@ jobs:
       - name: Run personal-test
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
-        run: npm run bot -- personal/test
+        run: npm run bot -- test
