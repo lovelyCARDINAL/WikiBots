@@ -44,7 +44,7 @@ export async function getTargetLinks(
 		titles: title,
 		rdprop: 'title|fragment',
 		rdlimit: 'max',
-	})) {
+	}, { retry: 10, noCache: true })) {
 		for (const page of Object.values(data?.query?.pages || {})) {
 			for (const rd of page.redirects || []) {
 				if (rd.title && isAnchorScanAllowed(rd.title, skipNamespaces)) {
@@ -146,7 +146,7 @@ async function* fetchPageRevisions(
 		rvprop: 'ids|timestamp|content',
 		rvlimit: '50',
 		rvdir: 'older',
-	}, { retry: 15 })) {
+	}, { retry: 15, noCache: true })) {
 		const page = Object.values(data?.query?.pages || {})[0];
 		for (const { revid, timestamp, content } of page?.revisions || []) {
 			if (typeof content === 'string') {

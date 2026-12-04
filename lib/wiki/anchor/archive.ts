@@ -79,7 +79,7 @@ async function listArchiveSubpages(
 		apnamespace: String(parsed.ns),
 		apfilterredir: 'nonredirects',
 		aplimit: 'max',
-	})) {
+	}, { retry: 10, noCache: true })) {
 		for (const page of data?.query?.allpages || []) {
 			const title = page.title && Parser.normalizeTitle(page.title).title;
 			if (!title || !title.startsWith(prefix) || ignoredPages.has(title)) {
@@ -182,15 +182,22 @@ async function processArchiveBoard(
 
 	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${candidates.size} page(s)...`);
 
-	await mapLimit([...candidates], 5, (pageTitle) => pageRun.attempt(pageTitle, async () => {
+	await mapLimit([...candidates], 5, (pageTitle) => pageRun.attempt(pageTitle, async (retry) => {
 		const revision = await fetchPageRevision(api, pageTitle);
 		const content = revision?.content;
 		if (!revision?.revid || !content || deniesEdit(content)) {
 			return;
 		}
 
+		const currentArchive = retry
+			? await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, anchorOptions)
+			: archiveMap;
+		if (!currentArchive.size) {
+			return;
+		}
+		const currentTitles = retry ? (await getTargetLinks(api, boardTitle, skipNamespaces)).titles : targetTitles;
 		const result = rewriteAnchorLinks(
-			content, targetTitles, archiveMap, Parser.normalizeTitle(pageTitle).title === boardTitle, undefined, sectionLinkTemplates && {
+			content, currentTitles, currentArchive, Parser.normalizeTitle(pageTitle).title === boardTitle, undefined, sectionLinkTemplates && {
 				templateNames: sectionLinkTemplates,
 				onMixedArchiveTargets: (template) => console.warn(`[[${pageTitle}]]：章节链接指向多个页面，跳过 ${template}`),
 			},
@@ -236,7 +243,7 @@ export async function runArchiveAnchorRepair(
 	const pageRun = createAnchorPageRun();
 	try {
 		await mapLimit(boards, 2, (boardTitle) => pageRun.attempt(
-			boardTitle, () => processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages, options, pageRun, force), false,
+			boardTitle, () => processArchiveBoard(api, boardTitle, configuredSubpages, ignoredPages, options, pageRun, force), { retryStaleWrite: false },
 		));
 	} finally {
 		pageRun.report();

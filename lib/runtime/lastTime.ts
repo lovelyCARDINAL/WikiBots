@@ -44,6 +44,7 @@ async function editTimeData(
 	type: string,
 	value: string,
 	timePath = DEFAULT_TIME_PATH,
+	updateRelated?: (times: Record<string, string>) => void,
 ): Promise<void> {
 	const maxRetries = 5;
 	try {
@@ -57,6 +58,7 @@ async function editTimeData(
 				return;
 			}
 			const obj = { ...times, [type]: value };
+			updateRelated?.(obj);
 			const content = `${JSON.stringify(obj, null, '\t')}\n`;
 			try {
 				await putRepoFile(timePath, {
