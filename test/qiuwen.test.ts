@@ -25,7 +25,7 @@ import {
 	extractSoftCategoryRedirect,
 	updateQiuwenTemplates,
 } from '#qiuwen/category/redirectFix.ts';
-import { deniesBotEdit, fetchConfigJson, withBotSummary } from '#qiuwen/lib/bot.ts';
+import { deniesBotEdit, fetchConfigJson, withBotSummary, withG5DeleteReason } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 function json(data: object): Response {
@@ -313,11 +313,40 @@ describe('qiuwen tasks', () => {
 			addedCount: 0,
 			removedCount: 1,
 			templateRemoved: true,
-		}, 99, { formatSummary: withBotSummary });
+		}, 99, { formatSummary: withBotSummary, formatDeleteReason: withG5DeleteReason });
 		assert.equal(posted.length, 1);
 		assert.equal('tags' in posted[0], false);
 		assert.equal(posted[0].summary, '[Bot] 失效锚点已全部修复，移除{{Broken anchors}}提醒');
 		assert.equal(posted[0].baserevid, 99);
+	});
+
+	it('adds G5 only to actual anchor and NoteTA talk-page deletions', async () => {
+		useQiuwenParser();
+		const posted: MwApiParams[] = [];
+		const api = {
+			post: (params: MwApiParams) => Promise.resolve(params.meta === 'userinfo'
+				? { data: { query: { userinfo: { rights: ['delete'] } } } }
+				: { data: { query: { pages: [{
+					title: 'Talk:转换', revisions: [{ revid: 21, content: '{{Unregistered CGroup|OldGroup}}' }],
+				}] } } }),
+			postWithToken: (_token: string, params: MwApiParams) => {
+				posted.push(params);
+				return Promise.resolve({ data: { 'delete': { title: params.title } } });
+			},
+		} as unknown as MediaWikiApi;
+		const format = { formatSummary: withBotSummary, formatDeleteReason: withG5DeleteReason };
+
+		await saveTalkPage(api, 'Talk:锚点', {
+			content: '', addedCount: 0, removedCount: 1, templateRemoved: true,
+		}, 15, format);
+		await processSingleNoteTAPage(
+			api, { title: '转换', revisions: [{ revid: 22, content: '{{NoteTA|G1=IT}}' }] }, { IT: [] }, {}, new Set(['Talk:转换']), null, undefined, { ...format, tags: null, unregisteredTemplate: 'Template:Unregistered CGroup' },
+		);
+		assert.deepEqual(posted.map(({ action, title, reason }) => [action, title, reason]), [
+			['delete', 'Talk:锚点', '[Bot] [[QW:G5|G5]]：失效锚点已全部修复，移除{{Broken anchors}}并删除空白讨论页'],
+			['delete', 'Talk:转换', '[Bot] [[QW:G5|G5]]：移除{{Unregistered CGroup}}并删除空白讨论页'],
+		]);
+		assert.ok(posted.every((params) => !('tags' in params) && !('summary' in params)));
 	});
 
 	it('language-conversion report creates missing report pages without categories and prefixes [Bot] without tags', async () => {
@@ -382,6 +411,7 @@ describe('qiuwen tasks', () => {
 			deniesEdit: deniesBotEdit,
 			tags: null,
 			formatSummary: withBotSummary,
+			formatDeleteReason: withG5DeleteReason,
 			unregisteredTemplate: 'Template:Unregistered CGroup',
 		};
 
@@ -401,6 +431,7 @@ describe('qiuwen tasks', () => {
 		for (const call of posted) {
 			assert.equal('tags' in call, false);
 			assert.equal(String(call.summary).startsWith('[Bot] '), true);
+			assert.equal(String(call.summary).includes('[[QW:G5|G5]]'), false);
 		}
 		assert.equal(posted[0].title, '测试条目');
 		assert.equal(posted[1].title, 'Talk:测试条目');

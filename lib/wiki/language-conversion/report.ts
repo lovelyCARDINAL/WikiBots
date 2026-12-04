@@ -24,6 +24,7 @@ export interface ProcessSingleNoteTAOptions {
 	deniesEdit?: (content: string, notification?: boolean) => boolean;
 	tags?: string | null;
 	formatSummary?: (summary: string) => string;
+	formatDeleteReason?: (reason: string) => string;
 	unregisteredTemplate?: string;
 	validateGroupSnapshot?: (groups: ReadonlySet<string>) => Promise<boolean>;
 	signal?: AbortSignal;
@@ -197,6 +198,7 @@ export async function processSingleNoteTAPage(
 		deniesEdit = (content, notification) => deniesBotEdit(content, '星海-interfacebot', notification),
 		tags = DEFAULT_TAGS,
 		formatSummary,
+		formatDeleteReason = formatSummary,
 		unregisteredTemplate = DEFAULT_UNREGISTERED_TEMPLATE,
 		validateGroupSnapshot,
 		signal,
@@ -284,7 +286,7 @@ export async function processSingleNoteTAPage(
 		baseRevisionId: talkPage.missing ? undefined : requireBaseRevision(talkPage),
 		allowDelete: talkRes.removed,
 		summary: formatSummary ? formatSummary(rawTalkSummary) : rawTalkSummary,
-		deleteReason: formatSummary ? formatSummary(rawDeleteReason) : rawDeleteReason,
+		deleteReason: formatDeleteReason?.(rawDeleteReason) ?? rawDeleteReason,
 		tags,
 		signal,
 	}));
