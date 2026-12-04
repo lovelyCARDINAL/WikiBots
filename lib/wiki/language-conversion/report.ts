@@ -26,10 +26,12 @@ export interface ProcessSingleNoteTAOptions {
 	formatSummary?: (summary: string) => string;
 	unregisteredTemplate?: string;
 	validateGroupSnapshot?: (groups: ReadonlySet<string>) => Promise<boolean>;
+	signal?: AbortSignal;
 }
 
-async function editPage(api: MediaWikiApi, params: MwApiParams) {
-	const res = await api.postWithToken('csrf', params, { retry: 25, noCache: true });
+async function editPage(api: MediaWikiApi, params: MwApiParams, signal?: AbortSignal) {
+	signal?.throwIfAborted();
+	const res = await api.postWithToken('csrf', params, { retry: 25, noCache: true, signal });
 	assertEditSuccess(res.data);
 	return res;
 }
@@ -197,8 +199,10 @@ export async function processSingleNoteTAPage(
 		formatSummary,
 		unregisteredTemplate = DEFAULT_UNREGISTERED_TEMPLATE,
 		validateGroupSnapshot,
+		signal,
 	}: ProcessSingleNoteTAOptions = {},
 ): Promise<void> {
+	signal?.throwIfAborted();
 	const pageTitle = page.title;
 	const content = page?.revisions?.[0]?.content;
 	if (!pageTitle || !content || deniesEdit(content)) {
@@ -242,7 +246,7 @@ export async function processSingleNoteTAPage(
 			params.tags = tags;
 		}
 		await writeNoteTAPage(pageTitle, async () => {
-			const { data } = await editPage(api, params);
+			const { data } = await editPage(api, params, signal);
 			console.log(JSON.stringify(data));
 		});
 	}
@@ -251,6 +255,7 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
+	signal?.throwIfAborted();
 	const talkPage = await fetchRevisionPage(api, talkTitle);
 	const talkContent = talkPage.missing ? '' : talkPage.revisions?.[0]?.content;
 	if (typeof talkContent !== 'string') {
@@ -280,5 +285,6 @@ export async function processSingleNoteTAPage(
 		summary: formatSummary ? formatSummary(rawTalkSummary) : rawTalkSummary,
 		deleteReason: formatSummary ? formatSummary(rawDeleteReason) : rawDeleteReason,
 		tags,
+		signal,
 	}));
 }

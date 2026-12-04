@@ -54,20 +54,29 @@ function isFatalNoteTAError(error: unknown): boolean {
 export async function processNoteTABatches(
 	api: MediaWikiApi,
 	titles: string[],
-	processPage: (page: QueryPage) => Promise<void>,
+	processPage: (page: QueryPage, signal: AbortSignal) => Promise<void>,
 ): Promise<void> {
 	const revisionChunks: string[][] = [];
 	for (let i = 0; i < titles.length; i += 100) {
 		revisionChunks.push(titles.slice(i, i + 100));
 	}
 	const pageIssues: Array<{ title: string; message: string; skipped: boolean }> = [];
+	const controller = new AbortController();
+	const { signal } = controller;
 	try {
 		await mapLimit(revisionChunks, 2, async (titlesBatch) => {
+			if (signal.aborted) {
+				return;
+			}
 			let pages: QueryPage[];
 			try {
 				pages = await fetchRevisionPages(api, titlesBatch);
 			} catch (error) {
+				if (signal.aborted) {
+					return;
+				}
 				if (isFatalNoteTAError(error)) {
+					controller.abort();
 					throw error;
 				}
 				console.error('Error reading NoteTA batch:', error instanceof Error ? error.message : String(error));
@@ -76,29 +85,36 @@ export async function processNoteTABatches(
 			}
 			await mapLimit(pages, 5, async (page) => {
 				const { title } = page;
-				if (!title) {
+				if (!title || signal.aborted) {
 					return;
 				}
 				try {
 					try {
-						await processPage(page);
+						await processPage(page, signal);
 					} catch (error) {
-						if (!hasOnlyWriteCodes(error, STALE_WRITE_CODES)) {
+						if (signal.aborted || !hasOnlyWriteCodes(error, STALE_WRITE_CODES)) {
 							throw error;
 						}
 						// The old edit payload may be stale. Recompute from the latest subject
 						// and discussion revisions once; never resubmit a stale replacement.
 						const latest = await fetchRevisionPage(api, title);
+						if (signal.aborted) {
+							return;
+						}
 						if (latest.missing) {
 							throw error;
 						}
 						if (typeof latest.revisions?.[0]?.content !== 'string') {
 							throw new Error(`无法读取最新页面内容：${title}`, { cause: error });
 						}
-						await processPage(latest);
+						await processPage(latest, signal);
 					}
 				} catch (error) {
+					if (signal.aborted) {
+						return;
+					}
 					if (isFatalNoteTAError(error)) {
+						controller.abort();
 						throw error;
 					}
 					const skipped = hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
@@ -133,7 +149,7 @@ export interface RunLanguageConversionOptions {
 	duplicatedReportPage: string;
 	unregisteredTemplate?: string;
 	reportOptions?: UpdateReportOptions;
-	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate' | 'validateGroupSnapshot'>;
+	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate' | 'validateGroupSnapshot' | 'signal'>;
 }
 
 /**
@@ -275,7 +291,7 @@ export async function runLanguageConversionInspection(
 		unregisteredTemplate,
 		validateGroupSnapshot: (groups) => verifyNoteTAAliasSnapshot(api, groups, noteTAPlan.aliasChecks),
 	};
-	await processNoteTABatches(api, activeNoteTAPages, (page) => processSingleNoteTAPage(
+	await processNoteTABatches(api, activeNoteTAPages, (page, signal) => processSingleNoteTAPage(
 		api,
 		page,
 		noteTAPlan.rules,
@@ -283,6 +299,6 @@ export async function runLanguageConversionInspection(
 		invalidTalkPages,
 		systemConversion,
 		noteTATemplates,
-		pageOptions,
+		{ ...pageOptions, signal },
 	));
 }

@@ -944,6 +944,7 @@ test('NoteTA batches isolate skipped writes, retry only with fresh revisions and
 		[undefined, 3, '{{Invalid CGroup|Missing}}\nSomeone created this talk page.'],
 	]);
 	assert.equal(readAgain.filter((title) => title === 'Talk collision').length, 1);
+	assert.equal(readAgain.filter((title) => title === 'Already fixed').length, 1);
 	assert.equal(writes.filter(({ title }) => title === 'Already fixed').length, 1);
 	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
 		'NoteTA 页面处理汇总：跳过 2 页，失败 0 页。',
@@ -994,4 +995,57 @@ test('NoteTA does not treat a global API denial as a skipped page', async () => 
 		processNoteTABatches(api, ['Article'], (input) => processSingleNoteTAPage(api, input, { Valid: [] }, {}, new Set())),
 		{ cause: denied },
 	);
+});
+
+test('NoteTA fatal write stops queued pages and guards article and talk writes across batches', { timeout: 1000 }, async () => {
+	const articleReady = Promise.withResolvers<void>();
+	const talkReady = Promise.withResolvers<void>();
+	const resume = Promise.withResolvers<void>();
+	const denied = new MediaWikiApiError([{ code: 'assertbotfailed', text: 'Bot session lost' }]);
+	const titles = ['Fatal', ...Array.from({ length: 99 }, (_, index) => `First${index}`), 'Delayed article', 'Delayed talk', 'Queued page'];
+	const visited: Array<string | undefined> = [];
+	const writes: string[] = [];
+	const valid = '{{NoteTA|G1=Valid|G2=Valid}}';
+	const api = {
+		post: (params: MwApiParams) => {
+			const value = params.titles;
+			if (Array.isArray(value)) {
+				const selected = value[0] === 'Fatal' ? ['Fatal'] : ['Delayed article', 'Delayed talk', 'Dummy 1', 'Dummy 2', 'Dummy 3', 'Queued page'];
+				const pages = selected.map((title) => ({
+					title, revisions: [{ revid: 1, content: title === 'Delayed talk' ? '{{NoteTA|G1=Missing}}' : title.startsWith('Dummy') ? 'Nothing to do.' : valid }],
+				}));
+				return Promise.resolve({ data: { query: { pages } } });
+			}
+			assert.equal(value, 'Talk:Delayed_talk');
+			talkReady.resolve();
+			return resume.promise.then(() => ({ data: { query: { pages: [{ title: value, missing: true }] } } }));
+		},
+		postWithToken: async (_token: string, { title }: MwApiParams, { signal }: { signal: AbortSignal }) => {
+			writes.push(String(title));
+			assert.equal(title, 'Fatal');
+			assert.equal(signal.aborted, false);
+			signal.addEventListener('abort', () => resume.resolve(), { once: true });
+			await Promise.all([articleReady.promise, talkReady.promise]);
+			throw denied;
+		},
+	} as unknown as MediaWikiApi;
+	await assert.rejects(processNoteTABatches(api, titles, async (input, signal) => {
+		visited.push(input.title);
+		if (input.title?.startsWith('Dummy')) {
+			await resume.promise;
+			return;
+		}
+		await processSingleNoteTAPage(api, input, { Valid: [] }, {}, new Set(), null, undefined, {
+			signal,
+			validateGroupSnapshot: async () => {
+				if (input.title === 'Delayed article') {
+					articleReady.resolve();
+					await resume.promise;
+				}
+				return true;
+			},
+		});
+	}), { cause: denied });
+	assert.deepEqual(writes, ['Fatal']);
+	assert.ok(!visited.includes('Queued page'));
 });
