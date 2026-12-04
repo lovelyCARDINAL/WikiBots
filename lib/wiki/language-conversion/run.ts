@@ -1,7 +1,7 @@
 import process from 'node:process';
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { isGlobalReadDenied, RateLimitBudgetExceededError } from '#lib/api/mediaWikiApi.ts';
+import { isFatalWikiAccessError, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -48,7 +48,7 @@ function hasOnlyWriteCodes(error: unknown, codes: ReadonlySet<string>): error is
 
 function isFatalNoteTAError(error: unknown): boolean {
 	const original = error instanceof NoteTAWriteError ? error.cause : error;
-	return isGlobalReadDenied(original) || original instanceof RateLimitBudgetExceededError;
+	return isFatalWikiAccessError(original);
 }
 
 export async function processNoteTABatches(

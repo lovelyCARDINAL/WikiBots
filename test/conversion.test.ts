@@ -1049,3 +1049,28 @@ test('NoteTA fatal write stops queued pages and guards article and talk writes a
 	assert.deepEqual(writes, ['Fatal']);
 	assert.ok(!visited.includes('Queued page'));
 });
+
+test('NoteTA aborts a batch when delete-rights lookup fails globally, without blanking the talk page', async () => {
+	const denied = new MediaWikiApiError([{ code: 'readapidenied', text: 'Global read denial' }]);
+	const writes: MwApiParams[] = [];
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.meta === 'userinfo') {
+				return Promise.reject(denied);
+			}
+			const page = Array.isArray(params.titles)
+				? { title: 'Resolved', revisions: [{ revid: 1, content: '{{NoteTA|G1=Valid}}' }] }
+				: { title: 'Talk:Resolved', revisions: [{ revid: 2, content: '{{Invalid CGroup|Old}}' }] };
+			return Promise.resolve({ data: { query: { pages: [page] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+
+	await assert.rejects(processNoteTABatches(api, ['Resolved'], (input, signal) => processSingleNoteTAPage(
+		api, input, { Valid: [] }, {}, new Set(['Talk:Resolved']), null, undefined, { signal },
+	)), { cause: denied, title: 'Talk:Resolved' });
+	assert.deepEqual(writes, []);
+});
