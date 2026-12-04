@@ -18,7 +18,6 @@ interface Rule {
 interface TranscludingPage {
 	pageid: number;
 	ns: number;
-	redirect?: boolean;
 	missing?: boolean;
 	revisions?: Array<{ timestamp?: string }>;
 	categories?: Array<{ title: string }>;
@@ -63,6 +62,10 @@ async function selectPages(api: MediaWikiApi, rule: Rule): Promise<number[]> {
 	const { templates, namespaces, minAgeDays, excludeCategories } = rule;
 	const candidates = new Set<number>();
 	const excluded = new Set<number>();
+	const props = [
+		...minAgeDays === undefined ? [] : ['revisions'],
+		...excludeCategories.length ? ['categories'] : [],
+	];
 	let cutoff: number | undefined;
 	for await (const data of paginate<{
 		curtimestamp?: string;
@@ -74,8 +77,7 @@ async function selectPages(api: MediaWikiApi, rule: Rule): Promise<number[]> {
 		gtinamespace: namespaces.join('|'),
 		gtishow: '!redirect',
 		gtilimit: 'max',
-		prop: ['info', ...minAgeDays === undefined ? [] : ['revisions'],
-			...excludeCategories.length ? ['categories'] : []].join('|'),
+		...props.length ? { prop: props.join('|') } : {},
 		formatversion: 2,
 		...minAgeDays === undefined ? {} : { rvprop: 'timestamp', curtimestamp: true },
 		...excludeCategories.length ? { clcategories: excludeCategories.join('|'), cllimit: 'max' } : {},
@@ -91,7 +93,7 @@ async function selectPages(api: MediaWikiApi, rule: Rule): Promise<number[]> {
 			cutoff = now - minAgeDays * DAY_MS;
 		}
 		for (const page of data.query?.pages ?? []) {
-			if (!Number.isSafeInteger(page.pageid) || page.pageid <= 0 || page.redirect || page.missing
+			if (!Number.isSafeInteger(page.pageid) || page.pageid <= 0 || page.missing
 				|| !namespaces.includes(page.ns)) {
 				continue;
 			}

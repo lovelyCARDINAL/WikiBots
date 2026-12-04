@@ -42,7 +42,6 @@ test('combines template titles and namespaces, then empty-appends only eligible 
 			{ pageid: 2, ns: 218, revisions: old },
 			{ pageid: 3, ns: 2, revisions: old },
 			{ pageid: 4, ns: 118, revisions: recent },
-			{ pageid: 5, ns: 118, revisions: old, redirect: true },
 			{ pageid: 6, ns: 118, revisions: old, categories: [{ title: 'Category:快速删除候选' }] },
 			{ pageid: 7, ns: 118 },
 		] },
@@ -54,9 +53,7 @@ test('combines template titles and namespaces, then empty-appends only eligible 
 	assert.equal(queries[0].gtinamespace, '118|218');
 	assert.equal(queries[0].gtishow, '!redirect');
 	assert.equal(queries[0].clcategories, 'Category:快速删除候选');
-	const props = String(queries[0].prop).split('|');
-	assert.ok(props.includes('revisions'));
-	assert.ok(props.includes('categories'));
+	assert.equal(queries[0].prop, 'revisions|categories');
 	assert.equal(queries[0].rvprop, 'timestamp');
 	assert.equal(queries[0].curtimestamp, true);
 	assert.deepEqual(edits.map(({ params }) => params.pageid), [1, 2]);
@@ -82,6 +79,7 @@ test('waits for category continuation before editing and deduplicates across rul
 	]);
 	await nulleditByTemplate(api, [rule, { templates: ['Template:Other'], namespaces: [118] }]);
 	assert.equal(queries[1].clcontinue, '1|快速删除候选');
+	assert.equal(queries[2].prop, undefined);
 	assert.equal(queries[2].curtimestamp, undefined);
 	assert.equal(queries[2].clcategories, undefined);
 	assert.deepEqual(edits.map(({ params }) => params.pageid), [2, 3]);
