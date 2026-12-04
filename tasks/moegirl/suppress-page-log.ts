@@ -7,7 +7,7 @@ import mapLimit from '#lib/runtime/concurrency.ts';
 import { getTimeData, editTimeData } from '#lib/runtime/lastTime.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import { hideAbuseLogIds } from './suppressHelper.ts';
+import { hideAbuseLogIds } from './lib/suppress-helper.ts';
 
 const api = createApi('zh');
 

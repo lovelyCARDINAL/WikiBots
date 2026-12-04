@@ -6,9 +6,9 @@ import { createApi, getMinRequestIntervalMs } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import { BotMediaWikiApi, MAX_RETRY_AFTER_MS, RateLimitBudgetExceededError, createRequestPacer, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { getAbuseFilterDetails, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/abuse-filter/abuseFilter.ts';
-import { safePost } from '#moegirl/report/broken-file-links/client.ts';
-import { hidePages } from '#moegirl/suppress/suppressHelper.ts';
+import { getAbuseFilterDetails, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/lib/abuse-filter.ts';
+import { safePost } from '#moegirl/lib/broken-file-links-client.ts';
+import { hidePages } from '#moegirl/lib/suppress-helper.ts';
 
 const endpoint = 'https://wiki.example.invalid/api.php';
 const retryOptions = { retry: 3, retryDelay: 0, onRetry: () => {} };

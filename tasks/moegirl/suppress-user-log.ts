@@ -13,7 +13,7 @@ import {
 	hideAbuseLog,
 	hidePages,
 	queryLogs,
-} from './suppressHelper.ts';
+} from './lib/suppress-helper.ts';
 
 const zhapi = createApi('zh');
 const cmapi = createApi('cm');

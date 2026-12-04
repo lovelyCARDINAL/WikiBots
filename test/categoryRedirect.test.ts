@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import Parser from 'wikiparser-node';
 import { categoryName } from '#lib/wiki/categoryParameters.ts';
-import { updateCmTemplates, updateZhTemplates } from '#moegirl/category/redirectFix.ts';
+import { updateCmTemplates, updateZhTemplates } from '#moegirl/lib/category-redirect-rules.ts';
 
 function variants(...names: string[]): Set<string> {
 	return new Set(names.map((name) => {

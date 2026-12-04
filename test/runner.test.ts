@@ -12,20 +12,20 @@ test('the bot runner forwards a page title with or without a task separator', as
 	await Promise.all([
 		mkdir(path.join(cwd, 'scripts')),
 		mkdir(path.join(cwd, 'lib/runtime'), { recursive: true }),
-		mkdir(path.join(cwd, 'tasks/moegirl/anchor'), { recursive: true }),
+		mkdir(path.join(cwd, 'tasks/moegirl'), { recursive: true }),
 	]);
 	await Promise.all([
 		copyFile(new URL('../scripts/run.ts', import.meta.url), path.join(cwd, 'scripts/run.ts')),
 		writeFile(path.join(cwd, 'lib/runtime/colorConsole.ts'), 'export {};'),
 		writeFile(
-			path.join(cwd, 'tasks/moegirl/anchor/fixAnchor.ts'),
+			path.join(cwd, 'tasks/moegirl/anchor-fix.ts'),
 			'console.log(JSON.stringify(process.argv.slice(2)));',
 		),
 	]);
 
 	const title = 'Talk:A page with spaces';
 	for (const separator of [ [], ['--'] ]) {
-		const result = spawnSync(process.execPath, ['scripts/run.ts', 'anchor/fixAnchor', ...separator, title], {
+		const result = spawnSync(process.execPath, ['scripts/run.ts', 'anchor-fix', ...separator, title], {
 			cwd,
 			encoding: 'utf8',
 		});

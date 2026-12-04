@@ -88,14 +88,14 @@ jobs:
         if: github.event_name == 'schedule' || github.event.inputs.task == 'userpage-deletion'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm run bot -- clean/userpageDelete
+        run: npm run bot -- delete-userpage
       - name: Run redirect-deletion
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'redirect-deletion')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm run bot -- clean/redirectDelete
+        run: npm run bot -- delete-redirect
       - name: Run invisible-character-zh
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
@@ -103,7 +103,7 @@ jobs:
         env:
           SITE: zh
           ZH_BOT: ${{ secrets.ZH_BOT }}
-        run: npm run bot -- clean/invisibleCharacter
+        run: npm run bot -- invisible-character
 
   daily-3x:
     permissions:
@@ -125,7 +125,7 @@ jobs:
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
-        run: npm run bot -- file/info
+        run: npm run bot -- file-info
       - name: Run nulledit-in-category
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
@@ -133,7 +133,7 @@ jobs:
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
-        run: npm run bot -- nulledit/category
+        run: npm run bot -- nulledit-in-category
 
   daily-0035:
     if: |
@@ -152,7 +152,7 @@ jobs:
         if: github.event_name == 'schedule' || github.event.inputs.task == 'purge'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm run bot -- clean/purge
+        run: npm run bot -- purge
       - name: Run mainpage-image-protection
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
@@ -160,7 +160,7 @@ jobs:
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
-        run: npm run bot -- file/mainpageImages
+        run: npm run bot -- homepage-image-protection
       - name: Run fix-redirect-category
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
@@ -168,7 +168,7 @@ jobs:
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
-        run: npm run bot -- category/fixRedirect
+        run: npm run bot -- category-redirect-fix
 
   daily-0135:
     if: |
@@ -188,21 +188,21 @@ jobs:
         env:
           SITE: cm
           CM_BOT: ${{ secrets.CM_BOT }}
-        run: npm run bot -- clean/invisibleCharacter
+        run: npm run bot -- invisible-character
       - name: Run watch
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'watch')
         env:
           ZH_MAIN: ${{ secrets.ZH_MAIN }}
-        run: npm run bot -- personal/watch
+        run: npm run bot -- watch
       - name: Run draft-deletion
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'draft-deletion')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm run bot -- clean/draftDelete
+        run: npm run bot -- delete-draft
 
   daily-0450:
     if: |
@@ -221,14 +221,14 @@ jobs:
         if: github.event_name == 'schedule' || github.event.inputs.task == 'clean-sandbox'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm run bot -- clean/sandbox
+        run: npm run bot -- sandbox-clean
       - name: Run broken-redirect-deletion
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'broken-redirect-deletion')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm run bot -- clean/brokenRedirectDelete
+        run: npm run bot -- delete-broken-redirect
       - name: Run check-activities
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
@@ -236,7 +236,7 @@ jobs:
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
-        run: npm run bot -- activity/maintainer
+        run: npm run bot -- activity-maintainer
 
   daily-0935:
     if: |
@@ -256,7 +256,7 @@ jobs:
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
-        run: npm run bot -- report/songCounter
+        run: npm run bot -- song-counter
       - name: Run url-unquote
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
@@ -264,7 +264,7 @@ jobs:
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
-        run: npm run bot -- clean/urlUnquote
+        run: npm run bot -- url-unquote
 
   daily-1135:
     permissions:
@@ -286,7 +286,7 @@ jobs:
           TARGET_PAGE: ${{ inputs.target_page }}
         run: |
           if [ -n "$TARGET_PAGE" ]; then
-            npm run bot -- anchor/fixAnchor -- "$TARGET_PAGE"
+            npm run bot -- anchor-fix -- "$TARGET_PAGE"
           else
-            npm run bot -- anchor/fixAnchor
+            npm run bot -- anchor-fix
           fi

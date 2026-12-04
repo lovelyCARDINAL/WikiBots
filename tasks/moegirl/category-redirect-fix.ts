@@ -17,7 +17,7 @@ import {
 	type CategoryRedirectMember,
 	type CategoryRedirectRewrite,
 } from '#lib/wiki/categoryRedirectEdits.ts';
-import { updateCmTemplates, updateZhTemplates } from './redirectFix.ts';
+import { updateCmTemplates, updateZhTemplates } from './lib/category-redirect-rules.ts';
 
 Parser.config = 'moegirl';
 Parser.conversionTable = new Map(moegirlParserConfig.conversionTable);

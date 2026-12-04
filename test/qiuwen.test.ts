@@ -19,13 +19,13 @@ import {
 	processNoteTAArticle,
 } from '#lib/wiki/language-conversion/helpers.ts';
 import { processSingleNoteTAPage, updateConversionReport } from '#lib/wiki/language-conversion/report.ts';
-import { QIUWEN_ANCHOR_OPTIONS, QIUWEN_SECTION_LINK_TEMPLATES, QIUWEN_SKIP_NAMESPACES } from '#qiuwen/anchor/config.ts';
+import { QIUWEN_ANCHOR_OPTIONS, QIUWEN_SECTION_LINK_TEMPLATES, QIUWEN_SKIP_NAMESPACES } from '#qiuwen/lib/anchor-config.ts';
+import { deniesBotEdit, fetchConfigJson, withBotSummary, withG5DeleteReason } from '#qiuwen/lib/bot.ts';
 import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
 	updateQiuwenTemplates,
-} from '#qiuwen/category/redirectFix.ts';
-import { deniesBotEdit, fetchConfigJson, withBotSummary, withG5DeleteReason } from '#qiuwen/lib/bot.ts';
+} from '#qiuwen/lib/category-redirect-rules.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 function json(data: object): Response {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
-import { main } from '#moegirl/file/mainpageImages.ts';
+import { main } from '#moegirl/homepage-image-protection.ts';
 
 function unexpectedLogin(): never {
 	throw new Error('Invalid homepage data must stop the task before Wiki login');

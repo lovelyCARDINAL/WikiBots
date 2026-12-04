@@ -1,5 +1,5 @@
-import { SIZE_LIMIT } from './client.ts';
-import { bytes } from './store.ts';
+import { SIZE_LIMIT } from './broken-file-links-client.ts';
+import { bytes } from './broken-file-links-store.ts';
 
 export const CATEGORY = 'Category:含有受损文件链接的页面';
 const SUBPAGE_PREFIX = '萌娘百科:受损文件详细信息';

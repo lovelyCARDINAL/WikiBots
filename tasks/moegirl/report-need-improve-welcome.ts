@@ -1,7 +1,7 @@
 import Parser from 'wikiparser-node';
 import moegirlParserConfig from '#lib/config/parser/moegirl.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import { runImproveReport } from './helper.ts';
+import { runImproveReport } from './lib/need-improve-helper.ts';
 
 Parser.config = 'moegirl';
 Parser.redirects = new Map(moegirlParserConfig.redirects);

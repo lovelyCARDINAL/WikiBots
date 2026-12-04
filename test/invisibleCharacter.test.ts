@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import process from 'node:process';
 import { test } from 'node:test';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
-import { cleanInvisibleCharacterPage } from '#moegirl/clean/invisibleCharacter.ts';
+import { cleanInvisibleCharacterPage } from '#moegirl/invisible-character.ts';
 
 test('invisible-character cleanup skips unchanged pages and warns without failing on protected edits', async (t) => {
 	const warn = t.mock.method(console, 'warn', () => {});

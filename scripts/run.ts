@@ -6,9 +6,9 @@ import process from 'node:process';
 function printUsage(): void {
 	console.log('Usage: npm run bot -- [<site>:]<task> [-- <task-args...>]');
 	console.log('Examples:');
-	console.log('  npm run bot -- clean/purge                  (defaults to moegirl)');
-	console.log('  npm run bot -- report/language-conversion   (resolves index.ts)');
-	console.log('  npm run bot -- bwiki:valorant/userpageDelete');
+	console.log('  npm run bot -- purge                  (defaults to moegirl)');
+	console.log('  npm run bot -- language-conversion');
+	console.log('  npm run bot -- bwiki:valorant/userpage-delete');
 }
 
 function resolveTaskPath(target: string): string {

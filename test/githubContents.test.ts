@@ -9,7 +9,7 @@ process.env.NO_LOCAL_CONFIG = '1';
 process.env.GITHUB_TOKEN = token;
 
 const { getHttpStatus, getRepoFile } = await import('#lib/api/githubContents.ts');
-const { pushData } = await import('#moegirl/report/broken-file-links/store.ts');
+const { pushData } = await import('#moegirl/lib/broken-file-links-store.ts');
 type FetchInit = NonNullable<Parameters<typeof fetch>[1]>;
 
 test('broken-file cache updates use the SHA even when GitHub omits large file content', async (t) => {
