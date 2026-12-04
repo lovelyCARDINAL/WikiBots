@@ -1,6 +1,6 @@
 name: "[moegirl] Manual"
 run-name: >-
-  [moegirl] ${{ inputs.task }}${{ inputs.task == 'news-sender' && format(' (type={0})', inputs.number) || '' }}
+  [moegirl] ${{ inputs.task == 'personal-test' && 'test' || inputs.task }}${{ inputs.task == 'news-sender' && format(' (type={0})', inputs.number) || '' }}
 
 on:
   workflow_dispatch:
@@ -56,7 +56,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run personal-test
+      - name: Run test
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- test

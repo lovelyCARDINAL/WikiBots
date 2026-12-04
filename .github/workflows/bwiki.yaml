@@ -1,13 +1,13 @@
 name: "[bwiki] Scheduled"
 run-name: >-
   ${{
-    (inputs.task && format('[bwiki] {0}', inputs.task))
+    (inputs.task && '[bwiki:valorant] userpage-delete')
     || format('[bwiki:valorant] {0}',
-      (github.event.schedule == '35 19 * * *' && '03:35 userpage-deletion')
-      || (github.event.schedule == '35 2 * * *' && '10:35 userpage-deletion')
-      || (github.event.schedule == '35 9 * * *' && '17:35 userpage-deletion')
-      || (github.event.schedule == '35 14 * * *' && '22:35 userpage-deletion')
-      || 'userpage-deletion'
+      (github.event.schedule == '35 19 * * *' && '03:35 userpage-delete')
+      || (github.event.schedule == '35 2 * * *' && '10:35 userpage-delete')
+      || (github.event.schedule == '35 9 * * *' && '17:35 userpage-delete')
+      || (github.event.schedule == '35 14 * * *' && '22:35 userpage-delete')
+      || 'userpage-delete'
     )
   }}
 
@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run valorant-userpage-deletion
+      - name: Run valorant-userpage-delete
         env:
           BWIKI_API_USER_AGENT: ${{ secrets.BWIKI_API_USER_AGENT }}
           BWIKI_VALORANT_BOT: ${{ secrets.BWIKI_VALORANT_BOT }}

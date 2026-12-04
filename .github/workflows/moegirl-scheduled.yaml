@@ -1,26 +1,37 @@
 name: "[moegirl] Scheduled"
 run-name: >-
   ${{
-    (inputs.task && format('[moegirl] {0}', inputs.task))
+    (inputs.task && format('[moegirl] {0}',
+      (inputs.task == 'abuse-filter-global' && 'abuse-filter-sync')
+      || (inputs.task == 'fix-archive-anchor' && 'anchor-fix-archive')
+      || (inputs.task == 'category-redirect-template' && 'category-redirect-add-template')
+      || (inputs.task == 'file-revision-deletion' && 'file-revision-delete')
+      || (inputs.task == 'interface-protect' && 'interface-protection')
+      || (inputs.task == 'interface-messages' && 'interface-messages-sync')
+      || (inputs.task == 'internal-override-category' && 'update-override-category')
+      || (inputs.task == 'navbox-article' && 'navbox-in-article')
+      || (inputs.task == 'report-language-conversion' && 'language-conversion')
+      || inputs.task
+    ))
     || format('[moegirl] {0}',
       (github.event.schedule == '35 12 * * 2,6' && '20:35 abuse-filter-update')
-      || (github.event.schedule == '35 15 10,25 * *' && '23:35 abuse-filter-global')
-      || (github.event.schedule == '55 21 * * 3' && '05:55 activity-group-leader / fix-archive-anchor')
+      || (github.event.schedule == '35 15 10,25 * *' && '23:35 abuse-filter-sync')
+      || (github.event.schedule == '55 21 * * 3' && '05:55 activity-group-leader / anchor-fix-archive')
       || (github.event.schedule == '35 11 10,25 * *' && '19:35 activity-group-member')
-      || (github.event.schedule == '35 4 * * 1' && '12:35 blocked-mark-abuser-status / remove-userrights')
-      || (github.event.schedule == '35 4 * * 6' && '12:35 category-redirect-template')
-      || (github.event.schedule == '35 4 * * 4' && '12:35 file-revision-deletion')
-      || (github.event.schedule == '35 5 * * 1,5' && '13:35 interface-protect')
-      || (github.event.schedule == '35 0 10,25 * *' && '08:35 interface-messages')
-      || (github.event.schedule == '35 7 2 * *' && '15:35 internal-override-category')
+      || (github.event.schedule == '35 4 * * 1' && '12:35 blocked-mark-abuser-status / blocked-remove-userrights')
+      || (github.event.schedule == '35 4 * * 6' && '12:35 category-redirect-add-template')
+      || (github.event.schedule == '35 4 * * 4' && '12:35 file-revision-delete')
+      || (github.event.schedule == '35 5 * * 1,5' && '13:35 interface-protection')
+      || (github.event.schedule == '35 0 10,25 * *' && '08:35 interface-messages-sync')
+      || (github.event.schedule == '35 7 2 * *' && '15:35 update-override-category')
       || (github.event.schedule == '35 7 4 * *' && '15:35 navbox-fix-name')
-      || (github.event.schedule == '35 7 5 * *' && '15:35 navbox-article')
+      || (github.event.schedule == '35 7 5 * *' && '15:35 navbox-in-article')
       || (github.event.schedule == '35 7 1 * *' && '15:35 news-subscriber')
       || (github.event.schedule == '35 7 8 * *' && '15:35 news-protection')
-      || (github.event.schedule == '55 21 * * 0' && '05:55 report-most-transcluded / bad-file-name')
-      || (github.event.schedule == '55 21 * * 1' && '05:55 report-short-pages / broken-file-links')
-      || (github.event.schedule == '55 21 * * 2' && '05:55 report-need-improve / welcome')
-      || (github.event.schedule == '55 21 * * 6' && '05:55 report-language-conversion')
+      || (github.event.schedule == '55 21 * * 0' && '05:55 report-most-transcluded-pages / report-bad-file-name')
+      || (github.event.schedule == '55 21 * * 1' && '05:55 report-short-pages / report-broken-file-links')
+      || (github.event.schedule == '55 21 * * 2' && '05:55 report-need-improve / report-need-improve-welcome')
+      || (github.event.schedule == '55 21 * * 6' && '05:55 language-conversion')
       || (github.event.schedule == '35 7 6,21 * *' && '15:35 report-bad-display-title')
       || (github.event.schedule == '35 7 7,22 * *' && '15:35 report-tentative-title')
       || (github.event.schedule == '35 7 23 * *' && '15:35 report-need-improve-vtuber')
@@ -34,23 +45,23 @@ run-name: >-
 on:
   schedule:
     - cron: "35 12 * * 2,6" # abuse-filter-update (Tue, Sat 20:35 CST)
-    - cron: "35 15 10,25 * *" # abuse-filter-global (10th, 25th 23:35 CST)
-    - cron: "55 21 * * 3" # activity-group-leader / fix-archive-anchor (Thu 05:55 CST)
+    - cron: "35 15 10,25 * *" # abuse-filter-sync (10th, 25th 23:35 CST)
+    - cron: "55 21 * * 3" # activity-group-leader / anchor-fix-archive (Thu 05:55 CST)
     - cron: "35 11 10,25 * *" # activity-group-member (10th, 25th 19:35 CST)
-    - cron: "35 4 * * 1" # blocked (Mon 12:35 CST)
-    - cron: "35 4 * * 6" # category-redirect-template (Sat 12:35 CST)
-    - cron: "35 4 * * 4" # file-revision-deletion (Thu 12:35 CST)
-    - cron: "35 5 * * 1,5" # interface-protect (Mon, Fri 13:35 CST)
-    - cron: "35 0 10,25 * *" # interface-messages (10th, 25th 08:35 CST)
-    - cron: "35 7 2 * *" # internal-override-category (2nd 15:35 CST)
+    - cron: "35 4 * * 1" # blocked-mark-abuser-status / blocked-remove-userrights (Mon 12:35 CST)
+    - cron: "35 4 * * 6" # category-redirect-add-template (Sat 12:35 CST)
+    - cron: "35 4 * * 4" # file-revision-delete (Thu 12:35 CST)
+    - cron: "35 5 * * 1,5" # interface-protection (Mon, Fri 13:35 CST)
+    - cron: "35 0 10,25 * *" # interface-messages-sync (10th, 25th 08:35 CST)
+    - cron: "35 7 2 * *" # update-override-category (2nd 15:35 CST)
     - cron: "35 7 4 * *" # navbox-fix-name (4th 15:35 CST)
-    - cron: "35 7 5 * *" # navbox-article (5th 15:35 CST)
+    - cron: "35 7 5 * *" # navbox-in-article (5th 15:35 CST)
     - cron: "35 7 1 * *" # news-subscriber (1st 15:35 CST)
     - cron: "35 7 8 * *" # news-protection (8th 15:35 CST)
-    - cron: "55 21 * * 0" # report-most-transcluded / bad-file-name (Mon 05:55 CST)
-    - cron: "55 21 * * 1" # report-short-pages / broken-file-links (Tue 05:55 CST)
-    - cron: "55 21 * * 2" # report-need-improve / welcome (Wed 05:55 CST)
-    - cron: "55 21 * * 6" # report-language-conversion (Sun 05:55 CST)
+    - cron: "55 21 * * 0" # report-most-transcluded-pages / report-bad-file-name (Mon 05:55 CST)
+    - cron: "55 21 * * 1" # report-short-pages / report-broken-file-links (Tue 05:55 CST)
+    - cron: "55 21 * * 2" # report-need-improve / report-need-improve-welcome (Wed 05:55 CST)
+    - cron: "55 21 * * 6" # language-conversion (Sun 05:55 CST)
     - cron: "35 7 6,21 * *" # report-bad-display-title (6th, 21st 15:35 CST)
     - cron: "35 7 7,22 * *" # report-tentative-title (7th, 22nd 15:35 CST)
     - cron: "35 7 23 * *" # report-need-improve-vtuber (23rd 15:35 CST)
@@ -136,7 +147,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run abuse-filter-global
+      - name: Run abuse-filter-sync
         env:
           MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
         run: npm run bot -- abuse-filter-sync
@@ -160,7 +171,7 @@ jobs:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- activity-group-leader
-      - name: Run fix-archive-anchor
+      - name: Run anchor-fix-archive
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'fix-archive-anchor')
@@ -229,7 +240,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run category-redirect-template
+      - name: Run category-redirect-add-template
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
@@ -249,7 +260,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run file-revision-deletion
+      - name: Run file-revision-delete
         env:
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- file-revision-delete
@@ -266,7 +277,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run interface-protect
+      - name: Run interface-protection
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
@@ -284,7 +295,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run interface-messages
+      - name: Run interface-messages-sync
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
@@ -304,7 +315,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run internal-override-category
+      - name: Run update-override-category
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
         run: npm run bot -- internal/update-override-category
@@ -338,7 +349,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run navbox-article
+      - name: Run navbox-in-article
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
         run: npm run bot -- navbox-in-article
@@ -471,7 +482,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run report-language-conversion
+      - name: Run language-conversion
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- language-conversion
