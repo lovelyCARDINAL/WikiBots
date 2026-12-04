@@ -14,13 +14,19 @@ function hasOnlyCodes(error: unknown, codes: ReadonlySet<string>): boolean {
 type PageOperation<T> = (retry: boolean) => Promise<T>;
 
 export function createAnchorPageRun() {
+	const controller = new AbortController();
+	const { signal } = controller;
 	const issues: Array<{ title: string; reason: string; skipped: boolean }> = [];
 	return {
+		signal,
 		async attempt<T>(
 			title: string,
 			operation: PageOperation<T>,
 			{ retryStaleWrite = true, onProtected }: { retryStaleWrite?: boolean; onProtected?: () => void } = {},
 		): Promise<T | undefined> {
+			if (signal.aborted) {
+				return undefined;
+			}
 			try {
 				try {
 					return await operation(false);
@@ -28,11 +34,15 @@ export function createAnchorPageRun() {
 					if (!retryStaleWrite || !hasOnlyCodes(error, STALE_WRITE)) {
 						throw error;
 					}
+					signal.throwIfAborted();
 					// Replay the computation, not the old edit payload.
 					return await operation(true);
 				}
 			} catch (error) {
+				// Nested pools must all see the same original fatal error.
+				signal.throwIfAborted();
 				if (isGlobalReadDenied(error) || error instanceof RateLimitBudgetExceededError) {
+					controller.abort(error);
 					throw error;
 				}
 				const skipped = hasOnlyCodes(error, SKIPPABLE_WRITE);

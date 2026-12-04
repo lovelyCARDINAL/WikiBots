@@ -101,7 +101,7 @@ async function rewriteCandidatePage({
 	resolveVariantRenames,
 	getHistoricalRenames,
 	options,
-}: ProcessCandidateOptions): Promise<{ changed: boolean; latestContent: string } | undefined> {
+}: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string } | undefined> {
 	const { sectionLinkTemplates, deniesEdit, formatSummary, tags } = options;
 	const revision = await fetchPageRevision(api, pageTitle);
 	const content = revision?.content;
@@ -136,6 +136,7 @@ async function rewriteCandidatePage({
 	);
 	if (changed) {
 		const summary = `修复指向[[${targetTitle}]]的失效章节锚点（${replacements.length}处）`;
+		signal.throwIfAborted();
 		const { data } = await api.postWithToken('csrf', {
 			action: 'edit',
 			title: pageTitle,
@@ -147,7 +148,7 @@ async function rewriteCandidatePage({
 			nocreate: true,
 			...tags && { tags },
 			watchlist: 'nochange',
-		}, { retry: 25, noCache: true });
+		}, { retry: 25, noCache: true, signal });
 		assertEditSuccess(data);
 		console.log(JSON.stringify(data));
 	}
@@ -165,7 +166,7 @@ async function processCandidatePage(
 	const { sectionLinkTemplates, deniesEdit, removeNoticeTemplate } = options;
 	const result = await pageRun.attempt(pageTitle, async (retry) => {
 		const current = retry ? { ...input, ...await refreshTarget() } : input;
-		const rewritten = await rewriteCandidatePage(current);
+		const rewritten = await rewriteCandidatePage(current, pageRun.signal);
 		return rewritten && { rewritten, current };
 	}, { onProtected });
 	if (!result) {
@@ -209,7 +210,7 @@ async function processCandidatePage(
 				|| !finalAnchors.has(linkAnchor) && pageHasLinkTo(latestContent, linkTitle, linkAnchor, pageTitle, sectionLinkTemplates),
 		});
 		if (talkResult.changed) {
-			await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid, options);
+			await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid, { ...options, signal: pageRun.signal });
 		}
 	}, { onProtected });
 }
@@ -286,6 +287,7 @@ async function sweepTalkPage(
 	anchorCache: Map<string, Set<string>>,
 	getTargetAnchors: (targetTitle: string) => Promise<Set<string>>,
 	options: AnchorRepairOptions,
+	signal: AbortSignal,
 ): Promise<void> {
 	const subjectTitle = Parser.normalizeTitle(talkTitle).toSubjectPage().title;
 	const [talkRevision, subjectContent] = await Promise.all([
@@ -320,7 +322,7 @@ async function sweepTalkPage(
 			&& !anchorCache.get(linkTitle)?.has(linkAnchor),
 	});
 	if (talkResult.changed) {
-		await saveTalkPage(api, talkTitle, talkResult, talkRevision.revid, options);
+		await saveTalkPage(api, talkTitle, talkResult, talkRevision.revid, { ...options, signal });
 	}
 }
 
@@ -358,7 +360,7 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRe
 	await mapLimit(talkPages, 3, (talkTitle) => pageRun.attempt(
 		talkTitle, (retry) => {
 			const cache = retry ? new Map<string, Set<string>>() : anchorCache;
-			return sweepTalkPage(api, talkTitle, cache, makeLookup(cache), options);
+			return sweepTalkPage(api, talkTitle, cache, makeLookup(cache), options, pageRun.signal);
 		},
 	));
 }
@@ -436,9 +438,14 @@ async function repairAnchors(
 			renames: Object.fromEntries(state.renameMap),
 			removed: Object.fromEntries(state.brokenAnchors),
 		});
-		await processTargetPage(
-			api, pageTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, targetSince, false, () => pending.set(pageTitle, targetSince),
+		const defer = () => pending.set(pageTitle, targetSince);
+		const scannedAll = await processTargetPage(
+			api, pageTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, targetSince, false, defer,
 		);
+		if (!scannedAll && priorPending.has(pageTitle)) {
+			// Backlinks were not scanned. Don't drop this previously deferred target.
+			defer();
+		}
 	}, { retryStaleWrite: false }));
 
 	logger.step('Sweeping {{Broken anchors}}...');

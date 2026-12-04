@@ -207,6 +207,7 @@ async function processArchiveBoard(
 		}
 
 		const summary = `修复指向[[${boardTitle}]]已存档章节的链接（${result.replacements.length}处）`;
+		pageRun.signal.throwIfAborted();
 		const { data } = await api.postWithToken('csrf', {
 			action: 'edit',
 			title: pageTitle,
@@ -218,7 +219,7 @@ async function processArchiveBoard(
 			nocreate: true,
 			...tags && { tags },
 			watchlist: 'nochange',
-		}, { retry: 25, noCache: true });
+		}, { retry: 25, noCache: true, signal: pageRun.signal });
 		assertEditSuccess(data);
 		console.log(JSON.stringify(data));
 	}));

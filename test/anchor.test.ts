@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers';
 import { load } from 'cheerio';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
+import { BotMediaWikiApi, RateLimitBudgetExceededError } from '#lib/api/mediaWikiApi.ts';
 import logger from '#lib/runtime/logger.ts';
 import { isArchiveSubpagePath, runArchiveAnchorRepair } from '#lib/wiki/anchor/archive.ts';
 import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
@@ -524,6 +525,7 @@ for (const unexpected of [false, true]) {
 		let checkpoint = { 'fix-anchor': oldTime, 'file-info': oldTime } as Record<string, string>;
 		const checkpointWrites: Array<Record<string, string>> = [];
 		let unprotected = false;
+		let overLimit = false;
 		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
 			assert.ok(url.endsWith('/contents/data/time-qiuwen.json'));
 			if (init.method === 'PUT') {
@@ -562,9 +564,9 @@ for (const unexpected of [false, true]) {
 				case 'recentchanges':
 					return json({ query: { recentchanges: unprotected ? [] : [{ title: 'Target' }] } });
 				case 'backlinks':
-					return json({ query: { backlinks: backlinks.map((page) => ({ title: page })) } });
+					return json({ query: { backlinks: overLimit ? Array.from({ length: 2001 }, (_, i) => ({ title: `Link${i}` })) : backlinks.map((page) => ({ title: page })) } });
 				case 'embeddedin':
-					return json({ query: { embeddedin: talks.map((page) => ({ title: page })) } });
+					return json({ query: { embeddedin: overLimit ? [] : talks.map((page) => ({ title: page })) } });
 			}
 			if (body.get('prop') === 'redirects') {
 				return json({ query: { pages: [{ title }] } });
@@ -596,15 +598,25 @@ for (const unexpected of [false, true]) {
 			`[${unexpected ? '失败' : '跳过'}] Talk:SweepProtected：Cannot edit`,
 		]);
 		if (!unexpected) {
-			// No recent target edits, but the persisted window still repairs the newly editable backlink.
 			unprotected = true;
+			overLimit = true;
 			now += 10 * 60 * 1000;
 			writes.length = 0;
 			warn.mock.resetCalls();
 			await run();
+			assert.equal(writes.includes('Protected'), false);
+			assert.deepEqual(checkpointWrites.at(-1), {
+				'fix-anchor': '2026-12-04T03:08:00.000Z', 'file-info': oldTime, 'fix-anchor:pending:Target': oldTime,
+			});
+
+			// Even with no new target edits, the pending window survives to the next complete scan.
+			overLimit = false;
+			now += 10 * 60 * 1000;
+			warn.mock.resetCalls();
+			await run();
 			assert.ok(writes.includes('Protected'));
 			assert.deepEqual(checkpointWrites.at(-1), {
-				'fix-anchor': '2026-12-04T03:08:00.000Z', 'file-info': oldTime,
+				'fix-anchor': '2026-12-04T03:18:00.000Z', 'file-info': oldTime,
 			});
 		}
 	});
@@ -692,3 +704,64 @@ test('ordinary anchor conflict rechecks the target before replaying the backlink
 	]);
 	assert.equal(historyReads, 2);
 });
+
+for (const archive of [true, false]) {
+	test(`fatal error stops a pending ${archive ? 'archive edit in another board' : 'ordinary talk-page edit'}`, { timeout: 2000 }, async () => {
+		const fatal = archive ? new RateLimitBudgetExceededError(500_000, 300_000)
+			: new MediaWikiApiError([{ code: 'readapidenied', text: 'API access lost' }]);
+		const waiting = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const writes: string[] = [];
+		const pendingTitle = archive ? 'Pending' : 'Talk:Pending';
+		const recent = new Date().toISOString();
+		let writeSignal: AbortSignal | undefined;
+		const api = {
+			post: async (params: MwApiParams) => {
+				const title = String(params.titles);
+				if (params.list === 'allpages') {
+					return { data: { query: { allpages: [{ title: `${String(params.apprefix)}Archive` }] } } };
+				}
+				if (params.list === 'backlinks') {
+					const backlinks = archive ? [{ title: params.bltitle === 'BoardA' ? 'Failing' : 'Pending' }]
+						: [{ title: 'Failing' }, { title: 'Pending' }];
+					return { data: { query: { backlinks } } };
+				}
+				if (params.prop === 'redirects') {
+					return { data: { query: { pages: [{ title }] } } };
+				}
+				assert.equal(params.prop, 'revisions');
+				if (title === pendingTitle) {
+					waiting.resolve();
+					await release.promise;
+				}
+				const revisions = archive
+					? [{ revid: 1, content: title.endsWith('/Archive') ? '== Old ==' : title.startsWith('Board') ? '== Current =='
+						: title === 'Failing' ? '[[BoardA#Old]]' : '[[BoardB#Old]]' }]
+					: title === 'Target' ? [
+						{ revid: 2, timestamp: recent, content: '== Kept ==\nA separate section.' },
+						{ revid: 1, timestamp: recent, content: '== Kept ==\nA separate section.\n== Removed ==\nOriginal material.' },
+					] : title.startsWith('Talk:') ? undefined : [{ revid: 1, content: '[[Target#Removed]]' }];
+				return { data: { query: { pages: [{ title, revisions }] } } };
+			},
+			postWithToken: async (_token: string, params: MwApiParams, opts: { signal?: AbortSignal }) => {
+				writes.push(String(params.title));
+				if (params.title === (archive ? 'Failing' : 'Talk:Failing')) {
+					writeSignal = opts.signal;
+					await waiting.promise;
+					// Release the other callback after the rejection has reached the page runner.
+					setImmediate(() => release.resolve());
+					throw fatal;
+				}
+				return { data: { edit: { result: 'Success' } } };
+			},
+		} as unknown as MediaWikiApi;
+		const config = { ignorePages: [], archivePages: ['BoardA', 'BoardB'], archiveSubpages: [], archiveTemplates: [] };
+		const options = { deniesEdit: () => false };
+		await assert.rejects(
+			archive ? runArchiveAnchorRepair(api, undefined, config, options) : runAnchorRepair(api, 'Target', config, options),
+			(error) => error === fatal,
+		);
+		assert.deepEqual(writes, [archive ? 'Failing' : 'Talk:Failing']);
+		assert.equal(writeSignal?.reason, fatal);
+	});
+}

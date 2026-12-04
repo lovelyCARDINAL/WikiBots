@@ -242,6 +242,7 @@ export async function resolveHistoricalRenames(
 }
 
 export interface SaveTalkPageOptions {
+	signal?: AbortSignal;
 	tags?: string;
 	formatSummary?: (summary: string) => string;
 }
@@ -258,7 +259,7 @@ export async function saveTalkPage(
 	talkTitle: string,
 	talkResult: { content: string; addedCount: number; removedCount: number; templateRemoved: boolean },
 	baseRevisionId?: number,
-	{ tags, formatSummary }: SaveTalkPageOptions = {},
+	{ tags, formatSummary, signal }: SaveTalkPageOptions = {},
 ): Promise<void> {
 	const rawSummary = talkResult.templateRemoved
 		? '失效锚点已全部修复，移除{{Broken anchors}}提醒'
@@ -273,5 +274,6 @@ export async function saveTalkPage(
 		summary: formatSummary ? formatSummary(rawSummary) : rawSummary,
 		deleteReason: formatSummary ? formatSummary(rawDeleteReason) : rawDeleteReason,
 		tags,
+		signal,
 	});
 }

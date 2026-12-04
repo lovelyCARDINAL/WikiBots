@@ -35,6 +35,7 @@ export interface SaveOrDeleteTalkPageOptions {
 	deleteReason?: string;
 	minor?: boolean;
 	tags?: string | null;
+	signal?: AbortSignal;
 }
 
 /**
@@ -52,8 +53,10 @@ export async function saveOrDeleteTalkPage(
 		deleteReason = summary,
 		minor = true,
 		tags,
+		signal,
 	}: SaveOrDeleteTalkPageOptions,
 ): Promise<{ deleted: boolean }> {
+	signal?.throwIfAborted();
 	if (allowDelete && baseRevisionId !== undefined && !content.trim() && await hasDeleteRight(api)) {
 		const deleteParams: MwApiParams = {
 			action: 'delete',
@@ -65,7 +68,8 @@ export async function saveOrDeleteTalkPage(
 			deleteParams.tags = tags;
 		}
 		try {
-			const { data } = await api.postWithToken('csrf', deleteParams, { retry: 25, noCache: true });
+			signal?.throwIfAborted();
+			const { data } = await api.postWithToken('csrf', deleteParams, { retry: 25, noCache: true, signal });
 			console.log(JSON.stringify(data));
 			return { deleted: true };
 		} catch (error) {
@@ -98,7 +102,8 @@ export async function saveOrDeleteTalkPage(
 	if (tags) {
 		params.tags = tags;
 	}
-	const { data } = await api.postWithToken('csrf', params, { retry: 25, noCache: true });
+	signal?.throwIfAborted();
+	const { data } = await api.postWithToken('csrf', params, { retry: 25, noCache: true, signal });
 	assertEditSuccess(data);
 	console.log(JSON.stringify(data));
 	return { deleted: false };
