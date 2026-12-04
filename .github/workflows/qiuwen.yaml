@@ -6,9 +6,9 @@ run-name: >-
       (github.event.schedule == '35 16 * * *' && '00:35 fix-redirect-category')
       || (github.event.schedule == '35 17 * * *' && '01:35 nulledit')
       || (github.event.schedule == '35 18 * * *' && '02:35 fix-anchor')
+      || (github.event.schedule == '55 19 * * 2' && '03:55 nulledit-by-template')
       || (github.event.schedule == '55 19 * * 3' && '03:55 fix-archive-anchor')
       || (github.event.schedule == '55 19 * * 4' && '03:55 report-language-conversion')
-      || (github.event.schedule == '55 22 * * 2' && '06:55 nulledit-by-template')
       || github.event_name
     )
   }}
@@ -18,9 +18,9 @@ on:
     - cron: "35 16 * * *" # 00:35 CST (Daily)
     - cron: "35 17 * * *" # 01:35 CST (Daily)
     - cron: "35 18 * * *" # 02:35 CST (Daily)
+    - cron: "55 19 * * 2" # Wed 03:55 CST
     - cron: "55 19 * * 3" # Thu 03:55 CST
     - cron: "55 19 * * 4" # Fri 03:55 CST
-    - cron: "55 22 * * 2" # Wed 06:55 CST
   workflow_dispatch:
     inputs:
       task:
@@ -102,6 +102,19 @@ jobs:
             npm run bot -- qiuwen:anchor/fixAnchor
           fi
 
+  nulledit-by-template:
+    if: github.event.schedule == '55 19 * * 2'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run nulledit-by-template
+        run: npm run bot -- qiuwen:template/nulledit
+
   fix-archive-anchor:
     if: |
       github.event.schedule == '55 19 * * 3' ||
@@ -138,16 +151,3 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run report-language-conversion
         run: npm run bot -- qiuwen:report/language-conversion
-
-  nulledit-by-template:
-    if: github.event.schedule == '55 22 * * 2'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Setup Bot
-        uses: ./.github/actions/setup-bot
-      - name: Run nulledit-by-template
-        run: npm run bot -- qiuwen:template/nulledit
