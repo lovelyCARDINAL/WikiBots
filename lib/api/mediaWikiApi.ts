@@ -339,8 +339,8 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			const label = validation?.[QUERY_VALIDATION_KEY];
 			const data = ctx.data as { query?: { search?: unknown }; warnings?: unknown } | undefined;
 			if ((label || validation?.[SEARCH_VALIDATION_KEY]) && WikiSaikouError.extractMediaWikiApiErrors(ctx).length === 0) {
-				if (validation?.[SEARCH_VALIDATION_KEY] && Array.isArray(data?.warnings) && data.warnings.length > 0
-					&& data.warnings.every((warning: { code?: string } | null) => warning?.code && RETRYABLE_SEARCH_CODES.has(warning.code))) {
+				if (validation?.[SEARCH_VALIDATION_KEY] && Array.isArray(data?.warnings)
+					&& data.warnings.some((warning: { code?: string } | null) => warning?.code && RETRYABLE_SEARCH_CODES.has(warning.code))) {
 					throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, 'MediaWiki search returned a temporary warning or partial results', ctx);
 				}
 				if (label && !data?.query) {

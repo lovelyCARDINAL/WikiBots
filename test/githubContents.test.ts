@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { inspect } from 'node:util';
 
 const token = 'github-token-fixture';
@@ -107,4 +108,39 @@ test('valid JSON with the wrong GHIA history schema is not fetched again', async
 	const mock = t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json([])));
 	assert.deepEqual(await fetchGhiaHistory(), {});
 	assert.equal(mock.mock.callCount(), 1);
+});
+
+test('GitHub primary rate limits wait for the reset on reads, respecting the longer wait signal', async (t) => {
+	const now = Date.UTC(2026, 11, 5);
+	t.mock.method(Date, 'now', () => now);
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	let calls = 0;
+	t.mock.method(globalThis, 'fetch', () => ++calls === 1
+		? new Response('rate limited', { status: 403, headers: {
+			'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(now / 1000 + 3), 'retry-after': '1',
+		} })
+		: Response.json({ type: 'file', encoding: 'base64', content: 'e30=', sha: 'updated' }));
+	const read = getRepoFile('data/a.json');
+	await setImmediate();
+	t.mock.timers.tick(2_999);
+	await setImmediate();
+	assert.equal(calls, 1);
+	t.mock.timers.tick(1);
+	assert.deepEqual(await read, { content: '{}', sha: 'updated' });
+	assert.equal(calls, 2);
+});
+
+test('GitHub does not retry primary rate limits outside the wait budget or unrelated 403s', async (t) => {
+	const now = Date.UTC(2026, 11, 5);
+	t.mock.method(Date, 'now', () => now);
+	const mock = t.mock.method(globalThis, 'fetch', () => new Response('rate limited', { status: 429, headers: {
+		'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(now / 1000 + 301), 'retry-after': '0',
+	} }));
+	await assert.rejects(getRepoFile('data/a.json'), (error: unknown) => getHttpStatus(error) === 429);
+	assert.equal(mock.mock.callCount(), 1);
+	mock.mock.mockImplementation(() => new Response('forbidden', { status: 403, headers: {
+		'x-ratelimit-remaining': '99', 'x-ratelimit-reset': String(now / 1000),
+	} }));
+	await assert.rejects(getRepoFile('data/a.json'), (error: unknown) => getHttpStatus(error) === 403);
+	assert.equal(mock.mock.callCount(), 2);
 });

@@ -44,6 +44,25 @@ export const getHttpStatus = (error: unknown): number | undefined => error insta
 const shouldRetryContentsRead = (error: unknown): boolean => error instanceof GitHubContentsError && error.retryable
 	&& (parseRetryAfterMs(error, Number.MAX_SAFE_INTEGER) ?? 0) <= MAX_RETRY_AFTER_MS;
 
+function contentsHttpError(label: string, { status, headers }: Response): GitHubContentsError {
+	const retryAfter = headers.get('retry-after');
+	const retryHeaders = retryAfter ? { 'retry-after': retryAfter } : undefined;
+	const primaryLimited = (status === 403 || status === 429) && headers.get('x-ratelimit-remaining') === '0';
+	if (primaryLimited) {
+		const reset = headers.get('x-ratelimit-reset');
+		const resetMs = reset && /^\d+$/.test(reset) ? Number(reset) * 1000 : NaN;
+		const resetDelay = Number.isSafeInteger(resetMs) ? Math.max(0, resetMs - Date.now()) : undefined;
+		const retryDelay = parseRetryAfterMs({ headers: retryHeaders }, Number.MAX_SAFE_INTEGER);
+		const wait = Math.max(resetDelay ?? -1, retryDelay ?? -1);
+		// Convert the reset into the same delay format used by the backoff and budget checks.
+		const delayHeaders = wait >= 0 ? { 'retry-after': String(wait / 1000) } : undefined;
+		return new GitHubContentsError(`${label} returned HTTP ${status}`, status, wait >= 0, delayHeaders);
+	}
+	const retryable = [408, 429, 500, 502, 503, 504].includes(status)
+		|| status === 403 && parseRetryAfterMs({ headers: retryHeaders }) !== undefined;
+	return new GitHubContentsError(`${label} returned HTTP ${status}`, status, retryable, retryHeaders);
+}
+
 async function requestContents(method: 'GET' | 'PUT', path: string, options: RepoOptions, body?: string): Promise<Response> {
 	const label = `GitHub ${method} ${path}`;
 	let response: Response;
@@ -67,12 +86,7 @@ async function requestContents(method: 'GET' | 'PUT', path: string, options: Rep
 	}
 	if (!response.ok) {
 		await response.body?.cancel().catch(() => undefined);
-		const { status } = response;
-		const retryAfter = response.headers.get('retry-after');
-		const headers = retryAfter ? { 'retry-after': retryAfter } : undefined;
-		const retryable = [408, 429, 500, 502, 503, 504].includes(status)
-			|| status === 403 && parseRetryAfterMs({ headers }) !== undefined;
-		throw new GitHubContentsError(`${label} returned HTTP ${status}`, status, retryable, headers);
+		throw contentsHttpError(label, response);
 	}
 	return response;
 }

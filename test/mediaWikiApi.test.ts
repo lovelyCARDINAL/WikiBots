@@ -743,7 +743,7 @@ test('CirrusSearch retries temporary errors and partial warnings on the same pag
 			case 1: return json({ errors: [{ code: 'cirrussearch-backend-error', key: 'cirrussearch-backend-error' }] });
 			case 2: return json({ query: { search: [{ title: 'First' }] }, 'continue': { 'continue': '-||', sroffset: 1 } });
 			case 3: return json({
-				warnings: [{ code: 'cirrussearch-regex-timed-out' }],
+				warnings: [{ code: 'cirrussearch-regex-timed-out' }, { code: 'another-search-warning' }],
 				query: { search: [{ title: 'Partial' }] },
 				'continue': { 'continue': '-||', sroffset: 9 },
 			});
