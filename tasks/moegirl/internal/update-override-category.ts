@@ -1,84 +1,138 @@
-import process from 'node:process';
+import { isDeepStrictEqual } from 'node:util';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import { getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
-import config from '#lib/config/index.ts';
+import { getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
+import paginate from '#lib/api/paginate.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
-interface OverrideCategoryConfig {
-	cat: string[];
-	vtuber_cat: string[];
-	[key: string]: unknown;
-}
-
-interface CategoryMember {
-	title: string;
-}
+const configTitle = 'User:星海子/BotData/overrideCategory.json';
+const outputPath = 'data/overrideCategory.json';
+const repository = { owner: 'lovelyCARDINAL', repo: 'WikiBots' };
+const outputLists = ['page', 'temp', 'cat', 'vtuber'];
 
 interface RevisionPage {
-	revisions?: Array<{ content?: string }>;
+	missing?: boolean;
+	invalid?: boolean;
+	revisions?: Array<{ slots?: { main?: { content?: unknown } } }>;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isStringList(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((item: unknown) => typeof item === 'string' && item.trim().length > 0);
+}
+
+function requireList(value: unknown, name: string): string[] {
+	if (!isStringList(value)) {
+		throw new Error(`分类过滤配置的 ${name} 必须是非空字符串组成的数组（可明确填写 []）`);
+	}
+	return value;
+}
+
+const uniqueSorted = (items: string[]) => [...new Set(items)].sort();
+
 async function fetchSubcategories(api: MediaWikiApi, cat: string): Promise<string[]> {
-	const { data } = await api.post<{ query?: { categorymembers?: CategoryMember[] } }>({
+	const titles: string[] = [];
+	for await (const data of paginate<{ query?: { categorymembers?: unknown } }>(api, {
 		list: 'categorymembers',
 		cmtitle: cat,
 		cmprop: 'title',
 		cmtype: 'subcat',
 		cmlimit: 'max',
-	}, {
-		retry: 50,
-	});
-	return (data.query?.categorymembers ?? []).map(({ title }) => title);
-}
-
-await runTask('Internal/updateOverrideCategory', async () => {
-	if (!config.moegirl.sites.zh.ibot.password) {
-		throw new Error('ZH_IBOT is not set');
-	}
-
-	const api = await createAndLogin('zh', 'ibot');
-
-	const { data: revData } = await api.post<{ query?: { pages?: RevisionPage[] } }>({
-		prop: 'revisions',
-		titles: 'User:星海子/BotData/overrideCategory.json',
-		rvprop: 'content',
-	}, {
-		retry: 15,
-	});
-	const content = revData.query?.pages?.[0]?.revisions?.[0]?.content;
-	const setData = JSON.parse(content || '{}') as OverrideCategoryConfig;
-
-	const data: Record<string, unknown> = {};
-	for (const key of Object.keys(setData)) {
-		if (!key.endsWith('cat') && !key.startsWith('_')) {
-			data[key] = setData[key];
+	}, { retry: 50 })) {
+		const members = data.query?.categorymembers;
+		if (!Array.isArray(members) || data.warnings) {
+			throw new Error(`未能完整读取 ${cat} 的直属子分类`);
+		}
+		for (const member of members as unknown[]) {
+			const title = isRecord(member) ? member.title : undefined;
+			if (typeof title !== 'string' || !title.trim()) {
+				throw new Error(`${cat} 返回了无效的子分类标题`);
+			}
+			titles.push(title);
 		}
 	}
+	return titles;
+}
 
-	const [catList, vtuberCatList] = await Promise.all([
-		mapLimit(setData.cat ?? [], 5, (cat) => fetchSubcategories(api, cat)),
-		mapLimit(setData.vtuber_cat ?? [], 5, (cat) => fetchSubcategories(api, cat)),
-	]);
-	data.cat = catList.flat();
-	data.vtuber = vtuberCatList.flat().concat(Array.isArray(data.vtuber) ? data.vtuber.filter((item): item is string => typeof item === 'string') : []);
-
+function matchesPrevious(content: string, next: Record<string, unknown>): boolean {
+	let previous: unknown;
 	try {
-		const sha = await getRepoFileSha('data/overrideCategory.json', {
-			owner: 'lovelyCARDINAL',
-			repo: 'WikiBots',
-		});
-		await putRepoFile('data/overrideCategory.json', {
-			owner: 'lovelyCARDINAL',
-			repo: 'WikiBots',
-			message: 'auto: update override category data',
-			content: JSON.stringify(data, null, '\t'),
-			sha,
-		});
-		console.log('SUCCESS!');
-	} catch (error) {
-		console.error('ERROR:', error instanceof Error ? error.message : String(error));
-		process.exitCode = 1;
+		previous = JSON.parse(content);
+	} catch {
+		return false;
 	}
-});
+	if (!isRecord(previous)) {
+		return false;
+	}
+	for (const key of outputLists) {
+		const list = previous[key];
+		if (!isStringList(list)) {
+			return false;
+		}
+		previous[key] = uniqueSorted(list);
+	}
+	return isDeepStrictEqual(previous, next);
+}
+
+export async function updateOverrideCategory(
+	api: MediaWikiApi,
+	{ read = getRepoFile, write = putRepoFile } = {},
+): Promise<boolean> {
+	const { data: revData } = await api.post<{ query?: { pages?: RevisionPage[] } }>({
+		prop: 'revisions',
+		titles: configTitle,
+		rvprop: 'content',
+		rvslots: 'main',
+		formatversion: 2,
+	}, { retry: 15 });
+	const page = revData.query?.pages?.[0];
+	const content = page?.revisions?.[0]?.slots?.main?.content;
+	if (!page || page.missing || page.invalid || typeof content !== 'string' || !content.trim() || revData.warnings) {
+		throw new Error(`无法读取分类过滤配置：${configTitle}`);
+	}
+	const setData: unknown = JSON.parse(content);
+	if (!isRecord(setData)) {
+		throw new Error('分类过滤配置必须是 JSON 对象');
+	}
+
+	const pageList = requireList(setData.page, 'page');
+	const tempList = requireList(setData.temp, 'temp');
+	const parents = requireList(setData.cat, 'cat');
+	const vtuberParents = requireList(setData.vtuber_cat, 'vtuber_cat');
+	const vtuber = setData.vtuber === undefined ? [] : requireList(setData.vtuber, 'vtuber');
+
+	const allParents = [...new Set([...parents, ...vtuberParents])];
+	const childLists = await mapLimit(allParents, 5, (parent) => fetchSubcategories(api, parent));
+	const children = new Map(allParents.map((parent, index) => [parent, childLists[index]]));
+	const expand = (list: string[]) => list.flatMap((parent) => children.get(parent)!);
+
+	const data = {
+		...Object.fromEntries(Object.entries(setData).filter(([key]) => !key.endsWith('cat') && !key.startsWith('_'))),
+		page: uniqueSorted(pageList),
+		temp: uniqueSorted(tempList),
+		cat: uniqueSorted(expand(parents)),
+		vtuber: uniqueSorted([...expand(vtuberParents), ...vtuber]),
+	};
+	const previous = await read(outputPath, repository);
+	if (matchesPrevious(previous.content, data)) {
+		return false;
+	}
+	await write(outputPath, {
+		...repository,
+		message: 'auto: update override category data',
+		content: JSON.stringify(data, null, '\t'),
+		sha: previous.sha,
+	});
+	return true;
+}
+
+if (import.meta.main) {
+	await runTask('Internal/updateOverrideCategory', async () => {
+		const api = await createAndLogin('zh', 'ibot');
+		console.log(await updateOverrideCategory(api) ? 'SUCCESS!' : '分类过滤名单未变化，跳过提交。');
+	});
+}
