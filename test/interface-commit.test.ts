@@ -22,7 +22,8 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	assert.equal(formatInterfaceConfigurationSummary([commit]), '配置变动，请查看页面页顶说明（由 [[U:作者]] 作出）');
 	const definition = '== Demo ==\n* Demo[ResourceLoader]|Demo.js\n';
 	assert.match(formatGadgetsDefinition(definition, sha, [commit]), /\*\* \[\[GHIA:.*fix: 示例\]\] by \[\[U:作者\]\]/);
-	assert.deepEqual(definitionChangePaths(definition, definition.replace(']', '|supportsUrlLoad]'), 'commons'), [
+	const updatedDefinition = '== Demo ==\n* Demo[ResourceLoader|supportsUrlLoad]|Demo.js\n';
+	assert.deepEqual(definitionChangePaths(definition, updatedDefinition, 'commons'), [
 		['src/gadgets/Demo/definition.yaml', 'src/gadgets/Demo/definition.commons.yaml'],
 	]);
 	const newCode = prepareInterfaceWrite({ site: 'zh', title: 'MediaWiki:Gadget-Demo.js', text: 'run();', baseRevision: null }, undefined, 'b'.repeat(40), undefined, commit);
