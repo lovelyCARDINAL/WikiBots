@@ -15,30 +15,24 @@ export const navboxLuaSelector = [
 	'magic-word#invoke[module="Module:Navbox_with_columns"][function=navbox]',
 ].join(', ');
 
-// Accept legacy strings on read; normalize to ordered arrays on write.
-export type NavboxNameParameter = string | readonly string[];
-export const nameParameterOrder = (parameter: NavboxNameParameter): readonly string[] => typeof parameter === 'string' ? [parameter] : parameter;
+export type NavboxNameParameter = readonly string[];
 
 function isParameterName(value: unknown): value is string {
 	return typeof value === 'string' && value.length > 0 && value === value.trim() && !/[{}<>|\r\n]/.test(value);
 }
 
 export function isNavboxNameParameter(value: unknown): value is NavboxNameParameter {
-	return isParameterName(value) || Array.isArray(value) && value.length >= 1
+	return Array.isArray(value) && value.length > 0
 		&& value.every(isParameterName) && new Set(value).size === value.length;
 }
 
 /** Recover the full verified chain for an entry that recorded only its first key. */
 export function extendsSingleParameter(indexed: NavboxNameParameter, live: NavboxNameParameter): boolean {
-	const previous = nameParameterOrder(indexed);
-	const current = nameParameterOrder(live);
-	return previous.length === 1 && current.length > 1 && previous[0] === current[0];
+	return indexed.length === 1 && live.length > 1 && indexed[0] === live[0];
 }
 
 export function sameNameParameter(a: NavboxNameParameter, b: NavboxNameParameter): boolean {
-	const left = nameParameterOrder(a);
-	const right = nameParameterOrder(b);
-	return left.length === right.length && left.every((name, i) => name === right[i]);
+	return a.length === b.length && a.every((name, i) => name === b[i]);
 }
 
 const meaningfulChildren = (token?: WikiToken['childNodes'][number]) => token?.childNodes.filter((node) => {
@@ -97,8 +91,7 @@ export function inspectNavboxWrapper(
 	if (names.size === 0) {
 		return { kind: 'unknown' };
 	}
-	const order = [...names];
-	return { kind: 'wrapper', parameter: order.length === 1 ? order[0] : order };
+	return { kind: 'wrapper', parameter: [...names] };
 }
 
 export const BATCH_SIZE = 50;

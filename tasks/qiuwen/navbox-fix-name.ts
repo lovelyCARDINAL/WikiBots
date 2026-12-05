@@ -9,7 +9,7 @@ import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { literalFieldValue, readParameterFields, replaceLiteralField } from '#lib/wiki/categoryParameters.ts';
 import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
-import { BATCH_SIZE, extendsSingleParameter, inspectNavboxWrapper, nameParameterOrder, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter } from '#qiuwen/lib/navbox.ts';
+import { BATCH_SIZE, extendsSingleParameter, inspectNavboxWrapper, isNavboxNameParameter, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter } from '#qiuwen/lib/navbox.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import index from '../../data/qiuwen/navboxWrappers.json' with { type: 'json' };
 
@@ -62,7 +62,7 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 			return call && topLevel(token) ? [{ token, ...call }] : [];
 		}),
 		...ast.querySelectorAll<TranscludeToken>(navboxLuaSelector).filter(topLevel)
-			.map((token): NavboxCall & { token: TranscludeToken } => ({ token, canonical: '', parameter: 'name' })),
+			.map((token): NavboxCall & { token: TranscludeToken } => ({ token, canonical: '', parameter: ['name'] })),
 	];
 	if (navboxes.length !== 1) {
 		return;
@@ -77,7 +77,7 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 	}
 	// Triple-brace defaults are selected only when the preferred key is
 	// absent. A present empty or dynamic argument still shadows later keys.
-	const selected = nameParameterOrder(parameter).map((key) => ({ key, args: [...token.getArgs(key)] }))
+	const selected = parameter.map((key) => ({ key, args: [...token.getArgs(key)] }))
 		.find(({ args }) => args.length);
 	if (!selected || selected.args.length !== 1 || selected.args[0].anon && !/^[1-9]\d*$/.test(selected.key)) {
 		return;
@@ -99,15 +99,20 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 }
 
 async function loadCalls(api: MediaWikiApi): Promise<Map<string, NavboxCall>> {
+	const wrappers = Object.entries(index.wrappers);
+	for (const [title, { parameter }] of wrappers) {
+		if (!isNavboxNameParameter(parameter)) {
+			throw new Error(`Navbox 索引模板 ${title} 的参数必须为非空有序数组`);
+		}
+	}
 	const roots = [...navboxNames].map(displayTitle);
 	const baseAliases = await readRedirects(api, roots);
-	const wrappers = Object.entries(index.wrappers);
 	const indexedTitles = wrappers.flatMap(([title, { redirects, variants }]) => [title, ...redirects, ...variants]);
 	const resolved = await resolveTitles(api, indexedTitles, 'content');
 	const calls = new Map<string, NavboxCall>();
 	for (const [root, aliases] of baseAliases) {
 		for (const name of [root, ...aliases]) {
-			calls.set(templateKey(name), { canonical: templateKey(root), parameter: 'name' });
+			calls.set(templateKey(name), { canonical: templateKey(root), parameter: ['name'] });
 		}
 	}
 	const resolveBase = (title: string) => {

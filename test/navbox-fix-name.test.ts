@@ -4,11 +4,11 @@ import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { fixNavboxNames, planNavboxName } from '../tasks/qiuwen/navbox-fix-name.ts';
 
 const calls = new Map([
-	['Template:周期表框架', { canonical: 'Template:周期表框架', parameter: '2' }],
-	['Template:Navbox', { canonical: 'Template:Navbox', parameter: 'name' }],
-	['Template:NavBox', { canonical: 'Template:Navbox', parameter: 'name' }],
-	['Template:US_county_navigation_box', { canonical: 'Template:US_county_navigation_box', parameter: 'template_name' }],
-	['Template:美國縣導航框', { canonical: 'Template:US_county_navigation_box', parameter: 'template_name' }],
+	['Template:周期表框架', { canonical: 'Template:周期表框架', parameter: ['2'] }],
+	['Template:Navbox', { canonical: 'Template:Navbox', parameter: ['name'] }],
+	['Template:NavBox', { canonical: 'Template:Navbox', parameter: ['name'] }],
+	['Template:US_county_navigation_box', { canonical: 'Template:US_county_navigation_box', parameter: ['template_name'] }],
+	['Template:美國縣導航框', { canonical: 'Template:US_county_navigation_box', parameter: ['template_name'] }],
 ]);
 
 test('updates the field forwarded by a wrapper without touching other fields, spacing or documentation', () => {
@@ -49,13 +49,6 @@ test('rewrites only the first supplied fallback parameter, without filling blank
 		['{{高速公路|名称=另一条路}}', undefined],
 	]) {
 		assert.equal(planNavboxName(source!, title, highway)?.text, expected, source);
-	}
-});
-
-test('accepts old strings and singleton arrays with the same behavior', () => {
-	for (const parameter of ['name', ['name'] ] as const) {
-		const known = new Map([ ['Template:Wrapper', { canonical: 'Template:Wrapper', parameter }] ]);
-		assert.equal(planNavboxName('{{Wrapper|name=Old}}', 'Template:New', known)?.text, '{{Wrapper|name=New}}');
 	}
 });
 

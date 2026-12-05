@@ -9,7 +9,7 @@ import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
-import { BATCH_SIZE, batches, checkedQuery, extendsSingleParameter, isNavboxNameParameter, isTemplateTitle, inspectNavboxWrapper, nameParameterOrder, navboxNames, readRedirects, resolveTitles, sameNameParameter, sorted, titleText, type NavboxNameParameter, type NavboxWrapperEvidence, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
+import { BATCH_SIZE, batches, checkedQuery, extendsSingleParameter, isNavboxNameParameter, isTemplateTitle, inspectNavboxWrapper, navboxNames, readRedirects, resolveTitles, sameNameParameter, sorted, titleText, type NavboxNameParameter, type NavboxWrapperEvidence, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
 
 /** Search hits add entries; only independent proof about an existing title can remove one. */
 export function planWrapperRegistry(
@@ -83,7 +83,7 @@ async function readConfig(api: MediaWikiApi) {
 	}
 	const value: unknown = JSON.parse(slot.content);
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
-		throw new Error('包装模板配置须为「模板全名 → 参数名或参数顺序数组」的 JSON 对象');
+		throw new Error('包装模板配置须为「模板全名 → 有序参数数组」的 JSON 对象');
 	}
 	const registry = new Map<string, NavboxNameParameter>();
 	for (const [title, parameter] of Object.entries(value)) {
@@ -207,9 +207,7 @@ export async function updateNavboxWrappers(
 	}
 	console.info(`Navbox 包装模板：新增 ${plan.added.length}，移除 ${plan.removed.length}，扩充参数 ${plan.expanded.length}`);
 
-	const nextRegistry = Object.fromEntries(
-		Object.entries(plan.next).map(([title, parameter]) => [title, nameParameterOrder(parameter)]),
-	);
+	const nextRegistry = plan.next;
 	const indexed = new Map<string, { parameter: readonly string[]; pageid: number }>();
 	for (const [title, parameter] of Object.entries(nextRegistry)) {
 		const page = pages.get(title);

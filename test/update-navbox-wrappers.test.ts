@@ -5,12 +5,12 @@ import { planWrapperRegistry, updateNavboxWrappers } from '../tasks/qiuwen/inter
 import { inspectNavboxWrapper, isNavboxNameParameter, type NavboxWrapperEvidence } from '../tasks/qiuwen/lib/navbox.ts';
 
 test('detects a single direct forwarding argument for Navbox and Lua', () => {
-	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name= {{{template_name|<noinclude>Example</noinclude>}}} }}'), { kind: 'wrapper', parameter: 'template_name' });
-	assert.deepEqual(inspectNavboxWrapper('{{#invoke:Navbox|navbox|name={{{page|}}}}}'), { kind: 'wrapper', parameter: 'page' });
-	assert.deepEqual(inspectNavboxWrapper('{{Navbox with columns|name={{{article}}}}}'), { kind: 'wrapper', parameter: 'article' });
-	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox with columns|navbox|name={{{article}}}}}'), { kind: 'wrapper', parameter: 'article' });
-	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox|groups|name={{{heading}}}}}'), { kind: 'wrapper', parameter: 'heading' });
-	assert.deepEqual(inspectNavboxWrapper('{{Navbox alias|name={{{name}}}}}', () => 'Template:Navbox'), { kind: 'wrapper', parameter: 'name' });
+	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name= {{{template_name|<noinclude>Example</noinclude>}}} }}'), { kind: 'wrapper', parameter: ['template_name'] });
+	assert.deepEqual(inspectNavboxWrapper('{{#invoke:Navbox|navbox|name={{{page|}}}}}'), { kind: 'wrapper', parameter: ['page'] });
+	assert.deepEqual(inspectNavboxWrapper('{{Navbox with columns|name={{{article}}}}}'), { kind: 'wrapper', parameter: ['article'] });
+	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox with columns|navbox|name={{{article}}}}}'), { kind: 'wrapper', parameter: ['article'] });
+	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox|groups|name={{{heading}}}}}'), { kind: 'wrapper', parameter: ['heading'] });
+	assert.deepEqual(inspectNavboxWrapper('{{Navbox alias|name={{{name}}}}}', () => 'Template:Navbox'), { kind: 'wrapper', parameter: ['name'] });
 });
 
 test('ignores noinclude inside forwarded names without accepting other markup in the key', () => {
@@ -19,7 +19,7 @@ test('ignores noinclude inside forwarded names without accepting other markup in
 		'{{Navbox|name={{{na<NOINCLUDE>ignored</NOINCLUDE>me}}}}}',
 		'{{Navbox|name=<noinclude>view only</noinclude>{{{name}}}}}',
 	]) {
-		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'wrapper', parameter: 'name' }, source);
+		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'wrapper', parameter: ['name'] }, source);
 	}
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name={{{first<noinclude>hidden</noinclude>|<noinclude>view</noinclude>{{{second|}}}}}}}}'), {
 		kind: 'wrapper', parameter: ['first', 'second'],
@@ -43,14 +43,14 @@ test('extracts ordered triple-brace defaults and ignores the terminal default va
 		assert.equal(isNavboxNameParameter(invalid), false);
 	}
 	assert.equal(isNavboxNameParameter(['模板名稱', '模板名称']), true);
-	assert.equal(isNavboxNameParameter('name'), true);
+	assert.equal(isNavboxNameParameter('name'), false);
 	assert.equal(isNavboxNameParameter(['name']), true);
 });
 
 test('extends only compatible single-key entries and preserves manually set order', () => {
 	const result: NavboxWrapperEvidence = { kind: 'wrapper', parameter: ['模板名稱', '模板名称'] };
 	const plan = planWrapperRegistry(
-		{ 'Template:Motorway': '模板名稱', 'Template:Already migrated': ['模板名稱'], 'Template:Manual': ['模板名称', '模板名稱'] },
+		{ 'Template:Motorway': ['模板名稱'], 'Template:Already migrated': ['模板名稱'], 'Template:Manual': ['模板名称', '模板名稱'] },
 		new Map([ ['Template:Motorway', result], ['Template:Already migrated', result], ['Template:Manual', result] ]),
 		new Map([ ['Template:New', result] ]),
 	);
@@ -80,14 +80,14 @@ test('ignores documentation and does not infer direct forwarding from ambiguous 
 });
 
 test('search never deletes; existing entries require independent proof and manual mappings stay intact', () => {
-	const wrapper = { kind: 'wrapper', parameter: 'template_name' } as const;
+	const wrapper = { kind: 'wrapper', parameter: ['template_name'] } as const;
 	const no = { kind: 'not-wrapper' } as const;
 	const plan = planWrapperRegistry(
-		{ 'Template:Manual': 'alias', 'Template:Unindexed': 'name', 'Template:No longer wrapper': 'name' },
+		{ 'Template:Manual': ['alias'], 'Template:Unindexed': ['name'], 'Template:No longer wrapper': ['name'] },
 		new Map<string, ReturnType<typeof inspectNavboxWrapper>>([ ['Template:Manual', wrapper], ['Template:No longer wrapper', no] ]),
 		new Map<string, ReturnType<typeof inspectNavboxWrapper>>([ ['Template:Unindexed', no], ['Template:New', wrapper] ]),
 	);
-	assert.deepEqual(plan.next, { 'Template:Manual': 'alias', 'Template:New': 'template_name', 'Template:Unindexed': 'name' });
+	assert.deepEqual(plan.next, { 'Template:Manual': ['alias'], 'Template:New': ['template_name'], 'Template:Unindexed': ['name'] });
 	assert.deepEqual(plan.added, ['Template:New']);
 	assert.deepEqual(plan.removed, ['Template:No longer wrapper']);
 	assert.deepEqual(plan.review, ['Template:Manual', 'Template:Unindexed']);
@@ -97,7 +97,8 @@ function mockSync({
 	concurrentEdit = false,
 	changedTemplate = '',
 	changedAfterWikiEdit = '',
-	legacyHighway = false,
+	singleKeyHighway = false,
+	invalidString = false,
 	concurrentAfterWrite = false,
 	concurrentAfterWikiEdit = false,
 	failWrite = false,
@@ -109,9 +110,9 @@ function mockSync({
 	const wikiWrites: MwApiParams[] = [];
 	const githubWrites: Array<{ path: string; sha?: string; content: string }> = [];
 	let sourceText = JSON.stringify({
-		'Template:Manual': 'custom',
-		'Template:Not a wrapper': 'name',
-		...legacyHighway && { 'Template:高速公路': '模板名稱' },
+		'Template:Manual': invalidString ? 'custom' : ['custom'],
+		'Template:Not a wrapper': ['name'],
+		...singleKeyHighway && { 'Template:高速公路': ['模板名稱'] },
 	});
 	let configRevision = 10;
 	let configReads = 0;
@@ -245,6 +246,14 @@ test('updates only the JSON registry with its base revision and publishes verifi
 	]);
 });
 
+test('does not write either destination when the registry supplies a string instead of an array', async () => {
+	const mock = mockSync({ invalidString: true });
+	await assert.rejects(updateNavboxWrappers(mock.api, mock), /无效或重复的包装模板配置/);
+	assert.deepEqual(mock.searchRequests, []);
+	assert.deepEqual(mock.wikiWrites, []);
+	assert.deepEqual(mock.githubWrites, []);
+});
+
 test('does not rewrite either destination once the ordered arrays are synchronized', async () => {
 	const mock = mockSync();
 	await updateNavboxWrappers(mock.api, mock);
@@ -253,14 +262,14 @@ test('does not rewrite either destination once the ordered arrays are synchroniz
 	assert.equal(mock.githubWrites.length, 1);
 });
 
-test('revalidates a legacy chain expansion and publishes its priority in both JSON outputs', async () => {
-	const mock = mockSync({ legacyHighway: true });
+test('revalidates a single-key chain expansion and publishes its priority in both JSON outputs', async () => {
+	const mock = mockSync({ singleKeyHighway: true });
 	await updateNavboxWrappers(mock.api, mock);
 	assert.ok(mock.sourceChecks.flat().includes('Template:高速公路'));
 	assert.deepEqual(JSON.parse(String(mock.wikiWrites[0].text))['Template:高速公路'], ['模板名稱', '模板名称']);
 	assert.deepEqual(JSON.parse(mock.githubWrites[0].content).wrappers['Template:高速公路'].parameter, ['模板名稱', '模板名称']);
 
-	const changed = mockSync({ legacyHighway: true, changedTemplate: 'Template:高速公路' });
+	const changed = mockSync({ singleKeyHighway: true, changedTemplate: 'Template:高速公路' });
 	await assert.rejects(updateNavboxWrappers(changed.api, changed), /扫描期间已变化/);
 	assert.deepEqual(changed.wikiWrites, []);
 	assert.deepEqual(changed.githubWrites, []);
@@ -290,7 +299,7 @@ test('does not publish if the registry revision changed after the wiki edit, eve
 });
 
 test('does not publish when a changed source goes stale after writing the wiki registry', async () => {
-	const mock = mockSync({ legacyHighway: true, changedAfterWikiEdit: 'Template:高速公路' });
+	const mock = mockSync({ singleKeyHighway: true, changedAfterWikiEdit: 'Template:高速公路' });
 	await assert.rejects(updateNavboxWrappers(mock.api, mock), /高速公路.*发布 GitHub 索引已停止/);
 	assert.equal(mock.wikiWrites.length, 1);
 	assert.equal(mock.sourceChecks.length, 2);
