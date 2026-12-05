@@ -3,13 +3,12 @@ import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
-import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { literalFieldValue, readParameterFields, replaceLiteralField } from '#lib/wiki/categoryParameters.ts';
 import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
-import { BATCH_SIZE, extendsSingleParameter, inspectNavboxWrapper, nameParameterOrder, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter } from '#qiuwen/lib/navbox.ts';
+import { BATCH_SIZE, extendsSingleParameter, inspectNavboxWrapper, isNavboxNameParameter, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter } from '#qiuwen/lib/navbox.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import index from '../../data/qiuwen/navboxWrappers.json' with { type: 'json' };
 
@@ -17,17 +16,9 @@ const example = /(?:^Template:|\/)(?:sandbox|doc|documentation|testcases?|沙盒
 const templateKey = (title: string) => Parser.normalizeTitle(title).title;
 const displayTitle = (title: string) => title.replaceAll('_', ' ');
 
-interface WrapperRevision {
-	lookup: string;
-	title: string;
-	pageid: number;
-	revid: number;
-}
-
 interface NavboxCall {
 	canonical: string;
 	parameter: NavboxNameParameter;
-	wrapper?: WrapperRevision;
 }
 
 interface Candidate {
@@ -62,12 +53,12 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 			return call && topLevel(token) ? [{ token, ...call }] : [];
 		}),
 		...ast.querySelectorAll<TranscludeToken>(navboxLuaSelector).filter(topLevel)
-			.map((token): NavboxCall & { token: TranscludeToken } => ({ token, canonical: '', parameter: 'name' })),
+			.map((token): NavboxCall & { token: TranscludeToken } => ({ token, canonical: '', parameter: ['name'] })),
 	];
 	if (navboxes.length !== 1) {
 		return;
 	}
-	const { token, canonical, parameter, wrapper } = navboxes[0];
+	const { token, canonical, parameter } = navboxes[0];
 	// Native Navbox accepts the child mode in position 1 or as border.
 	// A wrapper can use position 1 for something else (e.g. its title).
 	const border = (!canonical || navboxNames.has(canonical) ? token.getValue('1')?.trim() : undefined)
@@ -77,7 +68,7 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 	}
 	// Triple-brace defaults are selected only when the preferred key is
 	// absent. A present empty or dynamic argument still shadows later keys.
-	const selected = nameParameterOrder(parameter).map((key) => ({ key, args: [...token.getArgs(key)] }))
+	const selected = parameter.map((key) => ({ key, args: [...token.getArgs(key)] }))
 		.find(({ args }) => args.length);
 	if (!selected || selected.args.length !== 1 || selected.args[0].anon && !/^[1-9]\d*$/.test(selected.key)) {
 		return;
@@ -95,19 +86,24 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 	}
 	arg.setValue(replaceLiteralField(field, original, name, arg.anon));
 	const text = ast.toString();
-	return text === content ? undefined : { text, oldName, name, ...wrapper && { wrapper } };
+	return text === content ? undefined : { text, oldName, name };
 }
 
 async function loadCalls(api: MediaWikiApi): Promise<Map<string, NavboxCall>> {
+	const wrappers = Object.entries(index.wrappers);
+	for (const [title, { parameter }] of wrappers) {
+		if (!isNavboxNameParameter(parameter)) {
+			throw new Error(`Navbox 索引模板 ${title} 的参数必须为非空有序数组`);
+		}
+	}
 	const roots = [...navboxNames].map(displayTitle);
 	const baseAliases = await readRedirects(api, roots);
-	const wrappers = Object.entries(index.wrappers);
 	const indexedTitles = wrappers.flatMap(([title, { redirects, variants }]) => [title, ...redirects, ...variants]);
 	const resolved = await resolveTitles(api, indexedTitles, 'content');
 	const calls = new Map<string, NavboxCall>();
 	for (const [root, aliases] of baseAliases) {
 		for (const name of [root, ...aliases]) {
-			calls.set(templateKey(name), { canonical: templateKey(root), parameter: 'name' });
+			calls.set(templateKey(name), { canonical: templateKey(root), parameter: ['name'] });
 		}
 	}
 	const resolveBase = (title: string) => {
@@ -137,7 +133,6 @@ async function loadCalls(api: MediaWikiApi): Promise<Map<string, NavboxCall>> {
 				calls.set(templateKey(alias), {
 					canonical: templateKey(title),
 					parameter: live.parameter,
-					wrapper: { lookup: alias, title, pageid: page.pageid, revid },
 				});
 			}
 		}
@@ -173,50 +168,33 @@ export async function fixNavboxNames(api: MediaWikiApi): Promise<void> {
 			if (data.warnings || !Array.isArray(pages)) {
 				throw new Error('求闻未返回完整的 Navbox 模板候选页');
 			}
-			const pending = pages.flatMap(({ pageid, title, ns, missing, redirect, revisions }) => {
+			for (const { pageid, title, ns, missing, redirect, revisions } of pages) {
 				if (ns !== 10 || missing || redirect || !Number.isSafeInteger(pageid) || pageid <= 0 || seen.has(pageid)) {
-					return [];
+					continue;
 				}
 				const revision = revisions?.[0];
 				const main = revision?.slots?.main;
 				if (!revision?.revid || main?.contentmodel !== 'wikitext' || typeof main.content !== 'string') {
-					return [];
+					continue;
 				}
 				seen.add(pageid);
 				const edit = planNavboxName(main.content, title, calls);
 				if (!edit) {
-					return [];
+					continue;
 				}
-				return [{ title, revid: revision.revid, edit }];
-			});
-			const wrappers = new Map(pending.flatMap(({ edit }) => edit.wrapper ? [[edit.wrapper.lookup, edit.wrapper] as const] : []));
-			// Resolve the exact spelling used by callers, so a moved wrapper or
-			// a retargeted alias cannot silently reuse an old parameter order.
-			const current = await resolveTitles(api, [...wrappers.keys()], 'ids');
-			const stale = new Set<string>();
-			for (const [lookup, before] of wrappers) {
-				const after = current.get(lookup);
-				if (after?.title !== before.title || after.pageid !== before.pageid || after.revisions?.[0]?.revid !== before.revid) {
-					console.warn(`跳过使用 ${lookup} 的编辑：Navbox 包装模板在扫描期间已变化`);
-					stale.add(lookup);
-				}
-			}
-			const safe = pending.filter(({ edit }) => !edit.wrapper || !stale.has(edit.wrapper.lookup));
-			const results = await mapLimit(safe, 5, async ({ title, revid, edit }) => {
 				const result = await safePostWithToken(api, 'csrf', {
 					action: 'edit',
 					title,
 					text: edit.text,
-					baserevid: revid,
+					baserevid: revision.revid,
 					nocreate: true,
 					bot: true,
 					minor: true,
 					watchlist: 'nochange',
 					summary: withBotSummary(`修复 Navbox 模板名称：${edit.oldName} → ${edit.name}`),
 				}, { skipEditConflict: true, skipProtectedPage: true });
-				return Boolean(result);
-			});
-			changed += results.filter(Boolean).length;
+				changed += Number(Boolean(result));
+			}
 		}
 	}
 	console.info(`已检查 ${seen.size} 个模板，已修复 ${changed} 个`);
