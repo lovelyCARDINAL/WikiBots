@@ -1,6 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { categoryName, updateCategoryParameter } from '#lib/wiki/categoryParameters.ts';
+import { categoryName, literalFieldValue, readParameterFields, updateCategoryParameter } from '#lib/wiki/categoryParameters.ts';
 import { applyCategoryRedirectEdits, type CategoryRedirectEdit } from '#lib/wiki/categoryRedirectEdits.ts';
 import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
@@ -9,6 +9,8 @@ import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 useQiuwenParser();
 
 const CATEGORY_REDIRECT_TEMPLATE_RE = /^Template:(?:分类重定向|分類重定向|分類重新導向|Category[ _]redirect|CR|分)$/i;
+const CATNAV_TEMPLATE_RE = /^Template:Catnav$/i;
+const YESNO_TRUE = new Set(['yes', 'y', 'true', 't', 'on', '是', '开', '開']);
 const CAT_NAV_TEMPLATE_RE = /^Template:Cat[ _]nav[ _]10years$/i;
 
 interface CategoryTemplateRule {
@@ -79,15 +81,59 @@ function isInsideUnusedParameter(tpl: TranscludeToken): boolean {
 	return false;
 }
 
+function literalArgument(arg: ParameterToken): string | undefined {
+	return literalFieldValue(readParameterFields(arg)[0])?.trim();
+}
+
+function hasCatnavFlag(tpl: TranscludeToken, name: string): boolean {
+	const arg = tpl.getArg(name);
+	if (!arg) {
+		return false;
+	}
+	const value = literalArgument(arg);
+	// Do not guess whether an argument needs expansion.
+	return value === undefined || YESNO_TRUE.has(value.toLowerCase()) || Number(value) === 1;
+}
+
+function catnavParent(tpl: TranscludeToken, currentCategory: string): ParameterToken | undefined {
+	if (hasCatnavFlag(tpl, 'auto') || hasCatnavFlag(tpl, 'nocat')) {
+		return undefined;
+	}
+	const keys = tpl.getKeys().filter((name) => /^[1-9]\d*$/.test(name));
+	if (!keys.length || keys.some((_, index) => !keys.includes(String(index + 1)))) {
+		// Lua's length operator does not reliably identify the last argument of a sparse table.
+		return undefined;
+	}
+	const last = tpl.getArg(String(keys.length));
+	const value = last && literalArgument(last);
+	if (!value) {
+		return undefined;
+	}
+	// Module:Catnav skips the last item when it is the current category itself.
+	return value === currentCategory ? tpl.getArg(String(keys.length - 1)) : last;
+}
+
 /**
  * Rewrite category-valued template parameters on Qiuwen templates
  * (`{{依分類劃分的年份}}`/`{{Year by category}}`, `{{依分類劃分的世紀}}`,
  * `{{Cat nav 10years}}`, `{{Stub category}}`, `{{Category2}}`/`{{Cat2}}`, `{{Popcat}}`)
  * when they match any variant of the redirected category.
  */
-export function updateQiuwenTemplates(wikitext: WikiToken, target: string, variants: Set<string>): void {
+export function updateQiuwenTemplates(
+	wikitext: WikiToken,
+	target: string,
+	variants: Set<string>,
+	currentCategory?: string,
+): void {
 	const variantNames = new Set(Array.from(variants, categoryName).filter((name) => name !== undefined));
 	for (const tpl of wikitext.querySelectorAll<TranscludeToken>('template')) {
+		if (CATNAV_TEMPLATE_RE.test(tpl.name)) {
+			const parent = currentCategory && !isInsideUnusedParameter(tpl) && catnavParent(tpl, currentCategory);
+			if (parent) {
+				updateCategoryParameter(parent, target, variantNames);
+			}
+			continue;
+		}
 		const rule = QIUWEN_CATEGORY_TEMPLATE_RULES.find(({ pattern }) => pattern.test(tpl.name));
 		if (!rule || isInsideUnusedParameter(tpl)) {
 			continue;
