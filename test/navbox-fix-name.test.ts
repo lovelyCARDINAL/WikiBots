@@ -104,7 +104,7 @@ function mockNavboxApi(generator: (params: MwApiParams) => unknown, { changedWra
 	const wrapperChecks: string[][] = [];
 	const wrapperCodes = new Map([
 		['Template:US county navigation box', '{{Navbox|name={{{template_name|}}}}}'],
-		['Template:National squad', '{{Navbox|name={{{name|}}}}}'],
+		['Template:National squad', '{{Navbox|name={{{name<noinclude>|{{PAGENAME}}</noinclude>}}}}}'],
 		['Template:Crossings navbox', '{{Navbox|name={{{newname|}}}}}'],
 		['Template:周期表框架', '{{Navbox|name={{{2|}}}}}'],
 		['Template:高速公路', '{{Navbox|name={{{模板名稱|{{{模板名称|高速公路}}}}}}}}'],
@@ -225,6 +225,17 @@ test('rechecks only wrappers used by pending edits, batches duplicates, and skip
 	for (const name of ['Template:高速公路', 'Template:国家队']) {
 		assert.equal(warnings.mock.calls.filter(({ arguments: args }) => String(args[0]).includes(`使用 ${name} 的编辑`)).length, 1);
 	}
+});
+
+test('repairs callers of a wrapper with a display-only noinclude default', async (context) => {
+	context.mock.method(console, 'warn', () => {});
+	const mock = mockNavboxApi(() => ({ query: { pages: [{
+		pageid: 9, ns: 10, title: 'Template:Squad caller',
+		revisions: [{ revid: 222, slots: { main: { contentmodel: 'wikitext', content: '{{National squad|name=Old}}' } } }],
+	}] } }));
+	await fixNavboxNames(mock.api);
+	assert.deepEqual(mock.wrapperChecks, [ ['Template:National squad'] ]);
+	assert.deepEqual(mock.writes.map(({ text }) => text), ['{{National squad|name=Squad caller}}']);
 });
 
 test('accepts documented empty generator results but rejects incomplete responses', async (context) => {

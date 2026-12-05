@@ -13,6 +13,26 @@ test('detects a single direct forwarding argument for Navbox and Lua', () => {
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox alias|name={{{name}}}}}', () => 'Template:Navbox'), { kind: 'wrapper', parameter: 'name' });
 });
 
+test('ignores noinclude inside forwarded names without accepting other markup in the key', () => {
+	for (const source of [
+		'{{Navbox|name={{{name<noinclude>|{{PAGENAME}}</noinclude>}}}}}',
+		'{{Navbox|name={{{na<NOINCLUDE>ignored</NOINCLUDE>me}}}}}',
+		'{{Navbox|name=<noinclude>view only</noinclude>{{{name}}}}}',
+	]) {
+		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'wrapper', parameter: 'name' }, source);
+	}
+	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name={{{first<noinclude>hidden</noinclude>|<noinclude>view</noinclude>{{{second|}}}}}}}}'), {
+		kind: 'wrapper', parameter: ['first', 'second'],
+	});
+	for (const source of [
+		'{{Navbox|name={{{<noinclude>name</noinclude>}}}}}',
+		'{{Navbox|name={{{na<includeonly>m</includeonly>e}}}}}',
+		'{{Navbox|name={{{na{{x}}me}}}}}',
+	]) {
+		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'unknown' }, source);
+	}
+});
+
 test('extracts ordered triple-brace defaults and ignores the terminal default value', () => {
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name={{{模板名稱| {{{模板名称|高速公路}}} <!-- alias --> }}}}}'), {
 		kind: 'wrapper', parameter: ['模板名稱', '模板名称'],

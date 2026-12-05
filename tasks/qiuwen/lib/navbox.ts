@@ -41,8 +41,13 @@ export function sameNameParameter(a: NavboxNameParameter, b: NavboxNameParameter
 	return left.length === right.length && left.every((name, i) => name === right[i]);
 }
 
-const meaningfulChildren = (token?: WikiToken['childNodes'][number]) => token?.childNodes
-	.filter((node) => node.type !== 'comment' && node.toString().trim()) ?? [];
+const meaningfulChildren = (token?: WikiToken['childNodes'][number]) => token?.childNodes.filter((node) => {
+	// In transclusion mode the parser keeps hidden noinclude blocks as
+	// opaque tokens, including when they sit inside a triple-brace key.
+	return node.type !== 'comment'
+		&& !(node.type === 'include' && 'name' in node && node.name === 'noinclude')
+		&& node.toString().trim();
+}) ?? [];
 
 export type NavboxWrapperEvidence =
 	| { kind: 'wrapper'; parameter: NavboxNameParameter }
