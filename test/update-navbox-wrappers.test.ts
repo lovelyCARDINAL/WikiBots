@@ -47,6 +47,9 @@ function mockSync({
 	concurrentAfterWrite = false,
 	concurrentAfterWikiEdit = false,
 	failWrite = false,
+	targetTitle = '',
+	fragment = '',
+	retargetOnRead = 0,
 } = {}) {
 	const title = 'User:星海/Bot/navboxWrappers.json';
 	const wikiWrites: MwApiParams[] = [];
@@ -71,11 +74,20 @@ function mockSync({
 	const api = {
 		post(params: MwApiParams) {
 			if (params.titles === title) {
+				assert.equal(params.redirects, true);
 				configReads++;
 				if (concurrentEdit && configReads === 2 || concurrentAfterWikiEdit && configReads === 3) {
 					configRevision++;
 				}
-				return Promise.resolve({ data: { query: { pages: [{ title, revisions: [{ revid: configRevision, slots: { main: { content: sourceText, contentmodel: 'json' } } }] }] } } });
+				const replaced = retargetOnRead > 0 && configReads >= retargetOnRead;
+				const resolvedTitle = replaced ? 'User:Other/navboxWrappers.json' : targetTitle || title;
+				return Promise.resolve({ data: { query: {
+					...resolvedTitle !== title && { redirects: [{ from: title, to: resolvedTitle, ...fragment && { tofragment: fragment } }] },
+					pages: [{
+						title: resolvedTitle, pageid: replaced ? 121 : 120,
+						revisions: [{ revid: configRevision, slots: { main: { content: sourceText, contentmodel: 'json' } } }],
+					}],
+				} } });
 			}
 			if (params.list === 'search') {
 				assert.equal(params.srnamespace, 10);
@@ -128,7 +140,9 @@ function mockSync({
 		},
 		postWithToken(token: string, params: MwApiParams) {
 			assert.equal(token, 'csrf');
-			assert.equal(params.title, title);
+			assert.equal(params.title, undefined);
+			assert.equal(params.pageid, 120);
+			assert.equal(params.redirects, undefined);
 			assert.equal(params.baserevid, configRevision);
 			assert.equal(params.nocreate, true);
 			sourceText = String(params.text);
@@ -206,4 +220,27 @@ test('reports a wiki edit racing with GitHub publishing', async () => {
 	await assert.rejects(updateNavboxWrappers(mock.api, mock), /索引可能已落后/);
 	assert.equal(mock.wikiWrites.length, 1);
 	assert.equal(mock.githubWrites.length, 1);
+});
+
+test('follows the configured alias and writes only to the resolved JSON page ID', async () => {
+	const mock = mockSync({ targetTitle: 'User:Hoshimi-bot/navboxWrappers.json' });
+	await updateNavboxWrappers(mock.api, mock);
+	assert.equal(mock.wikiWrites[0]?.pageid, 120);
+	assert.equal(mock.githubWrites.length, 1);
+});
+
+test('does not write to a section redirect', async () => {
+	const mock = mockSync({ targetTitle: 'User:Hoshimi-bot/navboxWrappers.json', fragment: 'section' });
+	await assert.rejects(updateNavboxWrappers(mock.api, mock), /JSON 整页/);
+	assert.deepEqual(mock.wikiWrites, []);
+	assert.deepEqual(mock.githubWrites, []);
+});
+
+test('stops when the config is retargeted, even if the revision number has not changed in the response', async () => {
+	for (const retargetOnRead of [2, 3]) {
+		const mock = mockSync({ targetTitle: 'User:Hoshimi-bot/navboxWrappers.json', retargetOnRead });
+		await assert.rejects(updateNavboxWrappers(mock.api, mock), /在扫描期间已被修改|停止发布/);
+		assert.equal(mock.wikiWrites.length, retargetOnRead - 2);
+		assert.deepEqual(mock.githubWrites, []);
+	}
 });

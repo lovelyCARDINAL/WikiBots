@@ -150,17 +150,28 @@ function checkedQuery(data: { query?: Query; warnings?: unknown }): Query {
 async function readConfig(api: MediaWikiApi) {
 	const { data } = await api.post<{ query?: Query }>({
 		titles: CONFIG_TITLE,
+		redirects: true,
 		prop: 'revisions',
 		rvprop: 'ids|content|contentmodel',
 		rvslots: 'main',
 		formatversion: 2,
 	});
-	const page = checkedQuery(data).pages?.[0];
+	const query = checkedQuery(data);
+	const [page] = query.pages ?? [];
+	const links = new Map([...query.normalized ?? [], ...query.redirects ?? []]
+		.map(({ from, to, tofragment }) => [from, tofragment ? undefined : to]));
+	const visited = new Set<string>();
+	let target: string | undefined = CONFIG_TITLE;
+	while (target && links.has(target) && !visited.has(target)) {
+		visited.add(target);
+		target = links.get(target);
+	}
 	const rev = page?.revisions?.[0];
 	const slot = rev?.slots?.main;
-	if (!page || page.title !== CONFIG_TITLE || page.missing || !rev?.revid
+	if (data.continue || query.pages?.length !== 1 || !page?.pageid || page.title !== target || visited.has(page.title)
+		|| page.missing || page.invalid || !rev?.revid
 		|| slot?.contentmodel !== 'json' || typeof slot.content !== 'string') {
-		throw new Error(`请先确认 ${CONFIG_TITLE} 存在且为 JSON；首次使用可人工创建 {}`);
+		throw new Error(`请先确认 ${CONFIG_TITLE} 指向存在的 JSON 整页；首次使用可人工创建 {}`);
 	}
 	const value: unknown = JSON.parse(slot.content);
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -174,7 +185,7 @@ async function readConfig(api: MediaWikiApi) {
 		}
 		registry.set(normalized, parameter); // Preserve manually curated mappings.
 	}
-	return { registry: Object.fromEntries(registry), revid: rev.revid };
+	return { registry: Object.fromEntries(registry), pageid: page.pageid, revid: rev.revid };
 }
 
 async function findCandidates(api: MediaWikiApi): Promise<string[]> {
@@ -400,15 +411,16 @@ export async function updateNavboxWrappers(
 		}
 	}
 
-	if ((await readConfig(api)).revid !== config.revid) {
-		throw new Error('站内配置在扫描期间已被修改，请重新运行；未覆盖人工编辑');
+	const beforeWrite = await readConfig(api);
+	if (beforeWrite.pageid !== config.pageid || beforeWrite.revid !== config.revid) {
+		throw new Error('站内配置或重定向目标在扫描期间已被修改，请重新运行；未覆盖人工编辑');
 	}
 
 	let expectedRevision = config.revid;
 	if (!isDeepStrictEqual(config.registry, plan.next)) {
 		const response = await safePostWithToken<{ edit?: { newrevid?: number } }>(api, 'csrf', {
 			action: 'edit',
-			title: CONFIG_TITLE,
+			pageid: config.pageid,
 			baserevid: config.revid,
 			nocreate: true,
 			text: JSON.stringify(plan.next, null, '\t'),
@@ -424,7 +436,7 @@ export async function updateNavboxWrappers(
 		expectedRevision = newRevision;
 	}
 	const current = await readConfig(api);
-	if (!isDeepStrictEqual(current.registry, plan.next) || current.revid !== expectedRevision) {
+	if (current.pageid !== config.pageid || current.revid !== expectedRevision || !isDeepStrictEqual(current.registry, plan.next)) {
 		throw new Error('站内配置已变化，停止发布 GitHub 索引，请重新运行');
 	}
 
@@ -440,7 +452,8 @@ export async function updateNavboxWrappers(
 		} catch (cause) {
 			throw new Error(`发布 GitHub 索引失败（站内名单修订 ${current.revid}）；请重新运行同步，不要回滚站内名单`, { cause });
 		}
-		if ((await readConfig(api)).revid !== expectedRevision) {
+		const published = await readConfig(api);
+		if (published.pageid !== config.pageid || published.revid !== expectedRevision) {
 			throw new Error('站内配置在发布时发生变化，GitHub 索引可能已落后；请重新运行同步');
 		}
 		console.info('GitHub Navbox 索引已更新');
