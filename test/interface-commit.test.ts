@@ -35,6 +35,21 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	assert.doesNotMatch(newCode.text, /example\.test/);
 });
 
+test('GitHub service accounts can use their own bot login when absent from mailmap', () => {
+	const sha = 'a'.repeat(40);
+	const raw = (name: string, email: string) => [sha, name, email, 'chore: update dependency'].join('\0');
+	const botEmail = '123+dependabot[bot]@users.noreply.github.com';
+	const bot = interfaceCommitFromGit(raw('dependabot[bot]', botEmail), new Map());
+	assert.equal(bot?.author, 'dependabot[bot]');
+	assert.ok(bot && formatInterfaceEditSummary(bot).endsWith(' by dependabot[bot]'));
+	const actions = 'github-actions[bot]@users.noreply.github.com';
+	assert.equal(interfaceCommitFromGit(raw('github-actions[bot]', actions), new Map())?.author, 'github-actions[bot]');
+	assert.equal(interfaceCommitFromGit(raw('dependabot[bot]', botEmail), new Map([ [botEmail, '依赖更新机器人'] ]))?.author, '[[U:依赖更新机器人]]');
+	assert.throws(() => interfaceCommitFromGit(raw('dependabot[bot]', 'author@example.test'), new Map()), /主作者.*mailmap/);
+	assert.throws(() => interfaceCommitFromGit(raw('someone-else[bot]', botEmail), new Map()), /主作者.*mailmap/);
+	assert.throws(() => interfaceCommitFromGit(raw('person', '123+person@users.noreply.github.com'), new Map()), /主作者.*mailmap/);
+});
+
 test('GHIA source attribution is pinned and does not use an unrelated HEAD commit', async () => {
 	const repo = await mkdtemp(path.join(os.tmpdir(), 'interface-commit-'));
 	try {

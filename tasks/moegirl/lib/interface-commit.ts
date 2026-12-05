@@ -46,6 +46,12 @@ function mappedInterfaceAuthor(map: ReadonlyMap<string, string>, email: string):
 	}
 }
 
+function githubBotLogin(name: string, email: string): string | undefined {
+	// A display name ending in [bot] alone should not bypass the mailmap check.
+	const login = /^(?:[0-9]+\+)?([a-z0-9][a-z0-9-]*\[bot\])@users\.noreply\.github\.com$/i.exec(email)?.[1];
+	return login && login.toLowerCase() === name.toLowerCase() ? login : undefined;
+}
+
 function formatCoAuthor(map: ReadonlyMap<string, string>, name: string, email: string): string {
 	const mapped = mappedInterfaceAuthor(map, email);
 	const knownBot = /^[\w-]+\[bot\]$/.test(name);
@@ -57,7 +63,7 @@ export function interfaceCommitFromGit(raw: string, map: ReadonlyMap<string, str
 	if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !author || !email || !subject) {
 		return;
 	}
-	const by = mappedInterfaceAuthor(map, email);
+	const by = mappedInterfaceAuthor(map, email) ?? githubBotLogin(author, email);
 	if (!by) {
 		throw new Error(`界管库提交 ${sha.slice(0, 12)} 的主作者未在 .mailmap 中找到可用的萌百用户名`);
 	}
