@@ -10,3 +10,4 @@
 | 03:55 | Wed | [nulledit-by-template](./nulledit-by-template.ts) | [qiuwen](../../.github/workflows/qiuwen.yaml) |
 | 03:55 | Thu | [anchor-fix-archive](./anchor-fix-archive.ts) | [qiuwen](../../.github/workflows/qiuwen.yaml) |
 | 03:55 | Fri | [language-conversion](./language-conversion.ts) | [qiuwen](../../.github/workflows/qiuwen.yaml) |
+| 23:35 | Monthly, 2nd | [update-navbox-wrappers](./internal/update-navbox-wrappers.ts) | [qiuwen](../../.github/workflows/qiuwen.yaml) |
