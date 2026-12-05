@@ -9,24 +9,28 @@ import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
-import { BATCH_SIZE, batches, checkedQuery, isTemplateTitle, inspectNavboxWrapper, navboxNames, readRedirects, resolveTitles, sorted, titleText, type NavboxWrapperEvidence, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
+import { BATCH_SIZE, batches, checkedQuery, extendsSingleParameter, isNavboxNameParameter, isTemplateTitle, inspectNavboxWrapper, nameParameterOrder, navboxNames, readRedirects, resolveTitles, sameNameParameter, sorted, titleText, type NavboxNameParameter, type NavboxWrapperEvidence, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
 
 /** Search hits add entries; only independent proof about an existing title can remove one. */
 export function planWrapperRegistry(
-	current: Readonly<Record<string, string>>,
+	current: Readonly<Record<string, NavboxNameParameter>>,
 	verifiedExisting: ReadonlyMap<string, NavboxWrapperEvidence>,
 	searchCandidates: ReadonlyMap<string, NavboxWrapperEvidence>,
 ) {
 	const next = new Map(Object.entries(current));
 	const removed: string[] = [];
 	const added: string[] = [];
+	const expanded: string[] = [];
 	const review: string[] = [];
 	for (const [title, parameter] of next) {
 		const result = verifiedExisting.get(title);
 		if (result?.kind === 'not-wrapper') {
 			next.delete(title);
 			removed.push(title);
-		} else if (result?.kind !== 'wrapper' || result.parameter !== parameter) {
+		} else if (result?.kind === 'wrapper' && extendsSingleParameter(parameter, result.parameter)) {
+			next.set(title, result.parameter);
+			expanded.push(title);
+		} else if (result?.kind !== 'wrapper' || !sameNameParameter(result.parameter, parameter)) {
 			review.push(title);
 		}
 	}
@@ -36,7 +40,7 @@ export function planWrapperRegistry(
 			added.push(title);
 		}
 	}
-	return { next: Object.fromEntries([...next].sort(([a], [b]) => a < b ? -1 : Number(a > b))), added, removed, review };
+	return { next: Object.fromEntries([...next].sort(([a], [b]) => a < b ? -1 : Number(a > b))), added, removed, review, expanded };
 }
 
 const CONFIG_TITLE = 'User:星海/Bot/navboxWrappers.json';
@@ -79,12 +83,12 @@ async function readConfig(api: MediaWikiApi) {
 	}
 	const value: unknown = JSON.parse(slot.content);
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
-		throw new Error('包装模板配置须为「模板全名 → 参数名」的 JSON 对象');
+		throw new Error('包装模板配置须为「模板全名 → 参数名或参数顺序数组」的 JSON 对象');
 	}
-	const registry = new Map<string, string>();
+	const registry = new Map<string, NavboxNameParameter>();
 	for (const [title, parameter] of Object.entries(value)) {
 		const normalized = titleText(title);
-		if (!isTemplateTitle(normalized) || typeof parameter !== 'string' || !parameter.trim() || registry.has(normalized)) {
+		if (!isTemplateTitle(normalized) || !isNavboxNameParameter(parameter) || registry.has(normalized)) {
 			throw new Error(`无效或重复的包装模板配置：${title}`);
 		}
 		registry.set(normalized, parameter); // Preserve manually curated mappings.
@@ -201,17 +205,20 @@ export async function updateNavboxWrappers(
 	for (const title of plan.review) {
 		console.warn(`保留待复核的配置：${title}`);
 	}
-	console.info(`Navbox 包装模板：新增 ${plan.added.length}，移除 ${plan.removed.length}`);
+	console.info(`Navbox 包装模板：新增 ${plan.added.length}，移除 ${plan.removed.length}，扩充参数 ${plan.expanded.length}`);
 
-	const indexed = new Map<string, { parameter: string; pageid: number }>();
-	for (const [title, parameter] of Object.entries(plan.next)) {
+	const nextRegistry = Object.fromEntries(
+		Object.entries(plan.next).map(([title, parameter]) => [title, nameParameterOrder(parameter)]),
+	);
+	const indexed = new Map<string, { parameter: readonly string[]; pageid: number }>();
+	for (const [title, parameter] of Object.entries(nextRegistry)) {
 		const page = pages.get(title);
 		if (!page?.pageid) {
 			// A pending manual entry stays on-wiki but cannot become a verified alias.
 			continue;
 		}
 		const other = indexed.get(page.title);
-		if (other && other.parameter !== parameter) {
+		if (other && !sameNameParameter(other.parameter, parameter)) {
 			throw new Error(`同一模板有相互冲突的人工参数映射：${page.title}`);
 		}
 		indexed.set(page.title, { parameter, pageid: page.pageid });
@@ -230,16 +237,18 @@ export async function updateNavboxWrappers(
 
 	// Revalidate only the sources that would change the registry. Check the
 	// lookup title as well as page ID/revision so a retargeted alias is caught.
-	const sources = [...plan.removed, ...plan.added.map((title) => discoverySources.get(title)!)];
-	const latest = await resolveTitles(api, sources, 'ids');
-	for (const title of sources) {
-		const before = pages.get(title);
-		const after = latest.get(title);
-		if (!before?.revisions?.[0]?.revid || after?.title !== before.title || after.pageid !== before.pageid
-			|| after.revisions?.[0]?.revid !== before.revisions[0].revid) {
-			throw new Error(`模板 ${title} 在扫描期间已变化，未写入名单或索引；请重新运行`);
+	const sources = [...plan.removed, ...plan.expanded, ...plan.added.map((title) => discoverySources.get(title)!)];
+	const verifySources = async (phase: string) => {
+		const latest = await resolveTitles(api, sources, 'ids');
+		for (const title of sources) {
+			const before = pages.get(title);
+			const after = latest.get(title);
+			if (!before?.revisions?.[0]?.revid || after?.title !== before.title || after.pageid !== before.pageid
+				|| after.revisions?.[0]?.revid !== before.revisions[0].revid) {
+				throw new Error(`模板 ${title} 在扫描期间已变化，${phase}已停止；请重新运行`);
+			}
 		}
-	}
+	};
 
 	const beforeWrite = await readConfig(api);
 	if (beforeWrite.pageid !== config.pageid || beforeWrite.revid !== config.revid) {
@@ -247,13 +256,14 @@ export async function updateNavboxWrappers(
 	}
 
 	let expectedRevision = config.revid;
-	if (!isDeepStrictEqual(config.registry, plan.next)) {
+	if (!isDeepStrictEqual(config.registry, nextRegistry)) {
+		await verifySources('写入站内名单');
 		const response = await safePostWithToken<{ edit?: { newrevid?: number } }>(api, 'csrf', {
 			action: 'edit',
 			pageid: config.pageid,
 			baserevid: config.revid,
 			nocreate: true,
-			text: JSON.stringify(plan.next, null, '\t'),
+			text: JSON.stringify(nextRegistry, null, '\t'),
 			summary: withBotSummary('更新 Navbox 包装模板名单'),
 			bot: true,
 			watchlist: 'nochange',
@@ -266,12 +276,13 @@ export async function updateNavboxWrappers(
 		expectedRevision = newRevision;
 	}
 	const current = await readConfig(api);
-	if (current.pageid !== config.pageid || current.revid !== expectedRevision || !isDeepStrictEqual(current.registry, plan.next)) {
+	if (current.pageid !== config.pageid || current.revid !== expectedRevision || !isDeepStrictEqual(current.registry, nextRegistry)) {
 		throw new Error('站内配置已变化，停止发布 GitHub 索引，请重新运行');
 	}
 
 	const output = `${JSON.stringify({ sourceRevision: current.revid, wrappers: index }, null, '\t') }\n`;
 	if (previous?.content !== output) {
+		await verifySources('发布 GitHub 索引');
 		try {
 			await write(OUTPUT_PATH, {
 				...REPOSITORY,
