@@ -3,6 +3,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin, createApi } from '#lib/api/createApi.ts';
+import { fetchJson } from '#lib/api/fetchJson.ts';
+import { READ_MAX_ATTEMPTS } from '#lib/api/mediaWikiApi.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { createInterfaceCommitReader, formatInterfaceConfigurationSummary } from '#moegirl/lib/interface-commit.ts';
@@ -325,11 +327,13 @@ async function createPlan(repo: string, commit: string, filename: string) {
 }
 
 async function assertUpstreamCurrent(commit: string) {
-	const upstream = await fetch(
+	const head = await fetchJson(
 		'https://api.github.com/repos/MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes/git/ref/heads/master',
-		{ signal: AbortSignal.timeout(15_000) },
+		READ_MAX_ATTEMPTS,
+		'读取界管库 master',
+		(data) => data as { object?: { sha?: unknown } } | null,
 	);
-	const head = upstream.ok ? await upstream.json() as { object?: { sha?: string } } : undefined;
+	// A valid response missing the SHA or pointing at a different commit is not transient.
 	if (head?.object?.sha !== commit) {
 		throw new Error('无法确认预览提交仍是界管库 master；请重新生成部署计划');
 	}

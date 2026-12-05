@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { MediaWikiApiError } from 'wiki-saikou';
 import { getHttpStatus, getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
 import config from '#lib/config/index.ts';
-import { REPORT_PAGEID, safePost, SIZE_LIMIT, sleep, zhapi, type CacheEntry } from './broken-file-links-client.ts';
+import { REPORT_PAGEID, safePost, SIZE_LIMIT, zhapi, type CacheEntry } from './broken-file-links-client.ts';
 
 const GH_OWNER = 'lovelyCARDINAL';
 const GH_REPO = 'WikiBots';
@@ -10,43 +10,30 @@ const GH_PATH = 'data/brokenFiles.json';
 
 export const bytes = (s: string): number => Buffer.byteLength(s, 'utf8');
 
-export async function pushData(imgData: Record<string, CacheEntry>): Promise<boolean> {
+export async function readBrokenFilesBaseline(): Promise<{ sha?: string } | undefined> {
 	if (!config.ghaccess) {
 		console.warn('WARN: 未配置 GitHub token，跳过数据提交');
-		return false;
+		return undefined;
 	}
-	const content = JSON.stringify(imgData, null, '\t');
-
-	for (let attempt = 0; attempt < 3; attempt++) {
-		let sha: string | undefined;
-		try {
-			sha = await getRepoFileSha(GH_PATH, { owner: GH_OWNER, repo: GH_REPO });
-		} catch (error: unknown) {
-			if (getHttpStatus(error) !== 404) {
-				throw error;
-			}
-			console.log('数据文件不存在，本次将创建');
-		}
-
-		try {
-			await putRepoFile(GH_PATH, {
-				owner: GH_OWNER,
-				repo: GH_REPO,
-				message: 'auto: update broken files data',
-				content,
-				sha,
-			});
-			return true;
-		} catch (error: unknown) {
-			if (getHttpStatus(error) === 409 && attempt < 2) {
-				console.warn('提交冲突，重新获取 sha 后重试');
-				await sleep(2000);
-				continue;
-			}
+	try {
+		return { sha: await getRepoFileSha(GH_PATH, { owner: GH_OWNER, repo: GH_REPO }) };
+	} catch (error) {
+		if (getHttpStatus(error) !== 404) {
 			throw error;
 		}
+		return {};
 	}
-	return false;
+}
+
+export async function pushData(imgData: Record<string, CacheEntry>, baseline: { sha?: string }): Promise<void> {
+	// This report is a full snapshot, not a merge. Do not rebase it onto a newer cache.
+	await putRepoFile(GH_PATH, {
+		owner: GH_OWNER,
+		repo: GH_REPO,
+		message: 'auto: update broken files data',
+		content: JSON.stringify(imgData, null, '\t'),
+		sha: baseline.sha,
+	});
 }
 
 export async function getIndexTitle(): Promise<string> {

@@ -32,6 +32,7 @@ import {
 	editPage,
 	getIndexTitle,
 	pushData,
+	readBrokenFilesBaseline,
 } from './lib/broken-file-links-store.ts';
 
 const BATCH_SIZE = 50;
@@ -154,6 +155,11 @@ await runTask('Report/brokenFileLinks', async () => {
 		loginWithBotPassword(cmapi, config.moegirl.sites.cm.ibot.name, config.moegirl.sites.cm.ibot.password),
 	]);
 
+	const baseline = await readBrokenFilesBaseline().catch((error: unknown) => {
+		console.error('ERROR: 无法确认数据文件的基准版本:', error instanceof Error ? error.message : String(error));
+		process.exitCode = 1;
+		return undefined;
+	});
 	const cache = await loadCache();
 	console.log(`已加载 ${Object.keys(cache).length} 条历史缓存`);
 
@@ -166,7 +172,12 @@ await runTask('Report/brokenFileLinks', async () => {
 	}
 
 	try {
-		console.log(await pushData(payload) ? '数据提交 SUCCESS!' : '数据提交 SKIP');
+		if (baseline) {
+			await pushData(payload, baseline);
+			console.log('数据提交 SUCCESS!');
+		} else {
+			console.log('数据提交 SKIP');
+		}
 	} catch (error) {
 		console.error('ERROR: 数据提交失败:', error instanceof Error ? error.message : String(error));
 		process.exitCode = 1;
