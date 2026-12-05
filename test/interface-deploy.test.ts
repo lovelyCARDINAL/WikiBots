@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-	collectInterfacePages, formatInterfaceUnusedAt, interfaceSites, normalizeInterfacePage, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaOriginalPath, retiredInterfaceTitle, selectInterfaceSites,
+	collectInterfacePages, formatInterfaceUnusedAt, interfaceSites, normalizeInterfaceEditText, normalizeInterfacePage, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaOriginalPath, retiredInterfaceTitle, selectInterfaceSites,
 } from '../tasks/moegirl/lib/interface-deploy.ts';
 import { definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
 
@@ -325,4 +325,33 @@ test('reactivating a GHIA resource removes only top-level unusedAt, even with an
 	const plan = planInterfaceEdit({ site: 'zh', title: jsonTitle, text: '{"data":{"unchanged":true}}' }, json);
 	assert.ok(plan?.reactivation);
 	assert.deepEqual(JSON.parse(plan.text), { _addText: metadata.replace(suffix, ''), data: { unchanged: true } });
+});
+
+test('interface comparison follows MediaWiki Unicode normalization for any resource title', () => {
+	assert.equal(normalizeInterfaceEditText('\u0001\u000b\uffff\uf900\t\r\ne\u0301①'), '\ufffd\ufffd\ufffd豈\t\r\né①');
+	const records = [
+		{ ext: 'js', model: 'javascript', proposed: 'run("\u0001", "[\uf900]");', stored: 'run("\ufffd", "[豈]");' },
+		{ ext: 'css', model: 'css', proposed: '.x{content:"e\u0301";}', stored: '.x{content:"é";}' },
+		{ ext: 'json', model: 'json', proposed: '{"value":"\uf900"}', stored: '{"value":"豈"}' },
+	];
+	for (const { ext, model, proposed, stored } of records) {
+		const title = `MediaWiki:Gadget-Another.${ext}`;
+		const page = { site: 'commons' as const, title, text: proposed };
+		const get = (content: string) => ({ title, ns: 8, revisions: [{ revid: 4, slots: { main: { content, contentmodel: model } } }] });
+		assert.equal(planInterfaceEdit(page, get(stored)), undefined);
+		assert.equal(planInterfaceEdit(page, get(proposed)), undefined);
+		assert.ok(planInterfaceEdit(page, get(stored.replaceAll('value', 'other').replaceAll('run', 'stop').replaceAll('.x', '.y'))));
+	}
+	const gadget = { site: 'zh' as const, title: 'MediaWiki:Gadget-Wrapped.js', text: 'run("\u0001", "\uf900");' };
+	const sha = '3'.repeat(40);
+	const deployed = prepareInterfaceWrite({ ...gadget, baseRevision: null }, undefined, sha, sampleCommit(sha));
+	const current = (content: string) => ({ title: gadget.title, ns: 8, revisions: [{ revid: 8, slots: { main: { content, contentmodel: 'javascript' } } }] });
+	const actual = normalizeInterfaceEditText(deployed.text);
+	assert.equal(planInterfaceEdit(gadget, current(actual)), undefined);
+	const marked = planInterfaceUnused(gadget.site, gadget.title, current(actual), '20261205050001');
+	assert.ok(marked);
+	assert.equal(planInterfaceEdit(gadget, current(marked.text))?.reactivation, true);
+	const title = 'MediaWiki:Gadget-UseLiteralEscape.js';
+	const stored = { title, ns: 8, revisions: [{ revid: 8, slots: { main: { content: 'run("�");', contentmodel: 'javascript' } } }] };
+	assert.ok(planInterfaceEdit({ site: 'zh', title, text: 'run("\\u0001");' }, stored));
 });

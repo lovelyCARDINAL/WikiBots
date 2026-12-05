@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { type InterfaceCommit, interfaceCommitLink } from './interface-commit.ts';
-import { type CurrentInterfacePage, gadgetsDefinitionTitle, type InterfacePage, type InterfaceSite, isInterfaceResourceTitle, type PlannedInterfaceEdit } from './interface-deploy.ts';
+import { type CurrentInterfacePage, gadgetsDefinitionTitle, type InterfacePage, type InterfaceSite, isInterfaceResourceTitle, normalizeInterfaceEditText, type PlannedInterfaceEdit } from './interface-deploy.ts';
 
 const flags = ['ResourceLoader', 'hidden', 'default', 'package', 'supportsUrlLoad'];
 const lists = ['skins', 'actions', 'categories', 'namespaces', 'contentModels', 'rights', 'peers', 'dependencies'];
@@ -150,7 +150,7 @@ function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set
 
 export function definitionChangePaths(previous: string, next: string, site: InterfaceSite): string[][] {
 	const a = normalizeGadgetsDefinition(previous);
-	const b = normalizeGadgetsDefinition(next);
+	const b = normalizeGadgetsDefinition(normalizeInterfaceEditText(next));
 	const gadgets = (lines: string[]) => new Map(lines.flatMap((line): Array<[string, string]> => {
 		const name = /^\* ([\w.-]+)\[/.exec(line)?.[1];
 		return name ? [ [name, line] ] : [];
@@ -176,7 +176,7 @@ export function planGadgetsDefinition(page: InterfacePage, current: CurrentInter
 		|| !rev?.revid || rev.slots?.main?.contentmodel !== 'wikitext' || typeof rev.slots.main.content !== 'string') {
 		throw new Error(`无法安全读取 ${page.site} Gadgets-definition`);
 	}
-	const next = normalizeGadgetsDefinition(page.text);
+	const next = normalizeGadgetsDefinition(normalizeInterfaceEditText(page.text));
 	const previous = normalizeGadgetsDefinition(rev.slots.main.content);
 	const removed = [...previous.names].filter((name) => !next.names.has(name));
 	if (removed.length) {

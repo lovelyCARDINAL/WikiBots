@@ -525,9 +525,14 @@ function parseJsonAddText(text: string): { omitted: boolean; content: unknown } 
 	return typeof _addText === 'string' ? { omitted: true, content } : { omitted: false, content: value };
 }
 
-function sameInterfaceContent(model: string, a: string, b: string): boolean {
-	const left = a.replaceAll('\r\n', '\n');
-	const right = b.replaceAll('\r\n', '\n');
+// Mirror the confirmed portion of MediaWiki's request normalization (UtfNormal\Validator::cleanUp).
+// Do not normalize already stored text or rewrite the outgoing payload.
+export function normalizeInterfaceEditText(text: string): string {
+	// eslint-disable-next-line no-control-regex -- mirrors the control ranges in replaceForNativeNormalize
+	return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '\uFFFD').normalize('NFC');
+}
+
+function sameInterfaceBody(model: string, left: string, right: string): boolean {
 	if (left === right) {
 		return true;
 	}
@@ -551,6 +556,16 @@ function sameInterfaceContent(model: string, a: string, b: string): boolean {
 	} catch {
 		return false;
 	}
+}
+
+function sameInterfaceContent(model: string, proposed: string, stored: string): boolean {
+	const left = proposed.replaceAll('\r\n', '\n');
+	const right = stored.replaceAll('\r\n', '\n');
+	if (sameInterfaceBody(model, left, right)) {
+		return true;
+	}
+	const published = normalizeInterfaceEditText(left);
+	return published !== left && sameInterfaceBody(model, published, right);
 }
 
 export function planInterfaceEdit(page: InterfacePage, current: CurrentInterfacePage | undefined): PlannedInterfaceEdit | undefined {
