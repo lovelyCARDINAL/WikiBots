@@ -93,3 +93,28 @@ test('Gadgets-definition preserves section and file order, respects site coverag
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test('interface fallback skips only standalone _addText metadata changes', () => {
+	const plan = (ext: string, model: string, text: string, oldText: string) => {
+		const title = `MediaWiki:Common.${ext}`;
+		return planInterfaceEdit({ site: 'zh', title, text }, {
+			title, ns: 8, revisions: [{ revid: 23, slots: { main: { contentmodel: model, content: oldText } } }],
+		});
+	};
+
+	assert.equal(plan('js', 'javascript', '/* _addText: 新说明 */\nrun();\n', '// _addText = 旧说明\nrun();\n'), undefined);
+	assert.equal(plan('js', 'javascript', 'run();\n', '// _addText = 旧说明\r\nrun();\r\n'), undefined);
+	assert.equal(plan('js', 'javascript', 'run();\n// _addText = 新说明\n', 'run();\n// _addText = 旧说明\n'), undefined);
+	assert.equal(plan('css', 'css', '._addText { content: "新说明" }\na{color:red}\n', '._addText{content:"旧说明";}\na{color:red}\n'), undefined);
+	assert.equal(plan('json', 'json', '{"settings":{"enabled":true}}', '{"_addText":"旧说明","settings":{"enabled":true}}'), undefined);
+
+	const actual = '// _addText = 新说明\nrunNew();\n';
+	assert.deepEqual(plan('js', 'javascript', actual, '// _addText = 旧说明\nrun();\n'),
+		{ site: 'zh', title: 'MediaWiki:Common.js', text: actual, baseRevision: 23 });
+	assert.ok(plan('js', 'javascript', 'const _addText = "new";', 'const _addText = "old";'));
+	assert.ok(plan('js', 'javascript', 'const s = `正文\n// _addText = 真正的字符串变化`;', 'const s = `正文\n// _addText = 旧字符串`;'));
+	assert.equal(plan('js', 'javascript', 'run();', 'run();\n// _addText = 旧说明\n'), undefined);
+	assert.ok(plan('css', 'css', '._addText { content: "新"; color: red; }', '._addText { content: "旧"; color: blue; }'));
+	assert.ok(plan('json', 'json', '{"_addText":"新","settings":{"_addText":"保留我"}}', '{"_addText":"旧","settings":{"_addText":"保留它"}}'));
+	assert.ok(plan('json', 'json', '{"addText":"new"}', '{"addText":"old"}'));
+});

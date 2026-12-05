@@ -1,5 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { Script } from 'node:vm';
 import { parse } from 'yaml';
 
 export const interfaceSites = ['zh', 'commons'] as const;
@@ -180,6 +182,61 @@ export interface CurrentInterfacePage {
 	revisions?: Array<{ revid?: number; slots?: { main?: { content?: string; contentmodel?: string } } }>;
 }
 
+// SpecialWikitext reads _addText to render the interface page's documentation.
+// Limit exclusions to standalone edge metadata. Never remove executable JS or other CSS declarations.
+const addTextComment = /(?:\/\/[^\S\n]*_addText[^\S\n]*[:=][^\n]*|\/\*\s*\*?\s*_addText\s*[:=][^\n]*?(?:\n[\t ]*)?\*\/)/;
+const addTextCssRule = /\._addText\s*\{\s*content\s*:\s*(?:"(?:\\[^\n]|[^"\\\n])*"|'(?:\\[^\n]|[^'\\\n])*')\s*;?\s*\}/;
+
+function stripAddTextEdges(text: string, pattern: RegExp, javascript: boolean): string {
+	// The separator belongs to the inserted notice. Do not trim any other source text.
+	const leading = new RegExp(`^[\\t ]*(?:${pattern.source})[\\t ]*(?:\\n|$)`);
+	const trailing = new RegExp(`(?:^|\\n)[\\t ]*(?:${pattern.source})[\\t ]*(?=\\n?$)`);
+	const body = text.replace(leading, '');
+	const withoutTail = body.replace(trailing, '');
+	if (javascript && body !== withoutTail) {
+		try {
+			// Parsing only, never execution. A pseudo-comment inside a trailing
+			// multiline string must not turn a real code change into a no-op.
+			new Script(withoutTail);
+		} catch {
+			return body;
+		}
+	}
+	return withoutTail;
+}
+
+function parseJsonAddText(text: string): { omitted: boolean; content: unknown } {
+	const value: unknown = JSON.parse(text);
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+		return { omitted: false, content: value };
+	}
+	const { _addText, ...content } = value as Record<string, unknown>;
+	return typeof _addText === 'string' ? { omitted: true, content } : { omitted: false, content: value };
+}
+
+function sameInterfaceContent(model: string, a: string, b: string): boolean {
+	const left = a.replaceAll('\r\n', '\n');
+	const right = b.replaceAll('\r\n', '\n');
+	if (left === right) {
+		return true;
+	}
+	if (model === 'js' || model === 'css') {
+		const metadata = model === 'js'
+			? addTextComment
+			: new RegExp(`${addTextComment.source}|${addTextCssRule.source}`);
+		const leftBody = stripAddTextEdges(left, metadata, model === 'js');
+		const rightBody = stripAddTextEdges(right, metadata, model === 'js');
+		return (leftBody !== left || rightBody !== right) && leftBody.replace(/\n$/, '') === rightBody.replace(/\n$/, '');
+	}
+	try {
+		const original = parseJsonAddText(left);
+		const incoming = parseJsonAddText(right);
+		return (original.omitted || incoming.omitted) && isDeepStrictEqual(original.content, incoming.content);
+	} catch {
+		return false;
+	}
+}
+
 export function planInterfaceEdit(page: InterfacePage, current: CurrentInterfacePage | undefined): PlannedInterfaceEdit | undefined {
 	if (!current || current.ns !== 8 || current.invalid || current.redirect) {
 		throw new Error(`无法安全读取 ${page.site} ${page.title}`);
@@ -193,5 +250,5 @@ export function planInterfaceEdit(page: InterfacePage, current: CurrentInterface
 		|| rev.slots.main.contentmodel !== (model === 'js' ? 'javascript' : model)) {
 		throw new Error(`缺少当前版本或页面内容模型不符：${page.site} ${page.title}`);
 	}
-	return page.text === rev.slots.main.content.replaceAll('\r\n', '\n') ? undefined : { ...page, baseRevision: rev.revid };
+	return sameInterfaceContent(model, page.text, rev.slots.main.content) ? undefined : { ...page, baseRevision: rev.revid };
 }
