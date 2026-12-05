@@ -72,15 +72,6 @@ test('GitHub contents reads retry temporary HTTP failures but do not retry valid
 	assert.equal(calls, 3);
 });
 
-test('a regular GitHub 403 or an explicit rate limit outside the wait budget fails immediately', async (t) => {
-	const mock = t.mock.method(globalThis, 'fetch', () => new Response('forbidden', { status: 403 }));
-	await assert.rejects(getRepoFile('data/a.json'), (error: unknown) => getHttpStatus(error) === 403);
-	assert.equal(mock.mock.callCount(), 1);
-	mock.mock.mockImplementation(() => new Response('limited', { status: 429, headers: { 'retry-after': '3000' } }));
-	await assert.rejects(getRepoFile('data/a.json'), (error: unknown) => getHttpStatus(error) === 429);
-	assert.equal(mock.mock.callCount(), 2);
-});
-
 test('GitHub writes are not replayed after an ambiguous response', async (t) => {
 	const mock = t.mock.method(globalThis, 'fetch', () => new Response('unavailable', { status: 503 }));
 	await assert.rejects(putRepoFile('data/a.json', { message: 'test', content: '{}', sha: 'original' }),
@@ -130,17 +121,23 @@ test('GitHub primary rate limits wait for the reset on reads, respecting the lon
 	assert.equal(calls, 2);
 });
 
-test('GitHub does not retry primary rate limits outside the wait budget or unrelated 403s', async (t) => {
+test('GitHub does not retry unrelated 403s or rate limits outside the wait budget', async (t) => {
 	const now = Date.UTC(2026, 11, 5);
 	t.mock.method(Date, 'now', () => now);
-	const mock = t.mock.method(globalThis, 'fetch', () => new Response('rate limited', { status: 429, headers: {
-		'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(now / 1000 + 301), 'retry-after': '0',
-	} }));
-	await assert.rejects(getRepoFile('data/a.json'), (error: unknown) => getHttpStatus(error) === 429);
-	assert.equal(mock.mock.callCount(), 1);
-	mock.mock.mockImplementation(() => new Response('forbidden', { status: 403, headers: {
-		'x-ratelimit-remaining': '99', 'x-ratelimit-reset': String(now / 1000),
-	} }));
-	await assert.rejects(getRepoFile('data/a.json'), (error: unknown) => getHttpStatus(error) === 403);
-	assert.equal(mock.mock.callCount(), 2);
+	for (const [label, status, headers] of [
+		['plain 403', 403, {}],
+		['secondary limit', 429, { 'retry-after': '3000' }],
+		['primary limit', 429, {
+			'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String(now / 1000 + 301), 'retry-after': '0',
+		}],
+		['403 with quota remaining', 403, { 'x-ratelimit-remaining': '99', 'x-ratelimit-reset': String(now / 1000) }],
+	] as const) {
+		const fetch = t.mock.method(globalThis, 'fetch', () => new Response(label, { status, headers }));
+		try {
+			await assert.rejects(getRepoFile('data/a.json'), (error: unknown) => getHttpStatus(error) === status, label);
+			assert.equal(fetch.mock.callCount(), 1, label);
+		} finally {
+			fetch.mock.restore();
+		}
+	}
 });

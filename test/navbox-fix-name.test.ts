@@ -53,32 +53,29 @@ test('rewrites only the first supplied fallback parameter, without filling blank
 	}
 });
 
-test('skips names equivalent under MediaWiki title normalization', () => {
-	assert.equal(planNavboxName('{{Navbox|name=counties_of_Georgia}}', 'Template:Counties of Georgia', calls), undefined);
-});
-
-test('skips missing, ambiguous, dynamic, embedded and intentionally disabled calls', () => {
-	for (const source of [
-		'{{Navbox|title=Title}}',
-		'{{Navbox|name=}}',
-		'{{Navbox|name=Old|name=Other}}',
-		'{{Navbox|name={{{name|Old}}}}}',
-		'{{Navbox|name={{PAGENAME}}}}',
-		'{{Navbox|name=Old#section}}',
-		'{{Other|name=Old}}',
-		'{{#invoke:Navbox|other|name=Old}}',
-		'{{Navbox|name=Old}}{{Navbox|name=Other}}',
-		'{{#if:{{{x|}}}|{{Navbox|name=Old}}}}',
-		'<noinclude>{{Navbox|name=Old}}</noinclude>',
-		'{{Navbox|border=child|name=Old}}',
-		'{{Navbox|child|name=Old}}',
-		'{{Navbox|1=subgroup|name=Old}}',
-		'{{Navbox|name=Old}}<noinclude>{{nobots}}</noinclude>',
-	]) {
-		assert.equal(planNavboxName(source, 'Template:New', calls), undefined, source);
+test('leaves correct, ambiguous, or ineligible Navbox callers unchanged', () => {
+	for (const [source, title] of [
+		['{{Navbox|name=counties_of_Georgia}}', 'Template:Counties of Georgia'],
+		['{{Navbox|title=Title}}', 'Template:New'],
+		['{{Navbox|name=}}', 'Template:New'],
+		['{{Navbox|name=Old|name=Other}}', 'Template:New'],
+		['{{Navbox|name={{{name|Old}}}}}', 'Template:New'],
+		['{{Navbox|name={{PAGENAME}}}}', 'Template:New'],
+		['{{Navbox|name=Old#section}}', 'Template:New'],
+		['{{Other|name=Old}}', 'Template:New'],
+		['{{#invoke:Navbox|other|name=Old}}', 'Template:New'],
+		['{{Navbox|name=Old}}{{Navbox|name=Other}}', 'Template:New'],
+		['{{#if:{{{x|}}}|{{Navbox|name=Old}}}}', 'Template:New'],
+		['<noinclude>{{Navbox|name=Old}}</noinclude>', 'Template:New'],
+		['{{Navbox|border=child|name=Old}}', 'Template:New'],
+		['{{Navbox|child|name=Old}}', 'Template:New'],
+		['{{Navbox|1=subgroup|name=Old}}', 'Template:New'],
+		['{{Navbox|name=Old}}<noinclude>{{nobots}}</noinclude>', 'Template:New'],
+		['{{Navbox|name=Old}}', 'Template:New/doc'],
+		['{{US county navigation box|template_name=Old}}', 'Template:US county navigation box'],
+	] as const) {
+		assert.equal(planNavboxName(source, title, calls), undefined, `${title}: ${source}`);
 	}
-	assert.equal(planNavboxName('{{Navbox|name=Old}}', 'Template:New/doc', calls), undefined);
-	assert.equal(planNavboxName('{{US county navigation box|template_name=Old}}', 'Template:US county navigation box', calls), undefined);
 });
 
 test('repairs positional wrapper names without shifting arguments or consuming an equals sign', () => {

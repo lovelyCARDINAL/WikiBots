@@ -4,47 +4,37 @@ import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { planWrapperRegistry, updateNavboxWrappers } from '../tasks/qiuwen/internal/update-navbox-wrappers.ts';
 import { inspectNavboxWrapper, isNavboxNameParameter, type NavboxWrapperEvidence } from '../tasks/qiuwen/lib/navbox.ts';
 
-test('detects a single direct forwarding argument for Navbox and Lua', () => {
-	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name= {{{template_name|<noinclude>Example</noinclude>}}} }}'), { kind: 'wrapper', parameter: ['template_name'] });
-	assert.deepEqual(inspectNavboxWrapper('{{#invoke:Navbox|navbox|name={{{page|}}}}}'), { kind: 'wrapper', parameter: ['page'] });
-	assert.deepEqual(inspectNavboxWrapper('{{Navbox with columns|name={{{article}}}}}'), { kind: 'wrapper', parameter: ['article'] });
-	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox with columns|navbox|name={{{article}}}}}'), { kind: 'wrapper', parameter: ['article'] });
-	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox|groups|name={{{heading}}}}}'), { kind: 'wrapper', parameter: ['heading'] });
+test('detects direct Navbox forwarding and preserves fallback order outside noinclude markup', () => {
+	for (const [source, parameter] of [
+		['{{Navbox|name= {{{template_name|<noinclude>Example</noinclude>}}} }}', ['template_name'] ],
+		['{{#invoke:Navbox|navbox|name={{{page|}}}}}', ['page'] ],
+		['{{Navbox with columns|name={{{article}}}}}', ['article'] ],
+		['{{#invoke:navbox with columns|navbox|name={{{article}}}}}', ['article'] ],
+		['{{#invoke:navbox|groups|name={{{heading}}}}}', ['heading'] ],
+		['{{Navbox|name={{{name<noinclude>|{{PAGENAME}}</noinclude>}}}}}', ['name'] ],
+		['{{Navbox|name={{{na<NOINCLUDE>ignored</NOINCLUDE>me}}}}}', ['name'] ],
+		['{{Navbox|name=<noinclude>view only</noinclude>{{{name}}}}}', ['name'] ],
+		['{{Navbox|name={{{first<noinclude>hidden</noinclude>|<noinclude>view</noinclude>{{{second|}}}}}}}}', ['first', 'second'] ],
+		['{{Navbox|name={{{模板名稱| {{{模板名称|高速公路}}} <!-- alias --> }}}}}', ['模板名稱', '模板名称'] ],
+	] as const) {
+		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'wrapper', parameter }, source);
+	}
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox alias|name={{{name}}}}}', () => 'Template:Navbox'), { kind: 'wrapper', parameter: ['name'] });
 });
 
-test('ignores noinclude inside forwarded names without accepting other markup in the key', () => {
-	for (const source of [
-		'{{Navbox|name={{{name<noinclude>|{{PAGENAME}}</noinclude>}}}}}',
-		'{{Navbox|name={{{na<NOINCLUDE>ignored</NOINCLUDE>me}}}}}',
-		'{{Navbox|name=<noinclude>view only</noinclude>{{{name}}}}}',
-	]) {
-		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'wrapper', parameter: ['name'] }, source);
+test('accepts only nonempty ordered arrays of distinct literal parameter names', () => {
+	for (const [value, expected] of [
+		[ [], false],
+		[ ['name', 'name'], false],
+		[ ['name', 2], false],
+		[ ['name', ' '], false],
+		[ ['name', '{{foo}}'], false],
+		['name', false],
+		[ ['name'], true],
+		[ ['模板名稱', '模板名称'], true],
+	] as const) {
+		assert.equal(isNavboxNameParameter(value), expected, JSON.stringify(value));
 	}
-	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name={{{first<noinclude>hidden</noinclude>|<noinclude>view</noinclude>{{{second|}}}}}}}}'), {
-		kind: 'wrapper', parameter: ['first', 'second'],
-	});
-	for (const source of [
-		'{{Navbox|name={{{<noinclude>name</noinclude>}}}}}',
-		'{{Navbox|name={{{na<includeonly>m</includeonly>e}}}}}',
-		'{{Navbox|name={{{na{{x}}me}}}}}',
-	]) {
-		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'unknown' }, source);
-	}
-});
-
-test('extracts ordered triple-brace defaults and ignores the terminal default value', () => {
-	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name={{{模板名稱| {{{模板名称|高速公路}}} <!-- alias --> }}}}}'), {
-		kind: 'wrapper', parameter: ['模板名稱', '模板名称'],
-	});
-	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name={{{name|{{{name|x}}}}}}}}'), { kind: 'unknown' });
-	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name=高速公路}}'), { kind: 'unknown' });
-	for (const invalid of [ [], ['name', 'name'], ['name', 2], ['name', ' '], ['name', '{{foo}}'] ]) {
-		assert.equal(isNavboxNameParameter(invalid), false);
-	}
-	assert.equal(isNavboxNameParameter(['模板名稱', '模板名称']), true);
-	assert.equal(isNavboxNameParameter('name'), false);
-	assert.equal(isNavboxNameParameter(['name']), true);
 });
 
 test('extends only compatible single-key entries and preserves manually set order', () => {
@@ -67,6 +57,11 @@ test('extends only compatible single-key entries and preserves manually set orde
 test('ignores documentation and does not infer direct forwarding from ambiguous calls', () => {
 	assert.deepEqual(inspectNavboxWrapper('ordinary text<noinclude>{{Navbox|name={{{name}}}}}</noinclude>'), { kind: 'not-wrapper' });
 	for (const source of [
+		'{{Navbox|name={{{<noinclude>name</noinclude>}}}}}',
+		'{{Navbox|name={{{na<includeonly>m</includeonly>e}}}}}',
+		'{{Navbox|name={{{na{{x}}me}}}}}',
+		'{{Navbox|name={{{name|{{{name|x}}}}}}}}',
+		'{{Navbox|name=高速公路}}',
 		'{{Unknown wrapper|name={{{name}}}}}',
 		'{{#invoke:Navbox|other|name={{{name}}}}}',
 		'{{Navbox',
@@ -75,7 +70,7 @@ test('ignores documentation and does not infer direct forwarding from ambiguous 
 		'{{#if:{{{page|}}}|{{Navbox|name={{{page}}}}}}}',
 		'{{{{{wrapper}}}|name={{{name}}}}}',
 	]) {
-		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'unknown' });
+		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'unknown' }, source);
 	}
 });
 
