@@ -17,7 +17,11 @@ export interface PlannedInterfaceEdit extends InterfacePage {
 
 const extension = /\.(?:js|css|json)$/;
 const resourceName = /^[^\s:[\]{}|<>"'\\/#]+\.(?:js|css|json)$/u;
-const unsupportedDefinition = 'MediaWiki:Gadgets-definition';
+export const gadgetsDefinitionTitle = 'MediaWiki:Gadgets-definition';
+
+export function canonicalInterfaceTitle(title: string): string {
+	return title.replaceAll('_', ' ').replace(/ +/g, ' ');
+}
 
 export function isInterfaceResourceTitle(title: string): boolean {
 	return title.startsWith('MediaWiki:') && resourceName.test(title.slice('MediaWiki:'.length));
@@ -41,13 +45,14 @@ export function normalizeInterfacePage(input: string): string {
 	const title = /^(?:MediaWiki|媒體維基|媒体维基):/i.test(value)
 		? `MediaWiki:${value.slice(value.indexOf(':') + 1)}`
 		: `MediaWiki:${value}`;
-	if (title === unsupportedDefinition) {
-		throw new Error('Gadgets-definition 暂由外部部署端生成，不在备用发布范围内');
+	if (title.toLowerCase() === gadgetsDefinitionTitle.toLowerCase()) {
+		return gadgetsDefinitionTitle;
 	}
-	if (!isInterfaceResourceTitle(title)) {
+	const resource = canonicalInterfaceTitle(title).replaceAll(' ', '_');
+	if (!isInterfaceResourceTitle(resource)) {
 		throw new Error('请填写一个完整的 MediaWiki JS/CSS/JSON 页面名');
 	}
-	return title;
+	return resource;
 }
 
 async function listFiles(dir: string): Promise<string[]> {
@@ -77,7 +82,7 @@ export async function collectInterfacePages(
 		if (!isInterfaceResourceTitle(title)) {
 			throw new Error(`无法安全映射文件：${file}`);
 		}
-		if (requestedPage && requestedPage !== title) {
+		if (requestedPage && canonicalInterfaceTitle(requestedPage) !== canonicalInterfaceTitle(title)) {
 			return;
 		}
 		const key = `${site}/${title}`;
@@ -131,7 +136,7 @@ export async function collectInterfacePages(
 			if (typeof filename !== 'string' || !filename.startsWith('Gadget-') || !resourceName.test(filename)) {
 				throw new Error(`无效小工具文件名：${gadget.name}`);
 			}
-			if (requestedPage && requestedPage !== `MediaWiki:${filename}`) {
+			if (requestedPage && canonicalInterfaceTitle(requestedPage) !== canonicalInterfaceTitle(`MediaWiki:${filename}`)) {
 				continue;
 			}
 			const targetSites = sites.filter((site) => definition._sites?.includes(site));

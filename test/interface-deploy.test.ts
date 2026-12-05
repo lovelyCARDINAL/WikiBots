@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import {
 	collectInterfacePages, interfaceSites, normalizeInterfacePage, planInterfaceEdit, selectInterfaceSites,
 } from '../tasks/moegirl/lib/interface-deploy.ts';
-import { generateGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
+import { formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
 
 test('interface fallback defaults to both sites and accepts explicitly selected sites and titles', () => {
 	assert.deepEqual(selectInterfaceSites(''), interfaceSites);
@@ -16,7 +16,8 @@ test('interface fallback defaults to both sites and accepts explicitly selected 
 	assert.equal(normalizeInterfacePage('Common.js'), 'MediaWiki:Common.js');
 	assert.equal(normalizeInterfacePage('媒体维基:Common.js'), 'MediaWiki:Common.js');
 	assert.throws(() => normalizeInterfacePage('Widget:BatchEdit'), /MediaWiki/);
-	assert.throws(() => normalizeInterfacePage('Gadgets-definition'), /外部部署端/);
+	assert.equal(normalizeInterfacePage('mediawiki:gadgets-definition'), 'MediaWiki:Gadgets-definition');
+	assert.equal(normalizeInterfacePage('MediaWiki:Example file.js'), 'MediaWiki:Example_file.js');
 });
 
 test('interface fallback maps shared gadget assets, site globals, user groups and source JSON', async () => {
@@ -156,4 +157,17 @@ test('interface fallback ignores the confirmed GHIA JS and CSS envelope only in 
 	assert.ok(check('javascript', 'run();', `${wrap(js, 'run();') }\notherCode();`));
 	assert.ok(check('css', 'a{}', wrap(css.replace(' }', '; color: red }'), 'a{}')));
 	assert.ok(check('javascript', 'run();', '/* <pre> */\nrun();\n/* </pre> */'));
+});
+
+test('Gadgets-definition ignores only the GHIA header and option ordering', () => {
+	const body = '== browsing ==\n* Demo [ResourceLoader | type=general] | Demo.css | Demo.js\n';
+	const commit = '1234567890abcdef1234567890abcdef12345678';
+	const old = formatGadgetsDefinition(body.replace('ResourceLoader | type=general', 'type=general|ResourceLoader'), commit);
+	const page = { site: 'zh' as const, title: 'MediaWiki:Gadgets-definition', text: formatGadgetsDefinition(body, 'a'.repeat(40)) };
+	const current = { title: page.title, ns: 8, revisions: [{ revid: 17, slots: { main: { content: old, contentmodel: 'wikitext' } } }] };
+	assert.equal(planGadgetsDefinition(page, current), undefined);
+	const updated = { ...page, text: page.text.replace('type=general', 'type=general | supportsUrlLoad') };
+	assert.deepEqual(planGadgetsDefinition(updated, current), { ...updated, baseRevision: 17 });
+	assert.throws(() => planGadgetsDefinition({ ...page, text: page.text.replace('* Demo [', '* Another [') }, current), /移除现有定义：Demo/);
+	assert.throws(() => planGadgetsDefinition(page, { title: page.title, ns: 8, missing: true }), /无法安全读取/);
 });

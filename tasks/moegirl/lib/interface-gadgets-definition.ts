@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'yaml';
-import { type InterfaceSite, isInterfaceResourceTitle } from './interface-deploy.ts';
+import { type CurrentInterfacePage, gadgetsDefinitionTitle, type InterfacePage, type InterfaceSite, isInterfaceResourceTitle, type PlannedInterfaceEdit } from './interface-deploy.ts';
 
 const flags = ['ResourceLoader', 'hidden', 'default', 'package', 'supportsUrlLoad'];
 const lists = ['skins', 'actions', 'categories', 'namespaces', 'contentModels', 'rights', 'peers', 'dependencies'];
@@ -97,4 +97,61 @@ export async function generateGadgetsDefinition(repo: string, site: InterfaceSit
 		throw new Error(`${site} 没有可用的小工具定义`);
 	}
 	return `${lines.join('\n\n')}\n`;
+}
+
+const definitionBanner = '<!--\n * -------------------------------------------------------------------------\n'
+	+ " * !!!DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n"
+	+ ' * -------------------------------------------------------------------------\n -->';
+
+export function formatGadgetsDefinition(body: string, commit: string): string {
+	const link = `[[GHIA:MoegirlPediaInterfaceCodes/commit/${commit}|${commit.slice(0, 8)}]]`;
+	return `${definitionBanner}\n{{GHIAGadgetsDefinition\n|diff =\n** 备用部署：${link}\n}}\n\n${body.trim()}\n`;
+}
+
+function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set<string> } {
+	const lines: string[] = [];
+	const names = new Set<string>();
+	const body = text.replaceAll('\r\n', '\n').trim().replace(
+		/^<!--[\t ]*\n \* -+[\t ]*\n \* !!! ?DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!![\t ]*\n \* -+[\t ]*\n -->\s*\{\{GHIAGadgetsDefinition\n\|diff\s*=[\t ]*\n(?:\*\*[^\n]*\n)+\}\}\s*/,
+		'',
+	);
+	let inSection = false;
+	for (const line of body.split('\n').map((content) => content.trim()).filter(Boolean)) {
+		const section = /^==\s*([\w.-]+)\s*==$/.exec(line)?.[1];
+		if (section) {
+			lines.push(`==${section}==`);
+			inSection = true;
+			continue;
+		}
+		const gadget = /^\*\s*([\w.-]+)\s*\[([^\]]+)\]\s*\|(.+)$/.exec(line);
+		if (!gadget || !inSection || names.has(gadget[1])) {
+			throw new Error('Gadgets-definition 有无法识别或重复的条目，拒绝覆盖');
+		}
+		names.add(gadget[1]);
+		const options = gadget[2].split('|').map((option) => option.trim()).sort();
+		const files = gadget[3].split('|').map((file) => file.trim());
+		lines.push(`* ${gadget[1]}[${options.join('|')}]|${files.join('|')}`);
+	}
+	if (!names.size) {
+		throw new Error('Gadgets-definition 没有小工具条目，拒绝覆盖');
+	}
+	return { lines, names };
+}
+
+export function planGadgetsDefinition(page: InterfacePage, current: CurrentInterfacePage | undefined): PlannedInterfaceEdit | undefined {
+	const rev = current?.revisions?.[0];
+	if (page.title !== gadgetsDefinitionTitle || current?.ns !== 8 || current.missing || current.redirect || current.invalid
+		|| !rev?.revid || rev.slots?.main?.contentmodel !== 'wikitext' || typeof rev.slots.main.content !== 'string') {
+		throw new Error(`无法安全读取 ${page.site} Gadgets-definition`);
+	}
+	const next = normalizeGadgetsDefinition(page.text);
+	const previous = normalizeGadgetsDefinition(rev.slots.main.content);
+	const removed = [...previous.names].filter((name) => !next.names.has(name));
+	if (removed.length) {
+		throw new Error(`${page.site} Gadgets-definition 候选会移除现有定义：${removed.join('、')}`);
+	}
+	if (next.lines.join('\n') === previous.lines.join('\n')) {
+		return;
+	}
+	return { ...page, baseRevision: rev.revid };
 }
