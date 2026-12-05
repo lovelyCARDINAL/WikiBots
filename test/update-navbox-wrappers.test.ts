@@ -6,6 +6,9 @@ import { inspectNavboxWrapper, planWrapperRegistry, updateNavboxWrappers } from 
 test('detects a single direct forwarding argument for Navbox and Lua', () => {
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name= {{{template_name|<noinclude>Example</noinclude>}}} }}'), { kind: 'wrapper', parameter: 'template_name' });
 	assert.deepEqual(inspectNavboxWrapper('{{#invoke:Navbox|navbox|name={{{page|}}}}}'), { kind: 'wrapper', parameter: 'page' });
+	assert.deepEqual(inspectNavboxWrapper('{{Navbox with columns|name={{{article}}}}}'), { kind: 'wrapper', parameter: 'article' });
+	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox with columns|navbox|name={{{article}}}}}'), { kind: 'wrapper', parameter: 'article' });
+	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox|groups|name={{{heading}}}}}'), { kind: 'wrapper', parameter: 'heading' });
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox alias|name={{{name}}}}}', () => 'Template:Navbox'), { kind: 'wrapper', parameter: 'name' });
 });
 
@@ -13,6 +16,7 @@ test('ignores documentation and does not infer direct forwarding from ambiguous 
 	assert.deepEqual(inspectNavboxWrapper('ordinary text<noinclude>{{Navbox|name={{{name}}}}}</noinclude>'), { kind: 'not-wrapper' });
 	for (const source of [
 		'{{Unknown wrapper|name={{{name}}}}}',
+		'{{#invoke:Navbox|other|name={{{name}}}}}',
 		'{{Navbox',
 		'{{Navbox|name=prefix {{{name}}}}}',
 		'{{Navbox|name={{{a}}}|name={{{b}}}}}',
@@ -37,30 +41,53 @@ test('search never deletes; existing entries require independent proof and manua
 	assert.deepEqual(plan.review, ['Template:Manual', 'Template:Unindexed']);
 });
 
-function mockSync({ concurrentEdit = false } = {}) {
+function mockSync({
+	concurrentEdit = false,
+	changedTemplate = '',
+	concurrentAfterWrite = false,
+	concurrentAfterWikiEdit = false,
+	failWrite = false,
+} = {}) {
 	const title = 'User:星海/Bot/navboxWrappers.json';
 	const wikiWrites: MwApiParams[] = [];
 	const githubWrites: Array<{ path: string; sha?: string; content: string }> = [];
 	let sourceText = JSON.stringify({ 'Template:Manual': 'custom', 'Template:Not a wrapper': 'name' });
 	let configRevision = 10;
 	let configReads = 0;
+	const searchRequests: string[] = [];
+	const sourceChecks: string[][] = [];
+	const searchFilters = [
+		'hastemplate:"Navbox"',
+		'hastemplate:"Navbox with columns"',
+		'hastemplate:"Navbox with collapsible groups"',
+		'insource:"invoke" insource:/#[Ii][Nn][Vv][Oo][Kk][Ee] *: *[Nn]avbox/',
+	];
 	const dataPages = new Map([
 		['Template:Manual', { pageid: 1, content: '{{Undecided wrapper}}' }],
 		['Template:Not a wrapper', { pageid: 2, content: 'Text only' }],
-		['Template:New', { pageid: 3, content: '{{Navbox|name={{{page|}}}}}' }],
+		['Template:New', { pageid: 3, content: '{{#invoke:navbox|groups|name={{{page|}}}}}' }],
 		['Template:False positive', { pageid: 4, content: '{{Infobox|name={{{name|}}}}}' }],
 	]);
 	const api = {
 		post(params: MwApiParams) {
 			if (params.titles === title) {
 				configReads++;
-				if (concurrentEdit && configReads === 2) {
+				if (concurrentEdit && configReads === 2 || concurrentAfterWikiEdit && configReads === 3) {
 					configRevision++;
 				}
 				return Promise.resolve({ data: { query: { pages: [{ title, revisions: [{ revid: configRevision, slots: { main: { content: sourceText, contentmodel: 'json' } } }] }] } } });
 			}
 			if (params.list === 'search') {
-				return Promise.resolve({ data: { query: { search: [{ title: 'Template:New' }, { title: 'Template:False positive' }] } } });
+				assert.equal(params.srnamespace, 10);
+				assert.equal(params.srlimit, 50);
+				const search = String(params.srsearch);
+				const index = searchFilters.findIndex((filter) => search === `${filter} insource:/name *= *[{][{][{]/`);
+				assert.notEqual(index, -1, search);
+				searchRequests.push(search);
+				// Return the wrapper only from the direct-Lua search to check
+				// that discovery actually uses all supported filters.
+				const titles = index === 3 ? ['Template:New'] : index === 0 ? ['Template:False positive'] : [];
+				return Promise.resolve({ data: { query: { search: titles.map((title) => ({ title })) } } });
 			}
 			if (params.action === 'parse') {
 				assert.equal(params.contentmodel, 'wikitext');
@@ -75,10 +102,27 @@ function mockSync({ concurrentEdit = false } = {}) {
 					title, ns: 10, redirects: title === 'Template:New' ? [{ title: 'Template:New alias' }] : [],
 				})) } } });
 			}
+			if (params.prop === 'revisions') {
+				assert.equal(params.rvprop, titles.includes('Template:Manual') ? 'ids|content' : 'ids');
+				assert.equal(params.rvslots, 'main');
+				assert.equal(params.redirects, true);
+				assert.equal(params.converttitles, true);
+				if (params.rvprop === 'ids') {
+					sourceChecks.push(titles);
+				}
+			} else {
+				assert.equal(params.prop, 'info');
+			}
 			const redirects = titles.includes('Template:New variant') ? [{ from: 'Template:New variant', to: 'Template:New' }] : [];
 			const pages = titles.map((title) => title === 'Template:New variant' ? 'Template:New' : title).map((title) => {
 				const entry = dataPages.get(title);
-				return entry ? { title, ns: 10, pageid: entry.pageid, revisions: [{ slots: { main: { content: entry.content } } }] } : { title, ns: 10, missing: true };
+				return entry ? {
+					title, ns: 10, pageid: entry.pageid,
+					...params.prop === 'revisions' && { revisions: [{
+						revid: entry.pageid * 100 + Number(params.rvprop === 'ids' && title === changedTemplate),
+						...params.rvprop === 'ids|content' && { slots: { main: { content: entry.content } } },
+					}] },
+				} : { title, ns: 10, missing: true };
 			});
 			return Promise.resolve({ data: { query: { pages, redirects } } });
 		},
@@ -94,10 +138,16 @@ function mockSync({ concurrentEdit = false } = {}) {
 		},
 	} as unknown as MediaWikiApi;
 	return {
-		api, wikiWrites, githubWrites,
+		api, wikiWrites, githubWrites, searchRequests, sourceChecks,
 		read: () => Promise.resolve({ content: '', sha: 'initial-sha' }),
 		write(path: string, options: { sha?: string; content: string }) {
+			if (failWrite) {
+				return Promise.reject(new Error('GitHub denied the write'));
+			}
 			githubWrites.push({ path, sha: options.sha, content: options.content });
+			if (concurrentAfterWrite) {
+				configRevision++;
+			}
 			return Promise.resolve();
 		},
 	};
@@ -106,6 +156,8 @@ function mockSync({ concurrentEdit = false } = {}) {
 test('updates only the JSON registry with its base revision and publishes verified aliases to GitHub', async () => {
 	const mock = mockSync();
 	await updateNavboxWrappers(mock.api, mock);
+	assert.equal(new Set(mock.searchRequests).size, 4);
+	assert.deepEqual(mock.sourceChecks, [ ['Template:New', 'Template:Not a wrapper'] ]);
 	assert.equal(mock.wikiWrites.length, 1);
 	assert.deepEqual(JSON.parse(String(mock.wikiWrites[0].text)), { 'Template:Manual': 'custom', 'Template:New': 'page' });
 	assert.deepEqual(mock.githubWrites.map(({ path, sha, content }) => [path, sha, JSON.parse(content)]), [
@@ -124,4 +176,34 @@ test('does not touch either destination if the manually editable registry change
 	await assert.rejects(updateNavboxWrappers(mock.api, mock), /人工编辑/);
 	assert.deepEqual(mock.wikiWrites, []);
 	assert.deepEqual(mock.githubWrites, []);
+});
+
+test('aborts without writes when either addition or removal evidence goes stale', async () => {
+	for (const changedTemplate of ['Template:New', 'Template:Not a wrapper']) {
+		const mock = mockSync({ changedTemplate });
+		await assert.rejects(updateNavboxWrappers(mock.api, mock), /在扫描期间已变化/);
+		assert.deepEqual(mock.wikiWrites, []);
+		assert.deepEqual(mock.githubWrites, []);
+	}
+});
+
+test('does not publish if the registry revision changed after the wiki edit, even with identical content', async () => {
+	const mock = mockSync({ concurrentAfterWikiEdit: true });
+	await assert.rejects(updateNavboxWrappers(mock.api, mock), /停止发布/);
+	assert.equal(mock.wikiWrites.length, 1);
+	assert.deepEqual(mock.githubWrites, []);
+});
+
+test('reports a GitHub write failure without rolling back the wiki change', async () => {
+	const mock = mockSync({ failWrite: true });
+	await assert.rejects(updateNavboxWrappers(mock.api, mock), /发布 GitHub 索引失败.*重新运行/);
+	assert.equal(mock.wikiWrites.length, 1);
+	assert.deepEqual(mock.githubWrites, []);
+});
+
+test('reports a wiki edit racing with GitHub publishing', async () => {
+	const mock = mockSync({ concurrentAfterWrite: true });
+	await assert.rejects(updateNavboxWrappers(mock.api, mock), /索引可能已落后/);
+	assert.equal(mock.wikiWrites.length, 1);
+	assert.equal(mock.githubWrites.length, 1);
 });

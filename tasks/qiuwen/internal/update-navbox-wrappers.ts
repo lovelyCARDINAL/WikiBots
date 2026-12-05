@@ -17,6 +17,11 @@ const navboxNames = new Set([
 	'Template:Navbox_with_columns',
 	'Template:Navbox_with_collapsible_groups',
 ]);
+const navboxLuaSelector = [
+	'magic-word#invoke[module="Module:Navbox"][function=navbox]',
+	'magic-word#invoke[module="Module:Navbox"][function=groups]',
+	'magic-word#invoke[module="Module:Navbox_with_columns"][function=navbox]',
+].join(', ');
 
 type Evidence =
 	| { kind: 'wrapper'; parameter: string }
@@ -33,7 +38,7 @@ export function inspectNavboxWrapper(
 	const calls = ast.querySelectorAll<TranscludeToken>('template, magic-word#invoke');
 	const navboxes = [
 		...calls.filter((token) => token.type === 'template' && navboxNames.has(resolveTemplate(token.name))),
-		...ast.querySelectorAll<TranscludeToken>('magic-word#invoke[module="Module:Navbox"][function=navbox]'),
+		...ast.querySelectorAll<TranscludeToken>(navboxLuaSelector),
 	];
 	// No calls can be proven non-wrappers only if there is also no dynamic
 	// argument or parser function that could itself emit a navigation box.
@@ -89,7 +94,12 @@ export function planWrapperRegistry(
 const CONFIG_TITLE = 'User:星海/Bot/navboxWrappers.json';
 const OUTPUT_PATH = 'data/qiuwen/navboxWrappers.json';
 const REPOSITORY = { owner: 'lovelyCARDINAL', repo: 'WikiBots' };
-const SEARCH = 'hastemplate:"Navbox" insource:/name *= *[{][{][{]/';
+const NAME_SEARCH = 'insource:/name *= *[{][{][{]/';
+const SEARCH_FILTERS = [
+	...[...navboxNames].map((title) => `hastemplate:"${title.slice(9).replaceAll('_', ' ')}"`),
+	// A direct Lua call need not transclude any of the three public templates.
+	'insource:"invoke" insource:/#[Ii][Nn][Vv][Oo][Kk][Ee] *: *[Nn]avbox/',
+];
 const VARIANTS = ['zh-hans', 'zh-hant', 'zh-cn', 'zh-tw', 'zh-hk', 'zh-mo', 'zh-sg', 'zh-my'];
 const BATCH_SIZE = 50;
 const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
@@ -169,35 +179,41 @@ async function readConfig(api: MediaWikiApi) {
 
 async function findCandidates(api: MediaWikiApi): Promise<string[]> {
 	const hits: string[] = [];
-	for await (const data of paginate<{ query?: Query }>(api, {
-		list: 'search',
-		srnamespace: 10,
-		srlimit: BATCH_SIZE,
-		srprop: '',
-		srinfo: '',
-		srsearch: SEARCH,
-		formatversion: 2,
-	}, { retry: 3, timeout: 60_000 })) {
-		const list = checkedQuery(data).search;
-		if (!Array.isArray(list) || list.some(({ title }) => typeof title !== 'string')) {
-			throw new Error('求闻搜索未返回完整的候选列表');
+	for (const filter of SEARCH_FILTERS) {
+		for await (const data of paginate<{ query?: Query }>(api, {
+			list: 'search',
+			srnamespace: 10,
+			srlimit: BATCH_SIZE,
+			srprop: '',
+			srinfo: '',
+			srsearch: `${filter} ${NAME_SEARCH}`,
+			formatversion: 2,
+		}, { retry: 3, timeout: 60_000 })) {
+			const list = checkedQuery(data).search;
+			if (!Array.isArray(list) || list.some(({ title }) => typeof title !== 'string')) {
+				throw new Error('求闻搜索未返回完整的候选列表');
+			}
+			hits.push(...list.map(({ title }) => titleText(title)).filter((title) => isTemplateTitle(title) && !isExample(title)));
 		}
-		hits.push(...list.map(({ title }) => titleText(title)).filter((title) => isTemplateTitle(title) && !isExample(title)));
 	}
 	return sorted(hits);
 }
 
 /** Resolves only redirects without a section target, optionally accepting site-confirmed variants. */
-async function resolveTitles(api: MediaWikiApi, titles: string[], revisions = false): Promise<Map<string, WikiPage>> {
+async function resolveTitles(
+	api: MediaWikiApi,
+	titles: string[],
+	revision: 'content' | 'ids' | undefined = undefined,
+): Promise<Map<string, WikiPage>> {
 	const result = new Map<string, WikiPage>();
 	for (const batch of batches(sorted(titles))) {
 		const params: MwApiParams = {
 			titles: batch,
 			converttitles: true,
 			redirects: true,
-			prop: revisions ? 'revisions' : 'info',
+			prop: revision ? 'revisions' : 'info',
 			formatversion: 2,
-			...revisions && { rvprop: 'ids|content', rvslots: 'main' },
+			...revision && { rvprop: revision === 'content' ? 'ids|content' : 'ids', rvslots: 'main' },
 		};
 		const { data } = await api.post<{ query?: Query }>(params);
 		const query = checkedQuery(data);
@@ -305,8 +321,9 @@ async function findVariants(api: MediaWikiApi, titles: string[]) {
 }
 
 const evidence = (page: WikiPage | undefined, normalize: (title: string) => string): Evidence => {
-	const content = page?.revisions?.[0]?.slots?.main?.content;
-	return typeof content === 'string' ? inspectNavboxWrapper(content, normalize) : { kind: 'unknown' };
+	const revision = page?.revisions?.[0];
+	const content = revision?.slots?.main?.content;
+	return revision?.revid && typeof content === 'string' ? inspectNavboxWrapper(content, normalize) : { kind: 'unknown' };
 };
 
 export async function updateNavboxWrappers(
@@ -327,14 +344,16 @@ export async function updateNavboxWrappers(
 	const navboxAliases = await readRedirects(api, roots);
 	const navboxAliasMap = new Map([...navboxAliases].flatMap(([root, aliases]) => [...aliases].map((alias) => [alias, root])));
 	const normalizeNavbox = (title: string) => (navboxAliasMap.get(titleText(title)) ?? titleText(title)).replaceAll(' ', '_');
-	const pages = await resolveTitles(api, [...Object.keys(config.registry), ...candidates], true);
+	const pages = await resolveTitles(api, [...Object.keys(config.registry), ...candidates], 'content');
 	const existing = new Map(Object.keys(config.registry).map((title) => [title, evidence(pages.get(title), normalizeNavbox)]));
 	const knownPages = new Set(Object.keys(config.registry).map((title) => pages.get(title)?.pageid).filter(Boolean));
 	const discovered = new Map<string, Evidence>();
+	const discoverySources = new Map<string, string>();
 	for (const title of candidates) {
 		const page = pages.get(title);
 		if (page?.pageid && !knownPages.has(page.pageid) && !roots.includes(page.title) && !isExample(page.title)) {
 			discovered.set(page.title, evidence(page, normalizeNavbox));
+			discoverySources.set(page.title, title);
 		}
 	}
 	const plan = planWrapperRegistry(config.registry, existing, discovered);
@@ -368,13 +387,26 @@ export async function updateNavboxWrappers(
 		return [title, { parameter: entry.parameter, redirects, variants }];
 	}));
 
+	// Revalidate only the sources that would change the registry. Check the
+	// lookup title as well as page ID/revision so a retargeted alias is caught.
+	const sources = [...plan.removed, ...plan.added.map((title) => discoverySources.get(title)!)];
+	const latest = await resolveTitles(api, sources, 'ids');
+	for (const title of sources) {
+		const before = pages.get(title);
+		const after = latest.get(title);
+		if (!before?.revisions?.[0]?.revid || after?.title !== before.title || after.pageid !== before.pageid
+			|| after.revisions?.[0]?.revid !== before.revisions[0].revid) {
+			throw new Error(`模板 ${title} 在扫描期间已变化，未写入名单或索引；请重新运行`);
+		}
+	}
+
 	if ((await readConfig(api)).revid !== config.revid) {
 		throw new Error('站内配置在扫描期间已被修改，请重新运行；未覆盖人工编辑');
 	}
 
-	let configUpdated = false;
+	let expectedRevision = config.revid;
 	if (!isDeepStrictEqual(config.registry, plan.next)) {
-		const response = await safePostWithToken(api, 'csrf', {
+		const response = await safePostWithToken<{ edit?: { newrevid?: number } }>(api, 'csrf', {
 			action: 'edit',
 			title: CONFIG_TITLE,
 			baserevid: config.revid,
@@ -385,21 +417,32 @@ export async function updateNavboxWrappers(
 			watchlist: 'nochange',
 		}, { retry: 1 });
 		assertEditSuccess(response?.data);
-		configUpdated = true;
+		const newRevision = response?.data.edit?.newrevid;
+		if (!newRevision) {
+			throw new Error('站内名单写入未返回新修订号，停止发布 GitHub 索引；请重新运行');
+		}
+		expectedRevision = newRevision;
 	}
 	const current = await readConfig(api);
-	if (!isDeepStrictEqual(current.registry, plan.next) || !configUpdated && current.revid !== config.revid) {
+	if (!isDeepStrictEqual(current.registry, plan.next) || current.revid !== expectedRevision) {
 		throw new Error('站内配置已变化，停止发布 GitHub 索引，请重新运行');
 	}
 
 	const output = `${JSON.stringify({ sourceRevision: current.revid, wrappers: index }, null, '\t') }\n`;
 	if (previous?.content !== output) {
-		await write(OUTPUT_PATH, {
-			...REPOSITORY,
-			...previous && { sha: previous.sha },
-			content: output,
-			message: 'auto: update Qiuwen Navbox wrapper index',
-		});
+		try {
+			await write(OUTPUT_PATH, {
+				...REPOSITORY,
+				...previous && { sha: previous.sha },
+				content: output,
+				message: 'auto: update Qiuwen Navbox wrapper index',
+			});
+		} catch (cause) {
+			throw new Error(`发布 GitHub 索引失败（站内名单修订 ${current.revid}）；请重新运行同步，不要回滚站内名单`, { cause });
+		}
+		if ((await readConfig(api)).revid !== expectedRevision) {
+			throw new Error('站内配置在发布时发生变化，GitHub 索引可能已落后；请重新运行同步');
+		}
 		console.info('GitHub Navbox 索引已更新');
 	} else {
 		console.info('GitHub Navbox 索引无变化');
