@@ -19,23 +19,25 @@ test('extracts ordered triple-brace defaults and ignores the terminal default va
 	});
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name={{{name|{{{name|x}}}}}}}}'), { kind: 'unknown' });
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name=高速公路}}'), { kind: 'unknown' });
-	for (const invalid of [ [], ['name'], ['name', 'name'], ['name', 2], ['name', ' '], ['name', '{{foo}}'] ]) {
+	for (const invalid of [ [], ['name', 'name'], ['name', 2], ['name', ' '], ['name', '{{foo}}'] ]) {
 		assert.equal(isNavboxNameParameter(invalid), false);
 	}
 	assert.equal(isNavboxNameParameter(['模板名稱', '模板名称']), true);
 	assert.equal(isNavboxNameParameter('name'), true);
+	assert.equal(isNavboxNameParameter(['name']), true);
 });
 
-test('extends only compatible legacy entries and preserves manually set order', () => {
+test('extends only compatible single-key entries and preserves manually set order', () => {
 	const result: NavboxWrapperEvidence = { kind: 'wrapper', parameter: ['模板名稱', '模板名称'] };
 	const plan = planWrapperRegistry(
-		{ 'Template:Motorway': '模板名稱', 'Template:Manual': ['模板名称', '模板名稱'] },
-		new Map([ ['Template:Motorway', result], ['Template:Manual', result] ]),
+		{ 'Template:Motorway': '模板名稱', 'Template:Already migrated': ['模板名稱'], 'Template:Manual': ['模板名称', '模板名稱'] },
+		new Map([ ['Template:Motorway', result], ['Template:Already migrated', result], ['Template:Manual', result] ]),
 		new Map([ ['Template:New', result] ]),
 	);
-	assert.deepEqual(plan.expanded, ['Template:Motorway']);
+	assert.deepEqual(plan.expanded, ['Template:Motorway', 'Template:Already migrated']);
 	assert.deepEqual(plan.review, ['Template:Manual']);
 	assert.deepEqual(plan.next, {
+		'Template:Already migrated': ['模板名稱', '模板名称'],
 		'Template:Motorway': ['模板名稱', '模板名称'],
 		'Template:Manual': ['模板名称', '模板名稱'],
 		'Template:New': ['模板名稱', '模板名称'],
@@ -190,7 +192,7 @@ function mockSync({
 	} as unknown as MediaWikiApi;
 	return {
 		api, wikiWrites, githubWrites, searchRequests, sourceChecks,
-		read: () => Promise.resolve({ content: '', sha: 'initial-sha' }),
+		read: () => Promise.resolve({ content: githubWrites.at(-1)?.content ?? '', sha: 'initial-sha' }),
 		write(path: string, options: { sha?: string; content: string }) {
 			if (failWrite) {
 				return Promise.reject(new Error('GitHub denied the write'));
@@ -210,16 +212,24 @@ test('updates only the JSON registry with its base revision and publishes verifi
 	assert.equal(new Set(mock.searchRequests).size, 4);
 	assert.deepEqual(mock.sourceChecks, [ ['Template:New', 'Template:Not a wrapper'] ]);
 	assert.equal(mock.wikiWrites.length, 1);
-	assert.deepEqual(JSON.parse(String(mock.wikiWrites[0].text)), { 'Template:Manual': 'custom', 'Template:New': 'page' });
+	assert.deepEqual(JSON.parse(String(mock.wikiWrites[0].text)), { 'Template:Manual': ['custom'], 'Template:New': ['page'] });
 	assert.deepEqual(mock.githubWrites.map(({ path, sha, content }) => [path, sha, JSON.parse(content)]), [
 		['data/qiuwen/navboxWrappers.json', 'initial-sha', {
 			sourceRevision: 11,
 			wrappers: {
-				'Template:Manual': { parameter: 'custom', redirects: [], variants: [] },
-				'Template:New': { parameter: 'page', redirects: ['Template:New alias'], variants: ['Template:New variant'] },
+				'Template:Manual': { parameter: ['custom'], redirects: [], variants: [] },
+				'Template:New': { parameter: ['page'], redirects: ['Template:New alias'], variants: ['Template:New variant'] },
 			},
 		}],
 	]);
+});
+
+test('does not rewrite either destination once the ordered arrays are synchronized', async () => {
+	const mock = mockSync();
+	await updateNavboxWrappers(mock.api, mock);
+	await updateNavboxWrappers(mock.api, mock);
+	assert.equal(mock.wikiWrites.length, 1);
+	assert.equal(mock.githubWrites.length, 1);
 });
 
 test('revalidates a legacy chain expansion and publishes its priority in both JSON outputs', async () => {

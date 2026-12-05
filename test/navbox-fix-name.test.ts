@@ -52,6 +52,13 @@ test('rewrites only the first supplied fallback parameter, without filling blank
 	}
 });
 
+test('accepts old strings and singleton arrays with the same behavior', () => {
+	for (const parameter of ['name', ['name'] ] as const) {
+		const known = new Map([ ['Template:Wrapper', { canonical: 'Template:Wrapper', parameter }] ]);
+		assert.equal(planNavboxName('{{Wrapper|name=Old}}', 'Template:New', known)?.text, '{{Wrapper|name=New}}');
+	}
+});
+
 test('skips names equivalent under MediaWiki title normalization', () => {
 	assert.equal(planNavboxName('{{Navbox|name=counties_of_Georgia}}', 'Template:Counties of Georgia', calls), undefined);
 });

@@ -15,7 +15,7 @@ export const navboxLuaSelector = [
 	'magic-word#invoke[module="Module:Navbox_with_columns"][function=navbox]',
 ].join(', ');
 
-// Preserve the existing JSON format for single-parameter wrappers.
+// Accept legacy strings on read; normalize to ordered arrays on write.
 export type NavboxNameParameter = string | readonly string[];
 export const nameParameterOrder = (parameter: NavboxNameParameter): readonly string[] => typeof parameter === 'string' ? [parameter] : parameter;
 
@@ -24,13 +24,15 @@ function isParameterName(value: unknown): value is string {
 }
 
 export function isNavboxNameParameter(value: unknown): value is NavboxNameParameter {
-	return isParameterName(value) || Array.isArray(value) && value.length >= 2
+	return isParameterName(value) || Array.isArray(value) && value.length >= 1
 		&& value.every(isParameterName) && new Set(value).size === value.length;
 }
 
-/** Recover the full verified chain for a legacy entry that recorded only its first key. */
-export function extendsLegacyParameter(indexed: NavboxNameParameter, live: NavboxNameParameter): boolean {
-	return typeof indexed === 'string' && typeof live !== 'string' && indexed === live[0];
+/** Recover the full verified chain for an entry that recorded only its first key. */
+export function extendsSingleParameter(indexed: NavboxNameParameter, live: NavboxNameParameter): boolean {
+	const previous = nameParameterOrder(indexed);
+	const current = nameParameterOrder(live);
+	return previous.length === 1 && current.length > 1 && previous[0] === current[0];
 }
 
 export function sameNameParameter(a: NavboxNameParameter, b: NavboxNameParameter): boolean {

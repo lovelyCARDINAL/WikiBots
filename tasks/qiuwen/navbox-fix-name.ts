@@ -9,7 +9,7 @@ import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { literalFieldValue, readParameterFields, replaceLiteralField } from '#lib/wiki/categoryParameters.ts';
 import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
-import { BATCH_SIZE, extendsLegacyParameter, inspectNavboxWrapper, nameParameterOrder, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter } from '#qiuwen/lib/navbox.ts';
+import { BATCH_SIZE, extendsSingleParameter, inspectNavboxWrapper, nameParameterOrder, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter } from '#qiuwen/lib/navbox.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import index from '../../data/qiuwen/navboxWrappers.json' with { type: 'json' };
 
@@ -116,7 +116,7 @@ async function loadCalls(api: MediaWikiApi): Promise<Map<string, NavboxCall>> {
 		}
 		const content = page.revisions?.[0]?.slots?.main?.content;
 		const live = typeof content === 'string' ? inspectNavboxWrapper(content, resolveBase) : undefined;
-		if (live?.kind !== 'wrapper' || !sameNameParameter(parameter, live.parameter) && !extendsLegacyParameter(parameter, live.parameter)) {
+		if (live?.kind !== 'wrapper' || !sameNameParameter(parameter, live.parameter) && !extendsSingleParameter(parameter, live.parameter)) {
 			console.warn(`跳过 Navbox 包装模板 ${title}：索引参数 ${parameter}，当前${live?.kind === 'wrapper' ? `参数为 ${live.parameter}` : '无法确认转发参数'}`);
 			continue;
 		}
