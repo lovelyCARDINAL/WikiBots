@@ -5,7 +5,7 @@ import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin, createApi } from '#lib/api/createApi.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import { createInterfaceCommitReader, formatInterfaceConfigurationSummary, unknownInterfaceCommit } from '#moegirl/lib/interface-commit.ts';
+import { createInterfaceCommitReader, formatInterfaceConfigurationSummary } from '#moegirl/lib/interface-commit.ts';
 import {
 	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, findInterfaceSource, formatInterfaceUnusedAt, gadgetsDefinitionTitle, type InterfacePage,
 	type InterfaceSite, isInterfaceResourceTitle,
@@ -230,6 +230,9 @@ async function createPlan(repo: string, commit: string, filename: string) {
 					}
 				}
 				const commits = [...changes.values()];
+				if (!commits.length) {
+					throw new Error(`${site} 无法确认 Gadgets-definition 变动的源提交和主作者`);
+				}
 				pending.push({
 					...edit,
 					text: formatGadgetsDefinition(definitionBody, commit, commits),
@@ -238,8 +241,11 @@ async function createPlan(repo: string, commit: string, filename: string) {
 			} else {
 				const { file, pkg } = findInterfaceSource(edit, currentPage, provenance);
 				const source = file ?? pkg;
-				const change = (source ? await readCommit([source]) : undefined) ?? unknownInterfaceCommit(commit);
-				pending.push(prepareInterfaceWrite(edit, currentPage, commit, provenance, change));
+				const change = source ? await readCommit([source]) : undefined;
+				if (!change) {
+					throw new Error(`${site} 无法确认 ${page.title} 的源提交和主作者`);
+				}
+				pending.push(prepareInterfaceWrite(edit, currentPage, commit, change, provenance));
 			}
 		}
 		const defEdit = pending.find((edit) => edit.title === gadgetsDefinitionTitle);

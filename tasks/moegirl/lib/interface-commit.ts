@@ -4,7 +4,6 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 const git = promisify(execFile);
-const account = '[[U:星海-interfacebot]]';
 const ghiaRepo = 'MoegirlPediaInterfaceCodes';
 
 export interface InterfaceCommit {
@@ -40,16 +39,17 @@ function wikiText(value: string, limit = 180): string {
 	return text;
 }
 
-function formatAuthor(map: ReadonlyMap<string, string>, name: string, email: string, coAuthor = false): string {
+function mappedInterfaceAuthor(map: ReadonlyMap<string, string>, email: string): string | undefined {
 	const wiki = map.get(email.toLowerCase());
 	if (wiki && !/[@[\]{}<>|\r\n#]/.test(wiki) && Buffer.byteLength(wiki) <= 95) {
 		return `[[U:${wiki}]]`;
 	}
-	if (/^[\w-]+\[bot\]$/.test(name)) {
-		return coAuthor ? `GH:${name}` : name;
-	}
-	const safe = wikiText(name, 85);
-	return safe ? `GH:${safe}` : account;
+}
+
+function formatCoAuthor(map: ReadonlyMap<string, string>, name: string, email: string): string {
+	const mapped = mappedInterfaceAuthor(map, email);
+	const knownBot = /^[\w-]+\[bot\]$/.test(name);
+	return mapped ?? `GH:${knownBot ? name : wikiText(name, 85)}`;
 }
 
 export function interfaceCommitFromGit(raw: string, map: ReadonlyMap<string, string>): InterfaceCommit | undefined {
@@ -57,10 +57,13 @@ export function interfaceCommitFromGit(raw: string, map: ReadonlyMap<string, str
 	if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !author || !email || !subject) {
 		return;
 	}
-	const by = formatAuthor(map, author, email);
+	const by = mappedInterfaceAuthor(map, email);
+	if (!by) {
+		throw new Error(`界管库提交 ${sha.slice(0, 12)} 的主作者未在 .mailmap 中找到可用的萌百用户名`);
+	}
 	const coAuthors = trailers.split(/\r?\n/).flatMap((line) => {
 		const match = /^([^<>]+)\s+<([^<>]+)>\s*$/.exec(line);
-		return match ? [formatAuthor(map, match[1].trim(), match[2].trim(), true)] : [];
+		return match ? [formatCoAuthor(map, match[1].trim(), match[2].trim())] : [];
 	});
 	const body = wikiText(rawBody.split(/\r?\n/).filter((line) => !/^co-authored-by\s*:/i.test(line)).join('\n').trim().replaceAll('\n', '↩'), 380);
 	return { sha, subject: wikiText(subject), author: by, coAuthors: [...new Set(coAuthors)].filter((name) => name !== by), body };
@@ -104,8 +107,4 @@ export function formatInterfaceEditSummary(commit: InterfaceCommit): string {
 	const base = `${label} by ${commit.author}`;
 	const co = `, co-authored-by: ${commit.coAuthors.join(',')}`;
 	return commit.coAuthors.length && Buffer.byteLength(base + co) <= 500 ? base + co : base;
-}
-
-export function unknownInterfaceCommit(sha: string): InterfaceCommit {
-	return { sha, subject: '', author: account, coAuthors: [] };
 }

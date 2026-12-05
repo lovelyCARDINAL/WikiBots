@@ -8,6 +8,10 @@ import {
 } from '../tasks/moegirl/lib/interface-deploy.ts';
 import { definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
 
+function sampleCommit(sha: string) {
+	return { sha, subject: '界管库部署', author: '[[U:示例作者]]', coAuthors: [] };
+}
+
 test('interface fallback defaults to both sites and accepts explicitly selected sites and titles', () => {
 	assert.deepEqual(selectInterfaceSites(''), interfaceSites);
 	assert.deepEqual(selectInterfaceSites('all'), interfaceSites);
@@ -188,10 +192,10 @@ test('real resource writes preserve GHIA envelopes and pin their references to t
 		const title = `MediaWiki:Gadget-Example.${ext}`;
 		const current = (content: string) => ({ title, ns: 8, revisions: [{ revid: 22, slots: { main: { content: content.replace('Gadget-Example.js|user=OLD', `Gadget-Example.${ext}|user=OLD`), contentmodel } } }] });
 		const change = { site: 'zh' as const, title, text, baseRevision: 22 };
-		const planned = prepareInterfaceWrite(change, current(old), commit);
+		const planned = prepareInterfaceWrite(change, current(old), commit, sampleCommit(commit));
 		assert.match(planned.text, new RegExp(`blob/${commit}/src/gadgets/Example/`));
 		assert.doesNotMatch(planned.text, /user=OLD|longId=old/);
-		assert.match(planned.text, /user=\[\[U:星海-interfacebot\]\]/);
+		assert.match(planned.text, /user=\[\[U:示例作者\]\]/);
 		assert.match(planned.text, /summary=界管库部署\|message=界管库部署/);
 		assert.equal(planInterfaceEdit(change, current(planned.text)), undefined);
 		if (ext !== 'json') {
@@ -199,9 +203,9 @@ test('real resource writes preserve GHIA envelopes and pin their references to t
 			assert.ok(planned.text.endsWith('/* </pre> */'));
 		}
 		if (ext !== 'json') {
-			assert.deepEqual(prepareInterfaceWrite(change, current(text), commit), change);
+			assert.deepEqual(prepareInterfaceWrite(change, current(text), commit, sampleCommit(commit)).text, change.text);
 		}
-		const packageSource = prepareInterfaceWrite(change, current(old), commit, {
+		const packageSource = prepareInterfaceWrite(change, current(old), commit, sampleCommit(commit), {
 			tracked: new Set(),
 			packageArtifacts: new Map([ [`Gadget-Example.${ext}`, 'packages/Example'] ]),
 		});
@@ -232,7 +236,7 @@ test('only verified GHIA JSON warnings are deployment metadata and retained on w
 	const deployed = current({ __WARNING__: warning, _addText: metadata, value: 1 });
 	assert.equal(planInterfaceEdit(raw, deployed), undefined);
 	const changed = { ...raw, text: '{"value":2}', baseRevision: 10 };
-	const output = prepareInterfaceWrite(changed, deployed, sha);
+	const output = prepareInterfaceWrite(changed, deployed, sha, sampleCommit(sha));
 	const emitted = JSON.parse(output.text) as Record<string, unknown>;
 	assert.equal(emitted.__WARNING__, warning);
 	assert.equal(emitted.value, 2);
@@ -240,7 +244,7 @@ test('only verified GHIA JSON warnings are deployment metadata and retained on w
 	assert.ok(planInterfaceEdit(raw, current({ __WARNING__: warning, _addText: 'ordinary documentation', value: 1 })));
 	assert.ok(planInterfaceEdit(raw, current({ __WARNING__: 'custom', _addText: metadata, value: 1 })));
 	assert.ok(planInterfaceEdit(raw, current({ _addText: metadata, value: 1, nested: { __WARNING__: warning } })));
-	assert.throws(() => prepareInterfaceWrite({ ...changed, text: '{"value":2,"__WARNING__":"custom"}' }, deployed, sha), /自定义/);
+	assert.throws(() => prepareInterfaceWrite({ ...changed, text: '{"value":2,"__WARNING__":"custom"}' }, deployed, sha, sampleCommit(sha)), /自定义/);
 });
 
 test('marking retired GHIA code changes only metadata and never resets a valid timer', () => {
@@ -275,11 +279,11 @@ test('new JSON resources receive the deployed JSON warning without forcing warni
 	const sha = 'a'.repeat(40);
 	const title = 'MediaWiki:Gadget-New.json';
 	const original = { site: 'zh' as const, title, text: '{"data":true}', baseRevision: null };
-	const stored = prepareInterfaceWrite(original, undefined, sha);
+	const stored = prepareInterfaceWrite(original, undefined, sha, sampleCommit(sha));
 	const parsed = JSON.parse(stored.text) as { data: boolean; __WARNING__: string; _addText: string };
 	assert.equal(parsed.data, true);
 	assert.equal(parsed.__WARNING__, "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!");
-	assert.match(parsed._addText, /星海-interfacebot/);
+	assert.match(parsed._addText, /user=\[\[U:示例作者\]\]/);
 	assert.equal(planInterfaceEdit(original, {
 		title, ns: 8, revisions: [{ revid: 74, slots: { main: { content: stored.text, contentmodel: 'json' } } }],
 	}), undefined);

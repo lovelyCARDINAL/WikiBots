@@ -4,7 +4,7 @@ import path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { parse } from 'yaml';
-import { formatInterfaceEditSummary, type InterfaceCommit, unknownInterfaceCommit } from './interface-commit.ts';
+import { formatInterfaceEditSummary, type InterfaceCommit } from './interface-commit.ts';
 
 export const interfaceSites = ['zh', 'commons'] as const;
 export type InterfaceSite = (typeof interfaceSites)[number];
@@ -336,13 +336,12 @@ export function prepareInterfaceWrite(
 	edit: PlannedInterfaceEdit,
 	current: CurrentInterfacePage | undefined,
 	commit: string,
+	change: InterfaceCommit,
 	provenance?: InterfaceProvenance,
-	change?: InterfaceCommit,
 ): PlannedInterfaceEdit {
 	const existing = current?.revisions?.[0]?.slots?.main?.content?.replaceAll('\r\n', '\n');
 	const model = edit.title.slice(edit.title.lastIndexOf('.') + 1);
-	const attributed = change ?? unknownInterfaceCommit(commit);
-	const withSummary = change ? { ...edit, summary: formatInterfaceEditSummary(change) } : edit;
+	const withSummary = { ...edit, summary: formatInterfaceEditSummary(change) };
 	if (model === 'js' || model === 'css') {
 		const envelope = existing === undefined ? undefined : readGhiaInterfaceEnvelope(existing, model);
 		if (!envelope && (existing !== undefined || /\b_addText\b/.test(edit.text))) {
@@ -350,7 +349,7 @@ export function prepareInterfaceWrite(
 		}
 		const source = edit.text.replaceAll('\r\n', '\n');
 		const body = readGhiaInterfaceEnvelope(source, model)?.body ?? source.trim();
-		const metadata = JSON.stringify(refreshGhiaAttribution(commit, findInterfaceSource(edit, current, provenance), attributed));
+		const metadata = JSON.stringify(refreshGhiaAttribution(commit, findInterfaceSource(edit, current, provenance), change));
 		const declaration = model === 'js' ? `var _addText = ${metadata};` : `._addText { content: ${metadata} }`;
 		return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}${declaration}\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };
 	}
@@ -371,7 +370,7 @@ export function prepareInterfaceWrite(
 			...withSummary,
 			text: JSON.stringify({
 				__WARNING__: ghiaJsonWarning,
-				_addText: refreshGhiaAttribution(commit, findInterfaceSource(edit, current, provenance), attributed),
+				_addText: refreshGhiaAttribution(commit, findInterfaceSource(edit, current, provenance), change),
 				...incoming,
 			}, null, '\t'),
 		};

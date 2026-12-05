@@ -15,6 +15,8 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 		'Keep details | <tag> and private@example.test\n\nCo-authored-by: C <co@example.test>',
 		'Alias <alt@example.test>\nC <CO@example.test>\ngithub-actions[bot] <bot@example.test>'].join('\0'), map);
 	assert.ok(commit);
+	assert.throws(() => interfaceCommitFromGit([sha, 'Unmapped', 'private@example.test', 'fix: example'].join('\0'), map),
+		(error: Error) => /主作者.*mailmap/.test(error.message) && !error.message.includes('private@example.test'));
 	assert.equal(commit.author, '[[U:作者]]');
 	assert.deepEqual(commit.coAuthors, ['[[U:共同作者]]', 'GH:github-actions[bot]']);
 	assert.equal(commit.body, 'Keep details &#124; &#60;tag&#62; and &#91;email&#93;');
@@ -26,7 +28,7 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	assert.deepEqual(definitionChangePaths(definition, updatedDefinition, 'commons'), [
 		['src/gadgets/Demo/definition.yaml', 'src/gadgets/Demo/definition.commons.yaml'],
 	]);
-	const newCode = prepareInterfaceWrite({ site: 'zh', title: 'MediaWiki:Gadget-Demo.js', text: 'run();', baseRevision: null }, undefined, 'b'.repeat(40), undefined, commit);
+	const newCode = prepareInterfaceWrite({ site: 'zh', title: 'MediaWiki:Gadget-Demo.js', text: 'run();', baseRevision: null }, undefined, 'b'.repeat(40), commit);
 	assert.match(newCode.text, /user=\[\[U:作者\]\]\|co-authors=\[\[U:共同作者\]\]、GH:github-actions\[bot\]/);
 	assert.match(newCode.text, /longId=a{40}\|shortId=aaaaaaaa\|summary=fix: 示例/);
 	assert.match(newCode.text, /\/\* <pre> \*\/\n\nrun\(\);\n\n\/\* <\/pre> \*\//);
