@@ -205,6 +205,31 @@ function stripAddTextEdges(text: string, pattern: RegExp, javascript: boolean): 
 	return withoutTail;
 }
 
+// The current GHIA deployer surrounds code with a warning, attribution and paired pre markers.
+// Check the complete envelope before ignoring a var declaration or a CSS rule.
+const ghiaWarning = /^\/\*\*\n \* -+\n \* !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n \* -+\n \*\/\n/;
+const ghiaJsAttribution = /^var _addText\s*=\s*('(?:\\[^\n]|[^'\\\n])*'|"(?:\\[^\n]|[^"\\\n])*");[\t ]*$/;
+const ghiaCssAttribution = /^\._addText\s*\{\s*content\s*:\s*('(?:\\[^\n]|[^'\\\n])*'|"(?:\\[^\n]|[^"\\\n])*")\s*;?\s*\}[\t ]*$/;
+
+function unwrapGhiaInterfaceContent(text: string, model: 'js' | 'css'): string | undefined {
+	const warning = ghiaWarning.exec(text)?.[0];
+	if (!warning) {
+		return;
+	}
+	const afterWarning = text.slice(warning.length);
+	const lineBreak = afterWarning.indexOf('\n');
+	if (lineBreak === -1) {
+		return;
+	}
+	const metadata = (model === 'js' ? ghiaJsAttribution : ghiaCssAttribution).exec(afterWarning.slice(0, lineBreak))?.[1];
+	const attribution = metadata?.slice(1, -1);
+	if (!attribution?.startsWith('{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/') || !attribution.endsWith('}}')) {
+		return;
+	}
+	const body = /^\s*\/\* <pre> \*\/[\t ]*\n([\s\S]+)\n[\t ]*\/\* <\/pre> \*\/\s*$/.exec(afterWarning.slice(lineBreak + 1))?.[1].trim();
+	return body || undefined;
+}
+
 function parseJsonAddText(text: string): { omitted: boolean; content: unknown } {
 	const value: unknown = JSON.parse(text);
 	if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -221,6 +246,11 @@ function sameInterfaceContent(model: string, a: string, b: string): boolean {
 		return true;
 	}
 	if (model === 'js' || model === 'css') {
+		const leftUnwrapped = unwrapGhiaInterfaceContent(left, model);
+		const rightUnwrapped = unwrapGhiaInterfaceContent(right, model);
+		if (leftUnwrapped !== undefined || rightUnwrapped !== undefined) {
+			return (leftUnwrapped ?? left.trim()) === (rightUnwrapped ?? right.trim());
+		}
 		const metadata = model === 'js'
 			? addTextComment
 			: new RegExp(`${addTextComment.source}|${addTextCssRule.source}`);

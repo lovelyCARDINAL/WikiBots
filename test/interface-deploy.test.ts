@@ -118,3 +118,42 @@ test('interface fallback skips only standalone _addText metadata changes', () =>
 	assert.ok(plan('json', 'json', '{"_addText":"新","settings":{"_addText":"保留我"}}', '{"_addText":"旧","settings":{"_addText":"保留它"}}'));
 	assert.ok(plan('json', 'json', '{"addText":"new"}', '{"addText":"old"}'));
 });
+
+test('interface fallback ignores the confirmed GHIA JS and CSS envelope only in comparisons', () => {
+	const wrap = (metadata: string, body: string) => [
+		'/**',
+		' * -------------------------------------------------------------------------',
+		" * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!",
+		' * -------------------------------------------------------------------------',
+		' */',
+		metadata,
+		'',
+		'/* <pre> */',
+		'',
+		body,
+		'',
+		'/* </pre> */',
+	].join('\n');
+	const attribution = "{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/global/zh/Common.js|user=[[U:Example]]|shortId=abc123|summary=It\\'s a test}}";
+	const js = `var _addText = '${attribution}'; `;
+	const css = `._addText { content: '${attribution.replace('Common.js', 'Common.css')}' } `;
+	const check = (contentmodel: 'javascript' | 'css', text: string, content: string) => {
+		const title = contentmodel === 'css' ? 'MediaWiki:Common.css' : 'MediaWiki:Common.js';
+		return planInterfaceEdit({ site: 'zh', title, text }, {
+			title, ns: 8, revisions: [{ revid: 42, slots: { main: { contentmodel, content } } }],
+		});
+	};
+
+	assert.equal(check('javascript', '"use strict";run();', wrap(js, '"use strict";run(); ')), undefined);
+	assert.equal(check('javascript', wrap(js.replace('abc123', 'def456'), 'run();'), wrap(js, 'run();')), undefined);
+	assert.equal(check('css', 'a { color: red; }\n', wrap(css, 'a { color: red; } ')), undefined);
+	assert.deepEqual(check('javascript', 'updated();', wrap(js, 'run();')),
+		{ site: 'zh', title: 'MediaWiki:Common.js', text: 'updated();', baseRevision: 42 });
+	assert.ok(check('css', 'a { color: blue; }', wrap(css, 'a { color: red; }')));
+	assert.ok(check('javascript', 'run();', wrap("var _addText = 'runtime data'; ", 'run();')));
+	assert.ok(check('javascript', 'run();', wrap(`${js } otherCode();`, 'run();')));
+	assert.ok(check('javascript', 'run();', wrap(js, 'run();').replace('/* </pre> */', '')));
+	assert.ok(check('javascript', 'run();', `${wrap(js, 'run();') }\notherCode();`));
+	assert.ok(check('css', 'a{}', wrap(css.replace(' }', '; color: red }'), 'a{}')));
+	assert.ok(check('javascript', 'run();', '/* <pre> */\nrun();\n/* </pre> */'));
+});
