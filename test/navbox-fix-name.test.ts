@@ -91,7 +91,7 @@ test('repairs positional wrapper names without shifting arguments or consuming a
 		'{{周期表框架|Title|2= A=B }}');
 });
 
-function mockNavboxApi(generator: (params: MwApiParams) => unknown, { changedWrapper = '', retargetAlias = false } = {}) {
+function mockNavboxApi(generator: (params: MwApiParams) => unknown, { changedWrapper = '', changeAfterWrites = 0, retargetAlias = false } = {}) {
 	const writes: MwApiParams[] = [];
 	const reads: MwApiParams[] = [];
 	const wrapperChecks: string[][] = [];
@@ -121,7 +121,7 @@ function mockNavboxApi(generator: (params: MwApiParams) => unknown, { changedWra
 					const title = followAlias && lookup === from ? to : lookup;
 					return {
 						title, pageid: title === 'Template:National squad' ? 5 : 10, ns: 10,
-						revisions: [{ revid: 2145 + Number(params.rvprop === 'ids' && title === changedWrapper),
+						revisions: [{ revid: 2145 + Number(params.rvprop === 'ids' && title === changedWrapper && writes.length >= changeAfterWrites),
 							slots: { main: { content: wrapperCodes.get(title) ?? '' } } }],
 					};
 				}),
@@ -218,6 +218,26 @@ test('rechecks only wrappers used by pending edits, batches duplicates, and skip
 	for (const name of ['Template:高速公路', 'Template:国家队']) {
 		assert.equal(warnings.mock.calls.filter(({ arguments: args }) => String(args[0]).includes(`使用 ${name} 的编辑`)).length, 1);
 	}
+});
+
+test('rechecks queued edits after earlier writes and skips callers of a wrapper that changed', async (context) => {
+	const warnings = context.mock.method(console, 'warn', () => {});
+	const pages = Array.from({ length: 11 }, (_, i) => ({
+		pageid: i + 1, ns: 10, title: `Template:Caller ${i + 1}`,
+		revisions: [{
+			revid: 2145,
+			slots: { main: {
+				contentmodel: 'wikitext',
+				content: i === 4 || i === 9 ? '{{Navbox|name=Old}}' : '{{National squad|name=Old}}',
+			} },
+		}],
+	}));
+	const mock = mockNavboxApi(() => ({ batchcomplete: true, query: { pages } }),
+		{ changedWrapper: 'Template:National squad', changeAfterWrites: 5 });
+	await fixNavboxNames(mock.api);
+	assert.deepEqual(mock.wrapperChecks, [ ['Template:National squad'], ['Template:National squad'] ]);
+	assert.deepEqual(mock.writes.map(({ title }) => title), [1, 2, 3, 4, 5, 10].map((i) => `Template:Caller ${i}`));
+	assert.equal(warnings.mock.calls.filter(({ arguments: args }) => String(args[0]).includes('使用 Template:National squad 的编辑')).length, 1);
 });
 
 test('repairs callers of a wrapper with a display-only noinclude default', async (context) => {

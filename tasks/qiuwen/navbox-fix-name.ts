@@ -13,6 +13,7 @@ import { BATCH_SIZE, extendsSingleParameter, inspectNavboxWrapper, isNavboxNameP
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import index from '../../data/qiuwen/navboxWrappers.json' with { type: 'json' };
 
+const EDIT_CONCURRENCY = 5;
 const example = /(?:^Template:|\/)(?:sandbox|doc|documentation|testcases?|沙盒|[測测][試试](?:[用样樣]例)?|[說说]明|文[档檔])(?:\/|$)/i;
 const templateKey = (title: string) => Parser.normalizeTitle(title).title;
 const displayTitle = (title: string) => title.replaceAll('_', ' ');
@@ -194,34 +195,40 @@ export async function fixNavboxNames(api: MediaWikiApi): Promise<void> {
 				}
 				return [{ title, revid: revision.revid, edit }];
 			});
-			const wrappers = new Map(pending.flatMap(({ edit }) => edit.wrapper ? [[edit.wrapper.lookup, edit.wrapper] as const] : []));
-			// Resolve the exact spelling used by callers, so a moved wrapper or
-			// a retargeted alias cannot silently reuse an old parameter order.
-			const current = await resolveTitles(api, [...wrappers.keys()], 'ids');
 			const stale = new Set<string>();
-			for (const [lookup, before] of wrappers) {
-				const after = current.get(lookup);
-				if (after?.title !== before.title || after.pageid !== before.pageid || after.revisions?.[0]?.revid !== before.revid) {
-					console.warn(`跳过使用 ${lookup} 的编辑：Navbox 包装模板在扫描期间已变化`);
-					stale.add(lookup);
+			// Check only the edits that can start now, not those queued behind earlier writes.
+			for (let offset = 0; offset < pending.length; offset += EDIT_CONCURRENCY) {
+				const window = pending.slice(offset, offset + EDIT_CONCURRENCY);
+				const wrappers = new Map(window.flatMap(({ edit: { wrapper } }) => wrapper && !stale.has(wrapper.lookup)
+					? [[wrapper.lookup, wrapper] as const]
+					: []));
+				// Resolve the exact spelling used by callers, so a moved wrapper or
+				// a retargeted alias cannot silently reuse an old parameter order.
+				const current = await resolveTitles(api, [...wrappers.keys()], 'ids');
+				for (const [lookup, before] of wrappers) {
+					const after = current.get(lookup);
+					if (after?.title !== before.title || after.pageid !== before.pageid || after.revisions?.[0]?.revid !== before.revid) {
+						console.warn(`跳过使用 ${lookup} 的编辑：Navbox 包装模板在扫描期间已变化`);
+						stale.add(lookup);
+					}
 				}
+				const safe = window.filter(({ edit }) => !edit.wrapper || !stale.has(edit.wrapper.lookup));
+				const results = await mapLimit(safe, EDIT_CONCURRENCY, async ({ title, revid, edit }) => {
+					const result = await safePostWithToken(api, 'csrf', {
+						action: 'edit',
+						title,
+						text: edit.text,
+						baserevid: revid,
+						nocreate: true,
+						bot: true,
+						minor: true,
+						watchlist: 'nochange',
+						summary: withBotSummary(`修复 Navbox 模板名称：${edit.oldName} → ${edit.name}`),
+					}, { skipEditConflict: true, skipProtectedPage: true });
+					return Boolean(result);
+				});
+				changed += results.filter(Boolean).length;
 			}
-			const safe = pending.filter(({ edit }) => !edit.wrapper || !stale.has(edit.wrapper.lookup));
-			const results = await mapLimit(safe, 5, async ({ title, revid, edit }) => {
-				const result = await safePostWithToken(api, 'csrf', {
-					action: 'edit',
-					title,
-					text: edit.text,
-					baserevid: revid,
-					nocreate: true,
-					bot: true,
-					minor: true,
-					watchlist: 'nochange',
-					summary: withBotSummary(`修复 Navbox 模板名称：${edit.oldName} → ${edit.name}`),
-				}, { skipEditConflict: true, skipProtectedPage: true });
-				return Boolean(result);
-			});
-			changed += results.filter(Boolean).length;
 		}
 	}
 	console.info(`已检查 ${seen.size} 个模板，已修复 ${changed} 个`);
