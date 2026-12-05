@@ -1,6 +1,7 @@
+import { execFile } from 'node:child_process';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { parse } from 'yaml';
 
@@ -235,13 +236,43 @@ function readGhiaInterfaceEnvelope(text: string, model: 'js' | 'css'): { warning
 	return body ? { warning, attribution, body } : undefined;
 }
 
-function refreshGhiaAttribution(previous: string, commit: string): string {
-	const file = /^\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/(?:master|[a-f0-9]{40})\/([\w@./-]+)\|/.exec(previous)?.[1];
-	const link = file && !file.split('/').some((segment) => !segment || segment === '..' || segment === '.')
-		? `blob/${commit}/${file}`
-		: `tree/${commit}`;
-	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|longId=${commit}|shortId=${commit.slice(0, 8)}|user=界管库备用部署|summary=界管库备用部署|message=界管库备用部署}}`;
+interface InterfaceProvenance {
+	tracked: ReadonlySet<string>;
+	packageArtifacts: ReadonlyMap<string, string>;
 }
+
+/** Use package manifest ownership when a deployed file is build output, not Git source. */
+export async function readInterfaceProvenance(repo: string): Promise<InterfaceProvenance> {
+	const git = promisify(execFile);
+	const { stdout } = await git('git', ['ls-files', '-z', '--', 'src', 'packages'], { cwd: repo });
+	const tracked = new Set(stdout.split('\0').filter(Boolean));
+	const packageArtifacts = new Map<string, string>();
+	for (const manifest of [...tracked].filter((file) => /^packages\/[\w.-]+\/artifacts\.yaml$/.test(file))) {
+		const data: unknown = parse(await readFile(path.join(repo, manifest), 'utf8'));
+		if (!Array.isArray(data) || data.some((filename: unknown) => typeof filename !== 'string' || !resourceName.test(filename))) {
+			throw new Error(`无效产物清单：${manifest}`);
+		}
+		for (const filename of data as string[]) {
+			if (packageArtifacts.has(filename)) {
+				throw new Error(`多份包清单声明了相同产物：${filename}`);
+			}
+			packageArtifacts.set(filename, path.posix.dirname(manifest));
+		}
+	}
+	return { tracked, packageArtifacts };
+}
+
+function refreshGhiaAttribution(previous: string, commit: string, title: string, provenance?: InterfaceProvenance): string {
+	const file = /^\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/(?:master|[a-f0-9]{40})\/([\w@./-]+)\|/.exec(previous)?.[1];
+	const pkg = provenance?.packageArtifacts.get(title.slice('MediaWiki:'.length));
+	const validFile = file && !file.split('/').some((segment) => !segment || segment === '..' || segment === '.')
+		&& (!provenance || provenance.tracked.has(file));
+	const link = validFile ? `blob/${commit}/${file}` : `tree/${commit}${pkg ? `/${pkg}` : ''}`;
+	// zh reads summary; Commons still uses message. Credit the actual fallback publisher.
+	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|user=[[User:星海-interfacebot|星海-interfacebot]]|longId=${commit}|shortId=${commit.slice(0, 8)}|summary=界管库备用部署|message=界管库备用部署}}`;
+}
+
+const ghiaJsonWarning = "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!";
 
 function isGhiaAttribution(value: unknown): value is string {
 	return typeof value === 'string' && value.startsWith('{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/') && value.endsWith('}}');
@@ -253,7 +284,12 @@ function jsonRecord(text: string): Record<string, unknown> | undefined {
 }
 
 /** Preserve only an established GHIA envelope; do not silently rewrite ordinary page metadata. */
-export function prepareInterfaceWrite(edit: PlannedInterfaceEdit, current: CurrentInterfacePage | undefined, commit: string): PlannedInterfaceEdit {
+export function prepareInterfaceWrite(
+	edit: PlannedInterfaceEdit,
+	current: CurrentInterfacePage | undefined,
+	commit: string,
+	provenance?: InterfaceProvenance,
+): PlannedInterfaceEdit {
 	const existing = current?.revisions?.[0]?.slots?.main?.content?.replaceAll('\r\n', '\n');
 	if (existing === undefined) {
 		return edit;
@@ -266,7 +302,7 @@ export function prepareInterfaceWrite(edit: PlannedInterfaceEdit, current: Curre
 		}
 		const source = edit.text.replaceAll('\r\n', '\n');
 		const body = readGhiaInterfaceEnvelope(source, model)?.body ?? source.trim();
-		const metadata = JSON.stringify(refreshGhiaAttribution(envelope.attribution, commit));
+		const metadata = JSON.stringify(refreshGhiaAttribution(envelope.attribution, commit, edit.title, provenance));
 		const declaration = model === 'js' ? `var _addText = ${metadata};` : `._addText { content: ${metadata} }`;
 		return { ...edit, text: `${envelope.warning}${declaration}\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };
 	}
@@ -279,8 +315,19 @@ export function prepareInterfaceWrite(edit: PlannedInterfaceEdit, current: Curre
 		if (!incoming || Object.hasOwn(incoming, '_addText') && !isGhiaAttribution(incoming._addText)) {
 			throw new Error(`无法安全保留 ${edit.site} ${edit.title} 的 GHIA 署名`);
 		}
+		const preserveWarning = old.__WARNING__ === ghiaJsonWarning;
+		if (preserveWarning && Object.hasOwn(incoming, '__WARNING__') && incoming.__WARNING__ !== ghiaJsonWarning) {
+			throw new Error(`不能覆盖 ${edit.site} ${edit.title} 的自定义 __WARNING__ 字段`);
+		}
 		delete incoming._addText;
-		return { ...edit, text: JSON.stringify({ _addText: refreshGhiaAttribution(old._addText, commit), ...incoming }, null, '\t') };
+		return {
+			...edit,
+			text: JSON.stringify({
+				...preserveWarning && { __WARNING__: ghiaJsonWarning },
+				_addText: refreshGhiaAttribution(old._addText, commit, edit.title, provenance),
+				...incoming,
+			}, null, '\t'),
+		};
 	}
 	return edit;
 }
@@ -291,6 +338,9 @@ function parseJsonAddText(text: string): { omitted: boolean; content: unknown } 
 		return { omitted: false, content: value };
 	}
 	const { _addText, ...content } = value as Record<string, unknown>;
+	if (isGhiaAttribution(_addText) && content.__WARNING__ === ghiaJsonWarning) {
+		delete content.__WARNING__;
+	}
 	return typeof _addText === 'string' ? { omitted: true, content } : { omitted: false, content: value };
 }
 

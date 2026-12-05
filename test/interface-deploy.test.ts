@@ -188,12 +188,20 @@ test('real resource writes preserve GHIA envelopes and pin their references to t
 		const planned = prepareInterfaceWrite(change, current(old), commit);
 		assert.match(planned.text, new RegExp(`blob/${commit}/src/gadgets/Example/`));
 		assert.doesNotMatch(planned.text, /user=OLD|longId=old/);
+		assert.match(planned.text, /user=\[\[User:星海-interfacebot\|星海-interfacebot\]\]/);
+		assert.match(planned.text, /summary=界管库备用部署\|message=界管库备用部署/);
 		assert.equal(planInterfaceEdit(change, current(planned.text)), undefined);
 		if (ext !== 'json') {
 			assert.ok(planned.text.startsWith(banner));
 			assert.ok(planned.text.endsWith('/* </pre> */'));
 		}
 		assert.deepEqual(prepareInterfaceWrite(change, current(text), commit), change);
+		const packageSource = prepareInterfaceWrite(change, current(old), commit, {
+			tracked: new Set(),
+			packageArtifacts: new Map([ [`Gadget-Example.${ext}`, 'packages/Example'] ]),
+		});
+		assert.ok(packageSource.text.includes(`tree/${commit}/packages/Example|`));
+		assert.doesNotMatch(packageSource.text, new RegExp(`blob/${commit}/src/gadgets/`));
 	}
 });
 
@@ -205,4 +213,27 @@ test('definition dependencies include shared files once, in order, and reject un
 		'MediaWiki:Gadget-B.json',
 	]);
 	assert.throws(() => definitionResourceTitles(body.replace('B.json', 'User:Outside.js')), /无法验证的资源/);
+});
+
+test('only verified GHIA JSON warnings are deployment metadata and retained on write', () => {
+	const title = 'MediaWiki:Gadget-Example.json';
+	const metadata = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.json|longId=old}}';
+	const warning = "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!";
+	const sha = 'd'.repeat(40);
+	const current = (fields: Record<string, unknown>) => ({
+		title, ns: 8, revisions: [{ revid: 10, slots: { main: { content: JSON.stringify(fields), contentmodel: 'json' } } }],
+	});
+	const raw = { site: 'commons' as const, title, text: '{"value":1}' };
+	const deployed = current({ __WARNING__: warning, _addText: metadata, value: 1 });
+	assert.equal(planInterfaceEdit(raw, deployed), undefined);
+	const changed = { ...raw, text: '{"value":2}', baseRevision: 10 };
+	const output = prepareInterfaceWrite(changed, deployed, sha);
+	const emitted = JSON.parse(output.text) as Record<string, unknown>;
+	assert.equal(emitted.__WARNING__, warning);
+	assert.equal(emitted.value, 2);
+	assert.match(String(emitted._addText), new RegExp(`longId=${sha}`));
+	assert.ok(planInterfaceEdit(raw, current({ __WARNING__: warning, _addText: 'ordinary documentation', value: 1 })));
+	assert.ok(planInterfaceEdit(raw, current({ __WARNING__: 'custom', _addText: metadata, value: 1 })));
+	assert.ok(planInterfaceEdit(raw, current({ _addText: metadata, value: 1, nested: { __WARNING__: warning } })));
+	assert.throws(() => prepareInterfaceWrite({ ...changed, text: '{"value":2,"__WARNING__":"custom"}' }, deployed, sha), /自定义/);
 });

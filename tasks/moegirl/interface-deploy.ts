@@ -8,7 +8,7 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import {
 	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, gadgetsDefinitionTitle, type InterfacePage,
 	type InterfaceSite, isInterfaceResourceTitle,
-	normalizeInterfacePage, type PlannedInterfaceEdit, planInterfaceEdit, prepareInterfaceWrite, selectInterfaceSites,
+	normalizeInterfacePage, type PlannedInterfaceEdit, planInterfaceEdit, prepareInterfaceWrite, readInterfaceProvenance, selectInterfaceSites,
 } from '#moegirl/lib/interface-deploy.ts';
 import { definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '#moegirl/lib/interface-gadgets-definition.ts';
 
@@ -93,6 +93,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 		throw new Error('界管库提交 SHA 无效');
 	}
 	const resources = await collectInterfacePages(repo, selectedSites, wantsDefinition ? '' : requestedPage);
+	const provenance = await readInterfaceProvenance(repo);
 	const edits: PlannedInterfaceEdit[] = [];
 	const checks: InterfaceCheck[] = [];
 	const definitionWarnings: string[] = [];
@@ -115,7 +116,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 		const pending = candidates.flatMap((page) => {
 			const currentPage = current.get(page.title);
 			const edit = planEdit(page, currentPage);
-			return edit ? [prepareInterfaceWrite(edit, currentPage, commit)] : [];
+			return edit ? [prepareInterfaceWrite(edit, currentPage, commit, provenance)] : [];
 		});
 		const defEdit = pending.find((edit) => edit.title === gadgetsDefinitionTitle);
 		const assetEdits = pending.filter((edit) => edit.title !== gadgetsDefinitionTitle);
