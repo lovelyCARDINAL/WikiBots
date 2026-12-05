@@ -278,8 +278,8 @@ function refreshGhiaAttribution(previous: string, commit: string, title: string,
 		: [];
 	const source = validFile ? file : matched.length === 1 ? matched[0] : undefined;
 	const link = source ? `blob/${commit}/${source}` : `tree/${commit}${pkg ? `/${pkg}` : ''}`;
-	// zh reads summary; Commons still uses message. Credit the actual fallback publisher.
-	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|user=[[User:星海-interfacebot|星海-interfacebot]]|longId=${commit}|shortId=${commit.slice(0, 8)}|summary=界管库备用部署|message=界管库备用部署}}`;
+	// Emit both fields for GHIA template compatibility and credit the publisher.
+	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|user=[[User:星海-interfacebot|星海-interfacebot]]|longId=${commit}|shortId=${commit.slice(0, 8)}|summary=界管库部署|message=界管库部署}}`;
 }
 
 const ghiaJsonWarning = "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!";

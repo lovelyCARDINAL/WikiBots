@@ -248,7 +248,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 		throw new Error('MediaWiki 标题归一化后出现重复部署目标');
 	}
 	await summarize([
-		`### 界面备用部署预览 · \`${commit}\``,
+		`### 界面部署预览 · \`${commit}\``,
 		`扫描 ${scanned} 页，无变化 ${scanned - edits.length} 页，待发布 ${edits.length} 页。`,
 		...selectedSites.map((site) => `- ${site}：${edits.filter((edit) => edit.site === site).length} 页待发布`),
 		'',
@@ -353,7 +353,7 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 						text: next.text,
 						baserevid: next.baseRevision,
 						nocreate: true,
-						summary: `界管库备用部署：标记未使用（${commit.slice(0, 12)}）`,
+						summary: `界管库部署：标记未使用（${commit.slice(0, 12)}）`,
 						bot: true,
 						watchlist: 'nochange',
 						maxlag: 5,
@@ -376,7 +376,7 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 async function applyPlan(filename: string) {
 	if (process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch'
 		|| process.env.GITHUB_REF !== 'refs/heads/main') {
-		throw new Error('只能通过 GitHub Actions 手动触发 main 分支的备用发布');
+		throw new Error('只能通过 GitHub Actions 手动触发 main 分支的界面部署');
 	}
 	const plan = JSON.parse(await readFile(filename, 'utf8')) as InterfaceDeployPlan;
 	const { commit, edits, retiredEdits, checks } = plan;
@@ -465,7 +465,7 @@ async function applyPlan(filename: string) {
 				title,
 				text,
 				...baseRevision === null ? { createonly: true } : { baserevid: baseRevision, nocreate: true },
-				summary: `界管库备用部署（${commit.slice(0, 12)}）`,
+				summary: `界管库部署（${commit.slice(0, 12)}）`,
 				bot: true,
 				watchlist: 'nochange',
 				maxlag: 5,
@@ -489,7 +489,7 @@ async function applyPlan(filename: string) {
 		}
 	}
 	await summarize([
-		'### 界面备用部署结果',
+		'### 界面部署结果',
 		`已确认写入 ${completed.length} 页，已是预览内容 ${edits.length - pending.length} 页，未确认 ${pending.length - completed.length} 页。`,
 		...failure ? [`停止原因：${failure}`, '不会自动回滚。请重新跑预览，并检查已写入与未确认页面。'] : [],
 		...completed.map((title) => `- 已写入：${title}`),

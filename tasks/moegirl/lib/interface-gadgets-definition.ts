@@ -105,7 +105,7 @@ const definitionBanner = '<!--\n * ---------------------------------------------
 
 export function formatGadgetsDefinition(body: string, commit: string): string {
 	const link = `[[GHIA:MoegirlPediaInterfaceCodes/commit/${commit}|${commit.slice(0, 8)}]]`;
-	return `${definitionBanner}\n{{GHIAGadgetsDefinition\n|diff =\n** 备用部署：${link}\n}}\n\n${body.trim()}\n`;
+	return `${definitionBanner}\n{{GHIAGadgetsDefinition\n|diff =\n** 部署：${link}\n}}\n\n${body.trim()}\n`;
 }
 
 function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set<string>; resources: string[] } {

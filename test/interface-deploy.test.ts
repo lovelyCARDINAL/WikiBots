@@ -162,9 +162,12 @@ test('interface fallback ignores the confirmed GHIA JS and CSS envelope only in 
 test('Gadgets-definition ignores only the GHIA header and option ordering', () => {
 	const body = '== browsing ==\n* Demo [ResourceLoader | type=general] | Demo.css | Demo.js\n';
 	const commit = '1234567890abcdef1234567890abcdef12345678';
-	const old = formatGadgetsDefinition(body.replace('ResourceLoader | type=general', 'type=general|ResourceLoader'), commit);
+	const old = formatGadgetsDefinition(body.replace('ResourceLoader | type=general', 'type=general|ResourceLoader'), commit)
+		.replace('** 部署：', '** 备用部署：');
 	const page = { site: 'zh' as const, title: 'MediaWiki:Gadgets-definition', text: formatGadgetsDefinition(body, 'a'.repeat(40)) };
 	const current = { title: page.title, ns: 8, revisions: [{ revid: 17, slots: { main: { content: old, contentmodel: 'wikitext' } } }] };
+	assert.match(page.text, /\*\* 部署：\[\[GHIA:/);
+	assert.doesNotMatch(page.text, /备用部署/);
 	assert.equal(planGadgetsDefinition(page, current), undefined);
 	const updated = { ...page, text: page.text.replace('type=general', 'type=general | supportsUrlLoad') };
 	assert.deepEqual(planGadgetsDefinition(updated, current), { ...updated, baseRevision: 17 });
@@ -189,7 +192,7 @@ test('real resource writes preserve GHIA envelopes and pin their references to t
 		assert.match(planned.text, new RegExp(`blob/${commit}/src/gadgets/Example/`));
 		assert.doesNotMatch(planned.text, /user=OLD|longId=old/);
 		assert.match(planned.text, /user=\[\[User:星海-interfacebot\|星海-interfacebot\]\]/);
-		assert.match(planned.text, /summary=界管库备用部署\|message=界管库备用部署/);
+		assert.match(planned.text, /summary=界管库部署\|message=界管库部署/);
 		assert.equal(planInterfaceEdit(change, current(planned.text)), undefined);
 		if (ext !== 'json') {
 			assert.ok(planned.text.startsWith(banner));
