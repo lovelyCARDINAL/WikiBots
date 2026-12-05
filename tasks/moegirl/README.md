@@ -88,3 +88,5 @@
 - 真正发布前，先暂停外部部署并检查没有待执行的旧任务。Actions 的并发组无法限制外部端。勾选 `apply` 后，GitHub Actions 会先完成预览，然后进入 `moegirl-interface-fallback` 环境审批。启用前由管理员配置环境分支保护（只准 `main`）和必需审查者，并设置环境变量 `MOEGIRL_INTERFACE_FALLBACK_ENABLED=true`。在该环境中设置 `ZH_INTERFACE_DEPLOY_BOT`、`CM_INTERFACE_DEPLOY_BOT` 为各站已配置界面机器人账号的 BotPassword，不使用仓库级写入密码。部署完成后再恢复外部端。
 
 - 发布前会批量复核基准版本，已是目标内容的页面不重写；发布中发现上游提交变动或单页写入失败就停止，不自动回滚。检查已写入和未确认清单，再重新预览。
+
+- 退役标记：单独勾选 `mark_unused` 后，按所选站点自动查找有 Git 移除记录且与线上 GHIA 来源匹配的旧资源；可填写页面名缩小范围。缺失页、重定向、没有 GHIA 包装、仍在发布清单或站内定义中的文件都不打标。默认只预览，批准发布后用 UTC 记录实际写入的 `unusedAt`；不延长旧标记。外部机器人可能据此到期删除，备用任务本身不会删除。
