@@ -72,5 +72,17 @@
 | --- | --- | --- |
 | Continuous | topiclist | - |
 | Continuous | signature | - |
+| Manual | [interface-deploy](./interface-deploy.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | [test](./test.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
+
+
+### 界面备用部署
+
+仅在界管库的外部部署不可用时，在 WikiBots 的 `main` 分支打开
+[moegirl-manual](../../.github/workflows/moegirl-manual.yaml)，选择 `interface-deploy`。
+
+- `site` 默认 `all`（中文站和共享站），也可选 `zh` 或 `commons`。
+- `page` 留空时扫描所选站点的全部已映射资源，或者填写一个精确页面名（如 `MediaWiki:Common.js`）。只部署小工具、全站及用户组的 JS/CSS/JSON；不清空空产物，不删除页面。全量预览或指定 `MediaWiki:Gadgets-definition` 时，另附按 YAML 生成的两站定义候选，供与外部端核对；定义不写入 Wiki。Widget 构建尚未合入上游，不纳入发布。
+- `apply` 默认关闭，只预览变化。预览固定界管库 `master` 的提交，读出站内基准版本；写入前再次核对上游提交，已有页面用 `baserevid`，新页用 `createonly`。已有重定向或不支持的内容模型会阻止生成计划。
+- 真正发布前，先暂停外部部署并检查没有待执行的旧任务。Actions 的并发组无法限制外部端。勾选 `apply` 后，GitHub Actions 会先完成预览，然后进入 `moegirl-interface-fallback` 环境审批。启用前由管理员配置环境分支保护（只准 `main`）和必需审查者，并设置环境变量 `MOEGIRL_INTERFACE_FALLBACK_ENABLED=true`。在该环境中设置 `ZH_INTERFACE_DEPLOY_BOT`、`CM_INTERFACE_DEPLOY_BOT` 为各站已配置界面机器人账号的 BotPassword，不使用仓库级写入密码。部署完成后再恢复外部端。

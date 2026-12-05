@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import {
+	collectInterfacePages, interfaceSites, normalizeInterfacePage, planInterfaceEdit, selectInterfaceSites,
+} from '../tasks/moegirl/lib/interface-deploy.ts';
+import { generateGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
+
+test('interface fallback defaults to both sites and accepts explicitly selected sites and titles', () => {
+	assert.deepEqual(selectInterfaceSites(''), interfaceSites);
+	assert.deepEqual(selectInterfaceSites('all'), interfaceSites);
+	assert.deepEqual(selectInterfaceSites('commons'), ['commons']);
+	assert.throws(() => selectInterfaceSites('en'), /站点/);
+	assert.equal(normalizeInterfacePage('Common.js'), 'MediaWiki:Common.js');
+	assert.equal(normalizeInterfacePage('媒体维基:Common.js'), 'MediaWiki:Common.js');
+	assert.throws(() => normalizeInterfacePage('Widget:BatchEdit'), /MediaWiki/);
+	assert.throws(() => normalizeInterfacePage('Gadgets-definition'), /外部部署端/);
+});
+
+test('interface fallback maps shared gadget assets, site globals, user groups and source JSON', async () => {
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'interface-deploy-'));
+	try {
+		const files = {
+			'src/gadgets/a/definition.yaml': '_sites: [zh]\n_files: [Gadget-a.js, Gadget-data.json]\n',
+			'src/gadgets/a/Gadget-data.json': '{}',
+			'src/gadgets/b/definition.yaml': '_sites: [zh, commons]\n_files: [Gadget-a.js]\n',
+			'dist/gadgets/a/Gadget-a.js': '(()=>{})();',
+			'dist/global/zh/Common.js': 'zh();',
+			'dist/global/commons/Common.js': 'cm();',
+			'src/global/commons/Common.js': 'uncompiled();',
+			'dist/groups/zh/sysop/Group-sysop.js': 'onlyZh();',
+			'dist/groups/commons/staff/Group-staff.js': 'onlyCm();',
+			'src/global/zh/GHIAHistory.json': '[]',
+		};
+		for (const [file, content] of Object.entries(files)) {
+			const target = path.join(dir, file);
+			await mkdir(path.dirname(target), { recursive: true });
+			await writeFile(target, content);
+		}
+		const pages = await collectInterfacePages(dir, interfaceSites, '');
+		assert.equal(pages.length, 8);
+		assert.deepEqual(pages.filter(({ title }) => title === 'MediaWiki:Gadget-a.js').map(({ site }) => site), ['commons', 'zh']);
+		assert.deepEqual(await collectInterfacePages(dir, ['commons'], 'Common.js'), [
+			{ site: 'commons', title: 'MediaWiki:Common.js', text: 'cm();' },
+		]);
+		await assert.rejects(collectInterfacePages(dir, ['commons'], 'Gadget-data.json'), /没有找到/);
+		await writeFile(path.join(dir, 'dist/global/zh/Common.js'), '');
+		await assert.rejects(collectInterfacePages(dir, ['zh'], 'Common.js'), /没有找到/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('interface fallback plans only changed pages and retains the reviewed base revision', () => {
+	const page = { site: 'zh' as const, title: 'MediaWiki:Common.js', text: 'new();' };
+	const current = {
+		title: page.title,
+		ns: 8,
+		revisions: [{ revid: 17, slots: { main: { content: 'old();', contentmodel: 'javascript' } } }],
+	};
+	assert.deepEqual(planInterfaceEdit(page, current), { ...page, baseRevision: 17 });
+	assert.equal(planInterfaceEdit({ ...page, text: 'old();' }, current), undefined);
+	assert.deepEqual(planInterfaceEdit(page, { title: page.title, ns: 8, missing: true }), { ...page, baseRevision: null });
+	assert.throws(() => planInterfaceEdit(page, { ...current, redirect: true }), /无法安全读取/);
+	assert.throws(() => planInterfaceEdit(page, { ...current, revisions: [] }), /缺少当前版本/);
+});
+
+test('Gadgets-definition preserves section and file order, respects site coverage and overrides', async () => {
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'interface-definition-'));
+	try {
+		const gadgets = path.join(dir, 'src', 'gadgets');
+		const config = [
+			'ResourceLoader: true', 'package: false', 'hidden: false', 'default: false', 'supportsUrlLoad: false',
+			'skins: []', 'actions: []', 'categories: []', 'namespaces: [0]', 'contentModels: []',
+			'type: general', 'rights: []', 'peers: []', 'dependencies: [mediawiki.util]',
+			'_section: browsing', '_files: [Gadget-test.css, Gadget-test.js]',
+		].join('\n');
+		await mkdir(path.join(gadgets, 'test'), { recursive: true });
+		await mkdir(path.join(gadgets, 'zhOnly'), { recursive: true });
+		await writeFile(path.join(gadgets, 'Gadgets-definition-list.yaml'), '- name: browsing\n  gadgets: [test, zhOnly]\n');
+		await writeFile(path.join(gadgets, 'test', 'definition.yaml'), `${config}\n_sites: [zh, commons]\n`);
+		await writeFile(path.join(gadgets, 'zhOnly', 'definition.yaml'), `${config}\n_sites: [zh]\n`);
+		await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), 'default: true\ndependencies: []\n');
+		assert.equal(await generateGadgetsDefinition(dir, 'commons'),
+			'== browsing ==\n* test [ResourceLoader | default | type=general | namespaces=0] | test.css | test.js\n');
+		const zh = await generateGadgetsDefinition(dir, 'zh');
+		assert.match(zh, /\* test \[ResourceLoader \| type=general \| namespaces=0 \| dependencies=mediawiki\.util\] \| test\.css \| test\.js\n\* zhOnly/);
+		await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), 'unknownOption: true\n');
+		await assert.rejects(generateGadgetsDefinition(dir, 'commons'), /不支持的选项/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
