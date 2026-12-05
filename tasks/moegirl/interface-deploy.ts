@@ -7,11 +7,13 @@ import { assertEditSuccess } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { createInterfaceCommitReader, formatInterfaceConfigurationSummary } from '#moegirl/lib/interface-commit.ts';
 import {
-	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, findInterfaceSource, formatInterfaceUnusedAt, gadgetsDefinitionTitle, type InterfacePage,
+	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, findInterfaceSource, formatInterfaceUnusedAt, gadgetsDefinitionTitle, hasInterfaceUnusedMarker, type InterfacePage,
 	type InterfaceSite, isInterfaceResourceTitle,
-	normalizeInterfacePage, type PlannedInterfaceEdit, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaOriginalPath, readInterfaceProvenance, readRetiredInterfacePaths, retiredInterfaceTitle, selectInterfaceSites,
+	normalizeInterfacePage, type PlannedInterfaceEdit, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaDeploymentCommit, readGhiaOriginalLink, readInterfaceProvenance, readRetiredInterfacePaths, retiredInterfaceTitle, selectInterfaceSites,
 } from '#moegirl/lib/interface-deploy.ts';
 import { definitionChangePaths, definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '#moegirl/lib/interface-gadgets-definition.ts';
+import { readHistoricalGadgetPublications, verifyHistoricalInterfaceSource } from '#moegirl/lib/interface-retirement.ts';
+import { interfaceArtifactSourcePaths, interfaceHistoryContributor } from '#moegirl/lib/interface-source-commit.ts';
 
 interface InterfaceCheck {
 	site: InterfaceSite;
@@ -105,11 +107,12 @@ async function readLiveGadgetReferences(api: MediaWikiApi, site: InterfaceSite):
 	return new Set(definitionResourceTitles(main.content).map(canonicalInterfaceTitle));
 }
 
-async function planUnusedPages(repo: string, active: InterfacePage[], { tracked, packageArtifacts }: Awaited<ReturnType<typeof readInterfaceProvenance>>) {
+async function planUnusedPages(repo: string, commit: string, active: InterfacePage[], publications: PlannedInterfaceEdit[]) {
 	if (wantsDefinition) {
 		return [];
 	}
-	const retired = await readRetiredInterfacePaths(repo);
+	const [retired, historic] = await Promise.all([readRetiredInterfacePaths(repo), readHistoricalGadgetPublications(repo, commit)]);
+	const legacyPaths = new Set(retired);
 	const wanted = canonicalInterfaceTitle(requestedPage);
 	const edits: InterfaceRetirement[] = [];
 	const already: string[] = [];
@@ -117,36 +120,49 @@ async function planUnusedPages(repo: string, active: InterfacePage[], { tracked,
 	const timestamp = formatInterfaceUnusedAt(new Date());
 	for (const site of selectedSites) {
 		const activeTitles = new Set(active.filter((page) => page.site === site).map(({ title }) => canonicalInterfaceTitle(title)));
-		const candidates = new Map<string, Set<string>>();
-		for (const file of retired) {
-			const title = retiredInterfaceTitle(file, site);
-			if (!title || tracked.has(file) || packageArtifacts.has(title.slice('MediaWiki:'.length))) {
-				continue;
-			}
+		const historicallyPublished = historic.get(site) ?? new Set<string>();
+		const candidates = new Map<string, string>();
+		const add = (title: string) => {
 			const key = canonicalInterfaceTitle(title);
-			if (activeTitles.has(key) || wanted && key !== wanted) {
-				continue;
+			if (!activeTitles.has(key) && (!wanted || key === wanted)) {
+				candidates.set(key, title);
 			}
-			const paths = candidates.get(title) ?? new Set<string>();
-			paths.add(file);
-			candidates.set(title, paths);
+		};
+		for (const title of historicallyPublished) {
+			add(title);
+		}
+		for (const file of retired) {
+			// Individual globals and groups have site-specific paths, not gadget definitions.
+			if (file.startsWith(`src/global/${site}/`) || file.startsWith(`src/groups/${site}/`)) {
+				const title = retiredInterfaceTitle(file, site);
+				if (title) {
+					add(title);
+				}
+			}
 		}
 		if (!candidates.size) {
 			continue;
 		}
 		const api = createApi(siteKeys[site]);
 		const referenced = await readLiveGadgetReferences(api, site);
-		const titles = [...candidates.keys()].filter((title) => !referenced.has(canonicalInterfaceTitle(title)));
+		const plannedDefinition = publications.find((edit) => edit.site === site && edit.title === gadgetsDefinitionTitle);
+		const desiredReferences = plannedDefinition
+			? new Set(definitionResourceTitles(plannedDefinition.text).map(canonicalInterfaceTitle))
+			: referenced;
+		const titles = [...candidates].filter(([key]) => !desiredReferences.has(key)).map(([, title]) => title);
 		if (wanted && !titles.length) {
-			skipped.push(`${site}：页面仍被线上定义引用。`);
+			skipped.push(`${site}：页面仍被线上定义或待部署定义引用。`);
 		}
 		const current = await readCurrentPages(api, titles);
 		for (const title of titles) {
 			const page = current.get(title);
-			const file = page && readGhiaOriginalPath(title, page);
-			if (!page || !file || !candidates.get(title)?.has(file)) {
+			const link = page && readGhiaOriginalLink(title, page);
+			const ownSitePath = link && new RegExp(`^blob/[^/]+/src/(?:global|groups)/${site}/`).test(link);
+			const gadgetLink = link && (/^tree\/[^/]+\/packages\//.test(link) || /^blob\/[^/]+\/src\/gadgets\//.test(link));
+			if (!page || !link || !ownSitePath && !(gadgetLink && historicallyPublished.has(title))
+				|| !await verifyHistoricalInterfaceSource(repo, commit, link, title, legacyPaths, readGhiaDeploymentCommit(title, page))) {
 				if (wanted) {
-					skipped.push(`${site}：页面不存在，或其 GHIA 来源无法与移除记录匹配。`);
+					skipped.push(`${site}：页面不存在，或其站点和 GHIA 来源无法核实。`);
 				}
 				continue;
 			}
@@ -168,7 +184,7 @@ async function planUnusedPages(repo: string, active: InterfacePage[], { tracked,
 		...edits.map(({ site, title }) => `- 待标：${site} ${title}`),
 		...already.map((page) => `- 已标，不重置：${page}`),
 		...skipped.map((page) => `- 跳过：${page}`),
-		'仅检查有 Git 移除记录且来源匹配的页面。计时从实际打标开始；外部部署机器人可能到期删页。',
+		'仅检查有 Git 旧发布记录或源文件移除记录且来源匹配的页面。计时从实际打标开始；外部部署机器人可能到期删页。',
 	]);
 	return edits;
 }
@@ -180,14 +196,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 	const active = await collectInterfacePages(repo, selectedSites, '', true);
 	const selectedResources = active.filter(({ title }) => !requestedPage || wantsDefinition
 		|| canonicalInterfaceTitle(title) === canonicalInterfaceTitle(requestedPage));
-	const resources = selectedResources.filter(({ site, title, text }) => {
-		if (!text.trim()) {
-			console.warn(`跳过空的界面产物：${site}/${title}`);
-			return false;
-		}
-		return true;
-	});
-	if (!requestedPage && selectedSites.some((site) => !resources.some((page) => page.site === site))) {
+	if (!requestedPage && selectedSites.some((site) => !selectedResources.some((page) => page.site === site && page.text.trim()))) {
 		throw new Error('所选站点没有非空的部署资源');
 	}
 	const provenance = await readInterfaceProvenance(repo);
@@ -197,7 +206,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 	const definitionWarnings: string[] = [];
 	let scanned = 0;
 	for (const site of selectedSites) {
-		const selected = resources.filter((page) => page.site === site
+		const selected = selectedResources.filter((page) => page.site === site
 			&& (!wantsDefinition || page.title.startsWith('MediaWiki:Gadget-')));
 		const definitionBody = !requestedPage || wantsDefinition ? await generateGadgetsDefinition(repo, site) : '';
 		const definition = definitionBody ? { site, title: gadgetsDefinitionTitle, text: formatGadgetsDefinition(definitionBody, commit) } : undefined;
@@ -213,11 +222,17 @@ async function createPlan(repo: string, commit: string, filename: string) {
 		const pending: PlannedInterfaceEdit[] = [];
 		for (const page of candidates) {
 			const currentPage = current.get(page.title);
+			if (!page.text.trim() && !hasInterfaceUnusedMarker(page.title, currentPage)) {
+				console.warn(`跳过空的界面产物：${site}/${page.title}`);
+				continue;
+			}
 			const edit = planEdit(page, currentPage);
 			if (!edit) {
 				continue;
 			}
-			if (page.title === gadgetsDefinitionTitle) {
+			if (edit.reactivation) {
+				pending.push(edit);
+			} else if (page.title === gadgetsDefinitionTitle) {
 				const previous = currentPage?.revisions?.[0]?.slots?.main?.content;
 				if (previous === undefined) {
 					throw new Error(`${site} 无法核对现有 Gadgets-definition`);
@@ -240,8 +255,14 @@ async function createPlan(repo: string, commit: string, filename: string) {
 				});
 			} else {
 				const { file, pkg } = findInterfaceSource(edit, currentPage, provenance);
-				const source = file ?? pkg;
-				const change = source ? await readCommit([source]) : undefined;
+				const paths = file ? [file] : pkg ? await interfaceArtifactSourcePaths(repo, page.title, pkg) : [];
+				const existing = currentPage?.revisions?.[0]?.slots?.main?.content;
+				const contribution = file === 'src/global/zh/GHIAHistory.json'
+					? await interfaceHistoryContributor(repo, commit, page.text, existing)
+					: undefined;
+				const change = file === 'src/global/zh/GHIAHistory.json'
+					? contribution && await (await createInterfaceCommitReader(repo, contribution))()
+					: paths.length && await readCommit(paths);
 				if (!change) {
 					throw new Error(`${site} 无法确认 ${page.title} 的源提交和主作者`);
 				}
@@ -259,6 +280,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 				const planned = byTitle.get(title);
 				if (!page || page.ns !== 8 || page.invalid || page.redirect
 					|| revision && rev.slots?.main?.contentmodel !== definitionResourceModel(title)
+					|| !planned && hasInterfaceUnusedMarker(title, page)
 					|| !revision && !(page.missing && planned && planned.baseRevision === null)) {
 					throw new Error(`${site} 的定义引用未就绪的资源：${title}`);
 				}
@@ -289,7 +311,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 		...definitionWarnings.map((warning) => `- 注意：${warning}`),
 		...edits.map(({ site, title, baseRevision }) => `- ${site} \`${title.replaceAll('`', '')}\`（${baseRevision === null ? '新建' : `基准版本 ${baseRevision}`}）`),
 	]);
-	const retiredEdits = await planUnusedPages(repo, active, provenance);
+	const retiredEdits = await planUnusedPages(repo, commit, active, edits);
 	if (requestedPage && !wantsDefinition && !selectedResources.length && !retiredEdits.length) {
 		console.warn('指定页面不在当前部署资源中，也不需要新打标。');
 	}
@@ -336,6 +358,7 @@ async function verifyDefinitionResources(
 		const rev = page?.revisions?.[0];
 		const changed = !page || page.ns !== 8 || page.invalid || page.redirect || page.missing
 			|| rev?.slots?.main?.contentmodel !== definitionResourceModel(title)
+			|| hasInterfaceUnusedMarker(title, page)
 			|| (planned ? !!planInterfaceEdit(planned, page) : rev.revid !== baseRevision);
 		if (changed) {
 			throw new Error(`${site} ${title} 未达到定义要求的版本；请重新预览。`);
@@ -442,7 +465,8 @@ async function applyPlan(filename: string) {
 	for (const site of new Set([...edits, ...retiredEdits].map((edit) => edit.site))) {
 		apis.set(site, await createAndLogin(siteKeys[site], 'ibot'));
 	}
-	const ordered = edits.filter(({ title }) => title !== gadgetsDefinitionTitle)
+	const ordered = edits.filter(({ reactivation }) => reactivation)
+		.concat(edits.filter(({ title, reactivation }) => title !== gadgetsDefinitionTitle && !reactivation))
 		.concat(edits.filter(({ title }) => title === gadgetsDefinitionTitle));
 	const assetsBySite = new Map(selectedSites.map((site) => [
 		site,

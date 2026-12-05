@@ -1,0 +1,137 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { parse } from 'yaml';
+import { type InterfaceSite, interfaceSites, isInterfaceResourceTitle } from './interface-deploy.ts';
+
+const git = promisify(execFile);
+const fullCommit = /^[a-f0-9]{40}$/;
+
+/** Read exactly the publish lists that have existed on the upstream master history. */
+export async function readHistoricalGadgetPublications(repo: string, snapshot: string): Promise<Map<InterfaceSite, Set<string>>> {
+	if (!fullCommit.test(snapshot)) {
+		throw new Error('界管库提交 SHA 无效');
+	}
+	const publications = new Map<InterfaceSite, Set<string>>(interfaceSites.map((site) => [site, new Set()]));
+	const { stdout } = await git('git', [
+		'log', '--first-parent', '--diff-merges=first-parent', '--raw', '--no-abbrev', '--no-renames', '--format=', '-z',
+		snapshot, '--', ':(glob)src/gadgets/*/definition.yaml',
+	], { cwd: repo, maxBuffer: 8 * 1024 * 1024 });
+	const blobs = new Set<string>();
+	const records = stdout.split('\0');
+	for (let i = 0; i + 1 < records.length; i += 2) {
+		const match = /^:[0-7]+ [0-7]+ ([a-f0-9]{40}) ([a-f0-9]{40}) [AMDT]$/.exec(records[i].trim());
+		if (match) {
+			for (const sha of match.slice(1)) {
+				if (!/^0+$/.test(sha)) {
+					blobs.add(sha);
+				}
+			}
+		}
+	}
+	if (!blobs.size) {
+		return publications;
+	}
+	const batch = git('git', ['cat-file', '--batch'], { cwd: repo, encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 });
+	batch.child.stdin?.end(`${[...blobs].join('\n')}\n`);
+	const { stdout: data } = await batch;
+	let offset = 0;
+	for (const sha of blobs) {
+		const newline = data.indexOf(10, offset);
+		const [id, type, size] = data.toString('ascii', offset, newline).split(' ');
+		const length = Number(size);
+		if (newline < 0 || id !== sha || type !== 'blob' || !Number.isSafeInteger(length) || length < 0 || data[newline + length + 1] !== 10) {
+			throw new Error('无法读取界管库历史定义');
+		}
+		offset = newline + length + 2;
+		let definition: { _sites?: unknown; _files?: unknown } | null;
+		try {
+			definition = parse(data.toString('utf8', newline + 1, newline + 1 + length)) as typeof definition;
+		} catch {
+			continue; // An unparseable historical blob cannot establish publication.
+		}
+		if (!Array.isArray(definition?._sites) || !Array.isArray(definition._files)
+			|| !definition._sites.every((site) => interfaceSites.includes(site))
+			|| !definition._files.every((file) => typeof file === 'string' && file.startsWith('Gadget-') && isInterfaceResourceTitle(`MediaWiki:${file}`))) {
+			continue;
+		}
+		for (const site of definition._sites as InterfaceSite[]) {
+			for (const file of definition._files as string[]) {
+				publications.get(site)?.add(`MediaWiki:${file}`);
+			}
+		}
+	}
+	return publications;
+}
+
+async function readGitFile(repo: string, commit: string, file: string): Promise<string | undefined> {
+	try {
+		const { stdout } = await git('git', ['show', `${commit}:${file}`], { cwd: repo });
+		return stdout;
+	} catch {
+		return undefined;
+	}
+}
+
+async function packageAt(repo: string, reference: string, pkg: string, file: string): Promise<boolean> {
+	const content = await readGitFile(repo, reference, `${pkg}/artifacts.yaml`);
+	if (content === undefined) {
+		return false;
+	}
+	try {
+		const files: unknown = parse(content);
+		return Array.isArray(files) && files.includes(file)
+			&& files.every((name) => typeof name === 'string' && isInterfaceResourceTitle(`MediaWiki:${name}`));
+	} catch {
+		return false;
+	}
+}
+
+async function isUpstreamAncestor(repo: string, reference: string, snapshot: string): Promise<boolean> {
+	if (!fullCommit.test(reference)) {
+		return false;
+	}
+	try {
+		await git('git', ['merge-base', '--is-ancestor', reference, snapshot], { cwd: repo });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+export async function verifyHistoricalInterfaceSource(
+	repo: string,
+	snapshot: string,
+	link: string,
+	title: string,
+	legacyPaths: ReadonlySet<string>,
+	legacyCommit?: string,
+): Promise<boolean> {
+	if (!fullCommit.test(snapshot) || !isInterfaceResourceTitle(title)) {
+		return false;
+	}
+	const file = title.slice('MediaWiki:'.length);
+	const blob = /^blob\/(master|[a-f0-9]{40})\/(src\/(?:gadgets|global|groups)\/[\w@./-]+)$/.exec(link);
+	const tree = /^tree\/([a-f0-9]{40})\/(packages\/[\w.-]+)$/.exec(link);
+	const ref = blob?.[1] ?? tree?.[1];
+	const source = blob?.[2] ?? tree?.[2];
+	if (!ref || !source || source.split('/').some((part) => !part || part === '.' || part === '..')
+		|| blob && !source.endsWith(`/${file}`)) {
+		return false;
+	}
+	if (ref !== 'master' && !await isUpstreamAncestor(repo, ref, snapshot)) {
+		return false;
+	}
+	if (tree) {
+		return packageAt(repo, ref, source, file);
+	}
+	if (ref === 'master' && legacyPaths.has(source)
+		|| await readGitFile(repo, ref === 'master' ? snapshot : ref, source) !== undefined) {
+		return true;
+	}
+	// The old deployer sometimes emitted virtual src/gadgets paths for package outputs.
+	// Require the exact package manifest at the attribution's historical upstream commit.
+	const legacyGadget = /^src\/gadgets\/([\w.-]+)\/[^/]+$/.exec(source)?.[1];
+	return !!(ref === 'master' && legacyGadget && legacyGadget !== '.' && legacyGadget !== '..'
+		&& legacyCommit && await isUpstreamAncestor(repo, legacyCommit, snapshot)
+		&& await packageAt(repo, legacyCommit, `packages/${legacyGadget}`, file));
+}

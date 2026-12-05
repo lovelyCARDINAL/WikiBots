@@ -300,3 +300,29 @@ test('retired candidates must be in an interface source path and respect the sit
 		title, ns: 8, revisions: [{ revid: 2, slots: { main: { contentmodel: 'json', content: '{"_addText":"{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.json|longId=old}}"}' } } }],
 	}), 'src/gadgets/Example/Gadget-Example.json');
 });
+
+test('reactivating a GHIA resource removes only top-level unusedAt, even with an unchanged or empty build', () => {
+	const suffix = '|unusedAt=20261205050001';
+	const body = '|body=<nowiki>|unusedAt=do-not-touch</nowiki>';
+	const metadata = `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Test/Gadget-Test.js${suffix}|summary=keep${body}}}`;
+	const warning = "/**\n * ----\n * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n * ----\n */\n";
+	const code = 'run();';
+	const wrap = (value: string) => `${warning}var _addText = "${value}";\n/* <pre> */\n${code}\n/* </pre> */`;
+	const title = 'MediaWiki:Gadget-Test.js';
+	const current = (text: string) => ({ title, ns: 8, revisions: [{ revid: 2, slots: { main: { content: text, contentmodel: 'javascript' } } }] });
+	for (const text of [code, '']) {
+		const page = { site: 'zh' as const, title, text };
+		const plan = planInterfaceEdit(page, current(wrap(metadata)));
+		assert.equal(plan?.reactivation, true);
+		assert.equal(plan.text, wrap(metadata.replace(suffix, '')));
+		assert.equal(plan.baseRevision, 2);
+		assert.equal(planInterfaceEdit(page, current(plan.text)), undefined);
+	}
+	const jsonTitle = 'MediaWiki:Gadget-Test.json';
+	const json = { ...current(''), title: jsonTitle, revisions: [
+		{ revid: 2, slots: { main: { contentmodel: 'json', content: JSON.stringify({ _addText: metadata, data: { unchanged: true } }) } } },
+	] };
+	const plan = planInterfaceEdit({ site: 'zh', title: jsonTitle, text: '{"data":{"unchanged":true}}' }, json);
+	assert.ok(plan?.reactivation);
+	assert.deepEqual(JSON.parse(plan.text), { _addText: metadata.replace(suffix, ''), data: { unchanged: true } });
+});

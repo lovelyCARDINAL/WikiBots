@@ -3,7 +3,9 @@ import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { Script } from 'node:vm';
+import Parser from 'wikiparser-node';
 import { parse } from 'yaml';
+import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 import { formatInterfaceEditSummary, type InterfaceCommit } from './interface-commit.ts';
 
 export const interfaceSites = ['zh', 'commons'] as const;
@@ -16,6 +18,7 @@ export interface InterfacePage {
 export interface PlannedInterfaceEdit extends InterfacePage {
 	baseRevision: number | null;
 	summary?: string;
+	reactivation?: true;
 }
 
 const extension = /\.(?:js|css|json)$/;
@@ -279,21 +282,77 @@ function jsonRecord(text: string): Record<string, unknown> | undefined {
 	return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-export function readGhiaOriginalPath(title: string, current: CurrentInterfacePage): string | undefined {
-	const rev = current.revisions?.[0];
+function readGhiaMetadata(title: string, current: CurrentInterfacePage | undefined): {
+	text: string;
+	metadata: string;
+	envelope?: NonNullable<ReturnType<typeof readGhiaInterfaceEnvelope>>;
+	json?: Record<string, unknown>;
+} | undefined {
 	const ext = title.slice(title.lastIndexOf('.') + 1);
-	const content = rev?.slots?.main?.content?.replaceAll('\r\n', '\n');
-	if (current.ns !== 8 || current.missing || current.invalid || current.redirect || !content
-		|| rev?.slots?.main?.contentmodel !== (ext === 'js' ? 'javascript' : ext)) {
+	const main = current?.revisions?.[0]?.slots?.main;
+	const text = main?.content?.replaceAll('\r\n', '\n');
+	if (current?.ns !== 8 || current.missing || current.invalid || current.redirect || !text
+		|| main?.contentmodel !== (ext === 'js' ? 'javascript' : ext)) {
 		return;
 	}
-	const metadata = ext === 'js' || ext === 'css'
-		? readGhiaInterfaceEnvelope(content, ext)?.attribution
-		: jsonRecord(content)?._addText;
+	const envelope = ext === 'js' || ext === 'css' ? readGhiaInterfaceEnvelope(text, ext) : undefined;
+	const json = ext === 'json' ? jsonRecord(text) : undefined;
+	const metadata = envelope?.attribution ?? json?._addText;
+	return isGhiaAttribution(metadata) ? { text, metadata, envelope, json } : undefined;
+}
+
+export function readGhiaOriginalLink(title: string, current: CurrentInterfacePage): string | undefined {
+	const source = readGhiaMetadata(title, current);
+	return source && /^\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/((?:blob|tree)\/[\w@./-]+)\|/.exec(source.metadata)?.[1];
+}
+
+export function readGhiaDeploymentCommit(title: string, current: CurrentInterfacePage): string | undefined {
+	const source = readGhiaMetadata(title, current);
+	return source && /\|longId=([a-f0-9]{40})(?:\||\}\})/.exec(source.metadata)?.[1];
+}
+
+export function readGhiaOriginalPath(title: string, current: CurrentInterfacePage): string | undefined {
+	return /^blob\/(?:master|[a-f0-9]{40})\/(.+)$/.exec(readGhiaOriginalLink(title, current) ?? '')?.[1];
+}
+
+function findUnusedParameters(metadata: string) {
+	if (!/\|\s*unusedAt\s*=/.test(metadata)) {
+		return [];
+	}
+	const root = Parser.parse(metadata);
+	const template = root.querySelector<TranscludeToken>('template#Template:GHIACode');
+	if (!template || String(template) !== metadata) {
+		throw new Error('无法安全解析现有 GHIA 退役标记');
+	}
+	return [...template.getArgs('unusedAt')];
+}
+
+export function hasInterfaceUnusedMarker(title: string, current: CurrentInterfacePage | undefined): boolean {
+	const source = readGhiaMetadata(title, current);
+	return !!source && findUnusedParameters(source.metadata).length > 0;
+}
+
+function withoutInterfaceUnusedMarker(title: string, current: CurrentInterfacePage): string | undefined {
+	const source = readGhiaMetadata(title, current);
+	if (!source) {
+		return;
+	}
+	const parameters = findUnusedParameters(source.metadata);
+	if (!parameters.length) {
+		return;
+	}
+	const template = parameters[0].parentNode;
+	for (const parameter of parameters) {
+		parameter.remove();
+	}
+	const metadata = String(template);
 	if (!isGhiaAttribution(metadata)) {
-		return;
+		throw new Error(`无法安全撤销 ${title} 的 GHIA 退役标记`);
 	}
-	return /^\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/(?:master|[a-f0-9]{40})\/([\w@./-]+)\|/.exec(metadata)?.[1];
+	const { text, envelope, json } = source;
+	return envelope
+		? `${text.slice(0, envelope.attributionEnd - source.metadata.length)}${metadata}${text.slice(envelope.attributionEnd)}`
+		: JSON.stringify({ ...json, _addText: metadata }, null, '\t');
 }
 
 export function findInterfaceSource(
@@ -303,6 +362,9 @@ export function findInterfaceSource(
 ): { file?: string; pkg?: string } {
 	const filename = page.title.slice('MediaWiki:'.length);
 	const pkg = provenance?.packageArtifacts.get(filename);
+	if (pkg) {
+		return { pkg };
+	}
 	const prior = current && readGhiaOriginalPath(page.title, current);
 	const valid = (name: string) => /^[\w@./-]+$/.test(name) && !name.split('/').some((part) => !part || part === '.' || part === '..')
 		&& (name.startsWith('src/gadgets/') || name.startsWith(`src/global/${page.site}/`) || name.startsWith(`src/groups/${page.site}/`))
@@ -310,8 +372,8 @@ export function findInterfaceSource(
 	if (prior && valid(prior) && (!provenance || provenance.tracked.has(prior))) {
 		return { file: prior };
 	}
-	const matched = !pkg && provenance ? [...provenance.tracked].filter(valid) : [];
-	return matched.length === 1 ? { file: matched[0] } : { pkg };
+	const matched = provenance ? [...provenance.tracked].filter(valid) : [];
+	return matched.length === 1 ? { file: matched[0] } : {};
 }
 
 function refreshGhiaAttribution(
@@ -437,9 +499,9 @@ export function planInterfaceUnused(
 	if (!isGhiaAttribution(metadata)) {
 		throw new Error(`${site} ${title} 没有可识别的 GHIA 包装，拒绝标记`);
 	}
-	const oldMarkers = [...metadata.matchAll(/\|\s*unusedAt\s*=\s*([^|}]*)/g)];
+	const oldMarkers = findUnusedParameters(metadata);
 	if (oldMarkers.length) {
-		if (oldMarkers.length === 1 && validInterfaceUnusedAt(oldMarkers[0][1].trim())) {
+		if (oldMarkers.length === 1 && validInterfaceUnusedAt(oldMarkers[0].value.trim())) {
 			return; // Re-run never resets the grace period.
 		}
 		throw new Error(`${site} ${title} 已有无法校验的 unusedAt，拒绝覆盖`);
@@ -496,7 +558,7 @@ export function planInterfaceEdit(page: InterfacePage, current: CurrentInterface
 		throw new Error(`无法安全读取 ${page.site} ${page.title}`);
 	}
 	if (current.missing) {
-		return { ...page, baseRevision: null };
+		return page.text.trim() ? { ...page, baseRevision: null } : undefined;
 	}
 	const rev = current.revisions?.[0];
 	const model = page.title.slice(page.title.lastIndexOf('.') + 1);
@@ -504,5 +566,11 @@ export function planInterfaceEdit(page: InterfacePage, current: CurrentInterface
 		|| rev.slots.main.contentmodel !== (model === 'js' ? 'javascript' : model)) {
 		throw new Error(`缺少当前版本或页面内容模型不符：${page.site} ${page.title}`);
 	}
-	return sameInterfaceContent(model, page.text, rev.slots.main.content) ? undefined : { ...page, baseRevision: rev.revid };
+	if (!page.text.trim() || sameInterfaceContent(model, page.text, rev.slots.main.content)) {
+		const text = withoutInterfaceUnusedMarker(page.title, current);
+		return text === undefined ? undefined : {
+			...page, text, baseRevision: rev.revid, reactivation: true, summary: '界管库部署：撤销停用标记',
+		};
+	}
+	return { ...page, baseRevision: rev.revid };
 }
