@@ -60,7 +60,7 @@ function mockSync({
 		'hastemplate:"Navbox"',
 		'hastemplate:"Navbox with columns"',
 		'hastemplate:"Navbox with collapsible groups"',
-		'insource:"invoke" insource:/#[Ii][Nn][Vv][Oo][Kk][Ee] *: *[Nn]avbox/',
+		'insource:"invoke" insource:/[Ii][Nn][Vv][Oo][Kk][Ee] *: *[Nn]avbox/',
 	];
 	const dataPages = new Map([
 		['Template:Manual', { pageid: 1, content: '{{Undecided wrapper}}' }],

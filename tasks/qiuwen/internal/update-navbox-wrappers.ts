@@ -98,7 +98,7 @@ const NAME_SEARCH = 'insource:/name *= *[{][{][{]/';
 const SEARCH_FILTERS = [
 	...[...navboxNames].map((title) => `hastemplate:"${title.slice(9).replaceAll('_', ' ')}"`),
 	// A direct Lua call need not transclude any of the three public templates.
-	'insource:"invoke" insource:/#[Ii][Nn][Vv][Oo][Kk][Ee] *: *[Nn]avbox/',
+	'insource:"invoke" insource:/[Ii][Nn][Vv][Oo][Kk][Ee] *: *[Nn]avbox/',
 ];
 const VARIANTS = ['zh-hans', 'zh-hant', 'zh-cn', 'zh-tw', 'zh-hk', 'zh-mo', 'zh-sg', 'zh-my'];
 const BATCH_SIZE = 50;
