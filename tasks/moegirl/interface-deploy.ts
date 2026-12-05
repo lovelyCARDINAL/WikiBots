@@ -260,7 +260,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 		console.warn('指定页面不在当前部署资源中，也不需要新打标。');
 	}
 	await writeFile(filename, JSON.stringify({ commit, retiredEdits, edits, checks } satisfies InterfaceDeployPlan));
-	if (definitionWarnings.length && process.env.INTERFACE_APPLY_REQUESTED === 'true') {
+	if (definitionWarnings.length && process.env.INTERFACE_PREVIEW_ONLY !== 'true') {
 		throw new Error('不能单独发布定义，待同步资源见预览。');
 	}
 }
@@ -323,22 +323,22 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 				const batch = entries.slice(i, i + 20);
 				const referenced = await readLiveGadgetReferences(api, site);
 				const current = await readCurrentPages(api, batch.map(({ title }) => title));
-				for (const approved of batch) {
-					const label = `${site} ${approved.title}`;
-					if (referenced.has(canonicalInterfaceTitle(approved.title))) {
+				for (const planned of batch) {
+					const label = `${site} ${planned.title}`;
+					if (referenced.has(canonicalInterfaceTitle(planned.title))) {
 						skipped.push(`${label}：目前已被线上定义引用。`);
 						continue;
 					}
-					const page = current.get(approved.title);
+					const page = current.get(planned.title);
 					const timestamp = formatInterfaceUnusedAt(new Date());
 					let next: ReturnType<typeof planInterfaceUnused>;
 					try {
-						next = planInterfaceUnused(site, approved.title, page, timestamp);
+						next = planInterfaceUnused(site, planned.title, page, timestamp);
 					} catch {
 						skipped.push(`${label}：当前版本无法安全打标。`);
 						continue;
 					}
-					if (!next || next.baseRevision !== approved.baseRevision) {
+					if (!next || next.baseRevision !== planned.baseRevision) {
 						skipped.push(`${label}：已有标记或基准版本已变；不覆盖。`);
 						continue;
 					}
@@ -374,10 +374,9 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 }
 
 async function applyPlan(filename: string) {
-	// 三道门：手动选中发布、GitHub Environment 启用并批准、显式确认外部端已停发。
-	if (process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_REF !== 'refs/heads/main'
-		|| process.env.INTERFACE_APPLY_ENABLED !== 'true') {
-		throw new Error('备用发布未获准');
+	if (process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_EVENT_NAME !== 'workflow_dispatch'
+		|| process.env.GITHUB_REF !== 'refs/heads/main') {
+		throw new Error('只能通过 GitHub Actions 手动触发 main 分支的备用发布');
 	}
 	const plan = JSON.parse(await readFile(filename, 'utf8')) as InterfaceDeployPlan;
 	const { commit, edits, retiredEdits, checks } = plan;

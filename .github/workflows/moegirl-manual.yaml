@@ -36,8 +36,8 @@ on:
         description: "interface-deploy: exact MediaWiki resource title (blank = all)"
         type: string
         required: false
-      apply:
-        description: "interface-deploy: external deployer is paused; request approved publication and retirement marking"
+      preview_only:
+        description: "interface-deploy: preview without writing to the wikis"
         type: boolean
         default: false
 
@@ -100,12 +100,12 @@ jobs:
         env:
           INTERFACE_SITE: ${{ inputs.site }}
           INTERFACE_PAGE: ${{ inputs.page }}
-          INTERFACE_APPLY_REQUESTED: ${{ inputs.apply }}
+          INTERFACE_PREVIEW_ONLY: ${{ inputs.preview_only }}
         run: |
           source_commit="$(git -C interface-source rev-parse HEAD)"
           npm run bot -- interface-deploy plan "$RUNNER_TEMP/interface-plan.json" interface-source "$source_commit"
       - name: Store deployment plan
-        if: inputs.apply
+        if: ${{ !inputs.preview_only }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: moegirl-interface-plan
@@ -114,11 +114,10 @@ jobs:
           retention-days: 1
 
   interface-deploy-apply:
-    if: inputs.task == 'interface-deploy' && inputs.apply && github.ref == 'refs/heads/main'
+    if: inputs.task == 'interface-deploy' && !inputs.preview_only && github.ref == 'refs/heads/main'
     needs: interface-deploy-plan
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: moegirl-interface-fallback
     concurrency:
       group: moegirl-interface-fallback
       cancel-in-progress: false
@@ -134,13 +133,12 @@ jobs:
         with:
           name: moegirl-interface-plan
           path: ${{ runner.temp }}
-      - name: Apply approved deployment plan
+      - name: Publish interface changes and mark retirements
         env:
-          INTERFACE_APPLY_ENABLED: ${{ vars.MOEGIRL_INTERFACE_FALLBACK_ENABLED }}
           INTERFACE_SITE: ${{ inputs.site }}
           INTERFACE_PAGE: ${{ inputs.page }}
-          ZH_IBOT: ${{ secrets.ZH_INTERFACE_DEPLOY_BOT }}
-          CM_IBOT: ${{ secrets.CM_INTERFACE_DEPLOY_BOT }}
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- interface-deploy apply "$RUNNER_TEMP/interface-plan.json"
 
   news-sender:
