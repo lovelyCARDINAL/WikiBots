@@ -29,3 +29,13 @@ it('leaves non-categorizing and ambiguous Catnav calls unchanged', () => {
 	updateQiuwenTemplates(article, '新分类', new Set(['旧分类']));
 	assert.equal(article.toString(), '{{Catnav|旧分类}}');
 });
+
+it('matches Catnav self-titles literally and ignores parent= as a navigation field', () => {
+	const root = Parser.parse(`{{Catnav|旧分类|德国_历史|parent=旧分类}}
+{{Catnav|旧分类|德国 历史|parent=旧分类}}
+{{Catnav|无关分类|parent=旧分类}}`);
+	updateQiuwenTemplates(root, '新分类', new Set(['旧分类']), '德国 历史');
+	assert.equal(root.toString(), `{{Catnav|旧分类|德国_历史|parent=旧分类}}
+{{Catnav|新分类|德国 历史|parent=旧分类}}
+{{Catnav|无关分类|parent=旧分类}}`);
+});

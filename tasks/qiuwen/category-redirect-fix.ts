@@ -8,14 +8,13 @@ import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
-import { updatePageCategories } from '#lib/wiki/categories.ts';
 import { queueCategoryRedirectEdit, type CategoryRedirectEdit, type CategoryRedirectMember } from '#lib/wiki/categoryRedirectEdits.ts';
 import { deniesBotEdit } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
-	updateQiuwenTemplates,
+	createQiuwenCategoryRedirectRewrite,
 } from './lib/category-redirect-rules.ts';
 
 useQiuwenParser();
@@ -90,7 +89,7 @@ async function processCategoryRedirect(
 			Object.values(varianttitles ?? { zh: title }).map((item) => item.replace(/^(?:Category|分类|分類):/i, '')),
 		);
 
-		const members = await fetchPaginatedPages<CategoryRedirectMember & { title: string }>(api, {
+		const members = await fetchPaginatedPages<CategoryRedirectMember>(api, {
 			prop: 'revisions',
 			generator: 'categorymembers',
 			rvprop: 'ids|content',
@@ -98,15 +97,9 @@ async function processCategoryRedirect(
 			gcmlimit: '500',
 		}, { retry: 50 });
 
+		const rewrite = createQiuwenCategoryRedirectRewrite(title, target, variant);
 		for (const member of members) {
-			const memberTitle = Parser.normalizeTitle(member.title);
-			if (queueCategoryRedirectEdit(contentData, member, {
-				linkDiff: `[[${title.replace(/^Category:/, 'Cat:')}]] → [[Cat:${target}]]`,
-				apply(wikitext) {
-					updatePageCategories(wikitext, target, variant);
-					updateQiuwenTemplates(wikitext, target, variant, memberTitle.ns === 14 ? memberTitle.main : undefined);
-				},
-			}, deniesBotEdit)) {
+			if (queueCategoryRedirectEdit(contentData, member, rewrite, deniesBotEdit)) {
 				console.log(`qiuwen ${member.pageid}: ${title} → ${target}`);
 			}
 		}

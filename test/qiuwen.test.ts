@@ -23,6 +23,7 @@ import { QIUWEN_ANCHOR_OPTIONS, QIUWEN_SECTION_LINK_TEMPLATES, QIUWEN_SKIP_NAMES
 import { deniesBotEdit, fetchConfigJson, withBotSummary, withG5DeleteReason } from '#qiuwen/lib/bot.ts';
 import {
 	applyRedirectEdits,
+	createQiuwenCategoryRedirectRewrite,
 	extractSoftCategoryRedirect,
 	updateQiuwenTemplates,
 } from '#qiuwen/lib/category-redirect-rules.ts';
@@ -258,6 +259,37 @@ describe('qiuwen tasks', () => {
 		assert.equal(edits[1].get('summary'), '[Bot] 修复分类重定向：旧分类 → 新分类，另一旧分类 → 另一新分类');
 		assert.equal(edits[5].get('summary'), '[Bot] 修复分类重定向：旧分类 → 新分类');
 		assert.equal(process.exitCode, initialExitCode);
+	});
+
+	it('reselects the Catnav parent using the current page title after an edit conflict', async () => {
+		const edits: FormData[] = [];
+		const source = '{{Catnav|旧分类|新页名}}';
+		const api = client(async (request) => {
+			assert.ok(request instanceof Request);
+			if (request.method === 'GET') {
+				return json({ query: { tokens: { csrftoken: 'test-token' } } });
+			}
+			const body = await request.formData();
+			if (body.get('action') === 'query') {
+				return json({ query: { pages: [{
+					pageid: 42, title: 'Category:新页名', revisions: [{ revid: 200, slots: { main: { content: source } } }],
+				}] } });
+			}
+			edits.push(body);
+			return edits.length === 1
+				? json({ errors: [{ code: 'editconflict', text: 'A newer revision exists' }] })
+				: json({ edit: { result: 'Success' } });
+		});
+		const pending: Record<number, CategoryRedirectEdit> = {};
+		const rewrite = createQiuwenCategoryRedirectRewrite('Category:旧分类', '新分类', new Set(['旧分类']));
+		assert.ok(queueCategoryRedirectEdit(pending, {
+			pageid: 42, title: 'Category:旧页名', revisions: [{ revid: 99, content: '{{Catnav|旧分类|旧页名}}' }],
+		}, rewrite));
+		await applyRedirectEdits(api, pending);
+		assert.deepEqual(edits.map((edit) => [edit.get('baserevid'), edit.get('text')]), [
+			['99', '{{Catnav|新分类|旧页名}}'],
+			['200', '{{Catnav|新分类|新页名}}'],
+		]);
 	});
 
 	it('rewrites and reports Qiuwen section-link aliases, including multiple sections and self-links', () => {

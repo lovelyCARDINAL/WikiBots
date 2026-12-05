@@ -1,7 +1,8 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
+import { updatePageCategories } from '#lib/wiki/categories.ts';
 import { categoryName, literalFieldValue, readParameterFields, updateCategoryParameter } from '#lib/wiki/categoryParameters.ts';
-import { applyCategoryRedirectEdits, type CategoryRedirectEdit } from '#lib/wiki/categoryRedirectEdits.ts';
+import { applyCategoryRedirectEdits, type CategoryRedirectEdit, type CategoryRedirectRewrite } from '#lib/wiki/categoryRedirectEdits.ts';
 import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
@@ -109,14 +110,15 @@ function catnavParent(tpl: TranscludeToken, currentCategory: string): ParameterT
 	if (!value) {
 		return undefined;
 	}
-	// Module:Catnav skips the last item when it is the current category itself.
+	// Module:Catnav compares the raw argument to currentTitle.text; it does not normalize
+	// underscores or language variants here, and it does not read a named parent argument.
 	return value === currentCategory ? tpl.getArg(String(keys.length - 1)) : last;
 }
 
 /**
  * Rewrite category-valued template parameters on Qiuwen templates
  * (`{{依分類劃分的年份}}`/`{{Year by category}}`, `{{依分類劃分的世紀}}`,
- * `{{Cat nav 10years}}`, `{{Stub category}}`, `{{Category2}}`/`{{Cat2}}`, `{{Popcat}}`)
+ * `{{Catnav}}`, `{{Cat nav 10years}}`, `{{Stub category}}`, `{{Category2}}`/`{{Cat2}}`, `{{Popcat}}`)
  * when they match any variant of the redirected category.
  */
 export function updateQiuwenTemplates(
@@ -145,6 +147,21 @@ export function updateQiuwenTemplates(
 			}
 		}
 	}
+}
+
+export function createQiuwenCategoryRedirectRewrite(
+	sourceTitle: string,
+	target: string,
+	variants: Set<string>,
+): CategoryRedirectRewrite {
+	return {
+		linkDiff: `[[${sourceTitle.replace(/^Category:/, 'Cat:')}]] → [[Cat:${target}]]`,
+		apply(wikitext, title) {
+			const page = title ? Parser.normalizeTitle(title) : undefined;
+			updatePageCategories(wikitext, target, variants);
+			updateQiuwenTemplates(wikitext, target, variants, page?.ns === 14 ? page.main : undefined);
+		},
+	};
 }
 
 export async function applyRedirectEdits(

@@ -7,7 +7,7 @@ import type { WikiToken } from './parserTypes.ts';
 
 export interface CategoryRedirectRewrite {
 	linkDiff: string;
-	apply: (wikitext: WikiToken) => void;
+	apply: (wikitext: WikiToken, title?: string) => void;
 }
 
 export interface CategoryRedirectEdit {
@@ -32,26 +32,28 @@ interface Revision {
 
 export interface CategoryRedirectMember {
 	pageid: number;
+	title?: string;
 	revisions?: Revision[];
 }
 
 function rewriteCategoryRedirect(
 	content: string,
 	rewrite: CategoryRedirectRewrite,
+	title: string | undefined,
 	deniesBotEdit?: CategoryRedirectEditOptions['deniesBotEdit'],
 ): string | undefined {
 	const wikitext = Parser.parse(content);
 	if (deniesBotEdit?.(wikitext)) {
 		return undefined;
 	}
-	rewrite.apply(wikitext);
+	rewrite.apply(wikitext, title);
 	const updated = wikitext.toString();
 	return updated === content ? undefined : updated;
 }
 
 export function queueCategoryRedirectEdit(
 	edits: Record<number, CategoryRedirectEdit>,
-	{ pageid, revisions }: CategoryRedirectMember,
+	{ pageid, title, revisions }: CategoryRedirectMember,
 	rewrite: CategoryRedirectRewrite,
 	deniesBotEdit?: CategoryRedirectEditOptions['deniesBotEdit'],
 ): boolean {
@@ -60,7 +62,7 @@ export function queueCategoryRedirectEdit(
 	if (typeof revision?.content !== 'string' || !revision.revid) {
 		return false;
 	}
-	const content = rewriteCategoryRedirect(revision.content, rewrite, pending ? undefined : deniesBotEdit);
+	const content = rewriteCategoryRedirect(revision.content, rewrite, title, pending ? undefined : deniesBotEdit);
 	if (content === undefined) {
 		return false;
 	}
@@ -115,7 +117,8 @@ export async function applyCategoryRedirectEdits(
 				rvprop: 'ids|content',
 				rvslots: 'main',
 			}, { label: `${label} 获取最新版本` });
-			const revision = Object.values(data?.query?.pages ?? {})[0]?.revisions?.[0];
+			const latestPage = Object.values(data?.query?.pages ?? {})[0];
+			const revision = latestPage?.revisions?.[0];
 			const latestContent = revision?.slots?.main?.content ?? revision?.content;
 			if (typeof latestContent !== 'string' || !revision?.revid || revision.revid === edit.revid) {
 				console.warn(`${label} 跳过: 编辑冲突后未取得可用的新版本`);
@@ -125,7 +128,7 @@ export async function applyCategoryRedirectEdits(
 			const rewrites: CategoryRedirectRewrite[] = [];
 			let content = latestContent;
 			for (const rewrite of edit.rewrites) {
-				const updated = rewriteCategoryRedirect(content, rewrite, deniesBotEdit);
+				const updated = rewriteCategoryRedirect(content, rewrite, latestPage?.title, deniesBotEdit);
 				if (updated !== undefined) {
 					content = updated;
 					rewrites.push(rewrite);
