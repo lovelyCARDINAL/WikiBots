@@ -72,14 +72,14 @@ test('interface fallback plans only changed pages and retains the reviewed base 
 	assert.throws(() => planInterfaceEdit(page, { ...current, revisions: [] }), /缺少当前版本/);
 });
 
-test('Gadgets-definition preserves section and file order, respects site coverage and overrides', async () => {
+test('Gadgets-definition uses compact legacy option order and respects site overrides', async () => {
 	const dir = await mkdtemp(path.join(os.tmpdir(), 'interface-definition-'));
 	try {
 		const gadgets = path.join(dir, 'src', 'gadgets');
 		const config = [
-			'ResourceLoader: true', 'package: false', 'hidden: false', 'default: false', 'supportsUrlLoad: false',
-			'skins: []', 'actions: []', 'categories: []', 'namespaces: [0]', 'contentModels: []',
-			'type: general', 'rights: []', 'peers: []', 'dependencies: [mediawiki.util]',
+			'ResourceLoader: true', 'package: false', 'hidden: false', 'default: false', 'supportsUrlLoad: true',
+			'skins: [vector-2022]', 'actions: [view]', 'categories: []', 'namespaces: [0]', 'contentModels: []',
+			'type: general', 'rights: [autopatrol]', 'peers: []', 'dependencies: [mediawiki.util]',
 			'_section: browsing', '_files: [Gadget-test.css, Gadget-test.js]',
 		].join('\n');
 		await mkdir(path.join(gadgets, 'test'), { recursive: true });
@@ -89,9 +89,10 @@ test('Gadgets-definition preserves section and file order, respects site coverag
 		await writeFile(path.join(gadgets, 'zhOnly', 'definition.yaml'), `${config}\n_sites: [zh]\n`);
 		await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), 'default: true\ndependencies: []\n');
 		assert.equal(await generateGadgetsDefinition(dir, 'commons'),
-			'== browsing ==\n* test [ResourceLoader | default | type=general | namespaces=0] | test.css | test.js\n');
-		const zh = await generateGadgetsDefinition(dir, 'zh');
-		assert.match(zh, /\* test \[ResourceLoader \| type=general \| namespaces=0 \| dependencies=mediawiki\.util\] \| test\.css \| test\.js\n\* zhOnly/);
+			'== browsing ==\n* test[ResourceLoader|default|supportsUrlLoad|skins=vector-2022|type=general|rights=autopatrol|actions=view|namespaces=0]|test.css|test.js\n');
+		const options = 'ResourceLoader|supportsUrlLoad|skins=vector-2022|type=general|rights=autopatrol|dependencies=mediawiki.util|actions=view|namespaces=0';
+		assert.equal(await generateGadgetsDefinition(dir, 'zh'),
+			`== browsing ==\n* test[${options}]|test.css|test.js\n* zhOnly[${options}]|test.css|test.js\n`);
 		await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), 'unknownOption: true\n');
 		await assert.rejects(generateGadgetsDefinition(dir, 'commons'), /不支持的选项/);
 	} finally {
@@ -163,19 +164,19 @@ test('interface fallback ignores the confirmed GHIA JS and CSS envelope only in 
 	assert.ok(check('javascript', 'run();', '/* <pre> */\nrun();\n/* </pre> */'));
 });
 
-test('Gadgets-definition ignores only the GHIA header and option ordering', () => {
-	const body = '== browsing ==\n* Demo [ResourceLoader | type=general] | Demo.css | Demo.js\n';
+test('Gadgets-definition ignores only the GHIA header, delimiter spaces and option ordering', () => {
+	const body = '== browsing ==\n* Demo[ResourceLoader|type=general]|Demo.css|Demo.js\n';
 	const commit = '1234567890abcdef1234567890abcdef12345678';
-	const old = formatGadgetsDefinition(body.replace('ResourceLoader | type=general', 'type=general|ResourceLoader'), commit)
+	const old = formatGadgetsDefinition(body.replace('Demo[ResourceLoader|type=general]|Demo.css|Demo.js', 'Demo [type=general | ResourceLoader] | Demo.css | Demo.js'), commit)
 		.replace('** 部署：', '** 备用部署：');
 	const page = { site: 'zh' as const, title: 'MediaWiki:Gadgets-definition', text: formatGadgetsDefinition(body, 'a'.repeat(40)) };
 	const current = { title: page.title, ns: 8, revisions: [{ revid: 17, slots: { main: { content: old, contentmodel: 'wikitext' } } }] };
 	assert.match(page.text, /\*\* 部署：\[\[GHIA:/);
 	assert.doesNotMatch(page.text, /备用部署/);
 	assert.equal(planGadgetsDefinition(page, current), undefined);
-	const updated = { ...page, text: page.text.replace('type=general', 'type=general | supportsUrlLoad') };
+	const updated = { ...page, text: page.text.replace('type=general', 'type=general|supportsUrlLoad') };
 	assert.deepEqual(planGadgetsDefinition(updated, current), { ...updated, baseRevision: 17 });
-	assert.throws(() => planGadgetsDefinition({ ...page, text: page.text.replace('* Demo [', '* Another [') }, current), /移除现有定义：Demo/);
+	assert.throws(() => planGadgetsDefinition({ ...page, text: page.text.replace('* Demo[', '* Another[') }, current), /移除现有定义：Demo/);
 	assert.throws(() => planGadgetsDefinition(page, { title: page.title, ns: 8, missing: true }), /无法安全读取/);
 });
 
