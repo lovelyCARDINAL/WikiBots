@@ -216,7 +216,7 @@ const ghiaWarning = /^\/\*\*\n \* -+\n \* !!! DON'T MODIFY THIS PAGE MANUALLY, Y
 const ghiaJsAttribution = /^var _addText\s*=\s*('(?:\\[^\n]|[^'\\\n])*'|"(?:\\[^\n]|[^"\\\n])*");[\t ]*$/;
 const ghiaCssAttribution = /^\._addText\s*\{\s*content\s*:\s*('(?:\\[^\n]|[^'\\\n])*'|"(?:\\[^\n]|[^"\\\n])*")\s*;?\s*\}[\t ]*$/;
 
-function unwrapGhiaInterfaceContent(text: string, model: 'js' | 'css'): string | undefined {
+function readGhiaInterfaceEnvelope(text: string, model: 'js' | 'css'): { warning: string; attribution: string; body: string } | undefined {
 	const warning = ghiaWarning.exec(text)?.[0];
 	if (!warning) {
 		return;
@@ -232,7 +232,57 @@ function unwrapGhiaInterfaceContent(text: string, model: 'js' | 'css'): string |
 		return;
 	}
 	const body = /^\s*\/\* <pre> \*\/[\t ]*\n([\s\S]+)\n[\t ]*\/\* <\/pre> \*\/\s*$/.exec(afterWarning.slice(lineBreak + 1))?.[1].trim();
-	return body || undefined;
+	return body ? { warning, attribution, body } : undefined;
+}
+
+function refreshGhiaAttribution(previous: string, commit: string): string {
+	const file = /^\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/(?:master|[a-f0-9]{40})\/([\w@./-]+)\|/.exec(previous)?.[1];
+	const link = file && !file.split('/').some((segment) => !segment || segment === '..' || segment === '.')
+		? `blob/${commit}/${file}`
+		: `tree/${commit}`;
+	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|longId=${commit}|shortId=${commit.slice(0, 8)}|user=界管库备用部署|summary=界管库备用部署|message=界管库备用部署}}`;
+}
+
+function isGhiaAttribution(value: unknown): value is string {
+	return typeof value === 'string' && value.startsWith('{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/') && value.endsWith('}}');
+}
+
+function jsonRecord(text: string): Record<string, unknown> | undefined {
+	const value: unknown = JSON.parse(text);
+	return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+/** Preserve only an established GHIA envelope; do not silently rewrite ordinary page metadata. */
+export function prepareInterfaceWrite(edit: PlannedInterfaceEdit, current: CurrentInterfacePage | undefined, commit: string): PlannedInterfaceEdit {
+	const existing = current?.revisions?.[0]?.slots?.main?.content?.replaceAll('\r\n', '\n');
+	if (existing === undefined) {
+		return edit;
+	}
+	const model = edit.title.slice(edit.title.lastIndexOf('.') + 1);
+	if (model === 'js' || model === 'css') {
+		const envelope = readGhiaInterfaceEnvelope(existing, model);
+		if (!envelope) {
+			return edit;
+		}
+		const source = edit.text.replaceAll('\r\n', '\n');
+		const body = readGhiaInterfaceEnvelope(source, model)?.body ?? source.trim();
+		const metadata = JSON.stringify(refreshGhiaAttribution(envelope.attribution, commit));
+		const declaration = model === 'js' ? `var _addText = ${metadata};` : `._addText { content: ${metadata} }`;
+		return { ...edit, text: `${envelope.warning}${declaration}\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };
+	}
+	if (model === 'json') {
+		const old = jsonRecord(existing);
+		if (!isGhiaAttribution(old?._addText)) {
+			return edit;
+		}
+		const incoming = jsonRecord(edit.text);
+		if (!incoming || Object.hasOwn(incoming, '_addText') && !isGhiaAttribution(incoming._addText)) {
+			throw new Error(`无法安全保留 ${edit.site} ${edit.title} 的 GHIA 署名`);
+		}
+		delete incoming._addText;
+		return { ...edit, text: JSON.stringify({ _addText: refreshGhiaAttribution(old._addText, commit), ...incoming }, null, '\t') };
+	}
+	return edit;
 }
 
 function parseJsonAddText(text: string): { omitted: boolean; content: unknown } {
@@ -251,8 +301,8 @@ function sameInterfaceContent(model: string, a: string, b: string): boolean {
 		return true;
 	}
 	if (model === 'js' || model === 'css') {
-		const leftUnwrapped = unwrapGhiaInterfaceContent(left, model);
-		const rightUnwrapped = unwrapGhiaInterfaceContent(right, model);
+		const leftUnwrapped = readGhiaInterfaceEnvelope(left, model)?.body;
+		const rightUnwrapped = readGhiaInterfaceEnvelope(right, model)?.body;
 		if (leftUnwrapped !== undefined || rightUnwrapped !== undefined) {
 			return (leftUnwrapped ?? left.trim()) === (rightUnwrapped ?? right.trim());
 		}

@@ -8,14 +8,14 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import {
 	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, gadgetsDefinitionTitle, type InterfacePage,
 	type InterfaceSite, isInterfaceResourceTitle,
-	normalizeInterfacePage, type PlannedInterfaceEdit, planInterfaceEdit, selectInterfaceSites,
+	normalizeInterfacePage, type PlannedInterfaceEdit, planInterfaceEdit, prepareInterfaceWrite, selectInterfaceSites,
 } from '#moegirl/lib/interface-deploy.ts';
-import { formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '#moegirl/lib/interface-gadgets-definition.ts';
+import { definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '#moegirl/lib/interface-gadgets-definition.ts';
 
 interface InterfaceCheck {
 	site: InterfaceSite;
 	title: string;
-	baseRevision: number;
+	baseRevision: number | null;
 }
 interface InterfaceDeployPlan {
 	commit: string;
@@ -83,6 +83,11 @@ async function previewDefinition(repo: string, output: string) {
 	}
 }
 
+function definitionResourceModel(title: string) {
+	const ext = title.slice(title.lastIndexOf('.') + 1);
+	return ext === 'js' ? 'javascript' : ext;
+}
+
 async function createPlan(repo: string, commit: string, filename: string) {
 	if (!/^[a-f0-9]{40}$/.test(commit)) {
 		throw new Error('界管库提交 SHA 无效');
@@ -102,27 +107,39 @@ async function createPlan(repo: string, commit: string, filename: string) {
 		if (!candidates.length) {
 			continue;
 		}
-		const current = await readCurrentPages(createApi(siteKeys[site]), candidates.map(({ title }) => title));
+		const references = definition ? definitionResourceTitles(definition.text) : [];
+		const current = await readCurrentPages(createApi(siteKeys[site]), [...new Set([
+			...candidates.map(({ title }) => title),
+			...references,
+		])]);
 		const pending = candidates.flatMap((page) => {
-			const edit = planEdit(page, current.get(page.title));
-			return edit ? [edit] : [];
+			const currentPage = current.get(page.title);
+			const edit = planEdit(page, currentPage);
+			return edit ? [prepareInterfaceWrite(edit, currentPage, commit)] : [];
 		});
+		const defEdit = pending.find((edit) => edit.title === gadgetsDefinitionTitle);
+		const assetEdits = pending.filter((edit) => edit.title !== gadgetsDefinitionTitle);
+		if (defEdit) {
+			const byTitle = new Map(assetEdits.map((edit) => [edit.title, edit]));
+			for (const title of references) {
+				const page = current.get(title);
+				const rev = page?.revisions?.[0];
+				const revision = rev?.revid;
+				const planned = byTitle.get(title);
+				if (!page || page.ns !== 8 || page.invalid || page.redirect
+					|| revision && rev.slots?.main?.contentmodel !== definitionResourceModel(title)
+					|| !revision && !(page.missing && planned && planned.baseRevision === null)) {
+					throw new Error(`${site} 的定义引用未就绪的资源：${title}`);
+				}
+				checks.push({ site, title, baseRevision: revision ?? null });
+			}
+		}
 		if (wantsDefinition) {
-			const defEdit = pending.find((edit) => edit.title === gadgetsDefinitionTitle);
 			scanned += 1;
-			const pendingAssets = pending.filter((edit) => edit.title !== gadgetsDefinitionTitle);
 			if (defEdit) {
 				edits.push(defEdit);
-				if (pendingAssets.length) {
-					definitionWarnings.push(`${site} 有 ${pendingAssets.length} 个小工具资源未同步；请整站部署，不能单独发布定义。`);
-				} else {
-					for (const { title } of selected) {
-						const revision = current.get(title)?.revisions?.[0]?.revid;
-						if (!revision) {
-							throw new Error(`找不到 ${site} ${title} 的基准版本`);
-						}
-						checks.push({ site, title, baseRevision: revision });
-					}
+				if (assetEdits.length) {
+					definitionWarnings.push(`${site} 有 ${assetEdits.length} 个小工具资源未同步；请整站部署，不能单独发布定义。`);
 				}
 			}
 		} else {
@@ -158,6 +175,39 @@ async function assertUpstreamCurrent(commit: string) {
 	}
 }
 
+function checkDefinitions(plan: InterfaceDeployPlan) {
+	const expectedKeys = new Set(plan.edits.filter(({ title }) => title === gadgetsDefinitionTitle).flatMap(({ site, text }) => definitionResourceTitles(text).map((title) => `${site}/${canonicalInterfaceTitle(title)}`)));
+	const actualKeys = new Set(plan.checks.map(({ site, title }) => `${site}/${canonicalInterfaceTitle(title)}`));
+	const scheduled = new Set(plan.edits.filter(({ baseRevision }) => baseRevision === null)
+		.map(({ site, title }) => `${site}/${canonicalInterfaceTitle(title)}`));
+	return actualKeys.size === plan.checks.length && actualKeys.size === expectedKeys.size
+		&& plan.checks.every(({ site, title, baseRevision }) => {
+			const key = `${site}/${canonicalInterfaceTitle(title)}`;
+			return expectedKeys.has(key) && (baseRevision !== null || scheduled.has(key));
+		});
+}
+
+async function verifyDefinitionResources(
+	api: MediaWikiApi,
+	checks: InterfaceCheck[],
+	scheduledAssets: ReadonlyMap<string, PlannedInterfaceEdit>,
+	afterWrites: boolean,
+) {
+	const dependencies = afterWrites ? checks : checks.filter(({ title }) => !scheduledAssets.has(canonicalInterfaceTitle(title)));
+	const current = await readCurrentPages(api, dependencies.map(({ title }) => title));
+	for (const { site, title, baseRevision } of dependencies) {
+		const page = current.get(title);
+		const planned = scheduledAssets.get(canonicalInterfaceTitle(title));
+		const rev = page?.revisions?.[0];
+		const changed = !page || page.ns !== 8 || page.invalid || page.redirect || page.missing
+			|| rev?.slots?.main?.contentmodel !== definitionResourceModel(title)
+			|| (planned ? !!planInterfaceEdit(planned, page) : rev.revid !== baseRevision);
+		if (changed) {
+			throw new Error(`${site} ${title} 未达到定义要求的版本；请重新预览。`);
+		}
+	}
+}
+
 async function applyPlan(filename: string) {
 	// 三道门：手动选中发布、GitHub Environment 启用并批准、显式确认外部端已停发。
 	if (process.env.GITHUB_ACTIONS !== 'true' || process.env.GITHUB_REF !== 'refs/heads/main'
@@ -172,10 +222,10 @@ async function applyPlan(filename: string) {
 			|| edit.title === gadgetsDefinitionTitle && edit.baseRevision === null
 			|| edit.baseRevision !== null && (!Number.isSafeInteger(edit.baseRevision) || edit.baseRevision <= 0))
 		|| new Set(edits.map(({ site, title }) => `${site}/${canonicalInterfaceTitle(title)}`)).size !== edits.length
-		|| !Array.isArray(checks) || checks.some((check) => !wantsDefinition || !selectedSites.includes(check.site)
+		|| !Array.isArray(checks) || checks.some((check) => !selectedSites.includes(check.site)
 			|| !check.title.startsWith('MediaWiki:Gadget-') || !isInterfaceResourceTitle(check.title)
-			|| !Number.isSafeInteger(check.baseRevision) || check.baseRevision <= 0)
-		|| wantsDefinition && edits.some((edit) => !checks.some((check) => check.site === edit.site))) {
+			|| check.baseRevision !== null && (!Number.isSafeInteger(check.baseRevision) || check.baseRevision <= 0))
+		|| !checkDefinitions({ commit, edits, checks })) {
 		throw new Error('发布清单无效，拒绝写入');
 	}
 
@@ -186,17 +236,17 @@ async function applyPlan(filename: string) {
 	}
 	const ordered = edits.filter(({ title }) => title !== gadgetsDefinitionTitle)
 		.concat(edits.filter(({ title }) => title === gadgetsDefinitionTitle));
+	const assetsBySite = new Map(selectedSites.map((site) => [
+		site,
+		new Map(ordered.filter((edit) => edit.site === site && edit.title !== gadgetsDefinitionTitle)
+			.map((edit) => [canonicalInterfaceTitle(edit.title), edit])),
+	]));
 	const ready: PlannedInterfaceEdit[] = [];
 	for (const [site, api] of apis) {
 		const group = ordered.filter((edit) => edit.site === site);
 		const dependencies = checks.filter((check) => check.site === site);
-		const current = await readCurrentPages(api, [...group, ...dependencies].map(({ title }) => title));
-		for (const { title, baseRevision } of dependencies) {
-			const page = current.get(title);
-			if (!page || page.redirect || page.missing || page.revisions?.[0]?.revid !== baseRevision) {
-				throw new Error(`${site} ${title} 在定义预览后变动，未开始写入；请重新预览。`);
-			}
-		}
+		const current = await readCurrentPages(api, group.map(({ title }) => title));
+		await verifyDefinitionResources(api, dependencies, assetsBySite.get(site) ?? new Map(), false);
 		for (const edit of group) {
 			const now = planEdit(edit, current.get(edit.title));
 			if (!now) {
@@ -218,6 +268,14 @@ async function applyPlan(filename: string) {
 			throw new Error(`未登录 ${site}`);
 		}
 		const label = `${site} ${title.replaceAll('`', '')}`;
+		if (title === gadgetsDefinitionTitle) {
+			try {
+				await verifyDefinitionResources(api, checks.filter((check) => check.site === site), assetsBySite.get(site) ?? new Map(), true);
+			} catch (error) {
+				failure = error instanceof Error ? error.message : '无法复核定义引用的资源。';
+				break;
+			}
+		}
 		if (i === 0 || title === gadgetsDefinitionTitle || Date.now() - lastSourceCheck >= 60_000) {
 			try {
 				await assertUpstreamCurrent(commit);

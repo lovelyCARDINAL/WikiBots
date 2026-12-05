@@ -4,9 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-	collectInterfacePages, interfaceSites, normalizeInterfacePage, planInterfaceEdit, selectInterfaceSites,
+	collectInterfacePages, interfaceSites, normalizeInterfacePage, planInterfaceEdit, prepareInterfaceWrite, selectInterfaceSites,
 } from '../tasks/moegirl/lib/interface-deploy.ts';
-import { formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
+import { definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
 
 test('interface fallback defaults to both sites and accepts explicitly selected sites and titles', () => {
 	assert.deepEqual(selectInterfaceSites(''), interfaceSites);
@@ -170,4 +170,39 @@ test('Gadgets-definition ignores only the GHIA header and option ordering', () =
 	assert.deepEqual(planGadgetsDefinition(updated, current), { ...updated, baseRevision: 17 });
 	assert.throws(() => planGadgetsDefinition({ ...page, text: page.text.replace('* Demo [', '* Another [') }, current), /移除现有定义：Demo/);
 	assert.throws(() => planGadgetsDefinition(page, { title: page.title, ns: 8, missing: true }), /无法安全读取/);
+});
+
+test('real resource writes preserve GHIA envelopes and pin their references to the new commit', () => {
+	const commit = 'a'.repeat(40);
+	const oldAttribution = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.js|user=OLD|longId=old}}';
+	const banner = "/**\n * ----\n * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n * ----\n */\n";
+	const cases = [
+		['js', 'javascript', `${banner}var _addText = '${oldAttribution}';\n\n/* <pre> */\nold();\n/* </pre> */`, 'newVersion();'],
+		['css', 'css', `${banner}._addText { content: '${oldAttribution}' }\n\n/* <pre> */\na{}\n/* </pre> */`, 'a{color:red}'],
+		['json', 'json', JSON.stringify({ _addText: oldAttribution, on: false }), '{"on":true}'],
+	];
+	for (const [ext, contentmodel, old, text] of cases) {
+		const title = `MediaWiki:Gadget-Example.${ext}`;
+		const current = (content: string) => ({ title, ns: 8, revisions: [{ revid: 22, slots: { main: { content, contentmodel } } }] });
+		const change = { site: 'zh' as const, title, text, baseRevision: 22 };
+		const planned = prepareInterfaceWrite(change, current(old), commit);
+		assert.match(planned.text, new RegExp(`blob/${commit}/src/gadgets/Example/`));
+		assert.doesNotMatch(planned.text, /user=OLD|longId=old/);
+		assert.equal(planInterfaceEdit(change, current(planned.text)), undefined);
+		if (ext !== 'json') {
+			assert.ok(planned.text.startsWith(banner));
+			assert.ok(planned.text.endsWith('/* </pre> */'));
+		}
+		assert.deepEqual(prepareInterfaceWrite(change, current(text), commit), change);
+	}
+});
+
+test('definition dependencies include shared files once, in order, and reject unverified titles', () => {
+	const body = '== browsing ==\n* A[ResourceLoader]|shared.css|A.js\n* B[ResourceLoader]|shared.css|B.json\n';
+	assert.deepEqual(definitionResourceTitles(body), [
+		'MediaWiki:Gadget-shared.css',
+		'MediaWiki:Gadget-A.js',
+		'MediaWiki:Gadget-B.json',
+	]);
+	assert.throws(() => definitionResourceTitles(body.replace('B.json', 'User:Outside.js')), /无法验证的资源/);
 });

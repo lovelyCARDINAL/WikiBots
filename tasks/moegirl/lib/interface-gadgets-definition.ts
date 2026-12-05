@@ -108,9 +108,10 @@ export function formatGadgetsDefinition(body: string, commit: string): string {
 	return `${definitionBanner}\n{{GHIAGadgetsDefinition\n|diff =\n** 备用部署：${link}\n}}\n\n${body.trim()}\n`;
 }
 
-function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set<string> } {
+function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set<string>; resources: string[] } {
 	const lines: string[] = [];
 	const names = new Set<string>();
+	const resources = new Set<string>();
 	const body = text.replaceAll('\r\n', '\n').trim().replace(
 		/^<!--[\t ]*\n \* -+[\t ]*\n \* !!! ?DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!![\t ]*\n \* -+[\t ]*\n -->\s*\{\{GHIAGadgetsDefinition\n\|diff\s*=[\t ]*\n(?:\*\*[^\n]*\n)+\}\}\s*/,
 		'',
@@ -130,12 +131,23 @@ function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set
 		names.add(gadget[1]);
 		const options = gadget[2].split('|').map((option) => option.trim()).sort();
 		const files = gadget[3].split('|').map((file) => file.trim());
+		for (const file of files) {
+			const title = `MediaWiki:Gadget-${file}`;
+			if (!isInterfaceResourceTitle(title)) {
+				throw new Error(`Gadgets-definition 引用无法验证的资源：${file}`);
+			}
+			resources.add(title);
+		}
 		lines.push(`* ${gadget[1]}[${options.join('|')}]|${files.join('|')}`);
 	}
 	if (!names.size) {
 		throw new Error('Gadgets-definition 没有小工具条目，拒绝覆盖');
 	}
-	return { lines, names };
+	return { lines, names, resources: [...resources] };
+}
+
+export function definitionResourceTitles(text: string): string[] {
+	return normalizeGadgetsDefinition(text).resources;
 }
 
 export function planGadgetsDefinition(page: InterfacePage, current: CurrentInterfacePage | undefined): PlannedInterfaceEdit | undefined {

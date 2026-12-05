@@ -83,8 +83,8 @@
 [moegirl-manual](../../.github/workflows/moegirl-manual.yaml)，选择 `interface-deploy`。
 
 - `site` 默认 `all`（中文站和共享站），也可选 `zh` 或 `commons`。
-- `page` 留空时扫描所选站点的全部已映射资源，或者填写一个精确页面名（如 `MediaWiki:Common.js`）。范围包括小工具、全站及用户组的 JS/CSS/JSON 和 `Gadgets-definition`；不清空、不删除页面。定义按 YAML 生成，资源成功后才发布，且不覆盖无法识别的源文本或移除现有小工具定义。只选定义页时，先核对小工具资源已同步。Widget 暂不纳入发布。
-- `apply` 默认关闭，只预览变化。预览固定界管库 `master` 的提交，读出站内基准版本；仅 `_addText` 页面说明变化不提交；对 GHIA 的固定警告、署名与 `<pre>` 包装，比较时只看正文。写入前再次核对上游提交，已有页面用 `baserevid`，新页用 `createonly`。已有重定向或不支持的内容模型会阻止生成计划。
+- `page` 留空时扫描所选站点的全部已映射资源，或者填写一个精确页面名（如 `MediaWiki:Common.js`）。范围包括小工具、全站及用户组的 JS/CSS/JSON 和 `Gadgets-definition`；不清空、不删除页面。定义按 YAML 生成，先写资源，再批量复核定义引用的全部资源，最后才发布，且不覆盖无法识别的源文本或移除现有小工具定义。只选定义页时，先核对小工具资源已同步。Widget 暂不纳入发布。
+- `apply` 默认关闭，只预览变化。预览固定界管库 `master` 的提交，读出站内基准版本；仅 `_addText` 页面说明变化不提交；对 GHIA 的固定警告、署名与 `<pre>` 包装，比较时只看正文；真正更新已有 GHIA 页面时保留包装并更新来源提交。写入前再次核对上游提交，已有页面用 `baserevid`，新页用 `createonly`。已有重定向或不支持的内容模型会阻止生成计划。
 - 真正发布前，先暂停外部部署并检查没有待执行的旧任务。Actions 的并发组无法限制外部端。勾选 `apply` 后，GitHub Actions 会先完成预览，然后进入 `moegirl-interface-fallback` 环境审批。启用前由管理员配置环境分支保护（只准 `main`）和必需审查者，并设置环境变量 `MOEGIRL_INTERFACE_FALLBACK_ENABLED=true`。在该环境中设置 `ZH_INTERFACE_DEPLOY_BOT`、`CM_INTERFACE_DEPLOY_BOT` 为各站已配置界面机器人账号的 BotPassword，不使用仓库级写入密码。部署完成后再恢复外部端。
 
 - 发布前会批量复核基准版本，已是目标内容的页面不重写；发布中发现上游提交变动或单页写入失败就停止，不自动回滚。检查已写入和未确认清单，再重新预览。
