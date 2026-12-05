@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { load } from 'cheerio';
-import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
@@ -11,18 +11,8 @@ import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
+import { BATCH_SIZE, batches, checkedQuery, isTemplateTitle, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sorted, titleText, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
-
-const navboxNames = new Set([
-	'Template:Navbox',
-	'Template:Navbox_with_columns',
-	'Template:Navbox_with_collapsible_groups',
-]);
-const navboxLuaSelector = [
-	'magic-word#invoke[module="Module:Navbox"][function=navbox]',
-	'magic-word#invoke[module="Module:Navbox"][function=groups]',
-	'magic-word#invoke[module="Module:Navbox_with_columns"][function=navbox]',
-].join(', ');
 
 type Evidence =
 	| { kind: 'wrapper'; parameter: string }
@@ -102,51 +92,7 @@ const SEARCH_FILTERS = [
 	'insource:"invoke" insource:/[Ii][Nn][Vv][Oo][Kk][Ee] *: *[Nn]avbox/',
 ];
 const VARIANTS = ['zh-hans', 'zh-hant', 'zh-cn', 'zh-tw', 'zh-hk', 'zh-mo', 'zh-sg', 'zh-my'];
-const BATCH_SIZE = 50;
-const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
-
-interface WikiRevision {
-	revid: number;
-	slots?: { main?: { content?: string; contentmodel?: string } };
-}
-interface WikiPage {
-	title: string;
-	pageid?: number;
-	ns: number;
-	missing?: boolean;
-	invalid?: boolean;
-	revisions?: WikiRevision[];
-	redirects?: Array<{ title: string; fragment?: string }>;
-}
-interface TitleLink {
-	from: string;
-	to: string;
-	tofragment?: string;
-}
-interface Query {
-	pages?: WikiPage[];
-	normalized?: TitleLink[];
-	converted?: TitleLink[];
-	redirects?: TitleLink[];
-	search?: Array<{ title: string }>;
-}
-
-function* batches<T>(list: T[]) {
-	for (let i = 0; i < list.length; i += BATCH_SIZE) {
-		yield list.slice(i, i + BATCH_SIZE);
-	}
-}
-
-const titleText = (title: string) => title.trim().replaceAll('_', ' ').normalize('NFC');
-const isTemplateTitle = (title: string) => /^Template:[^|#[\]{}<>\r\n]+$/.test(title) && title.slice(9).trim().length > 0;
 const isExample = (title: string) => /(?:^|\/)(?:doc|documentation|sandbox|testcases|沙盒|文档|文檔)(?:$|\/)/i.test(title);
-
-function checkedQuery(data: { query?: Query; warnings?: unknown }): Query {
-	if (data.warnings || !data.query) {
-		throw new Error('求闻查询未完整返回，停止更新 Navbox 包装名单');
-	}
-	return data.query;
-}
 
 async function readConfig(api: MediaWikiApi) {
 	const { data } = await api.post<{ query?: Query }>({
@@ -215,86 +161,6 @@ async function findCandidates(api: MediaWikiApi): Promise<string[]> {
 		}
 	}
 	return sorted(hits);
-}
-
-/** Resolves only redirects without a section target, optionally accepting site-confirmed variants. */
-async function resolveTitles(
-	api: MediaWikiApi,
-	titles: string[],
-	revision: 'content' | 'ids' | undefined = undefined,
-): Promise<Map<string, WikiPage>> {
-	const result = new Map<string, WikiPage>();
-	for (const batch of batches(sorted(titles))) {
-		const params: MwApiParams = {
-			titles: batch,
-			converttitles: true,
-			redirects: true,
-			prop: revision ? 'revisions' : 'info',
-			formatversion: 2,
-			...revision && { rvprop: revision === 'content' ? 'ids|content' : 'ids', rvslots: 'main' },
-		};
-		const { data } = await api.post<{ query?: Query }>(params);
-		const query = checkedQuery(data);
-		if (!Array.isArray(query.pages) || data.continue) {
-			throw new Error('读取模板时返回不完整的页面列表');
-		}
-		const links = new Map([...query.normalized ?? [], ...query.converted ?? [], ...query.redirects ?? []]
-			.map(({ from, to, tofragment }) => [titleText(from), tofragment ? undefined : titleText(to)]));
-		const pages = new Map(query.pages.map((page) => [titleText(page.title), page]));
-		for (const title of batch) {
-			const visited = new Set<string>();
-			let key: string | undefined = title;
-			while (key && links.has(key) && !visited.has(key)) {
-				visited.add(key);
-				key = links.get(key);
-			}
-			const page = key && !visited.has(key) ? pages.get(key) : undefined;
-			if (page && page.ns === 10 && page.pageid && !page.missing && !page.invalid) {
-				result.set(title, page);
-			}
-		}
-	}
-	return result;
-}
-
-async function readRedirects(api: MediaWikiApi, titles: string[]): Promise<Map<string, Set<string>>> {
-	const aliases = new Map(titles.map((title) => [title, new Set<string>()]));
-	// Query immediate redirects in successive layers, so a redirect to an alias
-	// is not lost. Deduplicate before expanding the next layer.
-	for (const [root, found] of aliases) {
-		let frontier = [root];
-		const visited = new Set(frontier);
-		while (frontier.length) {
-			const next: string[] = [];
-			for (const batch of batches(frontier)) {
-				for await (const data of paginate<{ query?: Query }>(api, {
-					titles: batch,
-					prop: 'redirects',
-					rdnamespace: 10,
-					rdprop: 'title|fragment',
-					rdlimit: 'max',
-					formatversion: 2,
-				})) {
-					const { pages } = checkedQuery(data);
-					if (!Array.isArray(pages) || pages.some((page) => page.missing || page.invalid)) {
-						throw new Error(`无法完整读取 ${root} 的重定向`);
-					}
-					for (const { redirects } of pages) {
-						for (const alias of redirects ?? []) {
-							const title = titleText(alias.title);
-							if (!alias.fragment && isTemplateTitle(title) && !visited.has(title)) {
-								visited.add(title);
-								found.add(title);
-								next.push(title);
-							}
-						}
-					}
-				}
-			}
-			frontier = next;
-		}
-	}
-	return aliases;
 }
 
 function variantMarkup(title: string): string {

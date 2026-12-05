@@ -34,6 +34,7 @@ on:
           - anchor-fix-archive
           - category-redirect-fix
           - language-conversion
+          - navbox-fix-name
           - nulledit-by-template
           - nulledit-in-category
           - update-navbox-wrappers
@@ -179,3 +180,19 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Update Navbox wrapper registry and index
         run: npm run bot -- qiuwen:internal/update-navbox-wrappers
+
+  navbox-fix-name:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-fix-name'
+    concurrency:
+      group: qiuwen-navbox-fix-name
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run navbox-fix-name
+        run: npm run bot -- qiuwen:navbox-fix-name
