@@ -331,15 +331,10 @@ async function assertUpstreamCurrent(commit: string) {
 		'https://api.github.com/repos/MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes/git/ref/heads/master',
 		READ_MAX_ATTEMPTS,
 		'读取界管库 master',
-		(data) => {
-			const sha = (data as { object?: { sha?: unknown } } | null)?.object?.sha;
-			if (typeof sha !== 'string') {
-				throw new Error('界管库 master 响应没有提交 SHA');
-			}
-			return sha;
-		},
+		(data) => data as { object?: { sha?: unknown } } | null,
 	);
-	if (head !== commit) {
+	// A valid response missing the SHA or pointing at a different commit is not transient.
+	if (head?.object?.sha !== commit) {
 		throw new Error('无法确认预览提交仍是界管库 master；请重新生成部署计划');
 	}
 }

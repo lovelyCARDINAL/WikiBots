@@ -118,12 +118,11 @@ export const queryLatestEvents = async (api: MediaWikiApi, user: string, end: st
 
 export const fetchGhiaHistory = async (): Promise<Record<string, unknown>> => {
 	try {
-		return await fetchJson(GHIA_HISTORY_URL, 6, 'fetchGhiaHistory', (data) => {
-			if (!data || typeof data !== 'object' || Array.isArray(data)) {
-				throw new Error('Expected a GHIA history object');
-			}
-			return data as Record<string, unknown>;
-		});
+		const data = await fetchJson(GHIA_HISTORY_URL, 6, 'fetchGhiaHistory', (payload) => payload);
+		if (!data || typeof data !== 'object' || Array.isArray(data)) {
+			throw new Error('Expected a GHIA history object');
+		}
+		return data as Record<string, unknown>;
 	} catch (err) {
 		console.warn('Failed to fetch GHIAHistory.json, continuing without GHIA data:', err instanceof Error ? err.message : String(err));
 		return {};
