@@ -9,6 +9,7 @@ run-name: >-
       || (github.event.schedule == '55 19 * * 2' && '03:55 nulledit-by-template')
       || (github.event.schedule == '55 19 * * 3' && '03:55 anchor-fix-archive')
       || (github.event.schedule == '55 19 * * 4' && '03:55 language-conversion')
+      || (github.event.schedule == '35 15 2 * *' && '23:35 update-navbox-wrappers')
       || github.event_name
     )
   }}
@@ -21,6 +22,7 @@ on:
     - cron: "55 19 * * 2" # Wed 03:55 CST
     - cron: "55 19 * * 3" # Thu 03:55 CST
     - cron: "55 19 * * 4" # Fri 03:55 CST
+    - cron: "35 15 2 * *" # 2nd of each month, 23:35 CST
   workflow_dispatch:
     inputs:
       task:
@@ -34,6 +36,7 @@ on:
           - language-conversion
           - nulledit-by-template
           - nulledit-in-category
+          - update-navbox-wrappers
       target_page:
         description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Leave blank to run normally."
         type: string
@@ -154,3 +157,25 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run language-conversion
         run: npm run bot -- qiuwen:language-conversion
+
+  update-navbox-wrappers:
+    permissions:
+      contents: write
+    if: |
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '35 15 2 * *' ||
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'update-navbox-wrappers')
+      )
+    concurrency:
+      group: qiuwen-update-navbox-wrappers
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Update Navbox wrapper registry and index
+        run: npm run bot -- qiuwen:internal/update-navbox-wrappers
