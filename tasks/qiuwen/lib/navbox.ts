@@ -1,0 +1,180 @@
+import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import Parser from 'wikiparser-node';
+import paginate from '#lib/api/paginate.ts';
+import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
+import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
+
+export const navboxNames = new Set([
+	'Template:Navbox',
+	'Template:Navbox_with_columns',
+	'Template:Navbox_with_collapsible_groups',
+]);
+export const navboxLuaSelector = [
+	'magic-word#invoke[module="Module:Navbox"][function=navbox]',
+	'magic-word#invoke[module="Module:Navbox"][function=groups]',
+	'magic-word#invoke[module="Module:Navbox_with_columns"][function=navbox]',
+].join(', ');
+
+export type NavboxWrapperEvidence =
+	| { kind: 'wrapper'; parameter: string }
+	| { kind: 'not-wrapper' }
+	| { kind: 'unknown' };
+
+/** Validate the source actually transcluded by callers, excluding documentation and comments. */
+export function inspectNavboxWrapper(
+	source: string,
+	resolveTemplate: (title: string) => string = (title) => title,
+): NavboxWrapperEvidence {
+	useQiuwenParser();
+	const ast = Parser.parse(source, true);
+	const calls = ast.querySelectorAll<TranscludeToken>('template, magic-word#invoke');
+	const navboxes = [
+		...calls.filter((token) => token.type === 'template' && navboxNames.has(resolveTemplate(token.name))),
+		...ast.querySelectorAll<TranscludeToken>(navboxLuaSelector),
+	];
+	// No calls can be proven non-wrappers only if there is also no dynamic
+	// argument or parser function that could itself emit a navigation box.
+	if (!calls.length && !ast.querySelector('arg, magic-word') && !ast.text().includes('{{')) {
+		return { kind: 'not-wrapper' };
+	}
+	if (navboxes.length !== 1 || navboxes[0].parentNode?.type !== 'root') {
+		return { kind: 'unknown' };
+	}
+	const args = navboxes[0].getArgs('name');
+	if (args.size !== 1) {
+		return { kind: 'unknown' };
+	}
+	const value = [...args][0].lastChild;
+	const meaningful = value?.childNodes.filter((node) => node.type !== 'comment' && node.toString().trim());
+	const argument = meaningful?.[0];
+	const parameter = argument?.firstChild?.text();
+	if (meaningful?.length !== 1 || argument?.type !== 'arg'
+		|| typeof parameter !== 'string' || !parameter.trim() || /[{}<>|\r\n]/.test(parameter)) {
+		return { kind: 'unknown' };
+	}
+	return { kind: 'wrapper', parameter: parameter.trim() };
+}
+
+export const BATCH_SIZE = 50;
+export const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
+
+interface WikiRevision {
+	revid: number;
+	slots?: { main?: { content?: string; contentmodel?: string } };
+}
+export interface WikiPage {
+	title: string;
+	pageid?: number;
+	ns: number;
+	missing?: boolean;
+	invalid?: boolean;
+	revisions?: WikiRevision[];
+	redirects?: Array<{ title: string; fragment?: string }>;
+}
+interface TitleLink {
+	from: string;
+	to: string;
+	tofragment?: string;
+}
+export interface Query {
+	pages?: WikiPage[];
+	normalized?: TitleLink[];
+	converted?: TitleLink[];
+	redirects?: TitleLink[];
+	search?: Array<{ title: string }>;
+}
+
+export function* batches<T>(list: T[]) {
+	for (let i = 0; i < list.length; i += BATCH_SIZE) {
+		yield list.slice(i, i + BATCH_SIZE);
+	}
+}
+
+export const titleText = (title: string) => title.trim().replaceAll('_', ' ').normalize('NFC');
+export const isTemplateTitle = (title: string) => /^Template:[^|#[\]{}<>\r\n]+$/.test(title) && title.slice(9).trim().length > 0;
+export function checkedQuery(data: { query?: Query; warnings?: unknown }): Query {
+	if (data.warnings || !data.query) {
+		throw new Error('求闻查询未完整返回，停止处理 Navbox 模板');
+	}
+	return data.query;
+}
+
+/** Resolves only redirects without a section target, optionally accepting site-confirmed variants. */
+export async function resolveTitles(
+	api: MediaWikiApi,
+	titles: string[],
+	revision: 'content' | 'ids' | undefined = undefined,
+): Promise<Map<string, WikiPage>> {
+	const result = new Map<string, WikiPage>();
+	for (const batch of batches(sorted(titles))) {
+		const params: MwApiParams = {
+			titles: batch,
+			converttitles: true,
+			redirects: true,
+			prop: revision ? 'revisions' : 'info',
+			formatversion: 2,
+			...revision && { rvprop: revision === 'content' ? 'ids|content' : 'ids', rvslots: 'main' },
+		};
+		const { data } = await api.post<{ query?: Query }>(params);
+		const query = checkedQuery(data);
+		if (!Array.isArray(query.pages) || data.continue) {
+			throw new Error('读取模板时返回不完整的页面列表');
+		}
+		const links = new Map([...query.normalized ?? [], ...query.converted ?? [], ...query.redirects ?? []]
+			.map(({ from, to, tofragment }) => [titleText(from), tofragment ? undefined : titleText(to)]));
+		const pages = new Map(query.pages.map((page) => [titleText(page.title), page]));
+		for (const title of batch) {
+			const visited = new Set<string>();
+			let key: string | undefined = title;
+			while (key && links.has(key) && !visited.has(key)) {
+				visited.add(key);
+				key = links.get(key);
+			}
+			const page = key && !visited.has(key) ? pages.get(key) : undefined;
+			if (page && page.ns === 10 && page.pageid && !page.missing && !page.invalid) {
+				result.set(title, page);
+			}
+		}
+	}
+	return result;
+}
+
+export async function readRedirects(api: MediaWikiApi, titles: string[]): Promise<Map<string, Set<string>>> {
+	const aliases = new Map(titles.map((title) => [title, new Set<string>()]));
+	// Query immediate redirects in successive layers, so a redirect to an alias
+	// is not lost. Deduplicate before expanding the next layer.
+	for (const [root, found] of aliases) {
+		let frontier = [root];
+		const visited = new Set(frontier);
+		while (frontier.length) {
+			const next: string[] = [];
+			for (const batch of batches(frontier)) {
+				for await (const data of paginate<{ query?: Query }>(api, {
+					titles: batch,
+					prop: 'redirects',
+					rdnamespace: 10,
+					rdprop: 'title|fragment',
+					rdlimit: 'max',
+					formatversion: 2,
+				})) {
+					const { pages } = checkedQuery(data);
+					if (!Array.isArray(pages) || pages.some((page) => page.missing || page.invalid)) {
+						throw new Error(`无法完整读取 ${root} 的重定向`);
+					}
+					for (const { redirects } of pages) {
+						for (const alias of redirects ?? []) {
+							const title = titleText(alias.title);
+							if (!alias.fragment && isTemplateTitle(title) && !visited.has(title)) {
+								visited.add(title);
+								found.add(title);
+								next.push(title);
+							}
+						}
+					}
+				}
+			}
+			frontier = next;
+		}
+	}
+	return aliases;
+}
