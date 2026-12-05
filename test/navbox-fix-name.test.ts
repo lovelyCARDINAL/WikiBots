@@ -4,6 +4,7 @@ import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { fixNavboxNames, planNavboxName } from '../tasks/qiuwen/navbox-fix-name.ts';
 
 const calls = new Map([
+	['Template:周期表框架', { canonical: 'Template:周期表框架', parameter: '2' }],
 	['Template:Navbox', { canonical: 'Template:Navbox', parameter: 'name' }],
 	['Template:NavBox', { canonical: 'Template:Navbox', parameter: 'name' }],
 	['Template:US_county_navigation_box', { canonical: 'Template:US_county_navigation_box', parameter: 'template_name' }],
@@ -26,6 +27,7 @@ test('handles direct Navbox aliases, wrapper aliases and Lua variants', () => {
 	for (const [source, field] of [
 		['<includeonly>{{NavBox|name=Old}}</includeonly>', 'name'],
 		['<onlyinclude>{{美國縣導航框|template_name=Old}}</onlyinclude>', 'template_name'],
+		['{{Navbox|navbar=plain|name=Old}}', 'name'],
 		['{{#invoke:navbox|groups|name=Old}}', 'name'],
 		['{{#invoke:Navbox with columns|navbox|name=Old}}', 'name'],
 	]) {
@@ -52,7 +54,8 @@ test('skips missing, ambiguous, dynamic, embedded and intentionally disabled cal
 		'{{#if:{{{x|}}}|{{Navbox|name=Old}}}}',
 		'<noinclude>{{Navbox|name=Old}}</noinclude>',
 		'{{Navbox|border=child|name=Old}}',
-		'{{Navbox|navbar=plain|name=Old}}',
+		'{{Navbox|child|name=Old}}',
+		'{{Navbox|1=subgroup|name=Old}}',
 		'{{Navbox|name=Old}}<noinclude>{{nobots}}</noinclude>',
 	]) {
 		assert.equal(planNavboxName(source, 'Template:New', calls), undefined, source);
@@ -61,25 +64,38 @@ test('skips missing, ambiguous, dynamic, embedded and intentionally disabled cal
 	assert.equal(planNavboxName('{{US county navigation box|template_name=Old}}', 'Template:US county navigation box', calls), undefined);
 });
 
-test('paginates candidate reads, deduplicates revisions and guards writes with the revision', async () => {
+test('repairs positional wrapper names without shifting arguments or consuming an equals sign', () => {
+	const source = '{{周期表框架|child| Old <!-- keep --> |next}}';
+	const before = planNavboxName(source, 'Template:A=B', calls);
+	assert.equal(before?.text, '{{周期表框架|child| A{{=}}B <!-- keep --> |next}}');
+	assert.equal(planNavboxName(before.text, 'Template:A=B', calls), undefined);
+	assert.equal(planNavboxName('{{周期表框架|Title|2= Old |next}}', 'Template:New', calls), undefined);
+	assert.equal(planNavboxName('{{周期表框架|Title|Old|2=Ambiguous}}', 'Template:New', calls), undefined);
+	assert.equal(planNavboxName('{{周期表框架|Title|2= Old }}', 'Template:A=B', calls)?.text,
+		'{{周期表框架|Title|2= A=B }}');
+});
+
+function mockNavboxApi(generator: (params: MwApiParams) => unknown) {
 	const writes: MwApiParams[] = [];
 	const reads: MwApiParams[] = [];
-	const candidate = (pageid: number, title: string, content: string) => ({
-		pageid, ns: 10, title, revisions: [{ revid: 2145, slots: { main: { contentmodel: 'wikitext', content } } }],
-	});
-	const franklin = candidate(1, 'Template:Franklin County', '{{US county navigation box|template_name=Old name}}');
-	const staleAlias = candidate(2, 'Template:Different', '{{国家队|name=Old name}}');
+	const wrapperCodes = new Map([
+		['Template:US county navigation box', '{{Navbox|name={{{template_name|}}}}}'],
+		['Template:National squad', '{{Navbox|name={{{name|}}}}}'],
+		['Template:Crossings navbox', '{{Navbox|name={{{newname|}}}}}'],
+		['Template:周期表框架', '{{Navbox|name={{{2|}}}}}'],
+	]);
 	const api = {
 		post: (params: MwApiParams) => {
 			if (params.generator === 'transcludedin') {
 				reads.push(params);
-				return reads.length === 1
-					? { data: { 'continue': { gticontinue: 'next', 'continue': 'gticontinue||' }, query: { pages: [franklin, staleAlias] } } }
-					: { data: { query: { pages: [franklin] } } };
+				return { data: generator(params) };
 			}
 			const titles = Array.isArray(params.titles) ? params.titles : String(params.titles).split('|');
 			return { data: { query: {
-				pages: titles.map((title) => ({ title, pageid: title === 'Template:National squad' ? 5 : 10, ns: 10 })),
+				pages: titles.map((title) => ({
+					title, pageid: title === 'Template:National squad' ? 5 : 10, ns: 10,
+					revisions: [{ revid: 2145, slots: { main: { content: wrapperCodes.get(title) ?? '' } } }],
+				})),
 			} } };
 		},
 		postWithToken: (_type: string, params: MwApiParams) => {
@@ -87,20 +103,73 @@ test('paginates candidate reads, deduplicates revisions and guards writes with t
 			return { data: { edit: { result: 'Success' } } };
 		},
 	} as unknown as MediaWikiApi;
+	return { api, reads, writes };
+}
+
+test('paginates candidate reads, deduplicates revisions and guards writes with the revision', async (context) => {
+	const candidate = (pageid: number, title: string, content: string) => ({
+		pageid, ns: 10, title, revisions: [{ revid: 2145, slots: { main: { contentmodel: 'wikitext', content } } }],
+	});
+	const franklin = candidate(1, 'Template:Franklin County', '{{US county navigation box|template_name=Old name}}');
+	const staleAlias = candidate(2, 'Template:Different', '{{国家队|name=Old name}}');
+	const staleMapping = candidate(3, 'Template:River crossing', '{{Crossings navbox|name=Old name|newname=New field}}');
+	const onContinuation = candidate(4, 'Template:周期表例', '{{周期表框架|标题|旧名}}');
+	const { api, reads, writes } = mockNavboxApi((params) => {
+		if (params.gticontinue === 'next') {
+			return { batchcomplete: true, query: { pages: [franklin, onContinuation] } };
+		}
+		return {
+			'continue': { gticontinue: 'next', 'continue': 'gticontinue||' },
+			query: { pages: [franklin, staleAlias, staleMapping] },
+		};
+	});
+	const warnings = context.mock.method(console, 'warn', () => {});
 	await fixNavboxNames(api);
 	assert.equal(reads[0].gtinamespace, 10);
 	assert.equal(reads[1].gticontinue, 'next');
 	assert.equal(reads[1].titles, reads[0].titles);
 	assert.ok(reads.some(({ titles }) => String(titles).includes('Template:US_county_navigation_box')));
-	assert.deepEqual(writes, [{
-		action: 'edit',
-		title: 'Template:Franklin County',
-		text: '{{US county navigation box|template_name=Franklin County}}',
-		baserevid: 2145,
-		nocreate: true,
-		bot: true,
-		minor: true,
-		watchlist: 'nochange',
-		summary: '[Bot] 修复 Navbox 模板名称：Old name → Franklin County',
-	}]);
+	assert.ok(warnings.mock.calls.some(({ arguments: args }) => String(args[0]).includes('Template:国家队')));
+	assert.ok(warnings.mock.calls.some(({ arguments: args }) => String(args[0]).includes('当前参数为 newname')));
+	assert.deepEqual(writes, [
+		{
+			action: 'edit',
+			title: 'Template:Franklin County',
+			text: '{{US county navigation box|template_name=Franklin County}}',
+			baserevid: 2145,
+			nocreate: true,
+			bot: true,
+			minor: true,
+			watchlist: 'nochange',
+			summary: '[Bot] 修复 Navbox 模板名称：Old name → Franklin County',
+		},
+		{
+			action: 'edit',
+			title: 'Template:周期表例',
+			text: '{{周期表框架|标题|周期表例}}',
+			baserevid: 2145,
+			nocreate: true,
+			bot: true,
+			minor: true,
+			watchlist: 'nochange',
+			summary: '[Bot] 修复 Navbox 模板名称：旧名 → 周期表例',
+		},
+	]);
+});
+
+test('accepts documented empty generator results but rejects incomplete responses', async (context) => {
+	context.mock.method(console, 'warn', () => {});
+	const valid = mockNavboxApi(() => ({ batchcomplete: true }));
+	await fixNavboxNames(valid.api);
+	assert.deepEqual(valid.writes, []);
+	for (const response of [
+		{},
+		{ batchcomplete: true, 'continue': { gticontinue: 'next' } },
+		{ batchcomplete: true, query: {} },
+		{ batchcomplete: true, warnings: { query: 'Incomplete' } },
+	]) {
+		const invalid = mockNavboxApi(() => response);
+		await assert.rejects(fixNavboxNames(invalid.api), /未返回完整/);
+		assert.deepEqual(invalid.writes, []);
+	}
 });

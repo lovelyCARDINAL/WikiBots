@@ -1,5 +1,8 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
+import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
+import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 export const navboxNames = new Set([
 	'Template:Navbox',
@@ -11,6 +14,46 @@ export const navboxLuaSelector = [
 	'magic-word#invoke[module="Module:Navbox"][function=groups]',
 	'magic-word#invoke[module="Module:Navbox_with_columns"][function=navbox]',
 ].join(', ');
+
+export type NavboxWrapperEvidence =
+	| { kind: 'wrapper'; parameter: string }
+	| { kind: 'not-wrapper' }
+	| { kind: 'unknown' };
+
+/** Validate the source actually transcluded by callers, excluding documentation and comments. */
+export function inspectNavboxWrapper(
+	source: string,
+	resolveTemplate: (title: string) => string = (title) => title,
+): NavboxWrapperEvidence {
+	useQiuwenParser();
+	const ast = Parser.parse(source, true);
+	const calls = ast.querySelectorAll<TranscludeToken>('template, magic-word#invoke');
+	const navboxes = [
+		...calls.filter((token) => token.type === 'template' && navboxNames.has(resolveTemplate(token.name))),
+		...ast.querySelectorAll<TranscludeToken>(navboxLuaSelector),
+	];
+	// No calls can be proven non-wrappers only if there is also no dynamic
+	// argument or parser function that could itself emit a navigation box.
+	if (!calls.length && !ast.querySelector('arg, magic-word') && !ast.text().includes('{{')) {
+		return { kind: 'not-wrapper' };
+	}
+	if (navboxes.length !== 1 || navboxes[0].parentNode?.type !== 'root') {
+		return { kind: 'unknown' };
+	}
+	const args = navboxes[0].getArgs('name');
+	if (args.size !== 1) {
+		return { kind: 'unknown' };
+	}
+	const value = [...args][0].lastChild;
+	const meaningful = value?.childNodes.filter((node) => node.type !== 'comment' && node.toString().trim());
+	const argument = meaningful?.[0];
+	const parameter = argument?.firstChild?.text();
+	if (meaningful?.length !== 1 || argument?.type !== 'arg'
+		|| typeof parameter !== 'string' || !parameter.trim() || /[{}<>|\r\n]/.test(parameter)) {
+		return { kind: 'unknown' };
+	}
+	return { kind: 'wrapper', parameter: parameter.trim() };
+}
 
 export const BATCH_SIZE = 50;
 export const sorted = (values: Iterable<string>) => [...new Set(values)].sort();

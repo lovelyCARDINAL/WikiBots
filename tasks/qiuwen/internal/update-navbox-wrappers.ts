@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { load } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
-import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import { READ_MAX_ATTEMPTS, SEARCH_VALIDATION_KEY, isRetryableSearchError } from '#lib/api/mediaWikiApi.ts';
@@ -9,56 +8,14 @@ import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
-import { BATCH_SIZE, batches, checkedQuery, isTemplateTitle, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sorted, titleText, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
-import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
-
-type Evidence =
-	| { kind: 'wrapper'; parameter: string }
-	| { kind: 'not-wrapper' }
-	| { kind: 'unknown' };
-
-/** Validate the source actually transcluded by callers, excluding documentation and comments. */
-export function inspectNavboxWrapper(
-	source: string,
-	resolveTemplate: (title: string) => string = (title) => title,
-): Evidence {
-	useQiuwenParser();
-	const ast = Parser.parse(source, true);
-	const calls = ast.querySelectorAll<TranscludeToken>('template, magic-word#invoke');
-	const navboxes = [
-		...calls.filter((token) => token.type === 'template' && navboxNames.has(resolveTemplate(token.name))),
-		...ast.querySelectorAll<TranscludeToken>(navboxLuaSelector),
-	];
-	// No calls can be proven non-wrappers only if there is also no dynamic
-	// argument or parser function that could itself emit a navigation box.
-	if (!calls.length && !ast.querySelector('arg, magic-word') && !ast.text().includes('{{')) {
-		return { kind: 'not-wrapper' };
-	}
-	if (navboxes.length !== 1 || navboxes[0].parentNode?.type !== 'root') {
-		return { kind: 'unknown' };
-	}
-	const args = navboxes[0].getArgs('name');
-	if (args.size !== 1) {
-		return { kind: 'unknown' };
-	}
-	const value = [...args][0].lastChild;
-	const meaningful = value?.childNodes.filter((node) => node.type !== 'comment' && node.toString().trim());
-	const argument = meaningful?.[0];
-	const parameter = argument?.firstChild?.text();
-	if (meaningful?.length !== 1 || argument?.type !== 'arg'
-		|| typeof parameter !== 'string' || !parameter.trim() || /[{}<>|\r\n]/.test(parameter)) {
-		return { kind: 'unknown' };
-	}
-	return { kind: 'wrapper', parameter: parameter.trim() };
-}
+import { BATCH_SIZE, batches, checkedQuery, isTemplateTitle, inspectNavboxWrapper, navboxNames, readRedirects, resolveTitles, sorted, titleText, type NavboxWrapperEvidence, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
 
 /** Search hits add entries; only independent proof about an existing title can remove one. */
 export function planWrapperRegistry(
 	current: Readonly<Record<string, string>>,
-	verifiedExisting: ReadonlyMap<string, Evidence>,
-	searchCandidates: ReadonlyMap<string, Evidence>,
+	verifiedExisting: ReadonlyMap<string, NavboxWrapperEvidence>,
+	searchCandidates: ReadonlyMap<string, NavboxWrapperEvidence>,
 ) {
 	const next = new Map(Object.entries(current));
 	const removed: string[] = [];
@@ -204,7 +161,7 @@ async function findVariants(api: MediaWikiApi, titles: string[]) {
 	return variants;
 }
 
-const evidence = (page: WikiPage | undefined, normalize: (title: string) => string): Evidence => {
+const evidence = (page: WikiPage | undefined, normalize: (title: string) => string): NavboxWrapperEvidence => {
 	const revision = page?.revisions?.[0];
 	const content = revision?.slots?.main?.content;
 	return revision?.revid && typeof content === 'string' ? inspectNavboxWrapper(content, normalize) : { kind: 'unknown' };
@@ -231,7 +188,7 @@ export async function updateNavboxWrappers(
 	const pages = await resolveTitles(api, [...Object.keys(config.registry), ...candidates], 'content');
 	const existing = new Map(Object.keys(config.registry).map((title) => [title, evidence(pages.get(title), normalizeNavbox)]));
 	const knownPages = new Set(Object.keys(config.registry).map((title) => pages.get(title)?.pageid).filter(Boolean));
-	const discovered = new Map<string, Evidence>();
+	const discovered = new Map<string, NavboxWrapperEvidence>();
 	const discoverySources = new Map<string, string>();
 	for (const title of candidates) {
 		const page = pages.get(title);
