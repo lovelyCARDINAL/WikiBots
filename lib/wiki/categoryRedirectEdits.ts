@@ -3,17 +3,19 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { assertEditSuccess, isEditConflict, queryWithRetry } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { WikiToken } from './parserTypes.ts';
 
 export interface CategoryRedirectRewrite {
 	linkDiff: string;
-	apply: (wikitext: WikiToken) => void;
+	apply: (wikitext: WikiToken, title?: string) => boolean | void; // true if the edit depended on the page title
 }
 
 export interface CategoryRedirectEdit {
 	content: string;
 	revid: number;
 	rewrites: CategoryRedirectRewrite[];
+	expectedTitle?: string;
 }
 
 interface CategoryRedirectEditOptions {
@@ -32,26 +34,28 @@ interface Revision {
 
 export interface CategoryRedirectMember {
 	pageid: number;
+	title?: string;
 	revisions?: Revision[];
 }
 
 function rewriteCategoryRedirect(
 	content: string,
 	rewrite: CategoryRedirectRewrite,
+	title: string | undefined,
 	deniesBotEdit?: CategoryRedirectEditOptions['deniesBotEdit'],
-): string | undefined {
+): { content: string; dependsOnTitle: boolean } | undefined {
 	const wikitext = Parser.parse(content);
 	if (deniesBotEdit?.(wikitext)) {
 		return undefined;
 	}
-	rewrite.apply(wikitext);
+	const dependsOnTitle = rewrite.apply(wikitext, title) === true;
 	const updated = wikitext.toString();
-	return updated === content ? undefined : updated;
+	return updated === content ? undefined : { content: updated, dependsOnTitle };
 }
 
 export function queueCategoryRedirectEdit(
 	edits: Record<number, CategoryRedirectEdit>,
-	{ pageid, revisions }: CategoryRedirectMember,
+	{ pageid, title, revisions }: CategoryRedirectMember,
 	rewrite: CategoryRedirectRewrite,
 	deniesBotEdit?: CategoryRedirectEditOptions['deniesBotEdit'],
 ): boolean {
@@ -60,13 +64,16 @@ export function queueCategoryRedirectEdit(
 	if (typeof revision?.content !== 'string' || !revision.revid) {
 		return false;
 	}
-	const content = rewriteCategoryRedirect(revision.content, rewrite, pending ? undefined : deniesBotEdit);
-	if (content === undefined) {
+	// Keep all title-sensitive changes in a combined edit on the same title snapshot.
+	const currentTitle = pending?.expectedTitle ?? title;
+	const updated = rewriteCategoryRedirect(revision.content, rewrite, currentTitle, pending ? undefined : deniesBotEdit);
+	if (!updated) {
 		return false;
 	}
 	const rewrites = pending?.rewrites ?? [];
 	rewrites.push(rewrite);
-	edits[pageid] = { content, revid: revision.revid, rewrites };
+	const expectedTitle = pending?.expectedTitle ?? (updated.dependsOnTitle ? currentTitle : undefined);
+	edits[pageid] = { content: updated.content, revid: revision.revid, rewrites, ...expectedTitle && { expectedTitle } };
 	return true;
 }
 
@@ -76,7 +83,7 @@ export async function applyCategoryRedirectEdits(
 	options: CategoryRedirectEditOptions,
 ): Promise<void> {
 	const { site, concurrency, changeTag, formatSummary, deniesBotEdit } = options;
-	await mapLimit(Object.entries(edits), concurrency, async ([pageid, edit]) => {
+	const applyOne = async ([pageid, edit]: [string, CategoryRedirectEdit]) => {
 		const label = `${site} ${pageid}`;
 		const submit = async ({ content, revid, rewrites }: CategoryRedirectEdit) => {
 			const summary = `修复分类重定向：${rewrites.map(({ linkDiff }) => linkDiff).join('，')}`;
@@ -115,7 +122,8 @@ export async function applyCategoryRedirectEdits(
 				rvprop: 'ids|content',
 				rvslots: 'main',
 			}, { label: `${label} 获取最新版本` });
-			const revision = Object.values(data?.query?.pages ?? {})[0]?.revisions?.[0];
+			const latestPage = Object.values(data?.query?.pages ?? {})[0];
+			const revision = latestPage?.revisions?.[0];
 			const latestContent = revision?.slots?.main?.content ?? revision?.content;
 			if (typeof latestContent !== 'string' || !revision?.revid || revision.revid === edit.revid) {
 				console.warn(`${label} 跳过: 编辑冲突后未取得可用的新版本`);
@@ -125,9 +133,9 @@ export async function applyCategoryRedirectEdits(
 			const rewrites: CategoryRedirectRewrite[] = [];
 			let content = latestContent;
 			for (const rewrite of edit.rewrites) {
-				const updated = rewriteCategoryRedirect(content, rewrite, deniesBotEdit);
+				const updated = rewriteCategoryRedirect(content, rewrite, latestPage?.title, deniesBotEdit);
 				if (updated !== undefined) {
-					content = updated;
+					({ content } = updated);
 					rewrites.push(rewrite);
 				}
 			}
@@ -142,5 +150,35 @@ export async function applyCategoryRedirectEdits(
 			console.error(`${label} 编辑失败:`, error instanceof Error ? error.message : String(error));
 			process.exitCode = 1;
 		}
-	});
+	};
+
+	const entries = Object.entries(edits);
+	await mapLimit(entries.filter(([, edit]) => !edit.expectedTitle), concurrency, applyOne);
+	const guarded = entries.filter(([, edit]) => edit.expectedTitle);
+	// A move can leave baserevid unchanged. Recheck only edits that actually
+	// rewrote a title-dependent parameter, in batches immediately before saving.
+	for (const pageids of splitAndJoin(guarded.map(([pageid]) => pageid), 50)) {
+		try {
+			const { data } = await queryWithRetry<{
+				query?: { pages?: Record<string, CategoryRedirectMember> | CategoryRedirectMember[] };
+			}>(api, {
+				action: 'query',
+				pageids,
+				prop: 'info',
+			}, { label: `${site} 核对分类重定向编辑页名` });
+			const current = new Map(Object.values(data?.query?.pages ?? {}).map(({ pageid, title }) => [pageid, title]));
+			const safe = pageids.split('|').flatMap((pageid): Array<[string, CategoryRedirectEdit]> => {
+				const edit = edits[Number(pageid)];
+				if (current.get(Number(pageid)) === edit.expectedTitle) {
+					return [ [pageid, edit] ];
+				}
+				console.warn(`${site} ${pageid} 跳过: 页名已变化或无法确认`);
+				return [];
+			});
+			await mapLimit(safe, concurrency, applyOne);
+		} catch (error) {
+			console.error(`${site} 核对页名失败:`, error instanceof Error ? error.message : String(error));
+			process.exitCode = 1;
+		}
+	}
 }

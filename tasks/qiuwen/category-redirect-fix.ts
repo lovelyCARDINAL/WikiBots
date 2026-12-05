@@ -8,19 +8,13 @@ import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
-import { updatePageCategories } from '#lib/wiki/categories.ts';
-import {
-	queueCategoryRedirectEdit,
-	type CategoryRedirectEdit,
-	type CategoryRedirectMember,
-	type CategoryRedirectRewrite,
-} from '#lib/wiki/categoryRedirectEdits.ts';
+import { queueCategoryRedirectEdit, type CategoryRedirectEdit, type CategoryRedirectMember } from '#lib/wiki/categoryRedirectEdits.ts';
 import { deniesBotEdit } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import {
 	applyRedirectEdits,
 	extractSoftCategoryRedirect,
-	updateQiuwenTemplates,
+	createQiuwenCategoryRedirectRewrite,
 } from './lib/category-redirect-rules.ts';
 
 useQiuwenParser();
@@ -55,39 +49,57 @@ interface RedirectCategoryPage {
 	varianttitles?: Record<string, string>;
 }
 
-function resolveCategoryTarget(
-	page: RedirectCategoryPage,
-	redirects: MwRedirectItem[],
-	contentByPageId: Map<number, string>,
-): string | undefined {
-	const redirect = redirects.find(({ from }) => from === page.title);
-	if (redirect) {
-		const target = Parser.normalizeTitle(redirect.to);
-		if (target.valid && target.ns === 14 && !target.interwiki && !redirect.tofragment && target.fragment === undefined) {
-			return target.main;
+function categoryTitle(value: string) {
+	const title = Parser.normalizeTitle(value);
+	return title.valid && title.ns === 14 && !title.interwiki && title.fragment === undefined ? title : undefined;
+}
+
+/** Resolve only edges already present in this batch; never query a downstream target. */
+export function resolveBatchCategoryTargets(
+	pages: ReadonlyArray<Pick<RedirectCategoryPage, 'pageid' | 'title'>>,
+	redirects: readonly MwRedirectItem[],
+	contentByPageId: ReadonlyMap<number, string>,
+): ReadonlyMap<string, string> {
+	const edges = new Map<string, string | undefined>();
+	for (const { from, to, tofragment } of redirects) {
+		const source = categoryTitle(from)?.title;
+		if (source) {
+			edges.set(source, !tofragment ? categoryTitle(to)?.title : undefined);
 		}
-		return undefined;
 	}
-	const content = contentByPageId.get(page.pageid);
-	return content ? extractSoftCategoryRedirect(content) : undefined;
+	for (const { pageid, title } of pages) {
+		const source = categoryTitle(title)?.title;
+		if (source && !edges.has(source)) {
+			const target = extractSoftCategoryRedirect(contentByPageId.get(pageid) ?? '');
+			edges.set(source, target ? categoryTitle(`Category:${target}`)?.title : undefined);
+		}
+	}
+
+	const resolved = new Map<string, string>();
+	for (const { title } of pages) {
+		const visited = new Set<string>();
+		let target = categoryTitle(title)?.title;
+		while (target && edges.has(target) && !visited.has(target)) {
+			visited.add(target);
+			target = edges.get(target);
+		}
+		if (target && !visited.has(target)) {
+			resolved.set(title, Parser.normalizeTitle(target).main);
+		}
+	}
+	return resolved;
 }
 
 async function processCategoryRedirect(
 	api: MediaWikiApi,
 	page: RedirectCategoryPage,
-	redirects: MwRedirectItem[],
-	contentByPageId: Map<number, string>,
+	target: string | undefined,
 	contentData: Record<number, CategoryRedirectEdit>,
 ): Promise<void> {
 	const { title, varianttitles } = page;
 	try {
-		const target = resolveCategoryTarget(page, redirects, contentByPageId);
 		if (!target) {
-			console.warn(`qiuwen ${title}：找不到重定向目标`);
-			return;
-		}
-		if (Parser.normalizeTitle(`Category:${target}`).title === Parser.normalizeTitle(title).title) {
-			console.warn(`qiuwen ${title}：重定向目标与自身相同`);
+			console.warn(`qiuwen ${title}：批次内无法确认重定向目标，或存在循环`);
 			return;
 		}
 
@@ -95,13 +107,6 @@ async function processCategoryRedirect(
 			Object.values(varianttitles ?? { zh: title }).map((item) => item.replace(/^(?:Category|分类|分類):/i, '')),
 		);
 
-		const rewrite: CategoryRedirectRewrite = {
-			linkDiff: `[[${title.replace(/^Category:/, 'Cat:')}]] → [[Cat:${target}]]`,
-			apply(wikitext) {
-				updatePageCategories(wikitext, target, variant);
-				updateQiuwenTemplates(wikitext, target, variant);
-			},
-		};
 		const members = await fetchPaginatedPages<CategoryRedirectMember>(api, {
 			prop: 'revisions',
 			generator: 'categorymembers',
@@ -110,6 +115,7 @@ async function processCategoryRedirect(
 			gcmlimit: '500',
 		}, { retry: 50 });
 
+		const rewrite = createQiuwenCategoryRedirectRewrite(title, target, variant);
 		for (const member of members) {
 			if (queueCategoryRedirectEdit(contentData, member, rewrite, deniesBotEdit)) {
 				console.log(`qiuwen ${member.pageid}: ${title} → ${target}`);
@@ -196,8 +202,9 @@ if (import.meta.main) {
 				}
 			}
 
+			const targets = resolveBatchCategoryTargets(batchPages, redirects, contentByPageId);
 			const contentData: Record<number, CategoryRedirectEdit> = {};
-			await mapLimit(batchPages, 1, (page) => processCategoryRedirect(api, page, redirects, contentByPageId, contentData));
+			await mapLimit(batchPages, 1, (page) => processCategoryRedirect(api, page, targets.get(page.title), contentData));
 			const editCount = Object.keys(contentData).length;
 			if (editCount > 0) {
 				console.info(`qiuwen: 提交第 ${batchIndex}/${totalBatches} 批（${editCount}个页面）`);
