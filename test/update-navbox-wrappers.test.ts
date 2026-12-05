@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { inspectNavboxWrapper, planWrapperRegistry, updateNavboxWrappers } from '../tasks/qiuwen/internal/update-navbox-wrappers.ts';
+import { planWrapperRegistry, updateNavboxWrappers } from '../tasks/qiuwen/internal/update-navbox-wrappers.ts';
+import { inspectNavboxWrapper } from '../tasks/qiuwen/lib/navbox.ts';
 
 test('detects a single direct forwarding argument for Navbox and Lua', () => {
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name= {{{template_name|<noinclude>Example</noinclude>}}} }}'), { kind: 'wrapper', parameter: 'template_name' });
