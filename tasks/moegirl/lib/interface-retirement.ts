@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { type InterfaceSite, interfaceSites, isInterfaceResourceTitle } from './interface-deploy.ts';
+import { isInterfaceVendorManifest, vendorManifestContains } from './interface-vendor.ts';
 
 const git = promisify(execFile);
 const fullCommit = /^[a-f0-9]{40}$/;
@@ -110,6 +111,15 @@ export async function verifyHistoricalInterfaceSource(
 		return false;
 	}
 	const file = title.slice('MediaWiki:'.length);
+	const generated = /^blob\/([a-f0-9]{40})\/(scripts\/(?:vendor|browserify)\/targets\.yaml)$/.exec(link);
+	if (generated && isInterfaceVendorManifest(generated[2]) && await isUpstreamAncestor(repo, generated[1], snapshot)) {
+		const manifest = await readGitFile(repo, generated[1], generated[2]);
+		try {
+			return manifest !== undefined && vendorManifestContains(manifest, generated[2], file);
+		} catch {
+			return false;
+		}
+	}
 	const blob = /^blob\/(master|[a-f0-9]{40})\/(src\/(?:gadgets|global|groups)\/[\w@./-]+)$/.exec(link);
 	const tree = /^tree\/([a-f0-9]{40})\/(packages\/[\w.-]+)$/.exec(link);
 	const ref = blob?.[1] ?? tree?.[1];

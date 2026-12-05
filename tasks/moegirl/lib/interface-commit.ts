@@ -75,12 +75,15 @@ export async function createInterfaceCommitReader(repo: string, snapshot: string
 	}
 	const mailmap = parseInterfaceMailmap(await readFile(path.join(repo, '.mailmap'), 'utf8'));
 	const cache = new Map<string, Promise<InterfaceCommit | undefined>>();
-	return (files: readonly string[] = []) => {
+	return (files: readonly string[] = [], revision = snapshot) => {
+		if (!/^[a-f0-9]{40}$/.test(revision)) {
+			throw new Error('界管库提交 SHA 无效');
+		}
 		const ordered = [...new Set(files)].sort();
-		const key = JSON.stringify(ordered);
+		const key = JSON.stringify([revision, ...ordered]);
 		let pending = cache.get(key);
 		if (!pending) {
-			pending = git('git', ['--literal-pathspecs', 'log', '-1', '--format=%H%x00%an%x00%ae%x00%s%x00%b%x00%(trailers:key=Co-authored-by,valueonly)', snapshot, '--', ...ordered], { cwd: repo })
+			pending = git('git', ['--literal-pathspecs', 'log', '-1', '--format=%H%x00%an%x00%ae%x00%s%x00%b%x00%(trailers:key=Co-authored-by,valueonly)', revision, '--', ...ordered], { cwd: repo })
 				.then(({ stdout }) => interfaceCommitFromGit(stdout, mailmap));
 			cache.set(key, pending);
 		}

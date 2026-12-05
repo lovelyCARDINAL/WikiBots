@@ -400,10 +400,12 @@ export function prepareInterfaceWrite(
 	commit: string,
 	change: InterfaceCommit,
 	provenance?: InterfaceProvenance,
+	generatedManifest?: string,
 ): PlannedInterfaceEdit {
 	const existing = current?.revisions?.[0]?.slots?.main?.content?.replaceAll('\r\n', '\n');
 	const model = edit.title.slice(edit.title.lastIndexOf('.') + 1);
 	const withSummary = { ...edit, summary: formatInterfaceEditSummary(change) };
+	const sourceLink = () => generatedManifest ? { file: generatedManifest } : findInterfaceSource(edit, current, provenance);
 	if (model === 'js' || model === 'css') {
 		const envelope = existing === undefined ? undefined : readGhiaInterfaceEnvelope(existing, model);
 		if (!envelope && (existing !== undefined || /\b_addText\b/.test(edit.text))) {
@@ -411,7 +413,7 @@ export function prepareInterfaceWrite(
 		}
 		const source = edit.text.replaceAll('\r\n', '\n');
 		const body = readGhiaInterfaceEnvelope(source, model)?.body ?? source.trim();
-		const metadata = JSON.stringify(refreshGhiaAttribution(commit, findInterfaceSource(edit, current, provenance), change));
+		const metadata = JSON.stringify(refreshGhiaAttribution(commit, sourceLink(), change));
 		const declaration = model === 'js' ? `var _addText = ${metadata};` : `._addText { content: ${metadata} }`;
 		return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}${declaration}\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };
 	}
@@ -432,7 +434,7 @@ export function prepareInterfaceWrite(
 			...withSummary,
 			text: JSON.stringify({
 				__WARNING__: ghiaJsonWarning,
-				_addText: refreshGhiaAttribution(commit, findInterfaceSource(edit, current, provenance), change),
+				_addText: refreshGhiaAttribution(commit, sourceLink(), change),
 				...incoming,
 			}, null, '\t'),
 		};

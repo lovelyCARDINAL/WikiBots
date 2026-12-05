@@ -14,6 +14,7 @@ import {
 import { definitionChangePaths, definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '#moegirl/lib/interface-gadgets-definition.ts';
 import { readHistoricalGadgetPublications, verifyHistoricalInterfaceSource } from '#moegirl/lib/interface-retirement.ts';
 import { interfaceArtifactSourcePaths, interfaceHistoryContributor } from '#moegirl/lib/interface-source-commit.ts';
+import { createInterfaceVendorReader } from '#moegirl/lib/interface-vendor.ts';
 
 interface InterfaceCheck {
 	site: InterfaceSite;
@@ -158,7 +159,8 @@ async function planUnusedPages(repo: string, commit: string, active: InterfacePa
 			const page = current.get(title);
 			const link = page && readGhiaOriginalLink(title, page);
 			const ownSitePath = link && new RegExp(`^blob/[^/]+/src/(?:global|groups)/${site}/`).test(link);
-			const gadgetLink = link && (/^tree\/[^/]+\/packages\//.test(link) || /^blob\/[^/]+\/src\/gadgets\//.test(link));
+			const gadgetLink = link && (/^tree\/[^/]+\/packages\//.test(link)
+				|| /^blob\/[^/]+\/(?:src\/gadgets\/|scripts\/(?:vendor|browserify)\/targets\.yaml$)/.test(link));
 			if (!page || !link || !ownSitePath && !(gadgetLink && historicallyPublished.has(title))
 				|| !await verifyHistoricalInterfaceSource(repo, commit, link, title, legacyPaths, readGhiaDeploymentCommit(title, page))) {
 				if (wanted) {
@@ -201,6 +203,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 	}
 	const provenance = await readInterfaceProvenance(repo);
 	const readCommit = await createInterfaceCommitReader(repo, commit);
+	const readVendor = await createInterfaceVendorReader(repo, commit);
 	const edits: PlannedInterfaceEdit[] = [];
 	const checks: InterfaceCheck[] = [];
 	const definitionWarnings: string[] = [];
@@ -256,17 +259,17 @@ async function createPlan(repo: string, commit: string, filename: string) {
 			} else {
 				const { file, pkg } = findInterfaceSource(edit, currentPage, provenance);
 				const paths = file ? [file] : pkg ? await interfaceArtifactSourcePaths(repo, page.title, pkg) : [];
+				const vendor = !file && !pkg ? await readVendor(page.title) : undefined;
 				const existing = currentPage?.revisions?.[0]?.slots?.main?.content;
 				const contribution = file === 'src/global/zh/GHIAHistory.json'
 					? await interfaceHistoryContributor(repo, commit, page.text, existing)
-					: undefined;
-				const change = file === 'src/global/zh/GHIAHistory.json'
-					? contribution && await (await createInterfaceCommitReader(repo, contribution))()
-					: paths.length && await readCommit(paths);
+					: vendor?.commit;
+				const change = contribution ? await readCommit([], contribution)
+					: file === 'src/global/zh/GHIAHistory.json' ? undefined : paths.length && await readCommit(paths);
 				if (!change) {
 					throw new Error(`${site} 无法确认 ${page.title} 的源提交和主作者`);
 				}
-				pending.push(prepareInterfaceWrite(edit, currentPage, commit, change, provenance));
+				pending.push(prepareInterfaceWrite(edit, currentPage, commit, change, provenance, vendor?.manifest));
 			}
 		}
 		const defEdit = pending.find((edit) => edit.title === gadgetsDefinitionTitle);
