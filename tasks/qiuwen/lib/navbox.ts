@@ -1,7 +1,7 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
-import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
+import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 export const navboxNames = new Set([
@@ -15,8 +15,37 @@ export const navboxLuaSelector = [
 	'magic-word#invoke[module="Module:Navbox_with_columns"][function=navbox]',
 ].join(', ');
 
+// Accept legacy strings on read; normalize to ordered arrays on write.
+export type NavboxNameParameter = string | readonly string[];
+export const nameParameterOrder = (parameter: NavboxNameParameter): readonly string[] => typeof parameter === 'string' ? [parameter] : parameter;
+
+function isParameterName(value: unknown): value is string {
+	return typeof value === 'string' && value.length > 0 && value === value.trim() && !/[{}<>|\r\n]/.test(value);
+}
+
+export function isNavboxNameParameter(value: unknown): value is NavboxNameParameter {
+	return isParameterName(value) || Array.isArray(value) && value.length >= 1
+		&& value.every(isParameterName) && new Set(value).size === value.length;
+}
+
+/** Recover the full verified chain for an entry that recorded only its first key. */
+export function extendsSingleParameter(indexed: NavboxNameParameter, live: NavboxNameParameter): boolean {
+	const previous = nameParameterOrder(indexed);
+	const current = nameParameterOrder(live);
+	return previous.length === 1 && current.length > 1 && previous[0] === current[0];
+}
+
+export function sameNameParameter(a: NavboxNameParameter, b: NavboxNameParameter): boolean {
+	const left = nameParameterOrder(a);
+	const right = nameParameterOrder(b);
+	return left.length === right.length && left.every((name, i) => name === right[i]);
+}
+
+const meaningfulChildren = (token?: WikiToken['childNodes'][number]) => token?.childNodes
+	.filter((node) => node.type !== 'comment' && node.toString().trim()) ?? [];
+
 export type NavboxWrapperEvidence =
-	| { kind: 'wrapper'; parameter: string }
+	| { kind: 'wrapper'; parameter: NavboxNameParameter }
 	| { kind: 'not-wrapper' }
 	| { kind: 'unknown' };
 
@@ -44,15 +73,27 @@ export function inspectNavboxWrapper(
 	if (args.size !== 1) {
 		return { kind: 'unknown' };
 	}
-	const value = [...args][0].lastChild;
-	const meaningful = value?.childNodes.filter((node) => node.type !== 'comment' && node.toString().trim());
-	const argument = meaningful?.[0];
-	const parameter = argument?.firstChild?.text();
-	if (meaningful?.length !== 1 || argument?.type !== 'arg'
-		|| typeof parameter !== 'string' || !parameter.trim() || /[{}<>|\r\n]/.test(parameter)) {
+	let nodes = meaningfulChildren([...args][0].lastChild);
+	const names = new Set<string>();
+	while (nodes.length === 1 && nodes[0].type === 'arg') {
+		const argument = nodes[0];
+		const key = argument.firstChild;
+		const parameter = key?.text().trim();
+		if (!isParameterName(parameter) || meaningfulChildren(key).some((child) => child.type !== 'text')
+			|| names.has(parameter)) {
+			return { kind: 'unknown' };
+		}
+		names.add(parameter);
+		const fallback = argument.childNodes.find((child) => child.type === 'arg-default');
+		nodes = meaningfulChildren(fallback);
+	}
+	// A terminal fallback is never rewritten. Do not treat a composite
+	// expression with an embedded triple-brace argument as another alias.
+	if (names.size === 0) {
 		return { kind: 'unknown' };
 	}
-	return { kind: 'wrapper', parameter: parameter.trim() };
+	const order = [...names];
+	return { kind: 'wrapper', parameter: order.length === 1 ? order[0] : order };
 }
 
 export const BATCH_SIZE = 50;
