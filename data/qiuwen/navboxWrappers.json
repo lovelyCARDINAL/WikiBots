@@ -1,0 +1,298 @@
+{
+	"sourceRevision": 11552922,
+	"wrappers": {
+		"Template:County": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:Crossings navbox": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:Football squad": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:Football squad with groups": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:Football squad with logo": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:Hurricane season bar": {
+			"parameter": "name",
+			"redirects": [
+				"Template:風季導航模板"
+			],
+			"variants": [
+				"Template:风季导航模板"
+			]
+		},
+		"Template:Index": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:Mlb playoffs navbox": {
+			"parameter": "page",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:NBA current roster": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:NBA navbox": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:National basketball squad no numbers": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:National field hockey squad": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:National squad": {
+			"parameter": "name",
+			"redirects": [
+				"Template:国家队"
+			],
+			"variants": [
+				"Template:國家隊"
+			]
+		},
+		"Template:National squad no numbers": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:Nsnavbox": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:Shades of color": {
+			"parameter": "catcolorname",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:US county navigation box": {
+			"parameter": "template_name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:US county navigation box/core": {
+			"parameter": "template_name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:US state navigation box": {
+			"parameter": "template_name",
+			"redirects": [
+				"Template:美国州份导航框"
+			],
+			"variants": [
+				"Template:美國州份導航框"
+			]
+		},
+		"Template:United States topic": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:中华人民共和国各省级行政区": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": [
+				"Template:中華人民共和國各省級行政區"
+			]
+		},
+		"Template:中国各省": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": [
+				"Template:中國各省"
+			]
+		},
+		"Template:中國共產黨湖南省各地級行政區委員會": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": [
+				"Template:中国共产党湖南省各地级行政区委员会"
+			]
+		},
+		"Template:亚洲题目": {
+			"parameter": "name",
+			"redirects": [
+				"Template:Asia in topic",
+				"Template:Asia topic"
+			],
+			"variants": [
+				"Template:亞洲題目"
+			]
+		},
+		"Template:北美洲主題": {
+			"parameter": "name",
+			"redirects": [
+				"Template:North America topic"
+			],
+			"variants": [
+				"Template:北美洲主题"
+			]
+		},
+		"Template:南美洲主题": {
+			"parameter": "name",
+			"redirects": [
+				"Template:南美洲主題"
+			],
+			"variants": []
+		},
+		"Template:历年地震": {
+			"parameter": "name",
+			"redirects": [
+				"Template:歷年地震"
+			],
+			"variants": []
+		},
+		"Template:各大洲主题": {
+			"parameter": "name",
+			"redirects": [
+				"Template:Continent topic"
+			],
+			"variants": [
+				"Template:各大洲主題"
+			]
+		},
+		"Template:周期表框架": {
+			"parameter": "2",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:国家排球队": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": [
+				"Template:國家排球隊"
+			]
+		},
+		"Template:国家篮球队阵容": {
+			"parameter": "name",
+			"redirects": [
+				"Template:National basketball squad"
+			],
+			"variants": [
+				"Template:國家籃球隊陣容"
+			]
+		},
+		"Template:大洋洲题目": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": [
+				"Template:大洋洲題目"
+			]
+		},
+		"Template:安徽省各地市": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": []
+		},
+		"Template:山东省各地市": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": [
+				"Template:山東省各地市"
+			]
+		},
+		"Template:并称": {
+			"parameter": "name",
+			"redirects": [
+				"Template:並稱"
+			],
+			"variants": []
+		},
+		"Template:日本都道府縣別": {
+			"parameter": "name",
+			"redirects": [
+				"Template:都道府縣別"
+			],
+			"variants": [
+				"Template:日本都道府县别",
+				"Template:都道府县别"
+			]
+		},
+		"Template:朝鲜民主主义人民共和国行政区划": {
+			"parameter": "name",
+			"redirects": [
+				"Template:朝鮮民主主義人民共和國行政區劃",
+				"Template:朝鲜民主主义人民共和国各道市"
+			],
+			"variants": [
+				"Template:朝鮮民主主義人民共和國各道市"
+			]
+		},
+		"Template:欧洲题目": {
+			"parameter": "name",
+			"redirects": [
+				"Template:Europe topic"
+			],
+			"variants": [
+				"Template:歐洲題目"
+			]
+		},
+		"Template:羅馬尼亞縣份": {
+			"parameter": "name",
+			"redirects": [
+				"Template:Judet"
+			],
+			"variants": [
+				"Template:罗马尼亚县份"
+			]
+		},
+		"Template:美洲题目": {
+			"parameter": "name",
+			"redirects": [],
+			"variants": [
+				"Template:美洲題目"
+			]
+		},
+		"Template:铁道线路": {
+			"parameter": "name",
+			"redirects": [
+				"Template:鐵路路線",
+				"Template:鐵道路線",
+				"Template:铁道路线"
+			],
+			"variants": [
+				"Template:鐵道線路",
+				"Template:铁路路线"
+			]
+		},
+		"Template:非洲题目": {
+			"parameter": "name",
+			"redirects": [
+				"Template:Africa topic"
+			],
+			"variants": [
+				"Template:非洲題目"
+			]
+		},
+		"Template:高速公路": {
+			"parameter": "模板名稱",
+			"redirects": [],
+			"variants": []
+		}
+	}
+}
