@@ -186,12 +186,12 @@ test('real resource writes preserve GHIA envelopes and pin their references to t
 	];
 	for (const [ext, contentmodel, old, text] of cases) {
 		const title = `MediaWiki:Gadget-Example.${ext}`;
-		const current = (content: string) => ({ title, ns: 8, revisions: [{ revid: 22, slots: { main: { content, contentmodel } } }] });
+		const current = (content: string) => ({ title, ns: 8, revisions: [{ revid: 22, slots: { main: { content: content.replace('Gadget-Example.js|user=OLD', `Gadget-Example.${ext}|user=OLD`), contentmodel } } }] });
 		const change = { site: 'zh' as const, title, text, baseRevision: 22 };
 		const planned = prepareInterfaceWrite(change, current(old), commit);
 		assert.match(planned.text, new RegExp(`blob/${commit}/src/gadgets/Example/`));
 		assert.doesNotMatch(planned.text, /user=OLD|longId=old/);
-		assert.match(planned.text, /user=\[\[User:星海-interfacebot\|星海-interfacebot\]\]/);
+		assert.match(planned.text, /user=\[\[U:星海-interfacebot\]\]/);
 		assert.match(planned.text, /summary=界管库部署\|message=界管库部署/);
 		assert.equal(planInterfaceEdit(change, current(planned.text)), undefined);
 		if (ext !== 'json') {

@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parse } from 'yaml';
+import { type InterfaceCommit, interfaceCommitLink } from './interface-commit.ts';
 import { type CurrentInterfacePage, gadgetsDefinitionTitle, type InterfacePage, type InterfaceSite, isInterfaceResourceTitle, type PlannedInterfaceEdit } from './interface-deploy.ts';
 
 const flags = ['ResourceLoader', 'hidden', 'default', 'package', 'supportsUrlLoad'];
@@ -103,9 +104,10 @@ const definitionBanner = '<!--\n * ---------------------------------------------
 	+ " * !!!DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n"
 	+ ' * -------------------------------------------------------------------------\n -->';
 
-export function formatGadgetsDefinition(body: string, commit: string): string {
-	const link = `[[GHIA:MoegirlPediaInterfaceCodes/commit/${commit}|${commit.slice(0, 8)}]]`;
-	return `${definitionBanner}\n{{GHIAGadgetsDefinition\n|diff =\n** 部署：${link}\n}}\n\n${body.trim()}\n`;
+export function formatGadgetsDefinition(body: string, commit: string, changes: readonly InterfaceCommit[] = []): string {
+	const links = changes.length ? changes.map((change) => `** ${interfaceCommitLink(change)} by ${change.author}`).join('\n')
+		: `** 部署：[[GHIA:MoegirlPediaInterfaceCodes/commit/${commit}|${commit.slice(0, 8)}]]`;
+	return `${definitionBanner}\n{{GHIAGadgetsDefinition\n|diff =\n${links}\n}}\n\n${body.trim()}\n`;
 }
 
 function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set<string>; resources: string[] } {
@@ -144,6 +146,24 @@ function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set
 		throw new Error('Gadgets-definition 没有小工具条目，拒绝覆盖');
 	}
 	return { lines, names, resources: [...resources] };
+}
+
+export function definitionChangePaths(previous: string, next: string, site: InterfaceSite): string[][] {
+	const a = normalizeGadgetsDefinition(previous);
+	const b = normalizeGadgetsDefinition(next);
+	const gadgets = (lines: string[]) => new Map(lines.flatMap((line): Array<[string, string]> => {
+		const name = /^\* ([\w.-]+)\[/.exec(line)?.[1];
+		return name ? [ [name, line] ] : [];
+	}));
+	const before = gadgets(a.lines);
+	const after = gadgets(b.lines);
+	const paths = [...after].filter(([name, line]) => before.get(name) !== line)
+		.map(([name]) => [`src/gadgets/${name}/definition.yaml`, `src/gadgets/${name}/definition.${site}.yaml`]);
+	const layout = (lines: string[]) => lines.map((line) => line.split('[')[0]).join('\n');
+	if (layout(a.lines) !== layout(b.lines)) {
+		paths.push(['src/gadgets/Gadgets-definition-list.yaml']);
+	}
+	return paths;
 }
 
 export function definitionResourceTitles(text: string): string[] {

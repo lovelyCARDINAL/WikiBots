@@ -4,6 +4,7 @@ import path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { parse } from 'yaml';
+import { formatInterfaceEditSummary, type InterfaceCommit, unknownInterfaceCommit } from './interface-commit.ts';
 
 export const interfaceSites = ['zh', 'commons'] as const;
 export type InterfaceSite = (typeof interfaceSites)[number];
@@ -14,6 +15,7 @@ export interface InterfacePage {
 }
 export interface PlannedInterfaceEdit extends InterfacePage {
 	baseRevision: number | null;
+	summary?: string;
 }
 
 const extension = /\.(?:js|css|json)$/;
@@ -268,22 +270,6 @@ export async function readInterfaceProvenance(repo: string): Promise<InterfacePr
 	return { tracked, packageArtifacts };
 }
 
-function refreshGhiaAttribution(previous: string, commit: string, title: string, provenance?: InterfaceProvenance): string {
-	const file = /^\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/(?:master|[a-f0-9]{40})\/([\w@./-]+)\|/.exec(previous)?.[1];
-	const pkg = provenance?.packageArtifacts.get(title.slice('MediaWiki:'.length));
-	const validFile = file && !file.split('/').some((segment) => !segment || segment === '..' || segment === '.')
-		&& (!provenance || provenance.tracked.has(file));
-	const matched = !validFile && !pkg && provenance
-		? [...provenance.tracked].filter((source) => source.startsWith('src/') && source.endsWith(`/${title.slice('MediaWiki:'.length)}`) && /^[\w@./-]+$/.test(source))
-		: [];
-	const source = validFile ? file : matched.length === 1 ? matched[0] : undefined;
-	const link = source ? `blob/${commit}/${source}` : `tree/${commit}${pkg ? `/${pkg}` : ''}`;
-	// Emit both fields for GHIA template compatibility and credit the publisher.
-	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|user=[[User:星海-interfacebot|星海-interfacebot]]|longId=${commit}|shortId=${commit.slice(0, 8)}|summary=界管库部署|message=界管库部署}}`;
-}
-
-const ghiaJsonWarning = "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!";
-
 function isGhiaAttribution(value: unknown): value is string {
 	return typeof value === 'string' && value.startsWith('{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/') && value.endsWith('}}');
 }
@@ -293,25 +279,80 @@ function jsonRecord(text: string): Record<string, unknown> | undefined {
 	return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-/** Preserve only an established GHIA envelope; do not silently rewrite ordinary page metadata. */
+export function readGhiaOriginalPath(title: string, current: CurrentInterfacePage): string | undefined {
+	const rev = current.revisions?.[0];
+	const ext = title.slice(title.lastIndexOf('.') + 1);
+	const content = rev?.slots?.main?.content?.replaceAll('\r\n', '\n');
+	if (current.ns !== 8 || current.missing || current.invalid || current.redirect || !content
+		|| rev?.slots?.main?.contentmodel !== (ext === 'js' ? 'javascript' : ext)) {
+		return;
+	}
+	const metadata = ext === 'js' || ext === 'css'
+		? readGhiaInterfaceEnvelope(content, ext)?.attribution
+		: jsonRecord(content)?._addText;
+	if (!isGhiaAttribution(metadata)) {
+		return;
+	}
+	return /^\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/(?:master|[a-f0-9]{40})\/([\w@./-]+)\|/.exec(metadata)?.[1];
+}
+
+export function findInterfaceSource(
+	page: Pick<InterfacePage, 'site' | 'title'>,
+	current: CurrentInterfacePage | undefined,
+	provenance?: InterfaceProvenance,
+): { file?: string; pkg?: string } {
+	const filename = page.title.slice('MediaWiki:'.length);
+	const pkg = provenance?.packageArtifacts.get(filename);
+	const prior = current && readGhiaOriginalPath(page.title, current);
+	const valid = (name: string) => /^[\w@./-]+$/.test(name) && !name.split('/').some((part) => !part || part === '.' || part === '..')
+		&& (name.startsWith('src/gadgets/') || name.startsWith(`src/global/${page.site}/`) || name.startsWith(`src/groups/${page.site}/`))
+		&& name.endsWith(`/${filename}`);
+	if (prior && valid(prior) && (!provenance || provenance.tracked.has(prior))) {
+		return { file: prior };
+	}
+	const matched = !pkg && provenance ? [...provenance.tracked].filter(valid) : [];
+	return matched.length === 1 ? { file: matched[0] } : { pkg };
+}
+
+function refreshGhiaAttribution(
+	snapshot: string,
+	{ file, pkg }: ReturnType<typeof findInterfaceSource>,
+	change: InterfaceCommit,
+): string {
+	const link = file ? `blob/${snapshot}/${file}` : `tree/${snapshot}${pkg ? `/${pkg}` : ''}`;
+	const subject = change.subject || '界管库部署';
+	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|user=${change.author}|co-authors=${change.coAuthors.join('、')}`
+		+ `|longId=${change.sha}|shortId=${change.sha.slice(0, 8)}|summary=${subject}|message=${subject}${change.body ? `|body=${change.body}` : ''}}}`;
+}
+
+const defaultGhiaWarning = '/**\n * -------------------------------------------------------------------------\n'
+	+ " * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n"
+	+ ' * -------------------------------------------------------------------------\n */\n';
+
+const ghiaJsonWarning = "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!";
+
+/** Add standard GHIA metadata to new resources and leave existing unmanaged wrappers untouched. */
 export function prepareInterfaceWrite(
 	edit: PlannedInterfaceEdit,
 	current: CurrentInterfacePage | undefined,
 	commit: string,
 	provenance?: InterfaceProvenance,
+	change?: InterfaceCommit,
 ): PlannedInterfaceEdit {
 	const existing = current?.revisions?.[0]?.slots?.main?.content?.replaceAll('\r\n', '\n');
 	const model = edit.title.slice(edit.title.lastIndexOf('.') + 1);
-	if ((model === 'js' || model === 'css') && existing !== undefined) {
-		const envelope = readGhiaInterfaceEnvelope(existing, model);
-		if (!envelope) {
-			return edit;
+	const attributed = change ?? unknownInterfaceCommit(commit);
+	const withSummary = change ? { ...edit, summary: formatInterfaceEditSummary(change) } : edit;
+	if (model === 'js' || model === 'css') {
+		const envelope = existing === undefined ? undefined : readGhiaInterfaceEnvelope(existing, model);
+		if (!envelope && (existing !== undefined || /\b_addText\b/.test(edit.text))) {
+			return withSummary;
 		}
 		const source = edit.text.replaceAll('\r\n', '\n');
 		const body = readGhiaInterfaceEnvelope(source, model)?.body ?? source.trim();
-		const metadata = JSON.stringify(refreshGhiaAttribution(envelope.attribution, commit, edit.title, provenance));
+		const metadata = JSON.stringify(refreshGhiaAttribution(commit, findInterfaceSource(edit, current, provenance), attributed));
 		const declaration = model === 'js' ? `var _addText = ${metadata};` : `._addText { content: ${metadata} }`;
-		return { ...edit, text: `${envelope.warning}${declaration}\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };
+		return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}${declaration}\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };
 	}
 	if (model === 'json') {
 		const old = existing === undefined ? undefined : jsonRecord(existing);
@@ -327,15 +368,15 @@ export function prepareInterfaceWrite(
 		}
 		delete incoming._addText;
 		return {
-			...edit,
+			...withSummary,
 			text: JSON.stringify({
 				__WARNING__: ghiaJsonWarning,
-				_addText: refreshGhiaAttribution(isGhiaAttribution(old?._addText) ? old._addText : '', commit, edit.title, provenance),
+				_addText: refreshGhiaAttribution(commit, findInterfaceSource(edit, current, provenance), attributed),
 				...incoming,
 			}, null, '\t'),
 		};
 	}
-	return edit;
+	return withSummary;
 }
 
 function validInterfaceUnusedAt(value: string): boolean {
@@ -374,23 +415,6 @@ export async function readRetiredInterfacePaths(repo: string): Promise<string[]>
 		'HEAD', '--', 'src/gadgets', 'src/global', 'src/groups',
 	], { cwd: repo });
 	return [...new Set(stdout.split('\0').filter(Boolean))].sort();
-}
-
-export function readGhiaOriginalPath(title: string, current: CurrentInterfacePage): string | undefined {
-	const rev = current.revisions?.[0];
-	const ext = title.slice(title.lastIndexOf('.') + 1);
-	const content = rev?.slots?.main?.content?.replaceAll('\r\n', '\n');
-	if (current.ns !== 8 || current.missing || current.invalid || current.redirect || !content
-		|| rev?.slots?.main?.contentmodel !== (ext === 'js' ? 'javascript' : ext)) {
-		return;
-	}
-	const metadata = ext === 'js' || ext === 'css'
-		? readGhiaInterfaceEnvelope(content, ext)?.attribution
-		: jsonRecord(content)?._addText;
-	if (!isGhiaAttribution(metadata)) {
-		return;
-	}
-	return /^\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/(?:master|[a-f0-9]{40})\/([\w@./-]+)\|/.exec(metadata)?.[1];
 }
 
 export function planInterfaceUnused(

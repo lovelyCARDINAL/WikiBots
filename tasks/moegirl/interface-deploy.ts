@@ -5,12 +5,13 @@ import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin, createApi } from '#lib/api/createApi.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { createInterfaceCommitReader, formatInterfaceConfigurationSummary, unknownInterfaceCommit } from '#moegirl/lib/interface-commit.ts';
 import {
-	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, formatInterfaceUnusedAt, gadgetsDefinitionTitle, type InterfacePage,
+	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, findInterfaceSource, formatInterfaceUnusedAt, gadgetsDefinitionTitle, type InterfacePage,
 	type InterfaceSite, isInterfaceResourceTitle,
 	normalizeInterfacePage, type PlannedInterfaceEdit, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaOriginalPath, readInterfaceProvenance, readRetiredInterfacePaths, retiredInterfaceTitle, selectInterfaceSites,
 } from '#moegirl/lib/interface-deploy.ts';
-import { definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '#moegirl/lib/interface-gadgets-definition.ts';
+import { definitionChangePaths, definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '#moegirl/lib/interface-gadgets-definition.ts';
 
 interface InterfaceCheck {
 	site: InterfaceSite;
@@ -190,6 +191,7 @@ async function createPlan(repo: string, commit: string, filename: string) {
 		throw new Error('所选站点没有非空的部署资源');
 	}
 	const provenance = await readInterfaceProvenance(repo);
+	const readCommit = await createInterfaceCommitReader(repo, commit);
 	const edits: PlannedInterfaceEdit[] = [];
 	const checks: InterfaceCheck[] = [];
 	const definitionWarnings: string[] = [];
@@ -197,9 +199,8 @@ async function createPlan(repo: string, commit: string, filename: string) {
 	for (const site of selectedSites) {
 		const selected = resources.filter((page) => page.site === site
 			&& (!wantsDefinition || page.title.startsWith('MediaWiki:Gadget-')));
-		const definition = !requestedPage || wantsDefinition
-			? { site, title: gadgetsDefinitionTitle, text: formatGadgetsDefinition(await generateGadgetsDefinition(repo, site), commit) }
-			: undefined;
+		const definitionBody = !requestedPage || wantsDefinition ? await generateGadgetsDefinition(repo, site) : '';
+		const definition = definitionBody ? { site, title: gadgetsDefinitionTitle, text: formatGadgetsDefinition(definitionBody, commit) } : undefined;
 		const candidates = definition ? [...selected, definition] : selected;
 		if (!candidates.length) {
 			continue;
@@ -209,11 +210,38 @@ async function createPlan(repo: string, commit: string, filename: string) {
 			...candidates.map(({ title }) => title),
 			...references,
 		])]);
-		const pending = candidates.flatMap((page) => {
+		const pending: PlannedInterfaceEdit[] = [];
+		for (const page of candidates) {
 			const currentPage = current.get(page.title);
 			const edit = planEdit(page, currentPage);
-			return edit ? [prepareInterfaceWrite(edit, currentPage, commit, provenance)] : [];
-		});
+			if (!edit) {
+				continue;
+			}
+			if (page.title === gadgetsDefinitionTitle) {
+				const previous = currentPage?.revisions?.[0]?.slots?.main?.content;
+				if (previous === undefined) {
+					throw new Error(`${site} 无法核对现有 Gadgets-definition`);
+				}
+				const changes = new Map<string, NonNullable<Awaited<ReturnType<typeof readCommit>>>>();
+				for (const files of definitionChangePaths(previous, edit.text, site)) {
+					const source = await readCommit(files);
+					if (source) {
+						changes.set(source.sha, source);
+					}
+				}
+				const commits = [...changes.values()];
+				pending.push({
+					...edit,
+					text: formatGadgetsDefinition(definitionBody, commit, commits),
+					summary: formatInterfaceConfigurationSummary(commits),
+				});
+			} else {
+				const { file, pkg } = findInterfaceSource(edit, currentPage, provenance);
+				const source = file ?? pkg;
+				const change = (source ? await readCommit([source]) : undefined) ?? unknownInterfaceCommit(commit);
+				pending.push(prepareInterfaceWrite(edit, currentPage, commit, provenance, change));
+			}
+		}
 		const defEdit = pending.find((edit) => edit.title === gadgetsDefinitionTitle);
 		const assetEdits = pending.filter((edit) => edit.title !== gadgetsDefinitionTitle);
 		if (defEdit) {
@@ -393,6 +421,7 @@ async function applyPlan(filename: string) {
 	if (edits.some((edit) => !isInterfaceResourceTitle(edit.title) && edit.title !== gadgetsDefinitionTitle
 			|| !selectedSites.includes(edit.site)
 			|| !!requestedPage && canonicalInterfaceTitle(requestedPage) !== canonicalInterfaceTitle(edit.title) || !edit.text.trim()
+			|| typeof edit.summary !== 'string' || !edit.summary.trim() || Buffer.byteLength(edit.summary) > 500
 			|| edit.title === gadgetsDefinitionTitle && edit.baseRevision === null
 			|| edit.baseRevision !== null && (!Number.isSafeInteger(edit.baseRevision) || edit.baseRevision <= 0))
 		|| checks.some((check) => !selectedSites.includes(check.site)
@@ -435,7 +464,7 @@ async function applyPlan(filename: string) {
 	const completed: string[] = [];
 	let failure: string | undefined;
 	let lastSourceCheck = 0;
-	for (const [i, { site, title, text, baseRevision }] of pending.entries()) {
+	for (const [i, { site, title, text, baseRevision, summary }] of pending.entries()) {
 		const api = apis.get(site);
 		if (!api) {
 			throw new Error(`未登录 ${site}`);
@@ -465,7 +494,7 @@ async function applyPlan(filename: string) {
 				title,
 				text,
 				...baseRevision === null ? { createonly: true } : { baserevid: baseRevision, nocreate: true },
-				summary: `界管库部署（${commit.slice(0, 12)}）`,
+				summary,
 				bot: true,
 				watchlist: 'nochange',
 				maxlag: 5,

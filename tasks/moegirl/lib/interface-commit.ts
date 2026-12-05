@@ -1,0 +1,111 @@
+import { execFile } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+const git = promisify(execFile);
+const account = '[[U:星海-interfacebot]]';
+const ghiaRepo = 'MoegirlPediaInterfaceCodes';
+
+export interface InterfaceCommit {
+	sha: string;
+	subject: string;
+	author: string;
+	coAuthors: string[];
+	body?: string;
+}
+
+export function parseInterfaceMailmap(text: string): Map<string, string> {
+	const entries = new Map<string, string>();
+	for (const line of text.split(/\r?\n/)) {
+		const match = /^\s*([^<>#]+?)\s*<([^<>\s]+)>\s*(?:#.*)?$/.exec(line);
+		if (match) {
+			entries.set(match[2].toLowerCase(), match[1].trim());
+		}
+	}
+	return entries;
+}
+
+function wikiText(value: string, limit = 180): string {
+	const clean = value.replace(/[\w.!#$%&*+/=?^_{}~-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
+		.replace(/[\r\n\s]+/g, ' ').trim();
+	let text = '';
+	for (const char of clean) {
+		const escaped = /[&<>[\]{}|'=~]/.test(char) ? `&#${char.codePointAt(0)};` : char;
+		if (Buffer.byteLength(text + escaped) > limit) {
+			return `${text}…`;
+		}
+		text += escaped;
+	}
+	return text;
+}
+
+function formatAuthor(map: ReadonlyMap<string, string>, name: string, email: string, coAuthor = false): string {
+	const wiki = map.get(email.toLowerCase());
+	if (wiki && !/[@[\]{}<>|\r\n#]/.test(wiki) && Buffer.byteLength(wiki) <= 95) {
+		return `[[U:${wiki}]]`;
+	}
+	if (/^[\w-]+\[bot\]$/.test(name)) {
+		return coAuthor ? `GH:${name}` : name;
+	}
+	const safe = wikiText(name, 85);
+	return safe ? `GH:${safe}` : account;
+}
+
+export function interfaceCommitFromGit(raw: string, map: ReadonlyMap<string, string>): InterfaceCommit | undefined {
+	const [sha, author, email, subject, rawBody = '', trailers = ''] = raw.split('\0');
+	if (!/^[a-f0-9]{40}$/.test(sha ?? '') || !author || !email || !subject) {
+		return;
+	}
+	const by = formatAuthor(map, author, email);
+	const coAuthors = trailers.split(/\r?\n/).flatMap((line) => {
+		const match = /^([^<>]+)\s+<([^<>]+)>\s*$/.exec(line);
+		return match ? [formatAuthor(map, match[1].trim(), match[2].trim(), true)] : [];
+	});
+	const body = wikiText(rawBody.split(/\r?\n/).filter((line) => !/^co-authored-by\s*:/i.test(line)).join('\n').trim().replaceAll('\n', '↩'), 380);
+	return { sha, subject: wikiText(subject), author: by, coAuthors: [...new Set(coAuthors)].filter((name) => name !== by), body };
+}
+
+export async function createInterfaceCommitReader(repo: string, snapshot: string) {
+	if (!/^[a-f0-9]{40}$/.test(snapshot)) {
+		throw new Error('界管库提交 SHA 无效');
+	}
+	const mailmap = parseInterfaceMailmap(await readFile(path.join(repo, '.mailmap'), 'utf8'));
+	const cache = new Map<string, Promise<InterfaceCommit | undefined>>();
+	return (files: readonly string[] = []) => {
+		const ordered = [...new Set(files)].sort();
+		const key = JSON.stringify(ordered);
+		let pending = cache.get(key);
+		if (!pending) {
+			pending = git('git', ['--literal-pathspecs', 'log', '-1', '--format=%H%x00%an%x00%ae%x00%s%x00%b%x00%(trailers:key=Co-authored-by,valueonly)', snapshot, '--', ...ordered], { cwd: repo })
+				.then(({ stdout }) => interfaceCommitFromGit(stdout, mailmap));
+			cache.set(key, pending);
+		}
+		return pending;
+	};
+}
+
+export function interfaceCommitLink(commit: InterfaceCommit, spaced = false): string {
+	return `[[GHIA:${spaced ? ' ' : ''}${ghiaRepo}/commit/${commit.sha}|${commit.sha.slice(0, 8)}${commit.subject ? ` - ${commit.subject}` : ''}]]`;
+}
+
+export function formatInterfaceConfigurationSummary(commits: readonly InterfaceCommit[]): string {
+	const base = '配置变动，请查看页面页顶说明';
+	const authors = [...new Set(commits.map(({ author }) => author))];
+	const summary = `${base}（由 ${authors.join('、')} 作出）`;
+	return authors.length && Buffer.byteLength(summary) <= 500 ? summary : base;
+}
+
+export function formatInterfaceEditSummary(commit: InterfaceCommit): string {
+	const label = `代码变动：${interfaceCommitLink(commit, true)}`;
+	if (!commit.subject) {
+		return label;
+	}
+	const base = `${label} by ${commit.author}`;
+	const co = `, co-authored-by: ${commit.coAuthors.join(',')}`;
+	return commit.coAuthors.length && Buffer.byteLength(base + co) <= 500 ? base + co : base;
+}
+
+export function unknownInterfaceCommit(sha: string): InterfaceCommit {
+	return { sha, subject: '', author: account, coAuthors: [] };
+}

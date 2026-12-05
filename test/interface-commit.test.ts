@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { createInterfaceCommitReader, formatInterfaceConfigurationSummary, formatInterfaceEditSummary, interfaceCommitFromGit, parseInterfaceMailmap } from '../tasks/moegirl/lib/interface-commit.ts';
+import { prepareInterfaceWrite } from '../tasks/moegirl/lib/interface-deploy.ts';
+import { definitionChangePaths, formatGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
+
+test('GHIA attribution matches raw author and co-author emails against the same wiki mailmap', () => {
+	const map = parseInterfaceMailmap('# wiki mailmap\n作者 <First@example.test>\n作者 <alt@example.test>\n共同作者 <co@example.test>\n');
+	const sha = 'a'.repeat(40);
+	const commit = interfaceCommitFromGit([sha, 'Different Display Name', 'FIRST@EXAMPLE.TEST', 'fix: 示例',
+		'Keep details | <tag> and private@example.test\n\nCo-authored-by: C <co@example.test>',
+		'Alias <alt@example.test>\nC <CO@example.test>\ngithub-actions[bot] <bot@example.test>'].join('\0'), map);
+	assert.ok(commit);
+	assert.equal(commit.author, '[[U:作者]]');
+	assert.deepEqual(commit.coAuthors, ['[[U:共同作者]]', 'GH:github-actions[bot]']);
+	assert.equal(commit.body, 'Keep details &#124; &#60;tag&#62; and &#91;email&#93;');
+	assert.equal(formatInterfaceEditSummary(commit), `代码变动：[[GHIA: MoegirlPediaInterfaceCodes/commit/${sha}|aaaaaaaa - fix: 示例]] by [[U:作者]], co-authored-by: [[U:共同作者]],GH:github-actions[bot]`);
+	assert.equal(formatInterfaceConfigurationSummary([commit]), '配置变动，请查看页面页顶说明（由 [[U:作者]] 作出）');
+	const definition = '== Demo ==\n* Demo[ResourceLoader]|Demo.js\n';
+	assert.match(formatGadgetsDefinition(definition, sha, [commit]), /\*\* \[\[GHIA:.*fix: 示例\]\] by \[\[U:作者\]\]/);
+	assert.deepEqual(definitionChangePaths(definition, definition.replace(']', '|supportsUrlLoad]'), 'commons'), [
+		['src/gadgets/Demo/definition.yaml', 'src/gadgets/Demo/definition.commons.yaml'],
+	]);
+	const newCode = prepareInterfaceWrite({ site: 'zh', title: 'MediaWiki:Gadget-Demo.js', text: 'run();', baseRevision: null }, undefined, 'b'.repeat(40), undefined, commit);
+	assert.match(newCode.text, /user=\[\[U:作者\]\]\|co-authors=\[\[U:共同作者\]\]、GH:github-actions\[bot\]/);
+	assert.match(newCode.text, /longId=a{40}\|shortId=aaaaaaaa\|summary=fix: 示例/);
+	assert.match(newCode.text, /\/\* <pre> \*\/\n\nrun\(\);\n\n\/\* <\/pre> \*\//);
+	assert.doesNotMatch(newCode.text, /example\.test/);
+});
+
+test('GHIA source attribution is pinned and does not use an unrelated HEAD commit', async () => {
+	const repo = await mkdtemp(path.join(os.tmpdir(), 'interface-commit-'));
+	try {
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+		git('init', '-q');
+		git('config', 'user.name', 'Git Name');
+		git('config', 'user.email', 'source@example.test');
+		await writeFile(path.join(repo, '.mailmap'), '萌百名 <source@example.test>\n');
+		await writeFile(path.join(repo, 'source.js'), 'old();');
+		git('add', '.');
+		git('commit', '-qm', 'fix: source change');
+		const source = git('rev-parse', 'HEAD');
+		await writeFile(path.join(repo, 'other.md'), 'unrelated');
+		git('add', '.');
+		git('commit', '-qm', 'docs: unrelated');
+		const snapshot = git('rev-parse', 'HEAD');
+		const read = await createInterfaceCommitReader(repo, snapshot);
+		assert.equal((await read(['source.js']))?.sha, source);
+		assert.equal((await read(['source.js']))?.author, '[[U:萌百名]]');
+		assert.equal(await read(['missing.js']), undefined);
+	} finally {
+		await rm(repo, { recursive: true, force: true });
+	}
+});
