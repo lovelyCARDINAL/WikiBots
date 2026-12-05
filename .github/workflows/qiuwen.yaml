@@ -34,6 +34,7 @@ on:
           - language-conversion
           - nulledit-by-template
           - nulledit-in-category
+          - update-navbox-wrappers
       target_page:
         description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Leave blank to run normally."
         type: string
@@ -154,3 +155,21 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run language-conversion
         run: npm run bot -- qiuwen:language-conversion
+
+  update-navbox-wrappers:
+    permissions:
+      contents: write
+    if: github.event_name == 'workflow_dispatch' && inputs.task == 'update-navbox-wrappers' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: qiuwen-update-navbox-wrappers
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Update Navbox wrapper registry and index
+        run: npm run bot -- qiuwen:internal/update-navbox-wrappers
