@@ -270,6 +270,10 @@ describe('qiuwen tasks', () => {
 				return json({ query: { tokens: { csrftoken: 'test-token' } } });
 			}
 			const body = await request.formData();
+			if (body.get('prop') === 'info') {
+				assert.equal(body.get('pageids'), '42');
+				return json({ query: { pages: [{ pageid: 42, title: 'Category:旧页名' }] } });
+			}
 			if (body.get('action') === 'query') {
 				return json({ query: { pages: [{
 					pageid: 42, title: 'Category:新页名', revisions: [{ revid: 200, slots: { main: { content: source } } }],
@@ -290,6 +294,42 @@ describe('qiuwen tasks', () => {
 			['99', '{{Catnav|新分类|旧页名}}'],
 			['200', '{{Catnav|新分类|新页名}}'],
 		]);
+	});
+
+	it('batches title checks only for changed Catnav calls and skips moves with unchanged revisions', async () => {
+		const checks: FormData[] = [];
+		const writes: FormData[] = [];
+		const api = client(async (request) => {
+			assert.ok(request instanceof Request);
+			if (request.method === 'GET') {
+				return json({ query: { tokens: { csrftoken: 'test-token' } } });
+			}
+			const body = await request.formData();
+			if (body.get('action') === 'query') {
+				checks.push(body);
+				return json({ query: { pages: {
+					42: { pageid: 42, title: 'Category:已经移动', lastrevid: 99 },
+					43: { pageid: 43, title: 'Category:原页名', lastrevid: 99 },
+				} } });
+			}
+			writes.push(body);
+			return json({ edit: { result: 'Success' } });
+		});
+		const pending: Record<number, CategoryRedirectEdit> = {};
+		const rewrite = createQiuwenCategoryRedirectRewrite('Category:旧分类', '新分类', new Set(['旧分类']));
+		for (const [pageid, content] of [
+			[42, '{{Catnav|旧分类|原页名}}'],
+			[43, '{{Catnav|旧分类|原页名}}'],
+			[44, '{{Catnav|不匹配}}\n[[Category:旧分类]]'],
+			[45, '{{Asbox|category=旧分类}}'],
+		] as const) {
+			assert.ok(queueCategoryRedirectEdit(pending, {
+				pageid, title: 'Category:原页名', revisions: [{ revid: 99, content }],
+			}, rewrite));
+		}
+		await applyRedirectEdits(api, pending);
+		assert.deepEqual(checks.map((body) => [body.get('prop'), body.get('pageids')]), [ ['info', '42|43'] ]);
+		assert.deepEqual(writes.map((body) => body.get('pageid')), ['44', '45', '43']);
 	});
 
 	it('rewrites and reports Qiuwen section-link aliases, including multiple sections and self-links', () => {

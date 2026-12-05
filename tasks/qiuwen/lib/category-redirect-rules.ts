@@ -131,13 +131,16 @@ export function updateQiuwenTemplates(
 	target: string,
 	variants: Set<string>,
 	currentCategory?: string,
-): void {
+): boolean {
+	let changedCatnav = false;
 	const variantNames = new Set(Array.from(variants, categoryName).filter((name) => name !== undefined));
 	for (const tpl of wikitext.querySelectorAll<TranscludeToken>('template')) {
 		if (CATNAV_TEMPLATE_RE.test(tpl.name)) {
 			const parent = currentCategory && !isInsideUnusedParameter(tpl) && catnavParent(tpl, currentCategory);
 			if (parent) {
+				const before = parent.toString();
 				updateCategoryParameter(parent, target, variantNames);
+				changedCatnav ||= parent.toString() !== before;
 			}
 			continue;
 		}
@@ -152,6 +155,7 @@ export function updateQiuwenTemplates(
 			}
 		}
 	}
+	return changedCatnav;
 }
 
 export function createQiuwenCategoryRedirectRewrite(
@@ -164,7 +168,7 @@ export function createQiuwenCategoryRedirectRewrite(
 		apply(wikitext, title) {
 			const page = title ? Parser.normalizeTitle(title) : undefined;
 			updatePageCategories(wikitext, target, variants);
-			updateQiuwenTemplates(wikitext, target, variants, page?.ns === 14 ? page.main : undefined);
+			return updateQiuwenTemplates(wikitext, target, variants, page?.ns === 14 ? page.main : undefined);
 		},
 	};
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import Parser from 'wikiparser-node';
+import { resolveBatchCategoryTargets } from '#qiuwen/category-redirect-fix.ts';
 import { updateQiuwenTemplates } from '#qiuwen/lib/category-redirect-rules.ts';
 
 it('moves the effective parent of a Qiuwen Catnav category without rewriting ancestors or flags', () => {
@@ -38,4 +39,42 @@ it('matches Catnav self-titles literally and ignores parent= as a navigation fie
 	assert.equal(root.toString(), `{{Catnav|旧分类|德国_历史|parent=旧分类}}
 {{Catnav|新分类|德国 历史|parent=旧分类}}
 {{Catnav|无关分类|parent=旧分类}}`);
+});
+
+it('resolves soft and hard chains using the existing batch regardless of order', () => {
+	const pages = [
+		{ pageid: 2, title: 'Category:B' },
+		{ pageid: 1, title: 'Category:A' },
+		{ pageid: 3, title: 'Category:Direct' },
+		{ pageid: 4, title: 'Category:Outside' },
+	];
+	const redirects = [
+		{ from: 'Category:B', to: 'Category:Hard intermediate' },
+		{ from: 'Category:Hard intermediate', to: 'Category:C' },
+	];
+	const source = new Map([
+		[1, '{{CR|B}}'],
+		[3, '{{CR|D}}'],
+		[4, '{{CR|Not in this batch}}'],
+	]);
+	assert.deepEqual(Object.fromEntries(resolveBatchCategoryTargets(pages, redirects, source)), {
+		'Category:A': 'C',
+		'Category:B': 'C',
+		'Category:Direct': 'D',
+		'Category:Outside': 'Not in this batch',
+	});
+});
+
+it('skips cycles, invalid destinations, and unresolved redirects already in the batch', () => {
+	const pages = ['A', 'B', 'Self', 'Broken', 'Missing', 'Unresolved', 'Fragment']
+		.map((title, pageid) => ({ title: `Category:${title}`, pageid }));
+	const redirects = [{ from: 'Category:Fragment', to: 'Category:Valid', tofragment: 'Section' }];
+	const source = new Map([
+		[0, '{{CR|B}}'],
+		[1, '{{CR|A}}'],
+		[2, '{{CR|Self}}'],
+		[3, '{{CR|Help:Not a category}}'],
+		[4, '{{CR|Unresolved}}'],
+	]);
+	assert.equal(resolveBatchCategoryTargets(pages, redirects, source).size, 0);
 });
