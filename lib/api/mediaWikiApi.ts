@@ -19,6 +19,14 @@ const PRE_EXECUTION_ERRORS = new Set(['maxlag', 'ratelimited']);
 const RETRYABLE_API_ERRORS = new Set([...PRE_EXECUTION_ERRORS, 'internal_api_error']);
 export const READ_MAX_ATTEMPTS = 10;
 export const WRITE_MAX_ATTEMPTS = 20;
+const RETRYABLE_SEARCH_CODES = new Set([
+	'cirrussearch-backend-error',
+	'cirrussearch-too-busy-error',
+	'cirrussearch-regex-too-busy-error',
+	'cirrussearch-timed-out',
+	'cirrussearch-regex-timed-out',
+]);
+export const SEARCH_VALIDATION_KEY = 'wikiBotsRequireCompleteSearch';
 export const QUERY_VALIDATION_KEY = 'wikiBotsRequireQuery';
 const GLOBAL_READ_DENIAL_CODES = new Set(['readapidenied', 'action-notallowed', 'notloggedin', 'assertuserfailed', 'assertbotfailed']);
 const PARSE_DENIAL_CODES = new Set(['action-notallowed', 'unknownaction', 'permissiondenied', 'accessdenied']);
@@ -86,6 +94,16 @@ export function isRetryableReadError(error: unknown): boolean {
 		&& (error.cause?.response?.status ?? error.cause?.rawResponse?.status ?? 200) < 400
 		&& error.errors.length > 0
 		&& error.errors.every(({ code }) => RETRYABLE_API_ERRORS.has(code));
+}
+
+export function isRetryableSearchError(error: unknown): boolean {
+	if (isRetryableReadError(error)) {
+		return true;
+	}
+	return MediaWikiApiError.is(error) && !exceedsRetryAfterBudget(error)
+		&& (getHttpStatus(error) ?? error.cause?.response?.status ?? error.cause?.rawResponse?.status ?? 200) < 400
+		&& error.errors.length > 0
+		&& error.errors.every(({ code }) => RETRYABLE_API_ERRORS.has(code) || RETRYABLE_SEARCH_CODES.has(code));
 }
 
 /**
@@ -317,11 +335,20 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			if (ctx.responseType === 'json' && (!ctx.data || typeof ctx.data !== 'object' || Array.isArray(ctx.data))) {
 				throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, 'Expected a MediaWiki JSON object', ctx);
 			}
-			const validation = ctx.runtime.customEnv as { [QUERY_VALIDATION_KEY]?: string } | undefined;
+			const validation = ctx.runtime.customEnv as { [QUERY_VALIDATION_KEY]?: string; [SEARCH_VALIDATION_KEY]?: boolean } | undefined;
 			const label = validation?.[QUERY_VALIDATION_KEY];
-			if (label && !(ctx.data as { query?: unknown } | undefined)?.query
-				&& WikiSaikouError.extractMediaWikiApiErrors(ctx).length === 0) {
-				throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, `${label}: missing query in MediaWiki response`, ctx);
+			const data = ctx.data as { query?: { search?: unknown }; warnings?: unknown } | undefined;
+			if ((label || validation?.[SEARCH_VALIDATION_KEY]) && WikiSaikouError.extractMediaWikiApiErrors(ctx).length === 0) {
+				if (validation?.[SEARCH_VALIDATION_KEY] && Array.isArray(data?.warnings)
+					&& data.warnings.some((warning: { code?: string } | null) => warning?.code && RETRYABLE_SEARCH_CODES.has(warning.code))) {
+					throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, 'MediaWiki search returned a temporary warning or partial results', ctx);
+				}
+				if (label && !data?.query) {
+					throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, `${label}: missing query in MediaWiki response`, ctx);
+				}
+				if (validation?.[SEARCH_VALIDATION_KEY] && !data?.warnings && !Array.isArray(data?.query?.search)) {
+					throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, 'MediaWiki search response is missing results', ctx);
+				}
 			}
 			return ctx;
 		});

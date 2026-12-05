@@ -1,6 +1,9 @@
 import { Buffer } from 'node:buffer';
 import process from 'node:process';
+import { isRetryableTransportError, parseRetryAfterMs } from 'wiki-saikou';
 import config from '#lib/config/index.ts';
+import { MAX_RETRY_AFTER_MS } from './mediaWikiApi.ts';
+import { withRetry } from './retry.ts';
 
 const [envOwner, envRepo] = (process.env.GITHUB_REPOSITORY ?? '').split('/');
 const DEFAULT_OWNER = envOwner || 'lovelyCARDINAL';
@@ -21,16 +24,44 @@ const contentsUrl = (path: string, owner = DEFAULT_OWNER, repo = DEFAULT_REPO): 
 	return `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}`;
 };
 
-class GitHubContentsError extends Error {
-	readonly status: number;
+const GITHUB_READ_ATTEMPTS = 4;
 
-	constructor(message: string, status: number) {
+class GitHubContentsError extends Error {
+	readonly status?: number;
+	readonly retryable: boolean;
+	readonly headers?: Record<string, string>;
+
+	constructor(message: string, status?: number, retryable = false, headers?: Record<string, string>) {
 		super(message);
 		this.status = status;
+		this.retryable = retryable;
+		this.headers = headers;
 	}
 }
 
 export const getHttpStatus = (error: unknown): number | undefined => error instanceof GitHubContentsError ? error.status : undefined;
+
+const shouldRetryContentsRead = (error: unknown): boolean => error instanceof GitHubContentsError && error.retryable
+	&& (parseRetryAfterMs(error, Number.MAX_SAFE_INTEGER) ?? 0) <= MAX_RETRY_AFTER_MS;
+
+function contentsHttpError(label: string, { status, headers }: Response): GitHubContentsError {
+	const retryAfter = headers.get('retry-after');
+	const retryHeaders = retryAfter ? { 'retry-after': retryAfter } : undefined;
+	const primaryLimited = (status === 403 || status === 429) && headers.get('x-ratelimit-remaining') === '0';
+	if (primaryLimited) {
+		const reset = headers.get('x-ratelimit-reset');
+		const resetMs = reset && /^\d+$/.test(reset) ? Number(reset) * 1000 : NaN;
+		const resetDelay = Number.isSafeInteger(resetMs) ? Math.max(0, resetMs - Date.now()) : undefined;
+		const retryDelay = parseRetryAfterMs({ headers: retryHeaders }, Number.MAX_SAFE_INTEGER);
+		const wait = Math.max(resetDelay ?? -1, retryDelay ?? -1);
+		// Convert the reset into the same delay format used by the backoff and budget checks.
+		const delayHeaders = wait >= 0 ? { 'retry-after': String(wait / 1000) } : undefined;
+		return new GitHubContentsError(`${label} returned HTTP ${status}`, status, wait >= 0, delayHeaders);
+	}
+	const retryable = [408, 429, 500, 502, 503, 504].includes(status)
+		|| status === 403 && parseRetryAfterMs({ headers: retryHeaders }) !== undefined;
+	return new GitHubContentsError(`${label} returned HTTP ${status}`, status, retryable, retryHeaders);
+}
 
 async function requestContents(method: 'GET' | 'PUT', path: string, options: RepoOptions, body?: string): Promise<Response> {
 	const label = `GitHub ${method} ${path}`;
@@ -50,19 +81,28 @@ async function requestContents(method: 'GET' | 'PUT', path: string, options: Rep
 		});
 	} catch (error) {
 		const reason = error instanceof Error && error.name === 'TimeoutError' ? 'timed out' : 'failed before receiving a response';
-		// eslint-disable-next-line preserve-caught-error -- A transport error can include the authenticated request in logs.
-		throw new Error(`${label} ${reason}`);
+		// A transport error can include the authenticated request in logs.
+		throw new GitHubContentsError(`${label} ${reason}`, undefined, reason === 'timed out' || isRetryableTransportError(error));
 	}
 	if (!response.ok) {
 		await response.body?.cancel().catch(() => undefined);
-		throw new GitHubContentsError(`${label} returned HTTP ${response.status}`, response.status);
+		throw contentsHttpError(label, response);
 	}
 	return response;
 }
 
 async function getRepoFileMetadata(path: string, options: RepoOptions) {
-	const response = await requestContents('GET', path, options);
-	const file = await response.json() as { type?: unknown; content?: unknown; sha?: unknown; encoding?: unknown } | null;
+	const file = await withRetry(async () => {
+		const response = await requestContents('GET', path, options);
+		try {
+			return await response.json() as { type?: unknown; content?: unknown; sha?: unknown; encoding?: unknown } | null;
+		} catch (error) {
+			const retryable = error instanceof SyntaxError || error instanceof Error && error.name === 'TimeoutError'
+				|| isRetryableTransportError(error);
+			// Do not expose the authenticated request via the cause.
+			throw new GitHubContentsError(`GitHub GET ${path} returned unreadable JSON`, response.status, retryable);
+		}
+	}, GITHUB_READ_ATTEMPTS, `GitHub GET ${path}`, shouldRetryContentsRead);
 	if (
 		!file
 		|| typeof file !== 'object'
@@ -99,6 +139,7 @@ export async function putRepoFile(
 		sha?: string;
 	},
 ): Promise<void> {
+	// A lost write response does not establish that the commit failed. Never replay here.
 	const response = await requestContents('PUT', path, options, JSON.stringify({
 		message: options.message,
 		content: Buffer.from(options.content, 'utf8').toString('base64'),

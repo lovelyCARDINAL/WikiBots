@@ -91,6 +91,7 @@ function mockSync({
 			}
 			if (params.list === 'search') {
 				assert.equal(params.srnamespace, 10);
+				assert.equal(params.errorformat, 'raw');
 				assert.equal(params.srlimit, 50);
 				const search = String(params.srsearch);
 				const index = searchFilters.findIndex((filter) => search === `${filter} insource:/name *= *[{][{][{]/`);

@@ -4,6 +4,7 @@ import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
+import { READ_MAX_ATTEMPTS, SEARCH_VALIDATION_KEY, isRetryableSearchError } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
@@ -193,13 +194,19 @@ async function findCandidates(api: MediaWikiApi): Promise<string[]> {
 	for (const filter of SEARCH_FILTERS) {
 		for await (const data of paginate<{ query?: Query }>(api, {
 			list: 'search',
+			errorformat: 'raw',
 			srnamespace: 10,
 			srlimit: BATCH_SIZE,
 			srprop: '',
 			srinfo: '',
 			srsearch: `${filter} ${NAME_SEARCH}`,
 			formatversion: 2,
-		}, { retry: 3, timeout: 60_000 })) {
+		}, {
+			retry: READ_MAX_ATTEMPTS,
+			timeout: 60_000,
+			shouldRetry: isRetryableSearchError,
+			customEnv: { [SEARCH_VALIDATION_KEY]: true },
+		})) {
 			const list = checkedQuery(data).search;
 			if (!Array.isArray(list) || list.some(({ title }) => typeof title !== 'string')) {
 				throw new Error('求闻搜索未返回完整的候选列表');

@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 import { FexiosResponseError } from 'fexios';
 import { createApi, getMinRequestIntervalMs } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
-import { BotMediaWikiApi, MAX_RETRY_AFTER_MS, RateLimitBudgetExceededError, createRequestPacer, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
+import { BotMediaWikiApi, MAX_RETRY_AFTER_MS, RateLimitBudgetExceededError, createRequestPacer, isGlobalReadDenied, isRetryableSearchError, SEARCH_VALIDATION_KEY } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { getAbuseFilterDetails, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/lib/abuse-filter.ts';
@@ -731,4 +731,49 @@ test('an over-budget 429 cancels its response body and stops the site queue', as
 	assert.equal(callsA, 1);
 	assert.equal(callsB, 0);
 	assert.equal(callsOther, 1);
+});
+
+test('CirrusSearch retries temporary errors and partial warnings on the same page', async () => {
+	const offsets: Array<ReturnType<FormData['get']>> = [];
+	const api = client(async (request) => {
+		assert.ok(request instanceof Request);
+		const body = await request.formData();
+		offsets.push(body.get('sroffset'));
+		switch (offsets.length) {
+			case 1: return json({ errors: [{ code: 'cirrussearch-backend-error', key: 'cirrussearch-backend-error' }] });
+			case 2: return json({ query: { search: [{ title: 'First' }] }, 'continue': { 'continue': '-||', sroffset: 1 } });
+			case 3: return json({
+				warnings: [{ code: 'cirrussearch-regex-timed-out' }, { code: 'another-search-warning' }],
+				query: { search: [{ title: 'Partial' }] },
+				'continue': { 'continue': '-||', sroffset: 9 },
+			});
+			default: return json({ query: { search: [{ title: 'Second' }] } });
+		}
+	});
+	const titles: string[] = [];
+	for await (const data of paginate<{ query: { search: Array<{ title: string }> } }>(api, { list: 'search' }, {
+		...retryOptions,
+		shouldRetry: isRetryableSearchError,
+		customEnv: { [SEARCH_VALIDATION_KEY]: true },
+	})) {
+		titles.push(...data.query.search.map(({ title }) => title));
+	}
+	assert.deepEqual(offsets, [null, null, '1', '1']);
+	assert.deepEqual(titles, ['First', 'Second']);
+});
+
+test('CirrusSearch does not retry invalid query syntax, denied access, or mixed API errors', async () => {
+	for (const codes of [ ['cirrussearch-parse-error'], ['permissiondenied'], ['cirrussearch-backend-error', 'permissiondenied'] ]) {
+		let requests = 0;
+		const api = client(() => {
+			requests++;
+			return Promise.resolve(json({ errors: codes.map((code) => ({ code })) }));
+		});
+		await assert.rejects(api.post({ list: 'search' }, {
+			...retryOptions,
+			shouldRetry: isRetryableSearchError,
+			customEnv: { [SEARCH_VALIDATION_KEY]: true },
+		}));
+		assert.equal(requests, 1);
+	}
 });
