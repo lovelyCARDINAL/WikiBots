@@ -9,51 +9,42 @@ const failed = () => Response.json({ errors: [{ code: 'badvalue', text: 'Sandbox
 const overLimit = () => Response.json({ query: { pages: [{ revisions: Array.from({ length: 2001 }, () => ({})) }] } });
 const isLookupError = (error: unknown): boolean => MediaWikiApiError.is(error) && error.code === 'badvalue';
 
-test('Sunday cleanup waits for both sandbox counts and performs no writes after a failed count', async (t) => {
+test('Sunday cleanup never writes when a required lookup fails', async (t) => {
 	t.mock.method(Date, 'now', () => Date.parse('2026-11-29T12:00:00Z'));
-	let slowReadCompleted = false;
-	const actions: string[] = [];
-	const api = new BotMediaWikiApi({
-		baseURL: 'https://wiki.example.invalid/api.php',
-		fexiosConfigs: {
-			fetch: async (request) => {
-				assert.ok(request instanceof Request);
-				const params = await request.formData();
-				actions.push(String(params.get('action') ?? new URL(request.url).searchParams.get('action')));
-				if (params.get('titles') === 'Draft:沙盒') {
-					return failed();
-				}
-				assert.equal(params.get('titles'), 'Template:沙盒');
-				await setTimeout(20);
-				slowReadCompleted = true;
-				return overLimit();
+	for (const [failedLookup, expectedQueries] of [
+		['sandbox count', 2],
+		['stale pages', 4],
+	] as const) {
+		let slowCountCompleted = false;
+		const actions: string[] = [];
+		const api = new BotMediaWikiApi({
+			baseURL: 'https://wiki.example.invalid/api.php',
+			fexiosConfigs: {
+				fetch: async (request) => {
+					assert.ok(request instanceof Request);
+					const params = await request.formData();
+					actions.push(String(params.get('action') ?? new URL(request.url).searchParams.get('action')));
+					if (failedLookup === 'sandbox count') {
+						if (params.get('titles') === 'Draft:沙盒') {
+							return failed();
+						}
+						assert.equal(params.get('titles'), 'Template:沙盒');
+						await setTimeout(20);
+						slowCountCompleted = true;
+						return overLimit();
+					}
+					if (params.has('titles')) {
+						return overLimit();
+					}
+					return params.get('gapprefix') === 'Sandbox/' ? failed() : Response.json({ query: { pages: [] } });
+				},
 			},
-		},
-	});
+		});
 
-	await assert.rejects(() => cleanSandboxes(api), isLookupError);
-	assert.equal(slowReadCompleted, true);
-	assert.deepEqual(actions, ['query', 'query']);
-});
-
-test('Sunday cleanup performs no writes when a stale-page lookup fails after the sandbox counts', async (t) => {
-	t.mock.method(Date, 'now', () => Date.parse('2026-11-29T12:00:00Z'));
-	const actions: string[] = [];
-	const api = new BotMediaWikiApi({
-		baseURL: 'https://wiki.example.invalid/api.php',
-		fexiosConfigs: {
-			fetch: async (request) => {
-				assert.ok(request instanceof Request);
-				const params = await request.formData();
-				actions.push(String(params.get('action') ?? new URL(request.url).searchParams.get('action')));
-				if (params.has('titles')) {
-					return overLimit();
-				}
-				return params.get('gapprefix') === 'Sandbox/' ? failed() : Response.json({ query: { pages: [] } });
-			},
-		},
-	});
-
-	await assert.rejects(() => cleanSandboxes(api), isLookupError);
-	assert.deepEqual(actions, ['query', 'query', 'query', 'query']);
+		await assert.rejects(() => cleanSandboxes(api), isLookupError, failedLookup);
+		if (failedLookup === 'sandbox count') {
+			assert.equal(slowCountCompleted, true, 'waits for the other in-flight count');
+		}
+		assert.deepEqual(actions, Array<string>(expectedQueries).fill('query'), failedLookup);
+	}
 });
