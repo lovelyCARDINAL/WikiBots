@@ -228,27 +228,66 @@ test('definition dependencies include shared files once, in order, and reject un
 	assert.throws(() => definitionResourceTitles(body.replace('B.json', 'User:Outside.js')), /无法验证的资源/);
 });
 
-test('only verified GHIA JSON warnings are deployment metadata and retained on write', () => {
-	const title = 'MediaWiki:Gadget-Example.json';
-	const metadata = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.json|longId=old}}';
-	const warning = "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!";
+const jsonDeploymentWarning = "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!";
+const jsonExampleTitle = 'MediaWiki:Gadget-Example.json';
+const jsonExampleAttribution = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.json|longId=old}}';
+const jsonRevision = (title: string, revid: number, content: string) => ({
+	title, ns: 8, revisions: [{ revid, slots: { main: { content, contentmodel: 'json' } } }],
+});
+
+test('JSON deployment writes keep the standard warning without forcing warning-only revisions', () => {
+	const existing = jsonRevision(jsonExampleTitle, 10, JSON.stringify({
+		__WARNING__: jsonDeploymentWarning, _addText: jsonExampleAttribution, value: 1,
+	}));
+	const newTitle = 'MediaWiki:Gadget-New.json';
 	const sha = 'd'.repeat(40);
-	const current = (fields: Record<string, unknown>) => ({
-		title, ns: 8, revisions: [{ revid: 10, slots: { main: { content: JSON.stringify(fields), contentmodel: 'json' } } }],
-	});
-	const raw = { site: 'commons' as const, title, text: '{"value":1}' };
-	const deployed = current({ __WARNING__: warning, _addText: metadata, value: 1 });
-	assert.equal(planInterfaceEdit(raw, deployed), undefined);
-	const changed = { ...raw, text: '{"value":2}', baseRevision: 10 };
-	const output = prepareInterfaceWrite(changed, deployed, sha, sampleCommit(sha));
-	const emitted = JSON.parse(output.text) as Record<string, unknown>;
-	assert.equal(emitted.__WARNING__, warning);
-	assert.equal(emitted.value, 2);
-	assert.match(String(emitted._addText), new RegExp(`longId=${sha}`));
-	assert.ok(planInterfaceEdit(raw, current({ __WARNING__: warning, _addText: 'ordinary documentation', value: 1 })));
-	assert.ok(planInterfaceEdit(raw, current({ __WARNING__: 'custom', _addText: metadata, value: 1 })));
-	assert.ok(planInterfaceEdit(raw, current({ _addText: metadata, value: 1, nested: { __WARNING__: warning } })));
-	assert.throws(() => prepareInterfaceWrite({ ...changed, text: '{"value":2,"__WARNING__":"custom"}' }, deployed, sha, sampleCommit(sha)), /自定义/);
+	for (const { label, change, current, expectedBody, expectedAttribution, sameBody, existingRevision } of [
+		{
+			label: 'update an already deployed JSON resource',
+			change: { site: 'commons', title: jsonExampleTitle, text: '{"value":2}', baseRevision: 10 },
+			current: existing,
+			expectedBody: { value: 2 },
+			expectedAttribution: new RegExp(`longId=${sha}`),
+			sameBody: '{"value":1}',
+			existingRevision: existing,
+		},
+		{
+			label: 'create a JSON resource',
+			change: { site: 'zh', title: newTitle, text: '{"data":true}', baseRevision: null },
+			current: undefined,
+			expectedBody: { data: true },
+			expectedAttribution: /user=\[\[U:示例作者\]\]/,
+			sameBody: '{"data":true}',
+			existingRevision: undefined,
+		},
+	] as const) {
+		const output = prepareInterfaceWrite(change, current, sha, sampleCommit(sha));
+		const { __WARNING__, _addText, ...body } = JSON.parse(output.text) as Record<string, unknown>;
+		assert.deepEqual(body, expectedBody, label);
+		assert.equal(__WARNING__, jsonDeploymentWarning, label);
+		assert.ok(typeof _addText === 'string', label);
+		assert.match(_addText, expectedAttribution, label);
+		assert.equal(planInterfaceEdit({ ...change, text: sameBody },
+			existingRevision ?? jsonRevision(change.title, 74, output.text)), undefined, label);
+	}
+});
+
+test('JSON deployment does not mistake unverified or nested warnings for deployment metadata', () => {
+	const sha = 'd'.repeat(40);
+	const raw = { site: 'commons' as const, title: jsonExampleTitle, text: '{"value":1}' };
+	const current = (fields: Record<string, unknown>) => jsonRevision(raw.title, 10, JSON.stringify(fields));
+	for (const fields of [
+		{ __WARNING__: jsonDeploymentWarning, _addText: 'ordinary documentation', value: 1 },
+		{ __WARNING__: 'custom', _addText: jsonExampleAttribution, value: 1 },
+		{ _addText: jsonExampleAttribution, value: 1, nested: { __WARNING__: jsonDeploymentWarning } },
+	]) {
+		assert.ok(planInterfaceEdit(raw, current(fields)), JSON.stringify(fields));
+	}
+	const deployed = current({ __WARNING__: jsonDeploymentWarning, _addText: jsonExampleAttribution, value: 1 });
+	assert.throws(() => prepareInterfaceWrite({ ...raw, baseRevision: 10, text: '{"value":2,"__WARNING__":"custom"}' },
+		deployed,
+		sha,
+		sampleCommit(sha)), /自定义/);
 });
 
 test('marking retired GHIA code changes only metadata and never resets a valid timer', () => {
@@ -277,20 +316,6 @@ test('marking retired GHIA code changes only metadata and never resets a valid t
 	assert.throws(() => run('js', js, '20260230060000'), /安全生成/);
 	assert.throws(() => run('js', js.replace('}}', '|unusedAt=bad}}'), utc), /拒绝覆盖/);
 	assert.throws(() => run('js', 'run();', utc), /没有可识别/);
-});
-
-test('new JSON resources receive the deployed JSON warning without forcing warning-only revisions', () => {
-	const sha = 'a'.repeat(40);
-	const title = 'MediaWiki:Gadget-New.json';
-	const original = { site: 'zh' as const, title, text: '{"data":true}', baseRevision: null };
-	const stored = prepareInterfaceWrite(original, undefined, sha, sampleCommit(sha));
-	const parsed = JSON.parse(stored.text) as { data: boolean; __WARNING__: string; _addText: string };
-	assert.equal(parsed.data, true);
-	assert.equal(parsed.__WARNING__, "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!");
-	assert.match(parsed._addText, /user=\[\[U:示例作者\]\]/);
-	assert.equal(planInterfaceEdit(original, {
-		title, ns: 8, revisions: [{ revid: 74, slots: { main: { content: stored.text, contentmodel: 'json' } } }],
-	}), undefined);
 });
 
 test('retired candidates must be in an interface source path and respect the site', () => {
