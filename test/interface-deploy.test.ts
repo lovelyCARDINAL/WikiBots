@@ -168,9 +168,12 @@ test('Gadgets-definition ignores only the GHIA header, delimiter spaces and opti
 	const body = '== browsing ==\n* Demo[ResourceLoader|type=general]|Demo.css|Demo.js\n';
 	const commit = '1234567890abcdef1234567890abcdef12345678';
 	const old = formatGadgetsDefinition(body.replace('Demo[ResourceLoader|type=general]|Demo.css|Demo.js', 'Demo [type=general | ResourceLoader] | Demo.css | Demo.js'), commit)
-		.replace('** 部署：', '** 备用部署：');
+		.replace('** 部署：', '** 备用部署：')
+		.replace(/ +$/m, '');
 	const page = { site: 'zh' as const, title: 'MediaWiki:Gadgets-definition', text: formatGadgetsDefinition(body, 'a'.repeat(40)) };
 	const current = { title: page.title, ns: 8, revisions: [{ revid: 17, slots: { main: { content: old, contentmodel: 'wikitext' } } }] };
+	assert.equal(page.text.split('\n')[1], ` * ${'-'.repeat(73)} `);
+	assert.equal(page.text.split('\n')[3], ` * ${'-'.repeat(73)}`);
 	assert.match(page.text, /\*\* 部署：\[\[GHIA:/);
 	assert.doesNotMatch(page.text, /备用部署/);
 	assert.equal(planGadgetsDefinition(page, current), undefined);

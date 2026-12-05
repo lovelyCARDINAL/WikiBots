@@ -107,7 +107,8 @@ export async function generateGadgetsDefinition(repo: string, site: InterfaceSit
 	return `${lines.join('\n\n')}\n`;
 }
 
-const definitionBanner = '<!--\n * -------------------------------------------------------------------------\n'
+// The legacy banner has one trailing space on the upper rule only.
+const definitionBanner = '<!--\n * ------------------------------------------------------------------------- \n'
 	+ " * !!!DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n"
 	+ ' * -------------------------------------------------------------------------\n -->';
 
