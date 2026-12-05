@@ -5,40 +5,47 @@ import { type InterfaceCommit, interfaceCommitLink } from './interface-commit.ts
 import { type CurrentInterfacePage, gadgetsDefinitionTitle, type InterfacePage, type InterfaceSite, isInterfaceResourceTitle, normalizeInterfaceEditText, type PlannedInterfaceEdit } from './interface-deploy.ts';
 
 const flags = ['ResourceLoader', 'hidden', 'default', 'package', 'supportsUrlLoad'];
-const lists = ['skins', 'actions', 'categories', 'namespaces', 'contentModels', 'rights', 'peers', 'dependencies'];
+// Match the compact option order used by the existing interface deployer, not YAML key order.
+const optionOrder = [
+	'ResourceLoader', 'hidden', 'default', 'supportsUrlLoad', 'skins', 'type', 'package',
+	'rights', 'peers', 'dependencies', 'actions', 'categories', 'namespaces', 'contentModels',
+];
 const deployMetadata = ['_sites', '_section', '_files'];
 const allowedKey = /^[\w.-]+$/;
 
 function renderGadget(name: string, config: Record<string, unknown>): string {
 	const options: string[] = [];
 	for (const key of Object.keys(config)) {
-		if (!flags.includes(key) && !lists.includes(key) && !deployMetadata.includes(key) && key !== 'type') {
+		if (!optionOrder.includes(key) && !deployMetadata.includes(key)) {
 			throw new Error(`${name} 含不支持的选项 ${key}`);
 		}
 	}
-	for (const flag of flags) {
-		const value = config[flag];
-		if (typeof value !== 'boolean') {
-			throw new Error(`${name} 的 ${flag} 必须是布尔值`);
+	for (const key of optionOrder) {
+		const value = config[key];
+		if (flags.includes(key)) {
+			if (typeof value !== 'boolean') {
+				throw new Error(`${name} 的 ${key} 必须是布尔值`);
+			}
+			if (value) {
+				options.push(key);
+			}
+			continue;
 		}
-		if (value) {
-			options.push(flag);
+		if (key === 'type') {
+			if (value !== 'styles' && value !== 'general') {
+				throw new Error(`${name} 的 type 无效`);
+			}
+			// CSS-only gadgets default to styles; general still needs an explicit type.
+			options.push(`type=${value}`);
+			continue;
 		}
-	}
-	if (config.type !== 'styles' && config.type !== 'general') {
-		throw new Error(`${name} 的 type 无效`);
-	}
-	// CSS-only gadgets default to styles in MediaWiki; even general must be explicit.
-	options.push(`type=${config.type}`);
-	for (const key of lists) {
-		const values = config[key];
-		if (!Array.isArray(values) || values.some((value: unknown) => key === 'namespaces'
-			? typeof value !== 'number' || !Number.isInteger(value)
-			: typeof value !== 'string' || !value.trim() || /[\r\n|=,[\]]/.test(value))) {
+		if (!Array.isArray(value) || value.some((entry: unknown) => key === 'namespaces'
+			? typeof entry !== 'number' || !Number.isInteger(entry)
+			: typeof entry !== 'string' || !entry.trim() || /[\r\n|=,[\]]/.test(entry))) {
 			throw new Error(`${name} 的 ${key} 列表无效`);
 		}
-		if (values.length > 0) {
-			options.push(`${key}=${values.join(',')}`);
+		if (value.length) {
+			options.push(`${key}=${value.join(',')}`);
 		}
 	}
 	const files = config._files;
@@ -46,7 +53,7 @@ function renderGadget(name: string, config: Record<string, unknown>): string {
 		throw new Error(`${name} 的 _files 无效`);
 	}
 	// MediaWiki's parser prepends Gadget-, so _files uses the wiki filename minus that prefix.
-	return `* ${name} [${options.join(' | ')}] | ${files.map((file: string) => file.slice('Gadget-'.length)).join(' | ')}`;
+	return `* ${name}[${options.join('|')}]|${files.map((file: string) => file.slice('Gadget-'.length)).join('|')}`;
 }
 
 export async function generateGadgetsDefinition(repo: string, site: InterfaceSite): Promise<string> {
