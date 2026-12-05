@@ -259,10 +259,10 @@ async function createPlan(repo: string, commit: string, filename: string) {
 	if (requestedPage && !wantsDefinition && !selectedResources.length && !retiredEdits.length) {
 		console.warn('指定页面不在当前部署资源中，也不需要新打标。');
 	}
-	await writeFile(filename, JSON.stringify({ commit, retiredEdits, edits, checks } satisfies InterfaceDeployPlan));
-	if (definitionWarnings.length && process.env.INTERFACE_PREVIEW_ONLY !== 'true') {
+	if (definitionWarnings.length) {
 		throw new Error('不能单独发布定义，待同步资源见预览。');
 	}
+	await writeFile(filename, JSON.stringify({ commit, retiredEdits, edits, checks } satisfies InterfaceDeployPlan));
 }
 
 async function assertUpstreamCurrent(commit: string) {
