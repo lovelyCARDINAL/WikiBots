@@ -25,7 +25,8 @@
     "cheerio": "^1.2.0",
     "fexios": "^6.4.1",
     "wiki-saikou": "^7.8.1",
-    "wikiparser-node": "^2.2.1"
+    "wikiparser-node": "^2.2.1",
+    "yaml": "^2.9.1"
   },
   "type": "module",
   "overrides": {

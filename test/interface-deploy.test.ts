@@ -1,0 +1,357 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import {
+	collectInterfacePages, formatInterfaceUnusedAt, interfaceSites, normalizeInterfaceEditText, normalizeInterfacePage, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaOriginalPath, retiredInterfaceTitle, selectInterfaceSites,
+} from '../tasks/moegirl/lib/interface-deploy.ts';
+import { definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
+
+function sampleCommit(sha: string) {
+	return { sha, subject: '界管库部署', author: '[[U:示例作者]]', coAuthors: [] };
+}
+
+test('interface fallback defaults to both sites and accepts explicitly selected sites and titles', () => {
+	assert.deepEqual(selectInterfaceSites(''), interfaceSites);
+	assert.deepEqual(selectInterfaceSites('all'), interfaceSites);
+	assert.deepEqual(selectInterfaceSites('commons'), ['commons']);
+	assert.throws(() => selectInterfaceSites('en'), /站点/);
+	assert.equal(normalizeInterfacePage('Common.js'), 'MediaWiki:Common.js');
+	assert.equal(normalizeInterfacePage('媒体维基:Common.js'), 'MediaWiki:Common.js');
+	assert.throws(() => normalizeInterfacePage('Widget:BatchEdit'), /MediaWiki/);
+	assert.equal(normalizeInterfacePage('mediawiki:gadgets-definition'), 'MediaWiki:Gadgets-definition');
+	assert.equal(normalizeInterfacePage('MediaWiki:Example file.js'), 'MediaWiki:Example_file.js');
+});
+
+test('interface fallback maps shared gadget assets, site globals, user groups and source JSON', async () => {
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'interface-deploy-'));
+	try {
+		const files = {
+			'src/gadgets/a/definition.yaml': '_sites: [zh]\n_files: [Gadget-a.js, Gadget-data.json]\n',
+			'src/gadgets/a/Gadget-data.json': '{}',
+			'src/gadgets/b/definition.yaml': '_sites: [zh, commons]\n_files: [Gadget-a.js]\n',
+			'dist/gadgets/a/Gadget-a.js': '(()=>{})();',
+			'dist/global/zh/Common.js': 'zh();',
+			'dist/global/commons/Common.js': 'cm();',
+			'src/global/commons/Common.js': 'uncompiled();',
+			'dist/groups/zh/sysop/Group-sysop.js': 'onlyZh();',
+			'dist/groups/commons/staff/Group-staff.js': 'onlyCm();',
+			'src/global/zh/GHIAHistory.json': '[]',
+		};
+		for (const [file, content] of Object.entries(files)) {
+			const target = path.join(dir, file);
+			await mkdir(path.dirname(target), { recursive: true });
+			await writeFile(target, content);
+		}
+		const pages = await collectInterfacePages(dir, interfaceSites, '');
+		assert.equal(pages.length, 8);
+		assert.deepEqual(pages.filter(({ title }) => title === 'MediaWiki:Gadget-a.js').map(({ site }) => site), ['commons', 'zh']);
+		assert.deepEqual(await collectInterfacePages(dir, ['commons'], 'Common.js'), [
+			{ site: 'commons', title: 'MediaWiki:Common.js', text: 'cm();' },
+		]);
+		await assert.rejects(collectInterfacePages(dir, ['commons'], 'Gadget-data.json'), /没有找到/);
+		await writeFile(path.join(dir, 'dist/global/zh/Common.js'), '');
+		await assert.rejects(collectInterfacePages(dir, ['zh'], 'Common.js'), /没有找到/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('interface fallback plans only changed pages and retains the reviewed base revision', () => {
+	const page = { site: 'zh' as const, title: 'MediaWiki:Common.js', text: 'new();' };
+	const current = {
+		title: page.title,
+		ns: 8,
+		revisions: [{ revid: 17, slots: { main: { content: 'old();', contentmodel: 'javascript' } } }],
+	};
+	assert.deepEqual(planInterfaceEdit(page, current), { ...page, baseRevision: 17 });
+	assert.equal(planInterfaceEdit({ ...page, text: 'old();' }, current), undefined);
+	assert.deepEqual(planInterfaceEdit(page, { title: page.title, ns: 8, missing: true }), { ...page, baseRevision: null });
+	assert.throws(() => planInterfaceEdit(page, { ...current, redirect: true }), /无法安全读取/);
+	assert.throws(() => planInterfaceEdit(page, { ...current, revisions: [] }), /缺少当前版本/);
+});
+
+test('Gadgets-definition preserves section and file order, respects site coverage and overrides', async () => {
+	const dir = await mkdtemp(path.join(os.tmpdir(), 'interface-definition-'));
+	try {
+		const gadgets = path.join(dir, 'src', 'gadgets');
+		const config = [
+			'ResourceLoader: true', 'package: false', 'hidden: false', 'default: false', 'supportsUrlLoad: false',
+			'skins: []', 'actions: []', 'categories: []', 'namespaces: [0]', 'contentModels: []',
+			'type: general', 'rights: []', 'peers: []', 'dependencies: [mediawiki.util]',
+			'_section: browsing', '_files: [Gadget-test.css, Gadget-test.js]',
+		].join('\n');
+		await mkdir(path.join(gadgets, 'test'), { recursive: true });
+		await mkdir(path.join(gadgets, 'zhOnly'), { recursive: true });
+		await writeFile(path.join(gadgets, 'Gadgets-definition-list.yaml'), '- name: browsing\n  gadgets: [test, zhOnly]\n');
+		await writeFile(path.join(gadgets, 'test', 'definition.yaml'), `${config}\n_sites: [zh, commons]\n`);
+		await writeFile(path.join(gadgets, 'zhOnly', 'definition.yaml'), `${config}\n_sites: [zh]\n`);
+		await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), 'default: true\ndependencies: []\n');
+		assert.equal(await generateGadgetsDefinition(dir, 'commons'),
+			'== browsing ==\n* test [ResourceLoader | default | type=general | namespaces=0] | test.css | test.js\n');
+		const zh = await generateGadgetsDefinition(dir, 'zh');
+		assert.match(zh, /\* test \[ResourceLoader \| type=general \| namespaces=0 \| dependencies=mediawiki\.util\] \| test\.css \| test\.js\n\* zhOnly/);
+		await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), 'unknownOption: true\n');
+		await assert.rejects(generateGadgetsDefinition(dir, 'commons'), /不支持的选项/);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test('interface fallback skips only standalone _addText metadata changes', () => {
+	const plan = (ext: string, model: string, text: string, oldText: string) => {
+		const title = `MediaWiki:Common.${ext}`;
+		return planInterfaceEdit({ site: 'zh', title, text }, {
+			title, ns: 8, revisions: [{ revid: 23, slots: { main: { contentmodel: model, content: oldText } } }],
+		});
+	};
+
+	assert.equal(plan('js', 'javascript', '/* _addText: 新说明 */\nrun();\n', '// _addText = 旧说明\nrun();\n'), undefined);
+	assert.equal(plan('js', 'javascript', 'run();\n', '// _addText = 旧说明\r\nrun();\r\n'), undefined);
+	assert.equal(plan('js', 'javascript', 'run();\n// _addText = 新说明\n', 'run();\n// _addText = 旧说明\n'), undefined);
+	assert.equal(plan('css', 'css', '._addText { content: "新说明" }\na{color:red}\n', '._addText{content:"旧说明";}\na{color:red}\n'), undefined);
+	assert.equal(plan('json', 'json', '{"settings":{"enabled":true}}', '{"_addText":"旧说明","settings":{"enabled":true}}'), undefined);
+
+	const actual = '// _addText = 新说明\nrunNew();\n';
+	assert.deepEqual(plan('js', 'javascript', actual, '// _addText = 旧说明\nrun();\n'),
+		{ site: 'zh', title: 'MediaWiki:Common.js', text: actual, baseRevision: 23 });
+	assert.ok(plan('js', 'javascript', 'const _addText = "new";', 'const _addText = "old";'));
+	assert.ok(plan('js', 'javascript', 'const s = `正文\n// _addText = 真正的字符串变化`;', 'const s = `正文\n// _addText = 旧字符串`;'));
+	assert.equal(plan('js', 'javascript', 'run();', 'run();\n// _addText = 旧说明\n'), undefined);
+	assert.ok(plan('css', 'css', '._addText { content: "新"; color: red; }', '._addText { content: "旧"; color: blue; }'));
+	assert.ok(plan('json', 'json', '{"_addText":"新","settings":{"_addText":"保留我"}}', '{"_addText":"旧","settings":{"_addText":"保留它"}}'));
+	assert.ok(plan('json', 'json', '{"addText":"new"}', '{"addText":"old"}'));
+});
+
+test('interface fallback ignores the confirmed GHIA JS and CSS envelope only in comparisons', () => {
+	const wrap = (metadata: string, body: string) => [
+		'/**',
+		' * -------------------------------------------------------------------------',
+		" * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!",
+		' * -------------------------------------------------------------------------',
+		' */',
+		metadata,
+		'',
+		'/* <pre> */',
+		'',
+		body,
+		'',
+		'/* </pre> */',
+	].join('\n');
+	const attribution = "{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/global/zh/Common.js|user=[[U:Example]]|shortId=abc123|summary=It\\'s a test}}";
+	const js = `var _addText = '${attribution}'; `;
+	const css = `._addText { content: '${attribution.replace('Common.js', 'Common.css')}' } `;
+	const check = (contentmodel: 'javascript' | 'css', text: string, content: string) => {
+		const title = contentmodel === 'css' ? 'MediaWiki:Common.css' : 'MediaWiki:Common.js';
+		return planInterfaceEdit({ site: 'zh', title, text }, {
+			title, ns: 8, revisions: [{ revid: 42, slots: { main: { contentmodel, content } } }],
+		});
+	};
+
+	assert.equal(check('javascript', '"use strict";run();', wrap(js, '"use strict";run(); ')), undefined);
+	assert.equal(check('javascript', wrap(js.replace('abc123', 'def456'), 'run();'), wrap(js, 'run();')), undefined);
+	assert.equal(check('css', 'a { color: red; }\n', wrap(css, 'a { color: red; } ')), undefined);
+	assert.deepEqual(check('javascript', 'updated();', wrap(js, 'run();')),
+		{ site: 'zh', title: 'MediaWiki:Common.js', text: 'updated();', baseRevision: 42 });
+	assert.ok(check('css', 'a { color: blue; }', wrap(css, 'a { color: red; }')));
+	assert.ok(check('javascript', 'run();', wrap("var _addText = 'runtime data'; ", 'run();')));
+	assert.ok(check('javascript', 'run();', wrap(`${js } otherCode();`, 'run();')));
+	assert.ok(check('javascript', 'run();', wrap(js, 'run();').replace('/* </pre> */', '')));
+	assert.ok(check('javascript', 'run();', `${wrap(js, 'run();') }\notherCode();`));
+	assert.ok(check('css', 'a{}', wrap(css.replace(' }', '; color: red }'), 'a{}')));
+	assert.ok(check('javascript', 'run();', '/* <pre> */\nrun();\n/* </pre> */'));
+});
+
+test('Gadgets-definition ignores only the GHIA header and option ordering', () => {
+	const body = '== browsing ==\n* Demo [ResourceLoader | type=general] | Demo.css | Demo.js\n';
+	const commit = '1234567890abcdef1234567890abcdef12345678';
+	const old = formatGadgetsDefinition(body.replace('ResourceLoader | type=general', 'type=general|ResourceLoader'), commit)
+		.replace('** 部署：', '** 备用部署：');
+	const page = { site: 'zh' as const, title: 'MediaWiki:Gadgets-definition', text: formatGadgetsDefinition(body, 'a'.repeat(40)) };
+	const current = { title: page.title, ns: 8, revisions: [{ revid: 17, slots: { main: { content: old, contentmodel: 'wikitext' } } }] };
+	assert.match(page.text, /\*\* 部署：\[\[GHIA:/);
+	assert.doesNotMatch(page.text, /备用部署/);
+	assert.equal(planGadgetsDefinition(page, current), undefined);
+	const updated = { ...page, text: page.text.replace('type=general', 'type=general | supportsUrlLoad') };
+	assert.deepEqual(planGadgetsDefinition(updated, current), { ...updated, baseRevision: 17 });
+	assert.throws(() => planGadgetsDefinition({ ...page, text: page.text.replace('* Demo [', '* Another [') }, current), /移除现有定义：Demo/);
+	assert.throws(() => planGadgetsDefinition(page, { title: page.title, ns: 8, missing: true }), /无法安全读取/);
+});
+
+test('real resource writes preserve GHIA envelopes and pin their references to the new commit', () => {
+	const commit = 'a'.repeat(40);
+	const oldAttribution = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.js|user=OLD|longId=old}}';
+	const banner = "/**\n * ----\n * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n * ----\n */\n";
+	const cases = [
+		['js', 'javascript', `${banner}var _addText = '${oldAttribution}';\n\n/* <pre> */\nold();\n/* </pre> */`, 'newVersion();'],
+		['css', 'css', `${banner}._addText { content: '${oldAttribution}' }\n\n/* <pre> */\na{}\n/* </pre> */`, 'a{color:red}'],
+		['json', 'json', JSON.stringify({ _addText: oldAttribution, on: false }), '{"on":true}'],
+	];
+	for (const [ext, contentmodel, old, text] of cases) {
+		const title = `MediaWiki:Gadget-Example.${ext}`;
+		const current = (content: string) => ({ title, ns: 8, revisions: [{ revid: 22, slots: { main: { content: content.replace('Gadget-Example.js|user=OLD', `Gadget-Example.${ext}|user=OLD`), contentmodel } } }] });
+		const change = { site: 'zh' as const, title, text, baseRevision: 22 };
+		const planned = prepareInterfaceWrite(change, current(old), commit, sampleCommit(commit));
+		assert.match(planned.text, new RegExp(`blob/${commit}/src/gadgets/Example/`));
+		assert.doesNotMatch(planned.text, /user=OLD|longId=old/);
+		assert.match(planned.text, /user=\[\[U:示例作者\]\]/);
+		assert.match(planned.text, /summary=界管库部署\|message=界管库部署/);
+		assert.equal(planInterfaceEdit(change, current(planned.text)), undefined);
+		if (ext !== 'json') {
+			assert.ok(planned.text.startsWith(banner));
+			assert.ok(planned.text.endsWith('/* </pre> */'));
+		}
+		if (ext !== 'json') {
+			assert.deepEqual(prepareInterfaceWrite(change, current(text), commit, sampleCommit(commit)).text, change.text);
+		}
+		const packageSource = prepareInterfaceWrite(change, current(old), commit, sampleCommit(commit), {
+			tracked: new Set(),
+			packageArtifacts: new Map([ [`Gadget-Example.${ext}`, 'packages/Example'] ]),
+		});
+		assert.ok(packageSource.text.includes(`tree/${commit}/packages/Example|`));
+		assert.doesNotMatch(packageSource.text, new RegExp(`blob/${commit}/src/gadgets/`));
+	}
+});
+
+test('definition dependencies include shared files once, in order, and reject unverified titles', () => {
+	const body = '== browsing ==\n* A[ResourceLoader]|shared.css|A.js\n* B[ResourceLoader]|shared.css|B.json\n';
+	assert.deepEqual(definitionResourceTitles(body), [
+		'MediaWiki:Gadget-shared.css',
+		'MediaWiki:Gadget-A.js',
+		'MediaWiki:Gadget-B.json',
+	]);
+	assert.throws(() => definitionResourceTitles(body.replace('B.json', 'User:Outside.js')), /无法验证的资源/);
+});
+
+test('only verified GHIA JSON warnings are deployment metadata and retained on write', () => {
+	const title = 'MediaWiki:Gadget-Example.json';
+	const metadata = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.json|longId=old}}';
+	const warning = "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!";
+	const sha = 'd'.repeat(40);
+	const current = (fields: Record<string, unknown>) => ({
+		title, ns: 8, revisions: [{ revid: 10, slots: { main: { content: JSON.stringify(fields), contentmodel: 'json' } } }],
+	});
+	const raw = { site: 'commons' as const, title, text: '{"value":1}' };
+	const deployed = current({ __WARNING__: warning, _addText: metadata, value: 1 });
+	assert.equal(planInterfaceEdit(raw, deployed), undefined);
+	const changed = { ...raw, text: '{"value":2}', baseRevision: 10 };
+	const output = prepareInterfaceWrite(changed, deployed, sha, sampleCommit(sha));
+	const emitted = JSON.parse(output.text) as Record<string, unknown>;
+	assert.equal(emitted.__WARNING__, warning);
+	assert.equal(emitted.value, 2);
+	assert.match(String(emitted._addText), new RegExp(`longId=${sha}`));
+	assert.ok(planInterfaceEdit(raw, current({ __WARNING__: warning, _addText: 'ordinary documentation', value: 1 })));
+	assert.ok(planInterfaceEdit(raw, current({ __WARNING__: 'custom', _addText: metadata, value: 1 })));
+	assert.ok(planInterfaceEdit(raw, current({ _addText: metadata, value: 1, nested: { __WARNING__: warning } })));
+	assert.throws(() => prepareInterfaceWrite({ ...changed, text: '{"value":2,"__WARNING__":"custom"}' }, deployed, sha, sampleCommit(sha)), /自定义/);
+});
+
+test('marking retired GHIA code changes only metadata and never resets a valid timer', () => {
+	const legacy = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.js|longId=old}}';
+	const header = "/**\n * ----\n * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n * ----\n */\n";
+	const run = (ext: string, content: string, date: string) => {
+		const title = `MediaWiki:Gadget-Example.${ext}`;
+		return planInterfaceUnused('zh', title, {
+			title, ns: 8, revisions: [{ revid: 73, slots: { main: { content, contentmodel: ext === 'js' ? 'javascript' : ext } } }],
+		}, date);
+	};
+	const utc = formatInterfaceUnusedAt(new Date('2026-12-05T05:00:01Z'));
+	assert.equal(utc, '20261205050001');
+	const js = `${header}var _addText = '${legacy}';\n\n/* <pre> */\nrun();\n/* </pre> */`;
+	const css = `${header}._addText { content: '${legacy}' }\n\n/* <pre> */\na{}\n/* </pre> */`;
+	for (const [model, src] of [ ['js', js], ['css', css] ]) {
+		const marked = run(model, src, utc);
+		assert.equal(marked?.text, src.replace(legacy, legacy.replace('}}', `|unusedAt=${utc}}}`)));
+		assert.equal(marked.baseRevision, 73);
+		assert.equal(run(model, marked.text, '20261205060000'), undefined);
+	}
+	const j = run('json', JSON.stringify({ _addText: legacy, more: [1, 2] }), utc);
+	const data = JSON.parse(j?.text ?? '') as { _addText: string; more: number[] };
+	assert.deepEqual(data.more, [1, 2]);
+	assert.match(data._addText, /\|unusedAt=20261205050001}}$/);
+	assert.throws(() => run('js', js, '20260230060000'), /安全生成/);
+	assert.throws(() => run('js', js.replace('}}', '|unusedAt=bad}}'), utc), /拒绝覆盖/);
+	assert.throws(() => run('js', 'run();', utc), /没有可识别/);
+});
+
+test('new JSON resources receive the deployed JSON warning without forcing warning-only revisions', () => {
+	const sha = 'a'.repeat(40);
+	const title = 'MediaWiki:Gadget-New.json';
+	const original = { site: 'zh' as const, title, text: '{"data":true}', baseRevision: null };
+	const stored = prepareInterfaceWrite(original, undefined, sha, sampleCommit(sha));
+	const parsed = JSON.parse(stored.text) as { data: boolean; __WARNING__: string; _addText: string };
+	assert.equal(parsed.data, true);
+	assert.equal(parsed.__WARNING__, "!!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!");
+	assert.match(parsed._addText, /user=\[\[U:示例作者\]\]/);
+	assert.equal(planInterfaceEdit(original, {
+		title, ns: 8, revisions: [{ revid: 74, slots: { main: { content: stored.text, contentmodel: 'json' } } }],
+	}), undefined);
+});
+
+test('retired candidates must be in an interface source path and respect the site', () => {
+	assert.equal(retiredInterfaceTitle('src/gadgets/Example/Gadget-Example.js', 'commons'), 'MediaWiki:Gadget-Example.js');
+	assert.equal(retiredInterfaceTitle('src/global/zh/Common.js', 'commons'), undefined);
+	assert.equal(retiredInterfaceTitle('src/groups/commons/sysop/Group-sysop.css', 'commons'), 'MediaWiki:Group-sysop.css');
+	assert.equal(retiredInterfaceTitle('src/gadgets/Example/.hidden.js', 'zh'), undefined);
+	assert.equal(retiredInterfaceTitle('src/docs/ordinary.json', 'zh'), undefined);
+	const title = 'MediaWiki:Gadget-Example.json';
+	assert.equal(readGhiaOriginalPath(title, {
+		title, ns: 8, revisions: [{ revid: 2, slots: { main: { contentmodel: 'json', content: '{"_addText":"{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.json|longId=old}}"}' } } }],
+	}), 'src/gadgets/Example/Gadget-Example.json');
+});
+
+test('reactivating a GHIA resource removes only top-level unusedAt, even with an unchanged or empty build', () => {
+	const suffix = '|unusedAt=20261205050001';
+	const body = '|body=<nowiki>|unusedAt=do-not-touch</nowiki>';
+	const metadata = `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Test/Gadget-Test.js${suffix}|summary=keep${body}}}`;
+	const warning = "/**\n * ----\n * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n * ----\n */\n";
+	const code = 'run();';
+	const wrap = (value: string) => `${warning}var _addText = "${value}";\n/* <pre> */\n${code}\n/* </pre> */`;
+	const title = 'MediaWiki:Gadget-Test.js';
+	const current = (text: string) => ({ title, ns: 8, revisions: [{ revid: 2, slots: { main: { content: text, contentmodel: 'javascript' } } }] });
+	for (const text of [code, '']) {
+		const page = { site: 'zh' as const, title, text };
+		const plan = planInterfaceEdit(page, current(wrap(metadata)));
+		assert.equal(plan?.reactivation, true);
+		assert.equal(plan.text, wrap(metadata.replace(suffix, '')));
+		assert.equal(plan.baseRevision, 2);
+		assert.equal(planInterfaceEdit(page, current(plan.text)), undefined);
+	}
+	const jsonTitle = 'MediaWiki:Gadget-Test.json';
+	const json = { ...current(''), title: jsonTitle, revisions: [
+		{ revid: 2, slots: { main: { contentmodel: 'json', content: JSON.stringify({ _addText: metadata, data: { unchanged: true } }) } } },
+	] };
+	const plan = planInterfaceEdit({ site: 'zh', title: jsonTitle, text: '{"data":{"unchanged":true}}' }, json);
+	assert.ok(plan?.reactivation);
+	assert.deepEqual(JSON.parse(plan.text), { _addText: metadata.replace(suffix, ''), data: { unchanged: true } });
+});
+
+test('interface comparison follows MediaWiki Unicode normalization for any resource title', () => {
+	assert.equal(normalizeInterfaceEditText('\u0001\u000b\uffff\uf900\t\r\ne\u0301①'), '\ufffd\ufffd\ufffd豈\t\r\né①');
+	const records = [
+		{ ext: 'js', model: 'javascript', proposed: 'run("\u0001", "[\uf900]");', stored: 'run("\ufffd", "[豈]");' },
+		{ ext: 'css', model: 'css', proposed: '.x{content:"e\u0301";}', stored: '.x{content:"é";}' },
+		{ ext: 'json', model: 'json', proposed: '{"value":"\uf900"}', stored: '{"value":"豈"}' },
+	];
+	for (const { ext, model, proposed, stored } of records) {
+		const title = `MediaWiki:Gadget-Another.${ext}`;
+		const page = { site: 'commons' as const, title, text: proposed };
+		const get = (content: string) => ({ title, ns: 8, revisions: [{ revid: 4, slots: { main: { content, contentmodel: model } } }] });
+		assert.equal(planInterfaceEdit(page, get(stored)), undefined);
+		assert.equal(planInterfaceEdit(page, get(proposed)), undefined);
+		assert.ok(planInterfaceEdit(page, get(stored.replaceAll('value', 'other').replaceAll('run', 'stop').replaceAll('.x', '.y'))));
+	}
+	const gadget = { site: 'zh' as const, title: 'MediaWiki:Gadget-Wrapped.js', text: 'run("\u0001", "\uf900");' };
+	const sha = '3'.repeat(40);
+	const deployed = prepareInterfaceWrite({ ...gadget, baseRevision: null }, undefined, sha, sampleCommit(sha));
+	const current = (content: string) => ({ title: gadget.title, ns: 8, revisions: [{ revid: 8, slots: { main: { content, contentmodel: 'javascript' } } }] });
+	const actual = normalizeInterfaceEditText(deployed.text);
+	assert.equal(planInterfaceEdit(gadget, current(actual)), undefined);
+	const marked = planInterfaceUnused(gadget.site, gadget.title, current(actual), '20261205050001');
+	assert.ok(marked);
+	assert.equal(planInterfaceEdit(gadget, current(marked.text))?.reactivation, true);
+	const title = 'MediaWiki:Gadget-UseLiteralEscape.js';
+	const stored = { title, ns: 8, revisions: [{ revid: 8, slots: { main: { content: 'run("�");', contentmodel: 'javascript' } } }] };
+	assert.ok(planInterfaceEdit({ site: 'zh', title, text: 'run("\\u0001");' }, stored));
+});

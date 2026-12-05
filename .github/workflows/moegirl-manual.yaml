@@ -9,7 +9,9 @@ on:
         description: "Select the task to run"
         type: choice
         required: true
+        default: interface-deploy
         options:
+          - interface-deploy
           - news-sender
           - test
       number:
@@ -22,6 +24,19 @@ on:
           - "1"
           - "2"
 
+      site:
+        description: "interface-deploy: select sites"
+        type: choice
+        default: all
+        options:
+          - all
+          - zh
+          - commons
+      page:
+        description: "interface-deploy: exact MediaWiki resource title (blank = all)"
+        type: string
+        required: false
+
 env:
   MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -30,6 +45,96 @@ permissions:
   contents: read
 
 jobs:
+  interface-deploy-plan:
+    if: inputs.task == 'interface-deploy' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GITHUB_TOKEN: ""
+    steps:
+      - name: Checkout WikiBots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Checkout interface code from master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes
+          ref: refs/heads/master
+          path: interface-source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set Node.js from interface repository
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version-file: interface-source/package.json
+      - name: Build interface code
+        working-directory: interface-source
+        env:
+          MOEGIRL_API_USER_AGENT: ""
+          HUSKY: "0"
+        run: |
+          npm ci
+          npm run build
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Generate Gadgets-definition candidates
+        id: definition
+        env:
+          INTERFACE_SITE: ${{ inputs.site }}
+          INTERFACE_PAGE: ${{ inputs.page }}
+        run: npm run bot -- interface-deploy definition "$RUNNER_TEMP/interface-definition" interface-source
+      - name: Store Gadgets-definition candidates
+        if: steps.definition.outputs.has_definition == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moegirl-gadgets-definition-preview
+          path: ${{ runner.temp }}/interface-definition
+          if-no-files-found: warn
+          retention-days: 1
+      - name: Preview interface changes and retirements
+        env:
+          INTERFACE_SITE: ${{ inputs.site }}
+          INTERFACE_PAGE: ${{ inputs.page }}
+        run: |
+          source_commit="$(git -C interface-source rev-parse HEAD)"
+          npm run bot -- interface-deploy plan "$RUNNER_TEMP/interface-plan.json" interface-source "$source_commit"
+      - name: Store deployment plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: moegirl-interface-plan
+          path: ${{ runner.temp }}/interface-plan.json
+          if-no-files-found: error
+          retention-days: 1
+
+  interface-deploy-apply:
+    if: inputs.task == 'interface-deploy' && github.ref == 'refs/heads/main'
+    needs: interface-deploy-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: moegirl-interface-fallback
+      cancel-in-progress: false
+    steps:
+      - name: Checkout WikiBots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Load deployment plan from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: moegirl-interface-plan
+          path: ${{ runner.temp }}
+      - name: Publish interface changes and mark retirements
+        env:
+          INTERFACE_SITE: ${{ inputs.site }}
+          INTERFACE_PAGE: ${{ inputs.page }}
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          CM_IBOT: ${{ secrets.CM_IBOT }}
+        run: npm run bot -- interface-deploy apply "$RUNNER_TEMP/interface-plan.json"
+
   news-sender:
     if: github.event.inputs.task == 'news-sender'
     runs-on: ubuntu-latest
