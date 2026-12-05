@@ -238,15 +238,17 @@ export async function updateNavboxWrappers(
 	// Revalidate only the sources that would change the registry. Check the
 	// lookup title as well as page ID/revision so a retargeted alias is caught.
 	const sources = [...plan.removed, ...plan.expanded, ...plan.added.map((title) => discoverySources.get(title)!)];
-	const latest = await resolveTitles(api, sources, 'ids');
-	for (const title of sources) {
-		const before = pages.get(title);
-		const after = latest.get(title);
-		if (!before?.revisions?.[0]?.revid || after?.title !== before.title || after.pageid !== before.pageid
-			|| after.revisions?.[0]?.revid !== before.revisions[0].revid) {
-			throw new Error(`模板 ${title} 在扫描期间已变化，未写入名单或索引；请重新运行`);
+	const verifySources = async (phase: string) => {
+		const latest = await resolveTitles(api, sources, 'ids');
+		for (const title of sources) {
+			const before = pages.get(title);
+			const after = latest.get(title);
+			if (!before?.revisions?.[0]?.revid || after?.title !== before.title || after.pageid !== before.pageid
+				|| after.revisions?.[0]?.revid !== before.revisions[0].revid) {
+				throw new Error(`模板 ${title} 在扫描期间已变化，${phase}已停止；请重新运行`);
+			}
 		}
-	}
+	};
 
 	const beforeWrite = await readConfig(api);
 	if (beforeWrite.pageid !== config.pageid || beforeWrite.revid !== config.revid) {
@@ -255,6 +257,7 @@ export async function updateNavboxWrappers(
 
 	let expectedRevision = config.revid;
 	if (!isDeepStrictEqual(config.registry, nextRegistry)) {
+		await verifySources('写入站内名单');
 		const response = await safePostWithToken<{ edit?: { newrevid?: number } }>(api, 'csrf', {
 			action: 'edit',
 			pageid: config.pageid,
@@ -279,6 +282,7 @@ export async function updateNavboxWrappers(
 
 	const output = `${JSON.stringify({ sourceRevision: current.revid, wrappers: index }, null, '\t') }\n`;
 	if (previous?.content !== output) {
+		await verifySources('发布 GitHub 索引');
 		try {
 			await write(OUTPUT_PATH, {
 				...REPOSITORY,

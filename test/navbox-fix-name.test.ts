@@ -98,9 +98,10 @@ test('repairs positional wrapper names without shifting arguments or consuming a
 		'{{周期表框架|Title|2= A=B }}');
 });
 
-function mockNavboxApi(generator: (params: MwApiParams) => unknown) {
+function mockNavboxApi(generator: (params: MwApiParams) => unknown, { changedWrapper = '', retargetAlias = false } = {}) {
 	const writes: MwApiParams[] = [];
 	const reads: MwApiParams[] = [];
+	const wrapperChecks: string[][] = [];
 	const wrapperCodes = new Map([
 		['Template:US county navigation box', '{{Navbox|name={{{template_name|}}}}}'],
 		['Template:National squad', '{{Navbox|name={{{name|}}}}}'],
@@ -115,11 +116,22 @@ function mockNavboxApi(generator: (params: MwApiParams) => unknown) {
 				return { data: generator(params) };
 			}
 			const titles = Array.isArray(params.titles) ? params.titles : String(params.titles).split('|');
+			if (params.rvprop === 'ids') {
+				wrapperChecks.push(titles);
+			}
+			const from = 'Template:国家队';
+			const to = params.rvprop === 'ids' ? 'Template:Unrelated' : 'Template:National squad';
+			const followAlias = retargetAlias && params.redirects && titles.includes(from);
 			return { data: { query: {
-				pages: titles.map((title) => ({
-					title, pageid: title === 'Template:National squad' ? 5 : 10, ns: 10,
-					revisions: [{ revid: 2145, slots: { main: { content: wrapperCodes.get(title) ?? '' } } }],
-				})),
+				...followAlias && { redirects: [{ from, to }] },
+				pages: titles.map((lookup) => {
+					const title = followAlias && lookup === from ? to : lookup;
+					return {
+						title, pageid: title === 'Template:National squad' ? 5 : 10, ns: 10,
+						revisions: [{ revid: 2145 + Number(params.rvprop === 'ids' && title === changedWrapper),
+							slots: { main: { content: wrapperCodes.get(title) ?? '' } } }],
+					};
+				}),
 			} } };
 		},
 		postWithToken: (_type: string, params: MwApiParams) => {
@@ -127,7 +139,7 @@ function mockNavboxApi(generator: (params: MwApiParams) => unknown) {
 			return { data: { edit: { result: 'Success' } } };
 		},
 	} as unknown as MediaWikiApi;
-	return { api, reads, writes };
+	return { api, reads, writes, wrapperChecks };
 }
 
 test('paginates candidate reads, deduplicates revisions and guards writes with the revision', async (context) => {
@@ -193,11 +205,34 @@ test('paginates candidate reads, deduplicates revisions and guards writes with t
 	]);
 });
 
+test('rechecks only wrappers used by pending edits, batches duplicates, and skips changed sources', async (context) => {
+	const warnings = context.mock.method(console, 'warn', () => {});
+	const candidate = (pageid: number, title: string, content: string) => ({
+		pageid, ns: 10, title, revisions: [{ revid: 2145, slots: { main: { contentmodel: 'wikitext', content } } }],
+	});
+	const pages = [
+		candidate(1, 'Template:新道路', '{{高速公路|模板名称=旧名}}'),
+		candidate(2, 'Template:另一道路', '{{高速公路|模板名称=旧名}}'),
+		candidate(3, 'Template:Alias caller', '{{国家队|name=Old}}'),
+		candidate(4, 'Template:Native', '{{Navbox|name=Old}}'),
+		candidate(5, 'Template:Franklin County', '{{US county navigation box|template_name=Franklin County}}'),
+	];
+	const mock = mockNavboxApi(() => ({ batchcomplete: true, query: { pages } }),
+		{ changedWrapper: 'Template:高速公路', retargetAlias: true });
+	await fixNavboxNames(mock.api);
+	assert.deepEqual(mock.wrapperChecks, [ ['Template:国家队', 'Template:高速公路'] ]);
+	assert.deepEqual(mock.writes.map(({ title }) => title), ['Template:Native']);
+	for (const name of ['Template:高速公路', 'Template:国家队']) {
+		assert.equal(warnings.mock.calls.filter(({ arguments: args }) => String(args[0]).includes(`使用 ${name} 的编辑`)).length, 1);
+	}
+});
+
 test('accepts documented empty generator results but rejects incomplete responses', async (context) => {
 	context.mock.method(console, 'warn', () => {});
 	const valid = mockNavboxApi(() => ({ batchcomplete: true }));
 	await fixNavboxNames(valid.api);
 	assert.deepEqual(valid.writes, []);
+	assert.deepEqual(valid.wrapperChecks, []);
 	for (const response of [
 		{},
 		{ batchcomplete: true, 'continue': { gticontinue: 'next' } },

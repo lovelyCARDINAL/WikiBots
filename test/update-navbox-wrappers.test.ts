@@ -76,6 +76,7 @@ test('search never deletes; existing entries require independent proof and manua
 function mockSync({
 	concurrentEdit = false,
 	changedTemplate = '',
+	changedAfterWikiEdit = '',
 	legacyHighway = false,
 	concurrentAfterWrite = false,
 	concurrentAfterWikiEdit = false,
@@ -170,7 +171,7 @@ function mockSync({
 				return entry ? {
 					title, ns: 10, pageid: entry.pageid,
 					...params.prop === 'revisions' && { revisions: [{
-						revid: entry.pageid * 100 + Number(params.rvprop === 'ids' && title === changedTemplate),
+						revid: entry.pageid * 100 + Number(params.rvprop === 'ids' && (title === changedTemplate || wikiWrites.length > 0 && title === changedAfterWikiEdit)),
 						...params.rvprop === 'ids|content' && { slots: { main: { content: entry.content } } },
 					}] },
 				} : { title, ns: 10, missing: true };
@@ -210,7 +211,7 @@ test('updates only the JSON registry with its base revision and publishes verifi
 	const mock = mockSync();
 	await updateNavboxWrappers(mock.api, mock);
 	assert.equal(new Set(mock.searchRequests).size, 4);
-	assert.deepEqual(mock.sourceChecks, [ ['Template:New', 'Template:Not a wrapper'] ]);
+	assert.deepEqual(mock.sourceChecks, [ ['Template:New', 'Template:Not a wrapper'], ['Template:New', 'Template:Not a wrapper'] ]);
 	assert.equal(mock.wikiWrites.length, 1);
 	assert.deepEqual(JSON.parse(String(mock.wikiWrites[0].text)), { 'Template:Manual': ['custom'], 'Template:New': ['page'] });
 	assert.deepEqual(mock.githubWrites.map(({ path, sha, content }) => [path, sha, JSON.parse(content)]), [
@@ -265,6 +266,14 @@ test('does not publish if the registry revision changed after the wiki edit, eve
 	const mock = mockSync({ concurrentAfterWikiEdit: true });
 	await assert.rejects(updateNavboxWrappers(mock.api, mock), /停止发布/);
 	assert.equal(mock.wikiWrites.length, 1);
+	assert.deepEqual(mock.githubWrites, []);
+});
+
+test('does not publish when a changed source goes stale after writing the wiki registry', async () => {
+	const mock = mockSync({ legacyHighway: true, changedAfterWikiEdit: 'Template:高速公路' });
+	await assert.rejects(updateNavboxWrappers(mock.api, mock), /高速公路.*发布 GitHub 索引已停止/);
+	assert.equal(mock.wikiWrites.length, 1);
+	assert.equal(mock.sourceChecks.length, 2);
 	assert.deepEqual(mock.githubWrites, []);
 });
 
