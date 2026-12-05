@@ -82,6 +82,9 @@ export async function updateOverrideCategory(
 	api: MediaWikiApi,
 	{ read = getRepoFile, write = putRepoFile } = {},
 ): Promise<boolean> {
+	// Capture the output SHA before reading any wiki data. A concurrent write must
+	// invalidate this run instead of letting an older scan overwrite newer output.
+	const previous = await read(outputPath, repository);
 	const { data: revData } = await api.post<{ query?: { pages?: RevisionPage[] } }>({
 		prop: 'revisions',
 		titles: configTitle,
@@ -117,7 +120,6 @@ export async function updateOverrideCategory(
 		cat: uniqueSorted(expand(parents)),
 		vtuber: uniqueSorted([...expand(vtuberParents), ...vtuber]),
 	};
-	const previous = await read(outputPath, repository);
 	if (matchesPrevious(previous.content, data)) {
 		return false;
 	}

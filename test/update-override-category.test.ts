@@ -92,7 +92,7 @@ test('override category updater avoids a commit when only ordering, duplicates, 
 	assert.deepEqual(repo.writes, []);
 });
 
-test('override category updater stops before reading the output when the configuration or a later API page is invalid', async () => {
+test('override category updater does not write when the configuration or a later API page is invalid', async () => {
 	for (const response of [
 		{ query: { pages: [{ missing: true }] } },
 		wikiPage(' '),
@@ -103,13 +103,11 @@ test('override category updater stops before reading the output when the configu
 		const { api } = mockApi(response);
 		const repo = mockRepo(JSON.stringify(expected));
 		await assert.rejects(updateOverrideCategory(api, repo), /分类过滤配置/);
-		assert.deepEqual(repo.reads, []);
 		assert.deepEqual(repo.writes, []);
 	}
 	const { api } = mockApi(wikiPage(JSON.stringify(wikiConfig)), (params) => params.cmcontinue ? { query: {} } : readChildren(params));
 	const repo = mockRepo(JSON.stringify(expected));
 	await assert.rejects(updateOverrideCategory(api, repo), /未能完整读取 Category:Root 的直属子分类/);
-	assert.deepEqual(repo.reads, []);
 	assert.deepEqual(repo.writes, []);
 });
 
@@ -119,4 +117,38 @@ test('override category updater accepts explicitly empty configured lists', asyn
 	assert.equal(await updateOverrideCategory(api, repo), true);
 	assert.equal(calls.length, 1);
 	assert.deepEqual(JSON.parse(repo.writes[0].content), { page: [], temp: [], cat: [], vtuber: [] });
+});
+
+test('an older category scan cannot overwrite a newer concurrent update', async () => {
+	const scanStarted = Promise.withResolvers<void>();
+	const resumeScan = Promise.withResolvers<void>();
+	const configuration = wikiPage('{"page":[],"temp":[],"cat":["Category:Root"],"vtuber_cat":[]}');
+	const olderWiki = mockApi(configuration, async () => {
+		scanStarted.resolve();
+		await resumeScan.promise;
+		return children('Category:Old');
+	});
+	const newerWiki = mockApi(configuration, () => children('Category:New'));
+
+	let file = { content: '{"page":[],"temp":[],"cat":[],"vtuber":[]}', sha: 'initial' };
+	const repo = {
+		read: () => Promise.resolve(file),
+		write(_path: string, update: { content: string; sha?: string }) {
+			if (update.sha !== file.sha) {
+				return Promise.reject(new Error('stale SHA'));
+			}
+			file = { content: update.content, sha: 'updated' };
+			return Promise.resolve();
+		},
+	};
+
+	const older = updateOverrideCategory(olderWiki.api, repo);
+	try {
+		await scanStarted.promise;
+		assert.equal(await updateOverrideCategory(newerWiki.api, repo), true);
+	} finally {
+		resumeScan.resolve();
+	}
+	await assert.rejects(older, /stale SHA/);
+	assert.deepEqual(JSON.parse(file.content), { page: [], temp: [], cat: ['Category:New'], vtuber: [] });
 });
