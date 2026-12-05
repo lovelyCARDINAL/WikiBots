@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { planWrapperRegistry, updateNavboxWrappers } from '../tasks/qiuwen/internal/update-navbox-wrappers.ts';
-import { inspectNavboxWrapper } from '../tasks/qiuwen/lib/navbox.ts';
+import { inspectNavboxWrapper, isNavboxNameParameter, type NavboxWrapperEvidence } from '../tasks/qiuwen/lib/navbox.ts';
 
 test('detects a single direct forwarding argument for Navbox and Lua', () => {
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name= {{{template_name|<noinclude>Example</noinclude>}}} }}'), { kind: 'wrapper', parameter: 'template_name' });
@@ -11,6 +11,35 @@ test('detects a single direct forwarding argument for Navbox and Lua', () => {
 	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox with columns|navbox|name={{{article}}}}}'), { kind: 'wrapper', parameter: 'article' });
 	assert.deepEqual(inspectNavboxWrapper('{{#invoke:navbox|groups|name={{{heading}}}}}'), { kind: 'wrapper', parameter: 'heading' });
 	assert.deepEqual(inspectNavboxWrapper('{{Navbox alias|name={{{name}}}}}', () => 'Template:Navbox'), { kind: 'wrapper', parameter: 'name' });
+});
+
+test('extracts ordered triple-brace defaults and ignores the terminal default value', () => {
+	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name={{{模板名稱| {{{模板名称|高速公路}}} <!-- alias --> }}}}}'), {
+		kind: 'wrapper', parameter: ['模板名稱', '模板名称'],
+	});
+	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name={{{name|{{{name|x}}}}}}}}'), { kind: 'unknown' });
+	assert.deepEqual(inspectNavboxWrapper('{{Navbox|name=高速公路}}'), { kind: 'unknown' });
+	for (const invalid of [ [], ['name'], ['name', 'name'], ['name', 2], ['name', ' '], ['name', '{{foo}}'] ]) {
+		assert.equal(isNavboxNameParameter(invalid), false);
+	}
+	assert.equal(isNavboxNameParameter(['模板名稱', '模板名称']), true);
+	assert.equal(isNavboxNameParameter('name'), true);
+});
+
+test('extends only compatible legacy entries and preserves manually set order', () => {
+	const result: NavboxWrapperEvidence = { kind: 'wrapper', parameter: ['模板名稱', '模板名称'] };
+	const plan = planWrapperRegistry(
+		{ 'Template:Motorway': '模板名稱', 'Template:Manual': ['模板名称', '模板名稱'] },
+		new Map([ ['Template:Motorway', result], ['Template:Manual', result] ]),
+		new Map([ ['Template:New', result] ]),
+	);
+	assert.deepEqual(plan.expanded, ['Template:Motorway']);
+	assert.deepEqual(plan.review, ['Template:Manual']);
+	assert.deepEqual(plan.next, {
+		'Template:Motorway': ['模板名稱', '模板名称'],
+		'Template:Manual': ['模板名称', '模板名稱'],
+		'Template:New': ['模板名稱', '模板名称'],
+	});
 });
 
 test('ignores documentation and does not infer direct forwarding from ambiguous calls', () => {
@@ -45,6 +74,7 @@ test('search never deletes; existing entries require independent proof and manua
 function mockSync({
 	concurrentEdit = false,
 	changedTemplate = '',
+	legacyHighway = false,
 	concurrentAfterWrite = false,
 	concurrentAfterWikiEdit = false,
 	failWrite = false,
@@ -55,7 +85,11 @@ function mockSync({
 	const title = 'User:星海/Bot/navboxWrappers.json';
 	const wikiWrites: MwApiParams[] = [];
 	const githubWrites: Array<{ path: string; sha?: string; content: string }> = [];
-	let sourceText = JSON.stringify({ 'Template:Manual': 'custom', 'Template:Not a wrapper': 'name' });
+	let sourceText = JSON.stringify({
+		'Template:Manual': 'custom',
+		'Template:Not a wrapper': 'name',
+		...legacyHighway && { 'Template:高速公路': '模板名稱' },
+	});
 	let configRevision = 10;
 	let configReads = 0;
 	const searchRequests: string[] = [];
@@ -71,6 +105,7 @@ function mockSync({
 		['Template:Not a wrapper', { pageid: 2, content: 'Text only' }],
 		['Template:New', { pageid: 3, content: '{{#invoke:navbox|groups|name={{{page|}}}}}' }],
 		['Template:False positive', { pageid: 4, content: '{{Infobox|name={{{name|}}}}}' }],
+		['Template:高速公路', { pageid: 5, content: '{{Navbox|name={{{模板名稱|{{{模板名称|高速公路}}}}}}}}' }],
 	]);
 	const api = {
 		post(params: MwApiParams) {
@@ -185,6 +220,19 @@ test('updates only the JSON registry with its base revision and publishes verifi
 			},
 		}],
 	]);
+});
+
+test('revalidates a legacy chain expansion and publishes its priority in both JSON outputs', async () => {
+	const mock = mockSync({ legacyHighway: true });
+	await updateNavboxWrappers(mock.api, mock);
+	assert.ok(mock.sourceChecks.flat().includes('Template:高速公路'));
+	assert.deepEqual(JSON.parse(String(mock.wikiWrites[0].text))['Template:高速公路'], ['模板名稱', '模板名称']);
+	assert.deepEqual(JSON.parse(mock.githubWrites[0].content).wrappers['Template:高速公路'].parameter, ['模板名稱', '模板名称']);
+
+	const changed = mockSync({ legacyHighway: true, changedTemplate: 'Template:高速公路' });
+	await assert.rejects(updateNavboxWrappers(changed.api, changed), /扫描期间已变化/);
+	assert.deepEqual(changed.wikiWrites, []);
+	assert.deepEqual(changed.githubWrites, []);
 });
 
 test('does not touch either destination if the manually editable registry changed during discovery', async () => {

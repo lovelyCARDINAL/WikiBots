@@ -36,6 +36,22 @@ test('handles direct Navbox aliases, wrapper aliases and Lua variants', () => {
 	}
 });
 
+test('rewrites only the first supplied fallback parameter, without filling blank or dynamic values', () => {
+	const highway = new Map([ ['Template:高速公路', { canonical: 'Template:高速公路', parameter: ['模板名稱', '模板名称'] }] ]);
+	const title = 'Template:新道路';
+	for (const [source, expected] of [
+		['{{高速公路|模板名称=旧名}}', '{{高速公路|模板名称=新道路}}'],
+		['{{高速公路|模板名称=后备|模板名稱=旧名 <!-- keep -->}}', '{{高速公路|模板名称=后备|模板名稱=新道路 <!-- keep -->}}'],
+		['{{高速公路|模板名稱=新道路|模板名称=旧名}}', undefined],
+		['{{高速公路|模板名稱= |模板名称=旧名}}', undefined],
+		['{{高速公路|模板名稱={{{title}}}|模板名称=旧名}}', undefined],
+		['{{高速公路|模板名稱=甲|模板名稱=乙|模板名称=旧名}}', undefined],
+		['{{高速公路|名称=另一条路}}', undefined],
+	]) {
+		assert.equal(planNavboxName(source!, title, highway)?.text, expected, source);
+	}
+});
+
 test('skips names equivalent under MediaWiki title normalization', () => {
 	assert.equal(planNavboxName('{{Navbox|name=counties_of_Georgia}}', 'Template:Counties of Georgia', calls), undefined);
 });
@@ -83,6 +99,7 @@ function mockNavboxApi(generator: (params: MwApiParams) => unknown) {
 		['Template:National squad', '{{Navbox|name={{{name|}}}}}'],
 		['Template:Crossings navbox', '{{Navbox|name={{{newname|}}}}}'],
 		['Template:周期表框架', '{{Navbox|name={{{2|}}}}}'],
+		['Template:高速公路', '{{Navbox|name={{{模板名稱|{{{模板名称|高速公路}}}}}}}}'],
 	]);
 	const api = {
 		post: (params: MwApiParams) => {
@@ -114,9 +131,10 @@ test('paginates candidate reads, deduplicates revisions and guards writes with t
 	const staleAlias = candidate(2, 'Template:Different', '{{国家队|name=Old name}}');
 	const staleMapping = candidate(3, 'Template:River crossing', '{{Crossings navbox|name=Old name|newname=New field}}');
 	const onContinuation = candidate(4, 'Template:周期表例', '{{周期表框架|标题|旧名}}');
+	const highway = candidate(5, 'Template:新道路', '{{高速公路|模板名称=旧名}}');
 	const { api, reads, writes } = mockNavboxApi((params) => {
 		if (params.gticontinue === 'next') {
-			return { batchcomplete: true, query: { pages: [franklin, onContinuation] } };
+			return { batchcomplete: true, query: { pages: [franklin, onContinuation, highway] } };
 		}
 		return {
 			'continue': { gticontinue: 'next', 'continue': 'gticontinue||' },
@@ -153,6 +171,17 @@ test('paginates candidate reads, deduplicates revisions and guards writes with t
 			minor: true,
 			watchlist: 'nochange',
 			summary: '[Bot] 修复 Navbox 模板名称：旧名 → 周期表例',
+		},
+		{
+			action: 'edit',
+			title: 'Template:新道路',
+			text: '{{高速公路|模板名称=新道路}}',
+			baserevid: 2145,
+			nocreate: true,
+			bot: true,
+			minor: true,
+			watchlist: 'nochange',
+			summary: '[Bot] 修复 Navbox 模板名称：旧名 → 新道路',
 		},
 	]);
 });

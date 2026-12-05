@@ -9,7 +9,7 @@ import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { literalFieldValue, readParameterFields, replaceLiteralField } from '#lib/wiki/categoryParameters.ts';
 import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
-import { BATCH_SIZE, inspectNavboxWrapper, navboxLuaSelector, navboxNames, readRedirects, resolveTitles } from '#qiuwen/lib/navbox.ts';
+import { BATCH_SIZE, extendsLegacyParameter, inspectNavboxWrapper, nameParameterOrder, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter } from '#qiuwen/lib/navbox.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import index from '../../data/qiuwen/navboxWrappers.json' with { type: 'json' };
 
@@ -19,7 +19,7 @@ const displayTitle = (title: string) => title.replaceAll('_', ' ');
 
 interface NavboxCall {
 	canonical: string;
-	parameter: string;
+	parameter: NavboxNameParameter;
 }
 
 interface Candidate {
@@ -67,11 +67,14 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 	if (canonical === templateKey(title) || border === 'child' || border === 'subgroup') {
 		return;
 	}
-	const args = [...token.getArgs(parameter)];
-	if (args.length !== 1 || args[0].anon && !/^[1-9]\d*$/.test(parameter)) {
+	// Triple-brace defaults are selected only when the preferred key is
+	// absent. A present empty or dynamic argument still shadows later keys.
+	const selected = nameParameterOrder(parameter).map((key) => ({ key, args: [...token.getArgs(key)] }))
+		.find(({ args }) => args.length);
+	if (!selected || selected.args.length !== 1 || selected.args[0].anon && !/^[1-9]\d*$/.test(selected.key)) {
 		return;
 	}
-	const [arg] = args;
+	const [arg] = selected.args;
 	const [field] = readParameterFields(arg);
 	const original = literalFieldValue(field);
 	const oldName = original?.trim();
@@ -113,7 +116,7 @@ async function loadCalls(api: MediaWikiApi): Promise<Map<string, NavboxCall>> {
 		}
 		const content = page.revisions?.[0]?.slots?.main?.content;
 		const live = typeof content === 'string' ? inspectNavboxWrapper(content, resolveBase) : undefined;
-		if (live?.kind !== 'wrapper' || live.parameter !== parameter) {
+		if (live?.kind !== 'wrapper' || !sameNameParameter(parameter, live.parameter) && !extendsLegacyParameter(parameter, live.parameter)) {
 			console.warn(`跳过 Navbox 包装模板 ${title}：索引参数 ${parameter}，当前${live?.kind === 'wrapper' ? `参数为 ${live.parameter}` : '无法确认转发参数'}`);
 			continue;
 		}
@@ -121,7 +124,7 @@ async function loadCalls(api: MediaWikiApi): Promise<Map<string, NavboxCall>> {
 			if (resolved.get(alias)?.pageid !== page.pageid) {
 				console.warn(`跳过已失效的 Navbox 包装模板别名：${alias}（原目标 ${title}）`);
 			} else if (!calls.has(templateKey(alias))) {
-				calls.set(templateKey(alias), { canonical: templateKey(title), parameter });
+				calls.set(templateKey(alias), { canonical: templateKey(title), parameter: live.parameter });
 			}
 		}
 	}
