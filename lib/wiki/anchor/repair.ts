@@ -41,7 +41,7 @@ const TIME_KEY = 'fix-anchor';
 const LEGACY_PENDING_PREFIX = `${TIME_KEY}:pending:`;
 const DEFERRED_PREFIX = `${TIME_KEY}:deferred:`;
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
-const MAX_LINK_FROM = 2000;
+const DEFAULT_MAX_BACKLINKS = 2000;
 
 function pendingTarget(key: string): string | undefined {
 	if (key.startsWith(LEGACY_PENDING_PREFIX)) {
@@ -63,6 +63,7 @@ function historyLimitMessage(title: string, sinceIso: string): string {
 interface AnchorRepairOptions extends AnchorTaskOptions {
 	checkpointPath?: string;
 	windowedCheckpoint?: boolean;
+	maxBacklinks?: number;
 	removeNoticeTemplate?: string;
 }
 
@@ -286,12 +287,15 @@ async function processTargetPage(
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle, options.skipNamespaces);
 	const includeTitle = (title: string): boolean => isEditableAnchorPage(title, options.skipNamespaces)
 		&& !ignoredPages.has(Parser.normalizeTitle(title).title);
+	const maxBacklinks = options.maxBacklinks ?? DEFAULT_MAX_BACKLINKS;
 	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, {
-		maxBacklinks: force ? undefined : MAX_LINK_FROM,
+		maxBacklinks: force ? undefined : maxBacklinks,
 		includeTitle,
 	});
 	if (exceededLimit) {
-		logger.warn(`${c.page(targetTitle)} has more than ${c.num(MAX_LINK_FROM)} backlinks. Run with this target page to check them explicitly.`);
+		logger.warn(`${c.page(targetTitle)} has more than ${c.num(maxBacklinks)} backlinks. Run with this target page to check them explicitly.`);
+	} else if (!force && backlinks.length > DEFAULT_MAX_BACKLINKS) {
+		logger.info(`${c.page(targetTitle)} has ${c.num(backlinks.length)} backlinks to scan (trial limit: ${c.num(maxBacklinks)}).`);
 	}
 	const candidates = new Set([normalizedTarget, ...sectionRedirects, ...backlinks]);
 	const snapshot = targetSnapshot(api, targetTitle, state, targetTitles, options, force);
