@@ -274,6 +274,9 @@ jobs:
       group: qiuwen-navbox-fix-name
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    timeout-minutes: 345
+    outputs:
+      pending: ${{ steps.navbox.outputs.navbox_name_pending }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -282,6 +285,33 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run navbox-fix-name
+        id: navbox
+        env:
+          NAVBOX_NAME_MODE: initial
+        run: npm run bot -- qiuwen:navbox-fix-name
+
+  resume-navbox-name:
+    needs: navbox-fix-name
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      needs.navbox-fix-name.result == 'success' && needs.navbox-fix-name.outputs.pending != ''
+    concurrency:
+      queue: max
+      group: qiuwen-navbox-fix-name
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run navbox-fix-name
+        env:
+          NAVBOX_NAME_MODE: resume
+          NAVBOX_NAME_PENDING: ${{ needs.navbox-fix-name.outputs.pending }}
         run: npm run bot -- qiuwen:navbox-fix-name
 
   continue-anchor-fix:
