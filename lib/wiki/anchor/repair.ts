@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { appendFile } from 'node:fs/promises';
 import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
@@ -465,7 +466,7 @@ async function repairAnchorWindows(
 		warnWriteDependency('锚点历史区间', `站内最近更改最早可见记录为 ${new Date(oldest).toISOString()}，`
 			+ `${new Date(from).toISOString()} 至该记录之间无法核实；从最早可见记录继续。`);
 	}
-	const { caughtUp, canStartWork } = await runAnchorWindows({
+	const { caughtUp, canStartWork, shouldContinue } = await runAnchorWindows({
 		start: Math.max(from, Math.min(oldest ?? from, to)),
 		end: to,
 		save: (checkpoint) => editTimeData(TIME_KEY, new Date(checkpoint).toISOString(), timePath),
@@ -519,6 +520,10 @@ async function repairAnchorWindows(
 		},
 	});
 	if (!caughtUp) {
+		const output = process.env.GITHUB_OUTPUT;
+		if (shouldContinue && !process.exitCode && output) {
+			await appendFile(output, 'anchor_continue=true\n');
+		}
 		warnWriteDependency('清理讨论页锚点提示', '仍有未完成的扫描区间，已完成区间的进度已保存；下次从断点续跑。');
 	} else if (!canStartWork()) {
 		warnWriteDependency('清理讨论页锚点提示', '全部扫描区间已完成，进度已保存；已到本轮运行时限，清理留到下次。');
