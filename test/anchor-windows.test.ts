@@ -12,7 +12,7 @@ test('150-minute saves capture only completed windows; stop starting work at 320
 	let now = 0;
 	const saves: number[] = [];
 	const scanned: number[] = [];
-	const { caughtUp, canStartWork } = await runAnchorWindows({
+	const { caughtUp, canStartWork, shouldContinue } = await runAnchorWindows({
 		start: 0,
 		end: 5 * WINDOW,
 		clock: () => now,
@@ -35,6 +35,7 @@ test('150-minute saves capture only completed windows; stop starting work at 320
 		},
 	});
 	assert.equal(caughtUp, false);
+	assert.ok(shouldContinue);
 	assert.equal(canStartWork(), false);
 	assert.deepEqual(scanned, [0, WINDOW, 2 * WINDOW, 3 * WINDOW]);
 	assert.deepEqual(saves, [WINDOW, 2 * WINDOW, 3 * WINDOW]);
@@ -69,11 +70,36 @@ test('a short run flushes at completion, without passing a failed or incomplete 
 		} else {
 			const result = await run;
 			assert.equal(result.caughtUp, complete);
+			assert.equal(result.shouldContinue, false);
 			assert.equal(result.canStartWork(), stop !== 'complete-at-deadline');
 			now = 320 * MINUTE;
 			assert.equal(result.canStartWork(), false, 'cleanup uses the same live deadline after the scan returns');
 		}
 		assert.deepEqual(writes, [complete ? 2 * WINDOW : WINDOW]);
+	}
+});
+
+test('the budget alone cannot continue a run without a durable checkpoint', async () => {
+	for (const checkpointFails of [false, true]) {
+		let now = 0;
+		const run = runAnchorWindows({
+			start: 0,
+			end: 2 * WINDOW,
+			clock: () => now,
+			scan: (from) => {
+				if (!checkpointFails || from > 0) {
+					now = 320 * MINUTE;
+					return Promise.resolve(false);
+				}
+				return Promise.resolve(true);
+			},
+			save: () => Promise.reject(new Error('Checkpoint write failed')),
+		});
+		if (checkpointFails) {
+			await assert.rejects(run, /Checkpoint write failed/u);
+		} else {
+			assert.equal((await run).shouldContinue, false);
+		}
 	}
 });
 
