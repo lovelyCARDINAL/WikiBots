@@ -15,6 +15,8 @@ if (import.meta.main) {
 		const api = await createAndLogin('zh', 'abot');
 		await runAnchorRepair(api, targetTitle, await loadFixAnchorConfig(api), {
 			skipNamespaces: MOEGIRL_SKIP_NAMESPACES,
+			windowedCheckpoint: true,
+			maxBacklinks: 5000,
 			deniesEdit: (content, notification) => deniesBotEdit(content, '星海-adminbot', notification),
 			removeNoticeTemplate: 'Template:即将删除',
 			tags: 'Bot',

@@ -267,6 +267,9 @@ jobs:
         run: npm run bot -- url-unquote
 
   daily-1135:
+    concurrency:
+      group: moegirl-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
+      cancel-in-progress: false
     permissions:
       contents: write
     if: |
