@@ -52,10 +52,14 @@ on:
           - "4"
           - "5"
       target_page:
-        description: "Page or archive board to check. Full anchor-fix (blank) runs only on main."
+        description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Leave blank to run normally."
         type: string
         required: false
         default: ""
+      anchor_continuation:
+        description: "Internal: prevent an automatically continued anchor run from enqueueing again."
+        type: boolean
+        default: false
 
 env:
   QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
@@ -115,8 +119,7 @@ jobs:
       contents: write
     if: |
       github.event.schedule == '35 18 * * *' ||
-      (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' &&
-        (github.ref == 'refs/heads/main' || inputs.target_page != ''))
+      github.event.inputs.task == 'anchor-fix'
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.target_page != '' && 360 || 345 }}
     outputs:
@@ -317,22 +320,14 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       (github.event_name == 'schedule' ||
-        (github.event_name == 'workflow_dispatch' && inputs.target_page == '')) &&
+        (github.event_name == 'workflow_dispatch' && inputs.target_page == '' && !inputs.anchor_continuation)) &&
       needs.fix-anchor.result == 'success' && needs.fix-anchor.outputs.anchor_continue == 'true'
-    concurrency:
-      queue: max
-      group: qiuwen-anchor-fix-incremental
-      cancel-in-progress: false
     permissions:
-      contents: write
+      actions: write
     runs-on: ubuntu-latest
-    timeout-minutes: 345
+    timeout-minutes: 5
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Setup Bot
-        uses: ./.github/actions/setup-bot
-      - name: Continue incremental anchor-fix from the saved checkpoint
-        run: npm run bot -- qiuwen:anchor-fix
+      - name: Queue one incremental anchor continuation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run qiuwen.yaml --repo "$GITHUB_REPOSITORY" --ref main -f task=anchor-fix -f anchor_continuation=true
