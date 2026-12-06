@@ -13,6 +13,7 @@ import {
 	type MwTokenName,
 	type WikiSaikouRequestOptions,
 } from 'wiki-saikou';
+import { exposeMainRevisionContent, requestMainRevisionSlot } from './revisionSlots.ts';
 
 const READ_ACTIONS = new Set<unknown>(['query', 'parse']);
 const PRE_EXECUTION_ERRORS = new Set(['maxlag', 'ratelimited']);
@@ -226,6 +227,7 @@ function writeRetryPredicate(params: ActionParams, query?: RequestQuery) {
 
 export type BotMediaWikiConfig = MediaWikiNodeInitConfig & {
 	minRequestIntervalMs?: number;
+	mainRevisionSlot?: boolean;
 	requestPacer?: RequestPacer;
 };
 
@@ -290,10 +292,12 @@ export function createRequestPacer(minIntervalMs: number, maxRetryAfterMs = MAX_
 }
 
 export class BotMediaWikiApi extends MediaWikiApi {
+	private readonly mainRevisionSlot: boolean;
 	private readonly attemptBudget = new AsyncLocalStorage<AttemptBudget>();
 
-	constructor({ minRequestIntervalMs = 0, requestPacer, ...config }: BotMediaWikiConfig) {
+	constructor({ minRequestIntervalMs = 0, requestPacer, mainRevisionSlot = false, ...config }: BotMediaWikiConfig) {
 		super({ throwOnApiError: true, ...config });
+		this.mainRevisionSlot = mainRevisionSlot;
 		const pacer = requestPacer ?? (minRequestIntervalMs > 0 ? createRequestPacer(minRequestIntervalMs) : undefined);
 		this.request.on('beforeActualFetch', async (ctx) => {
 			const budget = this.attemptBudget.getStore();
@@ -367,7 +371,13 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			shouldRetry: (error: Error, retryCount: number) => budget.sent < budget.limit && baseShouldRetry(error, retryCount),
 		};
 		try {
-			return await this.attemptBudget.run(budget, () => super.get<T>(query, guardedPolicy));
+			const slotted = this.mainRevisionSlot && options?.query === undefined
+				? requestMainRevisionSlot(query, this.config.defaultParams) : undefined;
+			const result = await this.attemptBudget.run(budget, () => super.get<T>(slotted ?? query, guardedPolicy));
+			if (slotted) {
+				exposeMainRevisionContent(result.data);
+			}
+			return result;
 		} catch (error) {
 			if (tokenWrite && WikiSaikouError.isBadTokenError(error)) {
 				throw new AmbiguousTokenError(error);
@@ -395,7 +405,14 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			...policy,
 			shouldRetry: (error: Error, retryCount: number) => budget.sent < budget.limit && baseShouldRetry(error, retryCount),
 		};
-		return this.attemptBudget.run(budget, () => super.post<T>(data, guardedPolicy));
+		const slotted = this.mainRevisionSlot && !(data instanceof URLSearchParams || data instanceof FormData)
+			&& options?.query === undefined
+			? requestMainRevisionSlot(data, this.config.defaultParams) : undefined;
+		const result = await this.attemptBudget.run(budget, () => super.post<T>(slotted ?? data, guardedPolicy));
+		if (slotted) {
+			exposeMainRevisionContent(result.data);
+		}
+		return result;
 	}
 
 	override async postWithToken<T = unknown>(tokenType: MwTokenName, body: MwApiParams | URLSearchParams | FormData, options?: PostWithTokenOptions) {

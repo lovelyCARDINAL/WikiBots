@@ -35,6 +35,7 @@ function createApi(site: SiteKey = 'zh'): MediaWikiApi {
 	}
 	const api = new BotMediaWikiApi({
 		baseURL,
+		mainRevisionSlot: site === 'zh' || site === 'cm' || site === 'qiuwen',
 		requestPacer: getSitePacer(site),
 		fexiosConfigs: {
 			headers: {
