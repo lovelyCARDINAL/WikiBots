@@ -24,11 +24,11 @@ import {
 	type ConversionQueryResult,
 	type QueryPage,
 } from './collect.ts';
-import type { NoteTAContinuation } from './continuation.ts';
 import {
 	fetchSystemConversionIndex,
 	getGroupNameFromTitle,
 } from './helpers.ts';
+import type { NoteTAJobHandoff } from './job-handoff.ts';
 import {
 	buildConversionListReport,
 	buildDuplicatedVocabReport,
@@ -60,7 +60,7 @@ export async function processNoteTABatches(
 	processPage: (page: QueryPage, signal: AbortSignal) => Promise<void>,
 	canStart: () => boolean = () => true,
 ): Promise<string[]> {
-	const completedBatches = new Set<number>();
+	const pending = new Set(titles);
 	const revisionChunks: string[][] = [];
 	for (let i = 0; i < titles.length; i += 100) {
 		revisionChunks.push(titles.slice(i, i + 100));
@@ -69,7 +69,7 @@ export async function processNoteTABatches(
 	const controller = new AbortController();
 	const { signal } = controller;
 	try {
-		await mapLimit(revisionChunks, 2, async (titlesBatch, index) => {
+		await mapLimit(revisionChunks, 2, async (titlesBatch) => {
 			if (signal.aborted || !canStart()) {
 				return;
 			}
@@ -88,14 +88,23 @@ export async function processNoteTABatches(
 				process.exitCode = 1;
 				return;
 			}
-			let unfinished = false;
+			// Preserve API order and keep the original request titles in the handoff.
+			const returned = new Set(pages.flatMap(({ title }) => title ? [Parser.normalizeTitle(title).title] : []));
+			const requested = new Map<string, string[]>();
+			for (const title of titlesBatch) {
+				const normalized = Parser.normalizeTitle(title).title;
+				if (!returned.has(normalized)) {
+					// As before, missing or unreadable pages are not retried.
+					pending.delete(title);
+				} else {
+					const originals = requested.get(normalized) ?? [];
+					originals.push(title);
+					requested.set(normalized, originals);
+				}
+			}
 			await mapLimit(pages, 5, async (page) => {
 				const { title } = page;
-				if (signal.aborted || !canStart()) {
-					unfinished = true;
-					return;
-				}
-				if (!title) {
+				if (!title || signal.aborted || !canStart()) {
 					return;
 				}
 				try {
@@ -138,12 +147,13 @@ export async function processNoteTABatches(
 					});
 					if (!skipped) {
 						process.exitCode = 1;
+						return;
 					}
 				}
+				for (const original of requested.get(Parser.normalizeTitle(title).title) ?? []) {
+					pending.delete(original);
+				}
 			});
-			if (!unfinished) {
-				completedBatches.add(index);
-			}
 		});
 	} finally {
 		if (pageIssues.length) {
@@ -160,7 +170,7 @@ export async function processNoteTABatches(
 			}
 		}
 	}
-	return revisionChunks.filter((_batch, index) => !completedBatches.has(index)).flat();
+	return [...pending];
 }
 
 const DEFAULT_MAIN_CATEGORY = 'Category:公共转换组模块';
@@ -210,7 +220,7 @@ export interface RunLanguageConversionOptions {
 	duplicatedReportPage: string;
 	unregisteredTemplate?: string;
 	reportOptions?: UpdateReportOptions;
-	continuation?: NoteTAContinuation;
+	handoff?: NoteTAJobHandoff;
 	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate' | 'validateGroupSnapshot' | 'signal'>;
 }
 
@@ -227,14 +237,9 @@ export async function runLanguageConversionInspection(
 		unregisteredTemplate = DEFAULT_UNREGISTERED_TEMPLATE,
 		reportOptions,
 		noteTAOptions,
-		continuation,
+		handoff,
 	}: RunLanguageConversionOptions,
 ): Promise<void> {
-	const checkpoint = await continuation?.load();
-	if (checkpoint?.stale) {
-		console.info('Ignoring a stale NoteTA continuation.');
-		return;
-	}
 	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages, systemConversion, noteTATemplates] = await Promise.all([
 		collectCategoryTree(api, mainCategory),
 		fetchCGroupPrefix(api, 828),
@@ -290,7 +295,7 @@ export async function runLanguageConversionInspection(
 		redirectAliases,
 	);
 
-	if (!checkpoint?.pending) {
+	if (!handoff?.pending) {
 		const listReport = buildConversionListReport(conversionOfPage);
 		await updateConversionReport(
 			api,
@@ -321,7 +326,7 @@ export async function runLanguageConversionInspection(
 		}
 	}
 
-	let activeNoteTAPages = checkpoint?.pending;
+	let activeNoteTAPages = handoff?.pending;
 	if (!activeNoteTAPages) {
 		const noteTAPages = await fetchNoteTAArticles(api, noteTATemplates);
 		console.log(`Found ${noteTAPages.size} NoteTA article(s), filtering by touched >= 90 days...`);
@@ -344,21 +349,16 @@ export async function runLanguageConversionInspection(
 		systemConversion,
 		noteTATemplates,
 		{ ...pageOptions, signal },
-	), continuation?.canStart);
-	if (!continuation || process.exitCode) {
+	), handoff?.canStart);
+	if (!handoff || process.exitCode || !pending.length) {
 		return;
 	}
-	if (!pending.length) {
-		if (checkpoint?.pending) {
-			await continuation.save([]);
-		}
-		return;
-	}
-	if (pending.length < activeNoteTAPages.length) {
-		await continuation.save(pending);
-		await continuation.signalResume();
-		console.info(`Saved ${pending.length} pending NoteTA pages; stopped at the run budget.`);
+	if (handoff.pending) {
+		console.warn(`NoteTA follow-up reached the budget with ${pending.length} pages remaining; no second handoff.`);
+	} else if (pending.length < activeNoteTAPages.length) {
+		await handoff.send(pending);
+		console.info(`Passed ${pending.length} pending NoteTA pages to the follow-up job.`);
 	} else {
-		console.warn('No complete NoteTA batch before the run budget; no automatic continuation.');
+		console.warn('No NoteTA progress before the run budget; no follow-up job.');
 	}
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createNoteTAContinuation, parseNoteTACheckpoint } from '#lib/wiki/language-conversion/continuation.ts';
+import { decodeNoteTAHandoff, encodeNoteTAHandoff } from '#lib/wiki/language-conversion/job-handoff.ts';
 
 test('NoteTA continuation resumes only the current saved run and never dispatches a second handoff', async () => {
 	let sha = 'initial';
@@ -54,4 +55,11 @@ test('NoteTA checkpoint rejects malformed state, duplicate titles and cross-atte
 	]) {
 		assert.throws(() => parseNoteTACheckpoint(JSON.stringify(value)), /Invalid NoteTA checkpoint/u);
 	}
+});
+
+test('NoteTA transfers remaining titles through one job output without a repository checkpoint', () => {
+	const titles = ['漢字轉換', 'Article with spaces'];
+	const payload = encodeNoteTAHandoff(titles);
+	assert.match(payload, /^[A-Za-z0-9+/]+={0,2}$/u);
+	assert.deepEqual(decodeNoteTAHandoff(payload), titles);
 });
