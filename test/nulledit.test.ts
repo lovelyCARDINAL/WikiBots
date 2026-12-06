@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import process from 'node:process';
 import { test } from 'node:test';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
-import { collectEmptyMaintenanceSubcategories, collectNullEditCategoryPages, NULL_EDIT_SUMMARY, nullEditPages, parseNullEditCategoryDepth } from '#lib/wiki/nulledit.ts';
+import { collectNullEditCategoryPages, NULL_EDIT_SUMMARY, nullEditPages, parseNullEditCategoryDepth } from '#lib/wiki/nulledit.ts';
 
 test('shared null edits preserve the site summary, tag and retry settings', async (t) => {
 	t.mock.method(console, 'log', () => {});
@@ -79,90 +79,105 @@ test('manual category depth permits only 0 to 5 and defaults to 0', () => {
 	}
 });
 
-test('category depth uses the shortest path, paginates, and stops cycles and duplicate edits', async () => {
-	const rootIds = new Map([ ['Category:A', 1], ['Category:B', 2] ]);
-	const graph = new Map([
-		[1, [3, 4] ], [2, [4, 5] ], [3, [5] ], [4, [2] ], [5, [6] ],
-		[6, [7] ], [7, [8] ], [8, [9] ], [9, [10] ],
-	]);
-	for (const depth of [0, 1, 2, 5]) {
-		const visited: number[] = [];
-		let continued = 0;
-		const api = {
-			post: (params: MwApiParams, options: { retry: number }) => {
-				assert.equal(params.list, 'categorymembers');
-				assert.equal(options.retry, 15);
-				const root = rootIds.get(String(params.cmtitle));
-				const id = root ?? Number(params.cmpageid);
-				assert(graph.has(id));
-				if (params.cmcontinue) {
-					continued++;
-					return Promise.resolve({ data: { query: { categorymembers: [{ pageid: 201, type: 'page' }] } } });
-				}
-				visited.push(id);
-				const subcats = String(params.cmtype).includes('subcat') ? graph.get(id) ?? [] : [];
-				return Promise.resolve({
-					data: {
-						...id === 4 && { 'continue': { 'continue': '-||', cmcontinue: 'next' } },
-						query: {
-							...root && { pages: [{ pageid: root }] },
-							categorymembers: [
-								{ pageid: id + 100, type: 'page' },
-								...subcats.map((child) => ({ pageid: child, type: 'subcat' })),
-							],
-						},
-					},
-				});
-			},
-		} as unknown as MediaWikiApi;
-		const expectedIds = depth === 0 ? [1, 2] : depth === 1 ? [1, 2, 3, 4, 5] : depth === 2
-			? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5, 6, 7, 8, 9];
-		const pageIds = await collectNullEditCategoryPages(api, ['A', 'B', 'A'], depth);
-		assert.deepEqual(visited, expectedIds);
-		assert.equal(continued, depth > 0 ? 1 : 0);
-		const expectedPages = new Set([3, 4, 5, ...expectedIds.map((id) => id + 100)]);
-		if (depth > 0) {
-			expectedPages.add(201);
-		}
-		assert.deepEqual(new Set(pageIds), expectedPages);
-		assert.equal(pageIds.length, new Set(pageIds).size);
-	}
-});
-
-test('maintenance roots honor depth while refreshing only empty subcategories', async () => {
-	const page = (pageid: number, title: string, size?: number, subcats?: number) => ({
-		pageid, title: `Category:${title}`, ...size !== undefined && { categoryinfo: { size, subcats } },
+test('category depth refreshes categories, pages, and files, and descends by shortest path', async () => {
+	const page = (pageid: number, ns: number, title: string, size?: number) => ({
+		pageid, ns, title, ...size !== undefined && { categoryinfo: { size } },
 	});
 	for (const [depth, expected, requests] of [
-		[0, [10, 11], ['Category:A', 'A-continued', 'Category:B'] ],
-		[1, [10, 11, 20], ['Category:A', 'A-continued', 'Category:B', 2, 5] ],
-		[2, [10, 11, 20, 30], ['Category:A', 'A-continued', 'Category:B', 2, 5, 6] ],
+		[0, [2, 3, 10, 11, 4, 12], ['Category:A_root', 'A-continued', 'Category:B'] ],
+		[1, [2, 3, 10, 11, 4, 12, 20, 21, 5, 22], ['Category:A_root', 'A-continued', 'Category:B', 2, 4] ],
+		[2, [2, 3, 10, 11, 4, 12, 20, 21, 5, 22, 30], ['Category:A_root', 'A-continued', 'Category:B', 2, 4, 5] ],
 	] as const) {
 		const reads: Array<string | number> = [];
 		const api = {
 			post: (params: MwApiParams, options: { retry: number }) => {
 				assert.equal(params.generator, 'categorymembers');
-				assert.equal(params.gcmtype, 'subcat');
-				assert.equal(params.prop, 'categoryinfo');
+				assert.equal(params.gcmtype, 'page|file|subcat');
 				assert.equal(options.retry, 15);
 				const key = params.gcmcontinue ? 'A-continued' : params.gcmtitle as string | undefined ?? Number(params.gcmpageid);
 				reads.push(key);
-				const pages = {
-					'Category:A': [page(2, 'Parent', 3, 2), page(3, 'No subcategories', 4, 0), page(10, 'Empty', 0, 0)],
-					'A-continued': [page(11, 'Continued empty', 0, 0), page(5, 'Unknown counts')],
-					'Category:B': [page(2, 'Parent', 3, 2), page(1, 'A', 5, 3)],
-					2: [page(4, 'B', 2, 1), page(6, 'Deep parent', 1, 1), page(20, 'Nested empty', 0, 0)],
-					5: [page(2, 'Parent', 3, 2), page(20, 'Nested empty', 0, 0)],
-					6: [page(30, 'Third-level empty', 0, 0)],
+				const level = typeof key === 'string' ? 0 : key === 5 ? 2 : 1;
+				assert.equal(params.prop, level < depth ? 'categoryinfo' : undefined);
+				const response = {
+					'Category:A_root': [page(2, 14, 'Category:Parent', 4), page(3, 14, 'Category:Empty', 0), page(10, 0, 'Direct page')],
+					'A-continued': [page(11, 6, 'File:Direct.png')],
+					'Category:B': [page(2, 14, 'Category:Parent', 4), page(4, 14, 'Category:Other parent'), page(12, 0, 'Other direct page')],
+					2: [page(1, 14, '分類:A root', 3), page(20, 0, 'Nested page'), page(21, 6, 'File:Nested.png'), page(5, 14, 'Category:Nested parent', 1)],
+					4: [page(2, 14, 'Category:Parent', 4), page(20, 0, 'Nested page'), page(22, 0, 'Other nested page')],
+					5: [page(30, 6, 'File:Deep.png')],
 				}[key];
-				assert(pages);
+				assert(response);
 				return Promise.resolve({ data: {
-					query: { pages },
-					...key === 'Category:A' && { 'continue': { 'continue': '-||', gcmcontinue: 'next' } },
+					query: { pages: response },
+					...key === 'Category:A_root' && { 'continue': { 'continue': '-||', gcmcontinue: 'next' } },
 				} });
 			},
 		} as unknown as MediaWikiApi;
-		assert.deepEqual(await collectEmptyMaintenanceSubcategories(api, ['A', 'B', 'A'], depth), expected);
+		const logs: string[] = [];
+		assert.deepEqual(await collectNullEditCategoryPages(api, ['A_root', 'B', 'A root'], depth, { log: (line) => logs.push(line) }), expected);
 		assert.deepEqual(reads, requests);
+		assert.deepEqual(logs, [
+			`分类零编辑深度 ${depth}，根分类：Category:A_root、Category:B。`,
+			'分类扫描第 1 轮开始：待查 2 个分类。',
+			`分类扫描第 1 轮完成：已查 2/2，新增分类 3、页面 2、文件 1；下一轮 ${depth > 0 ? 2 : 0} 个分类。`,
+			...depth > 0 ? [
+				'分类扫描第 2 轮开始：待查 2 个分类。',
+				`分类扫描第 2 轮完成：已查 2/2，新增分类 1、页面 2、文件 1；下一轮 ${depth > 1 ? 1 : 0} 个分类。`,
+			] : [],
+			...depth > 1 ? [
+				'分类扫描第 3 轮开始：待查 1 个分类。',
+				'分类扫描第 3 轮完成：已查 1/1，新增分类 0、页面 0、文件 1；下一轮 0 个分类。',
+			] : [],
+		]);
 	}
+});
+
+test('progress is logged periodically without issuing extra category queries', async () => {
+	for (const count of [25, 26]) {
+		let reads = 0;
+		const api = {
+			post: (params: MwApiParams) => {
+				reads++;
+				const pages = params.gcmtitle
+					? Array.from({ length: count }, (_, i) => ({
+						pageid: i + 2, ns: 14, categoryinfo: { size: 1 },
+					}))
+					: [];
+				return Promise.resolve({ data: { query: { pages } } });
+			},
+		} as unknown as MediaWikiApi;
+		const logs: string[] = [];
+		assert.equal((await collectNullEditCategoryPages(api, ['A'], 1, { log: (line) => logs.push(line) })).length, count);
+		assert.equal(reads, count + 1);
+		assert.deepEqual(logs.filter((line) => line.includes('轮进度')), [
+			...count === 26 ? ['分类扫描第 2 轮进度：已查 25/26，新发现 0 个成员。'] : [],
+		]);
+		assert.equal(logs.at(-1), `分类扫描第 2 轮完成：已查 ${count}/${count}，新增分类 0、页面 0、文件 0；下一轮 0 个分类。`);
+	}
+});
+
+test('category scan bounds concurrency and still reads page and file members of a leaf just once', async () => {
+	let active = 0;
+	let peak = 0;
+	let leafReads = 0;
+	let rootsCompleted = 0;
+	const api = {
+		post: async ({ gcmtitle }: MwApiParams) => {
+			active++;
+			peak = Math.max(peak, active);
+			await Promise.resolve();
+			active--;
+			if (gcmtitle) {
+				rootsCompleted++;
+				return { data: { query: { pages: [{ pageid: 2, ns: 14, categoryinfo: { size: 2, subcats: 0 } }] } } };
+			}
+			assert.equal(rootsCompleted, 6);
+			leafReads++;
+			return { data: { query: { pages: [{ pageid: 3, ns: 0 }, { pageid: 4, ns: 6 }] } } };
+		},
+	} as unknown as MediaWikiApi;
+	const roots = Array.from({ length: 6 }, (_, i) => `Root ${i}`);
+	assert.deepEqual(await collectNullEditCategoryPages(api, roots, 1, { concurrency: 5 }), [2, 3, 4]);
+	assert.equal(peak, 5);
+	assert.equal(leafReads, 1);
 });
