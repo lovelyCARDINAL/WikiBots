@@ -41,12 +41,16 @@ on:
           - nulledit-in-category
           - update-navbox-wrappers
       nulledit_depth:
-        description: "nulledit-in-category: 0 = direct members; 1 = include direct subcategories"
+        description: "nulledit-in-category: subcategory depth (0–5; 0 = direct members only)"
         type: choice
         default: "0"
         options:
           - "0"
           - "1"
+          - "2"
+          - "3"
+          - "4"
+          - "5"
       target_page:
         description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Leave blank to run normally."
         type: string

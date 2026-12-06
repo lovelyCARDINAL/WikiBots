@@ -76,4 +76,4 @@
 | Manual | [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 
-For manual `nulledit-in-category`, set `nulledit_depth` to `1` to include page and file members of direct subcategories. The default `0` preserves direct members only; built-in empty-category checks are unchanged.
+For manual `nulledit-in-category`, choose `nulledit_depth` from `0` to `5` to include page and file members up to that subcategory depth. The default `0` preserves direct members only; built-in empty-category checks are unchanged.

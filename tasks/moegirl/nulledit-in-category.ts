@@ -4,7 +4,7 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
-import { collectNullEditCategoryDepthOne, nullEditPages } from '#lib/wiki/nulledit.ts';
+import { collectNullEditCategoryPages, nullEditPages, parseNullEditCategoryDepth } from '#lib/wiki/nulledit.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
 const BUILTIN_EMPTY_CHECK_CATEGORIES = new Set(['尚未清空的已重定向分类', '尚未清空的消歧义分类']);
@@ -20,12 +20,11 @@ await runTask('nulledit/category', async () => {
 		retry: 15,
 	});
 	const setting = JSON.parse(content || '{}') as Record<'zh' | 'cm', string[]>;
-	const includeSubcategories = process.env.NULL_EDIT_CATEGORY_DEPTH === '1';
+	const depth = parseNullEditCategoryDepth(process.env.NULL_EDIT_CATEGORY_DEPTH);
 	
 	await Promise.all(
 		SITE_LIST.map(async (site) => {
 			const api: MediaWikiApi = site === 'zh' ? zhapi : await createAndLogin(site, 'bot');
-			const visitedSubcategories = new Set<number>();
 			const editedPageIds = new Set<number>();
 			const queryCats = async (title: string): Promise<number[]> => {
 				const { data: { query } } = await api.post<{
@@ -49,20 +48,29 @@ await runTask('nulledit/category', async () => {
 					.map(({ pageid }) => pageid);
 			};
 			
-			const catlist = [...setting[site], ...BUILTIN_EMPTY_CHECK_CATEGORIES];
+			const configured = setting[site];
+			const catlist = depth > 0 ? [...BUILTIN_EMPTY_CHECK_CATEGORIES] : [...configured, ...BUILTIN_EMPTY_CHECK_CATEGORIES];
+
+			if (depth > 0) {
+				const roots = configured.filter((title) => !BUILTIN_EMPTY_CHECK_CATEGORIES.has(title));
+				const expandedPages = await collectNullEditCategoryPages(api, roots, depth);
+				for (const id of expandedPages) {
+					editedPageIds.add(id);
+				}
+				await nullEditPages(api, expandedPages, { concurrency: 5, retry: 50, tags: 'Bot' });
+			}
 
 			await mapLimit(
 				catlist,
 				5,
 				async (title) => {
-					const pagelist = await (includeSubcategories && !BUILTIN_EMPTY_CHECK_CATEGORIES.has(title)
-						? collectNullEditCategoryDepthOne(api, title, visitedSubcategories) : queryCats(title));
+					const pagelist = await queryCats(title);
 
 					if (!pagelist.length) {
 						console.log(`Site:${site} Category:${title} is empty.`);
 						return;
 					}
-					const pageIds = includeSubcategories ? pagelist.filter((pageId) => {
+					const pageIds = depth > 0 ? pagelist.filter((pageId) => {
 						if (editedPageIds.has(pageId)) {
 							return false;
 						}

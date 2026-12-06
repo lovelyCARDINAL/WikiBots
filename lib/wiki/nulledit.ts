@@ -33,37 +33,71 @@ export async function nullEditPages(
 	});
 }
 
-/** Add page and file members from direct subcategories, but never traverse another level. */
-export async function collectNullEditCategoryDepthOne(
+export function parseNullEditCategoryDepth(value: string | undefined): number {
+	if (value === undefined || value === '') {
+		return 0;
+	}
+	if (!/^[0-5]$/u.test(value)) {
+		throw new Error('nulledit_depth must be an integer from 0 to 5');
+	}
+	return Number(value);
+}
+
+/** Traverse all configured roots in breadth-first order so shared children are queried at the shortest depth. */
+export async function collectNullEditCategoryPages(
 	api: MediaWikiApi,
-	title: string,
-	visitedSubcategories = new Set<number>(),
+	titles: readonly string[],
+	depth: number,
 ): Promise<number[]> {
-	type CategoryMember = { pageid: number; type?: 'page' | 'file' | 'subcat' };
-	function members(params: MwApiParams): ReturnType<typeof paginate<{ query?: { categorymembers?: CategoryMember[] } }>> {
-		return paginate(api, { list: 'categorymembers', cmlimit: 'max', ...params }, { retry: 15 });
+	type CategoryMember = { pageid: number; type: 'page' | 'file' | 'subcat' };
+	interface CategoryData {
+		query?: {
+			categorymembers?: CategoryMember[];
+			pages?: Record<string, { pageid?: number }> | Array<{ pageid?: number }>;
+		};
 	}
 	const pageIds = new Set<number>();
-	const subcategories = new Set<number>();
+	const visited = new Set<number>();
 
-	for await (const data of members({ cmtitle: `Category:${title}`, cmtype: 'page|file|subcat', cmprop: 'ids|type' })) {
-		for (const member of data.query?.categorymembers ?? []) {
-			pageIds.add(member.pageid);
-			if (member.type === 'subcat') {
-				subcategories.add(member.pageid);
+	async function collect(params: MwApiParams, isRoot: boolean, expand: boolean, next: Set<number>): Promise<void> {
+		for await (const data of paginate<CategoryData>(api, {
+			list: 'categorymembers',
+			cmlimit: 'max',
+			cmprop: 'ids|type',
+			cmtype: isRoot || expand ? 'page|file|subcat' : 'page|file',
+			...params,
+		}, { retry: 15 })) {
+			for (const { pageid } of Object.values(data.query?.pages ?? {})) {
+				if (typeof pageid === 'number') {
+					visited.add(pageid);
+				}
+			}
+			for (const { pageid, type } of data.query?.categorymembers ?? []) {
+				if (isRoot || type !== 'subcat') {
+					pageIds.add(pageid);
+				}
+				if (type === 'subcat' && expand && !visited.has(pageid)) {
+					next.add(pageid);
+				}
 			}
 		}
 	}
-	for (const cmpageid of subcategories) {
-		if (visitedSubcategories.has(cmpageid)) {
-			continue;
-		}
-		visitedSubcategories.add(cmpageid);
-		for await (const data of members({ cmpageid, cmtype: 'page|file', cmprop: 'ids' })) {
-			for (const member of data.query?.categorymembers ?? []) {
-				pageIds.add(member.pageid);
+
+	let frontier = new Set<number>();
+	for (const title of new Set(titles)) {
+		const cmtitle = `Category:${title}`;
+		// Resolve the root ID in the same request so a backlink cannot requeue it.
+		await collect({ cmtitle, titles: cmtitle, prop: 'info' }, true, depth > 0, frontier);
+	}
+	for (let level = 1; level <= depth && frontier.size; level++) {
+		const next = new Set<number>();
+		for (const cmpageid of frontier) {
+			if (!visited.has(cmpageid)) {
+				visited.add(cmpageid);
+				await collect({ cmpageid }, false, level < depth, next);
 			}
 		}
+		frontier = next;
 	}
 	return [...pageIds];
 }
