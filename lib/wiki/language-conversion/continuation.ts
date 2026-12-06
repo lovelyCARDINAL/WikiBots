@@ -25,7 +25,7 @@ export function parseNoteTACheckpoint(content: string): NoteTACheckpoint | null 
 	if (!state || typeof state !== 'object' || typeof state.attempt !== 'string' || !ATTEMPT.test(state.attempt)
 		|| !Array.isArray(state.pending)
 		|| !state.pending.every((title: unknown) => typeof title === 'string' && title.trim() === title && title.length > 0
-			&& Buffer.byteLength(title) <= 255 && !/[\p{Cc}<>\[\]{}|#]/u.test(title))
+			&& Buffer.byteLength(title) <= 255 && !/[\p{Cc}<>[\]{}|#]/u.test(title))
 		|| new Set(state.pending).size !== state.pending.length) {
 		throw new Error('Invalid NoteTA checkpoint');
 	}
@@ -67,7 +67,7 @@ export function createNoteTAContinuation(
 		canStart: () => now() < deadline,
 		load: async () => {
 			const file = await read();
-			sha = file.sha;
+			({ sha } = file);
 			const state = parseNoteTACheckpoint(file.content);
 			if (from) {
 				return state?.attempt === from && state.pending.length
@@ -80,7 +80,7 @@ export function createNoteTAContinuation(
 				if (parseNoteTACheckpoint(cleared.content) !== null) {
 					throw new Error('NoteTA checkpoint changed while clearing it');
 				}
-				sha = cleared.sha;
+				({ sha } = cleared);
 			}
 			return { stale: false };
 		},

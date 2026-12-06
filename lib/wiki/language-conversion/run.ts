@@ -24,6 +24,7 @@ import {
 	type ConversionQueryResult,
 	type QueryPage,
 } from './collect.ts';
+import type { NoteTAContinuation } from './continuation.ts';
 import {
 	fetchSystemConversionIndex,
 	getGroupNameFromTitle,
@@ -38,7 +39,6 @@ import {
 	type ProcessSingleNoteTAOptions,
 	type UpdateReportOptions,
 } from './report.ts';
-import type { NoteTAContinuation } from './continuation.ts';
 import { DEFAULT_UNREGISTERED_TEMPLATE } from './talkPage.ts';
 
 const STALE_WRITE_CODES = new Set(['editconflict', 'articleexists', 'pagedeleted']);
