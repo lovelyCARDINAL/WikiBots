@@ -32,6 +32,7 @@ permissions:
 jobs:
   valorant-userpage-deletion:
     concurrency:
+      queue: max
       group: bwiki-valorant-userpage-deletion
       cancel-in-progress: false
     if: |
