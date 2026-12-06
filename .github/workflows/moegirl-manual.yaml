@@ -175,6 +175,7 @@ jobs:
 
   news-sender:
     concurrency:
+      queue: max
       group: moegirl-news-sender-${{ inputs.number == '1' && 'subscribers' || 'preview' }}
       cancel-in-progress: false
     if: github.event.inputs.task == 'news-sender'
@@ -194,6 +195,7 @@ jobs:
 
   personal-test:
     concurrency:
+      queue: max
       group: moegirl-manual-personal-test
       cancel-in-progress: false
     if: github.event.inputs.task == 'test'

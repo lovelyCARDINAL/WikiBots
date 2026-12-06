@@ -57,6 +57,7 @@ permissions:
 jobs:
   nulledit-in-category:
     concurrency:
+      queue: max
       group: qiuwen-nulledit-in-category
       cancel-in-progress: false
     if: |
@@ -75,6 +76,7 @@ jobs:
 
   fix-redirect-category:
     concurrency:
+      queue: max
       group: qiuwen-fix-redirect-category
       cancel-in-progress: false
     if: |
@@ -122,6 +124,7 @@ jobs:
 
   nulledit-by-template:
     concurrency:
+      queue: max
       group: qiuwen-nulledit-by-template
       cancel-in-progress: false
     if: |
@@ -167,6 +170,7 @@ jobs:
 
   report-language-conversion:
     concurrency:
+      queue: max
       group: qiuwen-report-language-conversion
       cancel-in-progress: false
     if: |
@@ -192,6 +196,7 @@ jobs:
         (github.event_name == 'workflow_dispatch' && inputs.task == 'update-navbox-wrappers')
       )
     concurrency:
+      queue: max
       group: qiuwen-update-navbox-wrappers
       cancel-in-progress: false
     runs-on: ubuntu-latest
@@ -212,6 +217,7 @@ jobs:
         (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-fix-name')
       )
     concurrency:
+      queue: max
       group: qiuwen-navbox-fix-name
       cancel-in-progress: false
     runs-on: ubuntu-latest
