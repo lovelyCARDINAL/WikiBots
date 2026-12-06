@@ -59,6 +59,102 @@ test('BWIKI login sends the configured cookie alongside the session cookie', asy
 	assert.equal(fetch.mock.callCount(), 2);
 });
 
+test('full revision content uses the main slot without extra GET or POST requests', async () => {
+	const seen: Array<string | null> = [];
+	const api = new BotMediaWikiApi({
+		baseURL: endpoint,
+		mainRevisionSlot: true,
+		fexiosConfigs: {
+			fetch: async (request) => {
+				assert(request instanceof Request);
+				const params = request.method === 'GET' ? new URL(request.url).searchParams : await request.formData();
+				const slots = params.get('rvslots');
+				assert(slots === null || typeof slots === 'string');
+				seen.push(slots);
+				const revisions = [
+					{ revid: 12, slots: { main: { content: '' }, extra: { content: 'not the main text' } } },
+					{ revid: 11, slots: { main: { content: 'text' } } },
+					{ revid: 10, slots: { main: { texthidden: true }, extra: { content: 'not the main text' } } },
+				];
+				const pages = request.method === 'GET' ? [{ revisions }] : { 2: { revisions } };
+				return json({ query: { pages }, warnings: [{ code: 'unrelated' }] });
+			},
+		},
+	});
+	const params = { prop: 'info|revisions', rvprop: 'ids|content', titles: 'Example' };
+	for (const method of ['get', 'post'] as const) {
+		const { data } = await api[method]<{
+			query: { pages: Record<string, { revisions: Array<{ revid: number; content?: string }> }> };
+			warnings: unknown[];
+		}>(params, retryOptions);
+		const { revisions } = Object.values(data.query.pages)[0]!;
+		assert.deepEqual(revisions.map(({ revid, content }) => [revid, content]), [
+			[12, ''], [11, 'text'], [10, undefined],
+		]);
+		assert.deepEqual(data.warnings, [{ code: 'unrelated' }]);
+	}
+	assert.deepEqual(seen, ['main', 'main']);
+	assert(!Object.hasOwn(params, 'rvslots'));
+});
+
+test('only the effective format version 2 opts into the main revision slot', async () => {
+	const seen: Array<[string, string | null, string | null]> = [];
+	const api = new BotMediaWikiApi({
+		baseURL: endpoint,
+		mainRevisionSlot: true,
+		defaultParams: { formatversion: '1' },
+		fexiosConfigs: {
+			fetch: async (request) => {
+				assert(request instanceof Request);
+				const query = new URL(request.url).searchParams;
+				const body = request.method === 'POST' ? await request.formData() : undefined;
+				const version = body?.get('formatversion') ?? query.get('formatversion');
+				const slots = body?.get('rvslots') ?? query.get('rvslots');
+				assert(version === null || typeof version === 'string');
+				assert(slots === null || typeof slots === 'string');
+				seen.push([request.method, version, slots]);
+				return json({ query: { pages: version === '2'
+					? [{ revisions: [{ slots: { main: { content: 'modern' } } }] }]
+					: { 2: { revisions: [{ '*': 'legacy' }] } },
+				} });
+			},
+		},
+	});
+	const params = { prop: 'revisions', rvprop: 'content', titles: 'Example' };
+	type RevisionResult = { query: { pages: Record<string, { revisions: object[] }> } };
+	for (const method of ['get', 'post'] as const) {
+		const legacy = await api[method]<RevisionResult>(params, retryOptions);
+		assert.deepEqual(Object.values(legacy.data.query.pages)[0]?.revisions, [{ '*': 'legacy' }]);
+
+		const modern = await api[method]<RevisionResult>({ ...params, formatversion: 2 }, retryOptions);
+		assert.deepEqual(Object.values(modern.data.query.pages)[0]?.revisions, [
+			{ slots: { main: { content: 'modern' } }, content: 'modern' },
+		]);
+	}
+	assert.deepEqual(seen, [
+		['GET', '1', null], ['GET', '2', 'main'], ['POST', '1', null], ['POST', '2', 'main'],
+	]);
+});
+
+test('legacy sections, metadata, explicit slots and non-opted-in sites are unchanged', async () => {
+	const seen: Array<string | null> = [];
+	const fetch: typeof globalThis.fetch = (request) => {
+		assert(request instanceof Request);
+		seen.push(new URL(request.url).searchParams.get('rvslots'));
+		return Promise.resolve(json({ query: { pages: [{ revisions: [{ slots: { main: { content: 'nested' } } }] }] } }));
+	};
+	const api = new BotMediaWikiApi({ baseURL: endpoint, mainRevisionSlot: true, fexiosConfigs: { fetch } });
+	const params = { prop: 'revisions', rvprop: 'content' };
+	for (const extra of [
+		{ rvsection: '0' }, { rvprop: 'ids|timestamp' }, { rvslots: '*' }, { rvparse: true }, { formatversion: 1 },
+	]) {
+		const { data } = await api.get<{ query: { pages: Array<{ revisions: object[] }> } }>({ ...params, ...extra }, retryOptions);
+		assert(!Object.hasOwn(data.query.pages[0]!.revisions[0]!, 'content'));
+	}
+	await client(fetch).get(params, retryOptions);
+	assert.deepEqual(seen, [null, null, '*', null, null, null]);
+});
+
 test('read-only queries retry gateway, invalid and empty JSON, and maxlag errors but stop on HTTP 403', async () => {
 	let requests = 0;
 	const api = client(() => {
