@@ -1,4 +1,5 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
@@ -44,106 +45,69 @@ export function parseNullEditCategoryDepth(value: string | undefined): number {
 	return Number(value);
 }
 
-/** Traverse all configured roots in breadth-first order so shared children are queried at the shortest depth. */
+const CATEGORY_PROGRESS_INTERVAL = 25;
+
+/** Refresh all members of the configured roots, then descend into subcategories up to the requested depth. */
 export async function collectNullEditCategoryPages(
-	api: MediaWikiApi,
-	titles: readonly string[],
-	depth: number,
-): Promise<number[]> {
-	type CategoryMember = { pageid: number; type: 'page' | 'file' | 'subcat' };
-	interface CategoryData {
-		query?: {
-			categorymembers?: CategoryMember[];
-			pages?: Record<string, { pageid?: number }> | Array<{ pageid?: number }>;
-		};
-	}
-	const pageIds = new Set<number>();
-	const visited = new Set<number>();
-
-	async function collect(params: MwApiParams, isRoot: boolean, expand: boolean, next: Set<number>): Promise<void> {
-		for await (const data of paginate<CategoryData>(api, {
-			list: 'categorymembers',
-			cmlimit: 'max',
-			cmprop: 'ids|type',
-			cmtype: isRoot || expand ? 'page|file|subcat' : 'page|file',
-			...params,
-		}, { retry: 15 })) {
-			for (const { pageid } of Object.values(data.query?.pages ?? {})) {
-				if (typeof pageid === 'number') {
-					visited.add(pageid);
-				}
-			}
-			for (const { pageid, type } of data.query?.categorymembers ?? []) {
-				if (isRoot || type !== 'subcat') {
-					pageIds.add(pageid);
-				}
-				if (type === 'subcat' && expand && !visited.has(pageid)) {
-					next.add(pageid);
-				}
-			}
-		}
-	}
-
-	let frontier = new Set<number>();
-	for (const title of new Set(titles)) {
-		const cmtitle = `Category:${title}`;
-		// Resolve the root ID in the same request so a backlink cannot requeue it.
-		await collect({ cmtitle, titles: cmtitle, prop: 'info' }, true, depth > 0, frontier);
-	}
-	for (let level = 1; level <= depth && frontier.size; level++) {
-		const next = new Set<number>();
-		for (const cmpageid of frontier) {
-			if (!visited.has(cmpageid)) {
-				visited.add(cmpageid);
-				await collect({ cmpageid }, false, level < depth, next);
-			}
-		}
-		frontier = next;
-	}
-	return [...pageIds];
-}
-
-/** Find empty subcategories under maintenance roots without refreshing their ordinary pages or files. */
-export async function collectEmptyMaintenanceSubcategories(
 	api: MediaWikiApi,
 	titles: Iterable<string>,
 	depth: number,
+	log?: (message: string) => void,
 ): Promise<number[]> {
-	type Category = { pageid?: number; title?: string; categoryinfo?: { size?: number; subcats?: number } };
-	const roots = new Set(titles);
+	interface Member {
+		pageid?: number;
+		title?: string;
+		ns?: number;
+		categoryinfo?: { size?: number };
+	}
+	const roots = new Set(Array.from(titles, (title) => Parser.normalizeTitle(title, 14).title));
 	const visited = new Set<number>();
-	const empty = new Set<number>();
-	let frontier: MwApiParams[] = [...roots].map((title) => ({ gcmtitle: `Category:${title}` }));
+	let frontier: MwApiParams[] = [...roots].map((gcmtitle) => ({ gcmtitle }));
+	log?.(`分类零编辑深度 ${depth}，根分类：${[...roots].join('、')}。`);
 
 	for (let level = 0; level <= depth && frontier.length; level++) {
 		const next: MwApiParams[] = [];
+		let scanned = 0;
+		let categories = 0;
+		let pages = 0;
+		let files = 0;
+		const stage = `分类扫描第 ${level + 1} 轮`;
+		log?.(`${stage}开始：待查 ${frontier.length} 个分类。`);
 		for (const params of frontier) {
-			for await (const data of paginate<{ query?: { pages?: Category[] | Record<string, Category> } }>(api, {
+			for await (const data of paginate<{ query?: { pages?: Member[] | Record<string, Member> } }>(api, {
 				generator: 'categorymembers',
-				gcmtype: 'subcat',
+				gcmtype: 'page|file|subcat',
 				gcmlimit: 'max',
-				prop: 'categoryinfo',
+				...level < depth && { prop: 'categoryinfo' },
 				formatversion: 2,
 				...params,
 			}, { retry: 15 })) {
-				for (const { pageid, title, categoryinfo } of Object.values(data.query?.pages ?? {})) {
-					if (typeof pageid !== 'number' || visited.has(pageid)) {
+				for (const { pageid, title, ns, categoryinfo } of Object.values(data.query?.pages ?? {})) {
+					if (typeof pageid !== 'number' || visited.has(pageid)
+						|| title && ns === 14 && roots.has(Parser.normalizeTitle(title, 14).title)) {
 						continue;
 					}
 					visited.add(pageid);
-					if (title && roots.has(title.replace(/^(?:Category|分类|分類):/iu, ''))) {
-						continue;
-					}
-					if (categoryinfo?.size === 0) {
-						empty.add(pageid);
-					} else if (level < depth && categoryinfo?.subcats !== 0) {
-						next.push({ gcmpageid: pageid });
+					if (ns === 14) {
+						categories++;
+						if (level < depth && categoryinfo?.size !== 0) {
+							next.push({ gcmpageid: pageid });
+						}
+					} else if (ns === 6) {
+						files++;
+					} else {
+						pages++;
 					}
 				}
 			}
+			scanned++;
+			if (scanned < frontier.length && scanned % CATEGORY_PROGRESS_INTERVAL === 0) {
+				log?.(`${stage}进度：已查 ${scanned}/${frontier.length}，新发现 ${categories + pages + files} 个成员。`);
+			}
 		}
+		log?.(`${stage}完成：新增分类 ${categories}、页面 ${pages}、文件 ${files}；下一轮 ${next.length} 个分类。`);
 		frontier = next;
 	}
 
-	return [...empty];
+	return [...visited];
 }
