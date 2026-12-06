@@ -69,14 +69,10 @@ on:
           - "4"
           - "5"
       target_page:
-        description: "Page to check (for anchor-fix). Leave blank to run normally."
+        description: "Page to check (for anchor-fix). Full anchor-fix (blank) runs only on main."
         type: string
         required: false
         default: ""
-      anchor_continuation:
-        description: "Internal: prevent an automatically continued anchor run from enqueueing again."
-        type: boolean
-        default: false
 
 env:
   MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
@@ -315,7 +311,8 @@ jobs:
       contents: write
     if: |
       github.event.schedule == '35 3 * * *' ||
-      github.event.inputs.task == 'anchor-fix'
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' &&
+        (github.ref == 'refs/heads/main' || inputs.target_page != ''))
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.target_page != '' && 360 || 345 }}
     outputs:
@@ -346,14 +343,24 @@ jobs:
       github.ref == 'refs/heads/main' &&
       github.run_attempt == '1' &&
       (github.event_name == 'schedule' ||
-        (github.event_name == 'workflow_dispatch' && inputs.target_page == '' && !inputs.anchor_continuation)) &&
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' && inputs.target_page == '')) &&
       needs.daily-1135.result == 'success' && needs.daily-1135.outputs.anchor_continue == 'true'
+    concurrency:
+      queue: max
+      group: moegirl-anchor-fix-incremental
+      cancel-in-progress: false
     permissions:
-      actions: write
+      contents: write
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 345
     steps:
-      - name: Queue one incremental anchor continuation
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Continue incremental anchor-fix from the saved checkpoint
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run moegirl-daily.yaml --repo "$GITHUB_REPOSITORY" --ref main -f task=anchor-fix -f anchor_continuation=true
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- anchor-fix
