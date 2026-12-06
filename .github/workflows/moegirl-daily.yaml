@@ -57,6 +57,17 @@ on:
           - song-counter
           - url-unquote
           - watch
+      nulledit_depth:
+        description: "nulledit-in-category: subcategory depth (0–5; 0 = direct members only)"
+        type: choice
+        default: "0"
+        options:
+          - "0"
+          - "1"
+          - "2"
+          - "3"
+          - "4"
+          - "5"
       target_page:
         description: "Page to check (for anchor-fix). Leave blank to run normally."
         type: string
@@ -139,6 +150,7 @@ jobs:
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'nulledit-in-category')
         env:
+          NULL_EDIT_CATEGORY_DEPTH: ${{ github.event_name == 'workflow_dispatch' && inputs.nulledit_depth || '0' }}
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
         run: npm run bot -- nulledit-in-category
