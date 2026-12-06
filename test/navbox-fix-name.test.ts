@@ -241,3 +241,25 @@ test('accepts documented empty generator results but rejects incomplete response
 		assert.deepEqual(invalid.writes, []);
 	}
 });
+
+test('Qiuwen keeps candidates already returned when discovery expires on a continued response', async () => {
+	const outputs: string[] = [];
+	let budget = true;
+	const mock = mockNavboxApi(() => {
+		budget = false;
+		return {
+			'continue': { gticontinue: 'next' },
+			query: { pages: [{ pageid: 7, ns: 10 }, { pageid: 5, ns: 10 }, { pageid: 9, ns: 10, redirect: true }] },
+		};
+	});
+	await fixNavboxNames(mock.api, {
+		canStart: () => budget,
+		emit: (pending) => {
+			outputs.push(pending);
+			return Promise.resolve();
+		},
+	});
+	assert.equal(mock.reads.length, 1);
+	assert.deepEqual(mock.writes, []);
+	assert.deepEqual(outputs, ['[5,7]']);
+});

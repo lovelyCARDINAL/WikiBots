@@ -47,7 +47,7 @@ export async function processNavboxNameBatches(
 	discover: () => Promise<number[]>,
 	apply: (pageIds: number[], canStart: () => boolean) => Promise<boolean>,
 ): Promise<void> {
-	const ids = continuation.pending ?? [...new Set(await discover())].sort((a, b) => a - b);
+	const ids = continuation.pending ?? (continuation.canStart() ? [...new Set(await discover())].sort((a, b) => a - b) : []);
 	if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
 		throw new Error('Invalid Navbox candidate IDs');
 	}
@@ -60,7 +60,7 @@ export async function processNavboxNameBatches(
 		}
 		cursor += batch.length;
 	}
-	if (cursor > 0 && cursor < ids.length && continuation.emit && !continuation.pending) {
+	if (cursor < ids.length && continuation.emit && !continuation.pending && !process.exitCode) {
 		const pending = JSON.stringify(ids.slice(cursor));
 		if (Buffer.byteLength(pending, 'utf8') > MAX_OUTPUT_BYTES) {
 			console.warn('Pending Navbox page IDs do not fit in the job output; no continuation will run.');

@@ -28,6 +28,7 @@ async function querySearch(api: MediaWikiApi, srsearch: string) {
 }
 
 await runTask('Navbox/fixName', async () => {
+	const continuation = getNavboxNameContinuation();
 	const api = await createAndLogin('zh', 'ibot');
 
 	const discover = async (): Promise<number[]> => {
@@ -92,7 +93,6 @@ await runTask('Navbox/fixName', async () => {
 		});
 		return finished;
 	};
-	const continuation = getNavboxNameContinuation();
 	if (continuation) {
 		await processNavboxNameBatches(continuation, discover, apply);
 	} else {

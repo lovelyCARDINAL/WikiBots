@@ -32,6 +32,25 @@ test('Navbox passes only unprocessed IDs as a job output and resumes without sea
 	assert.equal(outputs.length, 1);
 });
 
+test('Navbox hands off known IDs when discovery uses the whole budget, but starts no discovery if already out of time', async () => {
+	const outputs: string[] = [];
+	let budget = true;
+	const continuation = {
+		canStart: () => budget,
+		emit: (pending: string) => {
+			outputs.push(pending);
+			return Promise.resolve();
+		},
+	};
+	const apply = () => Promise.reject(new Error('must not start an edit after the deadline'));
+	await processNavboxNameBatches(continuation, () => {
+		budget = false;
+		return Promise.resolve([7, 5, 7]);
+	}, apply);
+	await processNavboxNameBatches(continuation, () => Promise.reject(new Error('must not start discovery after the deadline')), apply);
+	assert.deepEqual(outputs, ['[5,7]']);
+});
+
 test('Navbox job outputs reject malformed, duplicate and unordered page IDs', () => {
 	for (const raw of ['[]', '[2,1]', '[1,1]', '[0]', '["1"]']) {
 		assert.throws(() => parseNavboxNamePending(raw), /Invalid page IDs/u);

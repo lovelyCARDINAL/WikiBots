@@ -41,7 +41,7 @@ on:
           - nulledit-in-category
           - update-navbox-wrappers
       target_page:
-        description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Leave blank to run normally."
+        description: "Page or archive board to check. Full anchor-fix (blank) runs only on main."
         type: string
         required: false
         default: ""
@@ -102,7 +102,8 @@ jobs:
       contents: write
     if: |
       github.event.schedule == '35 18 * * *' ||
-      github.event.inputs.task == 'anchor-fix'
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' &&
+        (github.ref == 'refs/heads/main' || inputs.target_page != ''))
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.target_page != '' && 360 || 345 }}
     outputs:

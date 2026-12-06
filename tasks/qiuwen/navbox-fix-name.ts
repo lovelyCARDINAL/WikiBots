@@ -170,15 +170,15 @@ async function applyNavboxPage(api: MediaWikiApi, page: Candidate, calls: Readon
 	}, { skipEditConflict: true }));
 }
 
-export async function fixNavboxNames(api: MediaWikiApi): Promise<void> {
+export async function fixNavboxNames(api: MediaWikiApi, continuation = getNavboxNameContinuation()): Promise<void> {
 	useQiuwenParser();
 	const calls = await loadCalls(api);
 	const sources = [...calls.keys(), 'Module:Navbox', 'Module:Navbox_with_columns'];
-	const continuation = getNavboxNameContinuation();
 	if (continuation) {
 		await processNavboxNameBatches(continuation, async () => {
 			const candidates: number[] = [];
-			for (const titles of splitAndJoin(sources, BATCH_SIZE)) {
+			const sourceBatches = splitAndJoin(sources, BATCH_SIZE);
+			for (const [index, titles] of sourceBatches.entries()) {
 				for await (const data of paginate<{ query?: { pages?: Candidate[] } }>(api, {
 					generator: 'transcludedin', titles, gtinamespace: 10, gtishow: '!redirect',
 					gtilimit: BATCH_SIZE, prop: 'info', formatversion: 2,
@@ -193,8 +193,9 @@ export async function fixNavboxNames(api: MediaWikiApi): Promise<void> {
 							candidates.push(page.pageid);
 						}
 					}
-					if (!continuation.canStart()) {
-						return [];
+					if (!continuation.canStart() && (data.continue || index < sourceBatches.length - 1)) {
+						console.warn('求闻 Navbox 候选查询已到时限；本轮只接力已查到的页面。');
+						return candidates;
 					}
 				}
 			}
@@ -254,6 +255,7 @@ export async function fixNavboxNames(api: MediaWikiApi): Promise<void> {
 
 if (import.meta.main) {
 	await runTask('qiuwen/navbox-fix-name', async () => {
-		await fixNavboxNames(await createAndLogin('qiuwen', 'bot'));
+		const continuation = getNavboxNameContinuation();
+		await fixNavboxNames(await createAndLogin('qiuwen', 'bot'), continuation);
 	});
 }
