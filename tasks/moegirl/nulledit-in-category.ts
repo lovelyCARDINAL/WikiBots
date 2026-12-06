@@ -4,7 +4,7 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
-import { collectNullEditCategoryPages, nullEditPages, parseNullEditCategoryDepth } from '#lib/wiki/nulledit.ts';
+import { collectEmptyMaintenanceSubcategories, collectNullEditCategoryPages, nullEditPages, parseNullEditCategoryDepth } from '#lib/wiki/nulledit.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
 const BUILTIN_EMPTY_CHECK_CATEGORIES = new Set(['尚未清空的已重定向分类', '尚未清空的消歧义分类']);
@@ -49,7 +49,6 @@ await runTask('nulledit/category', async () => {
 			};
 			
 			const configured = setting[site];
-			const catlist = depth > 0 ? [...BUILTIN_EMPTY_CHECK_CATEGORIES] : [...configured, ...BUILTIN_EMPTY_CHECK_CATEGORIES];
 
 			if (depth > 0) {
 				const roots = configured.filter((title) => !BUILTIN_EMPTY_CHECK_CATEGORIES.has(title));
@@ -64,28 +63,23 @@ await runTask('nulledit/category', async () => {
 						attemptedPageIds.delete(id);
 					},
 				});
+				const empty = await collectEmptyMaintenanceSubcategories(api, BUILTIN_EMPTY_CHECK_CATEGORIES, depth);
+				console.info(`Site:${site} 维护分类深度 ${depth}：找到 ${empty.length} 个空子分类。`);
+				await nullEditPages(api, empty.filter((id) => !attemptedPageIds.has(id)), {
+					concurrency: 5, retry: 50, tags: 'Bot',
+				});
+				return;
 			}
 
-			await mapLimit(
-				catlist,
-				5,
-				async (title) => {
-					const pagelist = await queryCats(title);
-
-					if (!pagelist.length) {
-						console.log(`Site:${site} Category:${title} is empty.`);
-						return;
-					}
-					const pageIds = depth > 0 ? pagelist.filter((pageId) => {
-						if (attemptedPageIds.has(pageId)) {
-							return false;
-						}
-						attemptedPageIds.add(pageId);
-						return true;
-					}) : pagelist;
-					await nullEditPages(api, pageIds, { concurrency: 5, retry: 50, tags: 'Bot' });
-				},
-			);
+			const catlist = [...configured, ...BUILTIN_EMPTY_CHECK_CATEGORIES];
+			await mapLimit(catlist, 5, async (title) => {
+				const pageIds = await queryCats(title);
+				if (!pageIds.length) {
+					console.log(`Site:${site} Category:${title} 没有符合零编辑条件的页面。`);
+					return;
+				}
+				await nullEditPages(api, pageIds, { concurrency: 5, retry: 50, tags: 'Bot' });
+			});
 		}),
 	);
 });
