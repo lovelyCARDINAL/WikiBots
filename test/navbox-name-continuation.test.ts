@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { test } from 'node:test';
 import { parseNavboxNamePending, processNavboxNameBatches } from '#lib/wiki/navbox-name-continuation.ts';
 
@@ -12,11 +13,10 @@ test('Navbox passes only unprocessed IDs as a job output and resumes without sea
 			outputs.push(pending);
 			return Promise.resolve();
 		},
-	}, () => Promise.resolve([...Array.from({ length: 55 }, (_, i) => 55 - i), 1]), (ids, canFinish) => {
+	}, () => Promise.resolve([...Array.from({ length: 55 }, (_, i) => 55 - i), 1]), (ids) => {
 		applied.push(ids);
 		budget = false;
-		assert.equal(canFinish(), true);
-		return Promise.resolve(true);
+		return Promise.resolve();
 	});
 	assert.deepEqual(applied, [Array.from({ length: 50 }, (_, i) => i + 1)]);
 	assert.deepEqual(outputs, ['[51,52,53,54,55]']);
@@ -26,10 +26,28 @@ test('Navbox passes only unprocessed IDs as a job output and resumes without sea
 		emit: () => Promise.reject(new Error('a continuation must not emit another handoff')),
 	}, () => Promise.reject(new Error('a continuation must not rediscover candidates')), (ids) => {
 		applied.push(ids);
-		return Promise.resolve(true);
+		return Promise.resolve();
 	});
 	assert.deepEqual(applied[1], [51, 52, 53, 54, 55]);
 	assert.equal(outputs.length, 1);
+});
+
+test('Navbox continues batching after a page write fails and preserves the failing status', async (t) => {
+	const previous = process.exitCode;
+	t.after(() => {
+		process.exitCode = previous;
+	});
+	const applied: number[] = [];
+	await processNavboxNameBatches({
+		canStart: () => applied.length < 2,
+		emit: () => Promise.reject(new Error('must not hand off a failed job')),
+	}, () => Promise.resolve(Array.from({ length: 105 }, (_, i) => i + 1)), (ids) => {
+		applied.push(ids[0]);
+		process.exitCode = 1;
+		return Promise.resolve();
+	});
+	assert.deepEqual(applied, [1, 51]);
+	assert.equal(process.exitCode, 1);
 });
 
 test('Navbox hands off known IDs when discovery uses the whole budget, but starts no discovery if already out of time', async () => {

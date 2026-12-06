@@ -45,7 +45,7 @@ export function getNavboxNameContinuation(): NavboxNameContinuation | undefined 
 export async function processNavboxNameBatches(
 	continuation: NavboxNameContinuation,
 	discover: () => Promise<number[]>,
-	apply: (pageIds: number[], canStart: () => boolean) => Promise<boolean>,
+	apply: (pageIds: number[]) => Promise<void>,
 ): Promise<void> {
 	const ids = continuation.pending ?? (continuation.canStart() ? [...new Set(await discover())].sort((a, b) => a - b) : []);
 	if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
@@ -55,9 +55,7 @@ export async function processNavboxNameBatches(
 	while (cursor < ids.length && continuation.canStart()) {
 		const batch = ids.slice(cursor, cursor + 50);
 		// Finish a started batch so the output contains only untouched IDs.
-		if (!await apply(batch, () => true) || process.exitCode) {
-			return;
-		}
+		await apply(batch);
 		cursor += batch.length;
 	}
 	if (cursor < ids.length && continuation.emit && !continuation.pending && !process.exitCode) {

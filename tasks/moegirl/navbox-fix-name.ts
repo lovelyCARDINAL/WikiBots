@@ -38,12 +38,13 @@ await runTask('Navbox/fixName', async () => {
 			querySearch(api, 'hastemplate:"大家族" insource:"name" insource:"大家族"'),
 		]);
 		return search.flat()
-			.filter(({ title }) => !/Template:(?:Navbox|大家族|沙盒|Sandbox)|\/doc/.test(title))
+			.filter(({ title, pageid }) => Number.isSafeInteger(pageid) && pageid > 0
+				&& !/Template:(?:Navbox|大家族|沙盒|Sandbox)|\/doc/.test(title))
 			.map(({ pageid }) => pageid);
 	};
-	const apply = async (pageids: string | number[], canStart: () => boolean = () => true): Promise<boolean> => {
-		const { data: { query: { pages }, 'continue': next } } = await api.post<{
-			query: { pages: Array<{ ns: number; title: string; redirect?: boolean; revisions?: Array<{ revid: number; content?: string }> }> };
+	const apply = async (pageids: string | number[]): Promise<void> => {
+		const { data } = await api.post<{
+			query?: { pages?: Array<{ ns: number; title: string; redirect?: boolean; revisions?: Array<{ revid: number; content?: string }> }> };
 		}>({
 			prop: 'info|revisions',
 			pageids: typeof pageids === 'string' ? pageids : pageids.map(String),
@@ -51,15 +52,11 @@ await runTask('Navbox/fixName', async () => {
 		}, {
 			retry: 25,
 		});
-		if (next || !Array.isArray(pages)) {
+		const pages = data?.query?.pages;
+		if (data?.continue || data?.warnings || !Array.isArray(pages)) {
 			throw new Error('萌百未返回完整的 Navbox 最新修订');
 		}
-		let finished = true;
 		await mapLimit(pages, 5, async ({ ns, title, redirect, revisions }) => {
-			if (!canStart()) {
-				finished = false;
-				return;
-			}
 			const revision = revisions?.[0];
 			if (ns !== 10 || redirect || !revision?.revid || typeof revision.content !== 'string') {
 				return;
@@ -91,7 +88,6 @@ await runTask('Navbox/fixName', async () => {
 				});
 			}
 		});
-		return finished;
 	};
 	if (continuation) {
 		await processNavboxNameBatches(continuation, discover, apply);

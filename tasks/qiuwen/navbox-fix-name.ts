@@ -189,7 +189,7 @@ export async function fixNavboxNames(api: MediaWikiApi, continuation = getNavbox
 						throw new Error('求闻未返回完整的 Navbox 模板候选页');
 					}
 					for (const page of data.query?.pages ?? []) {
-						if (page.ns === 10 && !page.missing && !page.redirect) {
+						if (page.ns === 10 && !page.missing && !page.redirect && Number.isSafeInteger(page.pageid) && page.pageid > 0) {
 							candidates.push(page.pageid);
 						}
 					}
@@ -200,20 +200,16 @@ export async function fixNavboxNames(api: MediaWikiApi, continuation = getNavbox
 				}
 			}
 			return candidates;
-		}, async (pageids, canStart) => {
+		}, async (pageids) => {
 			const { data } = await api.post<{ query?: { pages?: Candidate[] } }>({
 				prop: 'info|revisions', pageids: pageids.map(String), rvprop: 'ids|contentmodel|content', rvslots: 'main', formatversion: 2,
 			});
-			if (data.warnings || data.continue || !Array.isArray(data.query?.pages)) {
+			if (data?.warnings || data?.continue || !Array.isArray(data?.query?.pages)) {
 				throw new Error('求闻未返回完整的 Navbox 最新修订');
 			}
 			for (const page of data.query.pages) {
-				if (!canStart()) {
-					return false;
-				}
 				await applyNavboxPage(api, page, calls);
 			}
-			return true;
 		});
 		return;
 	}

@@ -383,7 +383,7 @@ jobs:
   resume-navbox-name:
     needs: navbox-fix-name
     if: >-
-      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      github.ref == 'refs/heads/main' &&
       needs.navbox-fix-name.result == 'success' && needs.navbox-fix-name.outputs.pending != ''
     concurrency:
       queue: max
