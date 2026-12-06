@@ -81,6 +81,12 @@ async function windowTargets(
 
 type ScanWindow = (from: number, to: number, canStart: () => boolean) => Promise<boolean>;
 
+interface AnchorWindowResult {
+	caughtUp: boolean;
+	canStartWork: () => boolean;
+	shouldContinue: boolean;
+}
+
 async function runAnchorWindows({
 	start, end, scan, save,
 	clock = () => performance.now(),
@@ -90,7 +96,7 @@ async function runAnchorWindows({
 	scan: ScanWindow;
 	save: (checkpoint: number) => Promise<void>;
 	clock?: () => number;
-}): Promise<{ caughtUp: boolean; canStartWork: () => boolean }> {
+}): Promise<AnchorWindowResult> {
 	const deadline = clock() + WORK_BUDGET_MS;
 	let completed = start;
 	let queued = start;
@@ -127,7 +133,12 @@ async function runAnchorWindows({
 		flush();
 		await writes;
 	}
-	return { caughtUp: completed >= end, canStartWork: canStart };
+	return {
+		caughtUp: completed >= end,
+		canStartWork: canStart,
+		// All checkpoint writes have settled successfully before this decision.
+		shouldContinue: completed > start && completed < end && clock() >= deadline,
+	};
 }
 
 export { oldestRecentChange, runAnchorWindows, windowTargets };

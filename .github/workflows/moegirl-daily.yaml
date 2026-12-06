@@ -73,6 +73,10 @@ on:
         type: string
         required: false
         default: ""
+      anchor_continuation:
+        description: "Internal: prevent an automatically continued anchor run from enqueueing again."
+        type: boolean
+        default: false
 
 env:
   MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
@@ -313,6 +317,9 @@ jobs:
       github.event.schedule == '35 3 * * *' ||
       github.event.inputs.task == 'anchor-fix'
     runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.target_page != '' && 360 || 345 }}
+    outputs:
+      anchor_continue: ${{ steps.anchor.outputs.anchor_continue }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -321,6 +328,7 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run anchor-fix
+        id: anchor
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           TARGET_PAGE: ${{ inputs.target_page }}
@@ -331,3 +339,21 @@ jobs:
           else
             npm run bot -- anchor-fix
           fi
+
+  continue-anchor-fix:
+    needs: daily-1135
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      (github.event_name == 'schedule' ||
+        (github.event_name == 'workflow_dispatch' && inputs.target_page == '' && !inputs.anchor_continuation)) &&
+      needs.daily-1135.result == 'success' && needs.daily-1135.outputs.anchor_continue == 'true'
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Queue one incremental anchor continuation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run moegirl-daily.yaml --repo "$GITHUB_REPOSITORY" --ref main -f task=anchor-fix -f anchor_continuation=true
