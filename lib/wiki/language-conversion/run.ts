@@ -117,7 +117,7 @@ export async function processNoteTABatches(
 						// The old edit payload may be stale. Recompute from the latest subject
 						// and discussion revisions once; never resubmit a stale replacement.
 						const latest = await fetchRevisionPage(api, title);
-						if (signal.aborted) {
+						if (signal.aborted || !canStart()) {
 							return;
 						}
 						if (latest.missing) {
