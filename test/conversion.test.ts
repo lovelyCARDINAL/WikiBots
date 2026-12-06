@@ -24,7 +24,7 @@ import {
 	updateInvalidCGroupTalkPage,
 	type SystemConversionIndex,
 } from '#lib/wiki/language-conversion/helpers.ts';
-import { processSingleNoteTAPage, updateConversionReport } from '#lib/wiki/language-conversion/report.ts';
+import { NoteTAWriteError, processSingleNoteTAPage, updateConversionReport } from '#lib/wiki/language-conversion/report.ts';
 import { processNoteTABatches, selectActiveNoteTAPages } from '#lib/wiki/language-conversion/run.ts';
 
 Parser.config = 'moegirl';
@@ -1034,6 +1034,64 @@ test('NoteTA batches isolate skipped writes, retry only with fresh revisions and
 		'NoteTA 页面处理汇总：跳过 2 页，失败 0 页。',
 		'[跳过] Conflicts again：editconflict', '[PROTECTED] Protected 跳过: 页面受保护（protectedpage）: protectedpage',
 	]);
+});
+
+test('NoteTA hands off only unprocessed pages when the budget expires mid-batch', async () => {
+	const requested = ['Already_done', 'Next page', 'Missing page'];
+	const seen: string[] = [];
+	let reads = 0;
+	let inBudget = true;
+	const api = {
+		post: () => {
+			reads++;
+			return Promise.resolve({
+				data: { query: { pages: ['Already done', 'Next page'].map((title) => ({
+					title, revisions: [{ revid: 1, content: 'text' }],
+				})) } },
+			});
+		},
+	} as unknown as MediaWikiApi;
+	const remaining = await processNoteTABatches(api, requested, (page) => {
+		assert(page.title);
+		seen.push(page.title);
+		inBudget = false;
+		return Promise.resolve();
+	}, () => inBudget);
+
+	assert.deepEqual(seen, ['Already done']);
+	assert.deepEqual(remaining, ['Next page']);
+	assert.equal(reads, 1);
+});
+
+test('NoteTA preserves a conflicted page for handoff when reloading its revision uses up the budget', async () => {
+	const requested = ['Already done', 'Conflict_page'];
+	const attempts: string[] = [];
+	const reads: string[] = [];
+	let inBudget = true;
+	const api = {
+		post: ({ titles }: MwApiParams) => {
+			const initialRead = Array.isArray(titles);
+			const names = initialRead ? ['Already done', 'Conflict page'] : [String(titles)];
+			reads.push(...names);
+			if (!initialRead) {
+				inBudget = false;
+			}
+			return Promise.resolve({ data: { query: { pages: names.map((title) => ({
+				title, revisions: [{ revid: initialRead ? 1 : 2, content: 'text' }],
+			})) } } });
+		},
+	} as unknown as MediaWikiApi;
+	const remaining = await processNoteTABatches(api, requested, ({ title, revisions }) => {
+		attempts.push(`${title}:${revisions?.[0]?.revid}`);
+		if (title === 'Conflict page' && revisions?.[0]?.revid === 1) {
+			return Promise.reject(new NoteTAWriteError(title, new MediaWikiApiError([{ code: 'editconflict', text: 'editconflict' }])));
+		}
+		return Promise.resolve();
+	}, () => inBudget);
+
+	assert.deepEqual(reads, ['Already done', 'Conflict page', 'Conflict page']);
+	assert.deepEqual(attempts, ['Already done:1', 'Conflict page:1']);
+	assert.deepEqual(remaining, ['Conflict_page']);
 });
 
 test('NoteTA reports failures by actual talk-page title and keeps unknown failures visible to CI', async (t) => {
