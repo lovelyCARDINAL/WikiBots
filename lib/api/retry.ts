@@ -164,7 +164,7 @@ async function safePostWithToken<T = unknown>(
 	api: MediaWikiApi,
 	tokenType: MwTokenName,
 	params: MwApiParams,
-	options?: WikiWriteOptions<T>,
+	{ onFailure, ...options }: WikiWriteOptions<T> & { onFailure?: () => void } = {},
 ) {
 	try {
 		return await postWithTokenOrSkipProtected<T>(api, tokenType, params, options);
@@ -173,6 +173,7 @@ async function safePostWithToken<T = unknown>(
 		const msg = error instanceof Error ? error.message : String(error);
 		console.error(`${label} 执行失败:`, msg);
 		process.exitCode = 1;
+		onFailure?.();
 		return undefined;
 	}
 }

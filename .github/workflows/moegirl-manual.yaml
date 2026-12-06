@@ -232,10 +232,10 @@ jobs:
           NEWS_LOCK_SHA: ${{ needs.news-sender-lock.outputs.sha }}
         run: bash scripts/interface-deploy-lock.sh release "$NEWS_LOCK_SHA"
 
-  personal-test:
+  test:
     concurrency:
       queue: max
-      group: moegirl-manual-personal-test
+      group: moegirl-manual-test
       cancel-in-progress: false
     if: github.event.inputs.task == 'test'
     runs-on: ubuntu-latest
