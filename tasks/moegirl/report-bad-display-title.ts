@@ -4,6 +4,7 @@ import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
+import { hasAllowedDisplayTitleCharacters } from './lib/display-title-characters.ts';
 
 Parser.config = 'moegirl';
 
@@ -46,7 +47,7 @@ await runTask('Report/badDisplayTitle', async () => {
 			}
 			const param1 = params?.['1'];
 			if (param1) {
-				if (/^(?:[\u0020-\u3fff\uff01-\uffff]|[\ud800-\udbff][\udc00-\udfff])+$/.test(param1)) {
+				if (hasAllowedDisplayTitleCharacters(param1)) {
 					continue;
 				}
 				const inner = Parser.parse(param1);
