@@ -41,7 +41,7 @@ function exactCategory(data: CategoryQuery, title: string): CategoryPage {
 	return page;
 }
 
-async function readSource(api: MediaWikiApi, title: string, checkMembers = false) {
+async function readSource(api: MediaWikiApi, title: string) {
 	const { data } = await queryWithRetry<CategoryQuery>(api, {
 		action: 'query',
 		titles: title,
@@ -50,16 +50,16 @@ async function readSource(api: MediaWikiApi, title: string, checkMembers = false
 		rvprop: 'ids|content',
 		rvslots: 'main',
 		rvlimit: 2,
-		...checkMembers && { list: 'categorymembers', cmtitle: title, cmlimit: 1 },
+		formatversion: 2,
 	}, { label: `读取分类 ${title}` });
 	return { data, page: exactCategory(data, title) };
 }
 
-async function readTarget(api: MediaWikiApi, title: string): Promise<CategoryPage> {
+async function readCategoryInfo(api: MediaWikiApi, titles: string[]): Promise<CategoryQuery> {
 	const { data } = await queryWithRetry<CategoryQuery>(api, {
-		action: 'query', titles: title, prop: 'info',
-	}, { label: `核对分类目标 ${title}` });
-	return exactCategory(data, title);
+		action: 'query', titles, prop: 'info', formatversion: 2,
+	}, { label: `核对分类 ${titles.join('、')}` });
+	return data;
 }
 
 function singleRedirectTo({ data, page }: Awaited<ReturnType<typeof readSource>>, target: string): number | undefined {
@@ -78,25 +78,23 @@ function singleRedirectTo({ data, page }: Awaited<ReturnType<typeof readSource>>
 	}
 }
 
-export async function simplifyQiuwenCategory(api: MediaWikiApi, input: string): Promise<void> {
-	const old = categoryTitle(input);
+export async function simplifyQiuwenCategory(api: MediaWikiApi, sourceInput: string, targetInput: string): Promise<void> {
+	const old = categoryTitle(sourceInput);
+	const target = categoryTitle(targetInput);
+	if (old.title === target.title) {
+		console.info(`原分类和目标分类均为 ${old.title}，无需移动。`);
+		return;
+	}
 	const initial = await readSource(api, old.title);
 	const { page } = initial;
 	if (!page.pageid || page.missing) {
-		console.warn(`${old.title} 不存在；未移动或删除页面。`);
+		console.warn(`${old.title} 不存在；未移动页面。`);
 		return;
 	}
 	const cn = page.varianttitles?.['zh-cn'];
-	if (!cn) {
-		console.warn(`${old.title} 未返回 zh-cn 分类标题，跳过。`);
-		return;
-	}
-	const target = categoryTitle(cn);
-	if (old.title === target.title) {
-		console.info(`${old.title} 已是 zh-cn 标题，无需移动。`);
-		return;
-	}
-	const targetBefore = await readTarget(api, target.title);
+	console.info(`${old.title}：zh-cn 建议 ${cn ?? '未返回'}；使用手动指定的目标 ${target.title}。`);
+	const before = await readCategoryInfo(api, page.redirect ? [target.title] : [old.title, target.title]);
+	const targetBefore = exactCategory(before, target.title);
 	let targetId = targetBefore.pageid;
 	if (page.redirect) {
 		if (!singleRedirectTo(initial, target.title) || !targetId || targetBefore.redirect) {
@@ -108,12 +106,17 @@ export async function simplifyQiuwenCategory(api: MediaWikiApi, input: string): 
 			console.warn(`${target.title} 已存在，不覆盖、不合并。`);
 			return;
 		}
+		const sourceBefore = exactCategory(before, old.title);
+		if (sourceBefore.pageid !== page.pageid || sourceBefore.missing || sourceBefore.redirect) {
+			console.warn(`${old.title} 的页面已变更，跳过移动。`);
+			return;
+		}
 		try {
 			const { data } = await api.postWithToken<{ move?: { from?: string; to?: string } }>('csrf', {
 				action: 'move',
-				fromid: page.pageid,
+				from: old.title,
 				to: target.title,
-				reason: withBotSummary(`分类标题改用 zh-cn：[[${old.title}]] → [[${target.title}]]`),
+				reason: withBotSummary(`分类标题改用简体：[[${old.title}]] → [[${target.title}]]`),
 				watchlist: 'nochange',
 			});
 			throwWriteApiErrors(data);
@@ -131,9 +134,8 @@ export async function simplifyQiuwenCategory(api: MediaWikiApi, input: string): 
 	}
 
 	const redirect = page.redirect ? initial : await readSource(api, old.title);
-	const redirectRevision = singleRedirectTo(redirect, target.title);
-	const liveTarget = await readTarget(api, target.title);
-	if (!redirectRevision || liveTarget.pageid !== targetId || liveTarget.redirect) {
+	const liveTarget = exactCategory(await readCategoryInfo(api, [target.title]), target.title);
+	if (!singleRedirectTo(redirect, target.title) || liveTarget.pageid !== targetId || liveTarget.redirect) {
 		console.warn(`无法核实 ${old.title} 的重定向或目标页，停止迁移。`);
 		return;
 	}
@@ -146,6 +148,7 @@ export async function simplifyQiuwenCategory(api: MediaWikiApi, input: string): 
 		prop: 'revisions',
 		rvprop: 'ids|content',
 		rvslots: 'main',
+		formatversion: 2,
 	}, { retry: 15 });
 	const edits: Record<number, CategoryRedirectEdit> = {};
 	const rewrite = createQiuwenCategoryRedirectRewrite(old.title, target.main, new Set([old.main]));
@@ -157,45 +160,31 @@ export async function simplifyQiuwenCategory(api: MediaWikiApi, input: string): 
 	console.info(`${old.title}：读到 ${members.length} 个成员，${Object.keys(edits).length} 页进入迁移。`);
 	await applyRedirectEdits(api, edits);
 
-	const targetAfter = await readTarget(api, target.title);
-	// Read membership and the exact old revision together, immediately before any deletion.
-	const final = await readSource(api, old.title, true);
-	const remaining = final.data.query?.categorymembers;
-	if (process.exitCode || targetAfter.pageid !== targetId || targetAfter.redirect
-		|| final.page.pageid !== redirect.page.pageid || singleRedirectTo(final, target.title) !== redirectRevision
-		|| !Array.isArray(remaining) || remaining.length || final.data.continue?.cmcontinue) {
-		console.warn(remaining?.[0]?.title
-			? `${old.title} 保留旧重定向：仍有成员，例如 ${remaining[0].title}。`
-			: `${old.title} 保留旧重定向：编辑失败或无法核实分类状态。`);
-		return;
-	}
-	try {
-		const { data } = await api.postWithToken<{ delete?: { title?: string } }>('csrf', {
-			action: 'delete',
-			pageid: final.page.pageid,
-			reason: withBotSummary(`分类已迁移至[[${target.title}]]，旧分类已清空`),
-			watchlist: 'nochange',
-		});
-		throwWriteApiErrors(data);
-		if (!data?.delete?.title || categoryTitle(data.delete.title).title !== old.title) {
-			throw new Error(`未能确认已删除 ${old.title}`);
-		}
-		console.info(`已删除清空的旧分类重定向 ${old.title}。`);
-	} catch (error) {
-		if (!warnPageProtection(error, old.title)) {
-			throw error;
-		}
+	// Wiki writes and category membership checks cannot be made atomic with deletion.
+	// Always retain the redirect, even when the wiki reports no visible members.
+	const { data } = await queryWithRetry<CategoryQuery>(api, {
+		action: 'query', list: 'categorymembers', cmtitle: old.title, cmlimit: 1, formatversion: 2,
+	}, { label: `查看 ${old.title} 的剩余成员` });
+	const remaining = data.query?.categorymembers;
+	if (remaining?.[0]?.title) {
+		console.warn(`${old.title} 保留旧重定向：仍有成员，例如 ${remaining[0].title}。`);
+	} else if (!process.exitCode && Array.isArray(remaining) && !remaining.length && !data.continue?.cmcontinue) {
+		console.info(`${old.title} 暂未查到剩余成员；保留旧重定向，不自动删除。`);
+	} else {
+		console.warn(`${old.title} 保留旧重定向：编辑失败或无法核实剩余成员。`);
 	}
 }
 
 if (import.meta.main) {
 	await runTask('qiuwen/category/simplify', async () => {
-		const input = process.argv[2]?.trim();
-		if (!input || process.argv.length !== 3) {
-			throw new Error('请只指定一个分类标题。');
+		const source = process.argv[2]?.trim();
+		const target = process.argv[3]?.trim();
+		if (!source || !target || process.argv.length !== 4) {
+			throw new Error('请分别指定原分类和目标分类的标题。');
 		}
-		categoryTitle(input);
+		categoryTitle(source);
+		categoryTitle(target);
 		const api = await createAndLogin('qiuwen', 'bot');
-		await simplifyQiuwenCategory(api, input);
+		await simplifyQiuwenCategory(api, source, target);
 	});
 }

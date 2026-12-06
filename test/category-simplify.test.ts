@@ -5,8 +5,10 @@ import { simplifyQiuwenCategory } from '#qiuwen/category-simplify.ts';
 
 const OLD = 'Category:軟體';
 const CN = 'Category:软件';
+const MANUAL = 'Category:软件技术';
 
-function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = false, redirectChanged = false, incompleteMembership = false } = {}): {
+function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = false, sourceChanged = false,
+	redirectChanged = false, incompleteMembership = false, target = CN } = {}): {
 	api: MediaWikiApi;
 	writes: MwApiParams[];
 } {
@@ -15,6 +17,7 @@ function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = fa
 	const writes: MwApiParams[] = [];
 	const api = {
 		post: (params: MwApiParams) => {
+			assert.equal(params.formatversion, 2);
 			if (params.generator === 'categorymembers') {
 				assert.equal(params.gcmtitle, OLD);
 				assert.equal(params.rvslots, 'main');
@@ -24,44 +27,47 @@ function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = fa
 					}] } },
 				});
 			}
-			if (params.titles === CN) {
+			if (params.list === 'categorymembers') {
+				assert.equal(params.cmtitle, OLD);
 				return Promise.resolve({ data: { query: {
-					pages: [{ title: CN, ns: 14, ...moved || occupied ? { pageid: moved ? 1 : 5 } : { missing: true } }],
+					...!incompleteMembership && { categorymembers: stillHasMembers || !migrated ? [{ title: '剩余项' }] : [] },
 				} } });
 			}
+			if (Array.isArray(params.titles)) {
+				assert(params.titles.includes(target));
+				return Promise.resolve({ data: { query: { pages: [
+					{ title: target, ns: 14, ...moved || occupied ? { pageid: moved ? 1 : 5 } : { missing: true } },
+					...params.titles.includes(OLD) ? [{ title: OLD, ns: 14, pageid: sourceChanged ? 6 : 1 }] : [],
+				] } } });
+			}
 			assert.equal(params.titles, OLD);
-			const final = params.list === 'categorymembers';
 			return Promise.resolve({ data: { query: {
 				pages: [{
 					pageid: moved ? 2 : 1, title: OLD, ns: 14, redirect: moved,
 					varianttitles: { 'zh-cn': CN, 'zh-hans': 'Category:软体' },
 					revisions: [{
-						revid: final && redirectChanged ? 23 : 20,
-						slots: { main: { content: moved ? `#重定向 [[${CN}]]\n` : '繁体分类介绍' } },
+						revid: 20,
+						slots: { main: { content: moved ? `#重定向 [[${redirectChanged ? 'Category:其他' : target}]]\n` : '繁体分类介绍' } },
 					}],
 				}],
-				...final && !incompleteMembership && { categorymembers: stillHasMembers || !migrated ? [{ title: '剩余项' }] : [] },
 			} } });
 		},
 		postWithToken: (_token: string, params: MwApiParams) => {
 			writes.push(params);
 			switch (params.action) {
 				case 'move':
-					assert.equal(params.fromid, 1);
-					assert.equal(params.to, CN);
+					assert.equal(params.from, OLD);
+					assert.equal(params.fromid, undefined);
+					assert.equal(params.to, target);
 					assert.equal(params.noredirect, undefined);
 					moved = true;
-					return Promise.resolve({ data: { move: { from: OLD, to: CN } } });
+					return Promise.resolve({ data: { move: { from: OLD, to: target } } });
 				case 'edit':
 					assert.equal(params.pageid, '3');
 					assert.equal(params.baserevid, 30);
-					assert.equal(params.text, `正文\n[[${CN}|Software]]`);
+					assert.equal(params.text, `正文\n[[${target}|Software]]`);
 					migrated = true;
 					return Promise.resolve({ data: { edit: { result: 'Success' } } });
-				case 'delete':
-					assert.equal(params.pageid, 2);
-					assert(migrated);
-					return Promise.resolve({ data: { 'delete': { title: OLD } } });
 				default:
 					throw new Error(`Unexpected write: ${String(params.action)}`);
 			}
@@ -70,22 +76,29 @@ function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = fa
 	return { api, writes };
 }
 
-test('category simplification moves to zh-cn, preserves sort keys, then deletes the empty old redirect', async () => {
-	const { api, writes } = mockWiki();
-	await simplifyQiuwenCategory(api, '分類:軟體');
-	assert.deepEqual(writes.map(({ action }) => action), ['move', 'edit', 'delete']);
+test('category migration honors the explicit target instead of zh-cn, preserves sort keys, and retains the old redirect', async () => {
+	const { api, writes } = mockWiki({ target: MANUAL });
+	await simplifyQiuwenCategory(api, '分類:軟體', '分类:软件技术');
+	assert.deepEqual(writes.map(({ action }) => action), ['move', 'edit']);
 });
 
-test('category simplification resumes or skips safely when the target, membership or redirect changed', async () => {
+test('category migration rejects a missing destination before making requests', async () => {
+	const { api, writes } = mockWiki();
+	await assert.rejects(simplifyQiuwenCategory(api, OLD, ''), /无效的分类标题/);
+	assert.deepEqual(writes, []);
+});
+
+test('category migration resumes or skips safely and never deletes the redirect', async () => {
 	for (const [options, expected] of [
-		[{ alreadyMoved: true }, ['edit', 'delete'] ],
+		[{ alreadyMoved: true }, ['edit'] ],
 		[{ occupied: true }, [] ],
+		[{ sourceChanged: true }, [] ],
 		[{ stillHasMembers: true }, ['move', 'edit'] ],
-		[{ redirectChanged: true }, ['move', 'edit'] ],
+		[{ redirectChanged: true }, ['move'] ],
 		[{ incompleteMembership: true }, ['move', 'edit'] ],
 	] as const) {
 		const { api, writes } = mockWiki(options);
-		await simplifyQiuwenCategory(api, OLD);
+		await simplifyQiuwenCategory(api, OLD, CN);
 		assert.deepEqual(writes.map(({ action }) => action), expected);
 	}
 });
