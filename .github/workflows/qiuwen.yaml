@@ -86,6 +86,9 @@ jobs:
         run: npm run bot -- qiuwen:category-redirect-fix
 
   fix-anchor:
+    concurrency:
+      group: qiuwen-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
+      cancel-in-progress: false
     permissions:
       contents: write
     if: |

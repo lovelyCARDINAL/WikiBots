@@ -35,18 +35,24 @@ test('omitting the target page or leaving it blank selects the normal scan', () 
 });
 
 test('Moegirl excludes User talk from scheduled repair while keeping Module as a read-only anchor target', async (t) => {
-	const oldTime = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-	const newTime = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+	const now = Math.floor(Date.now() / 1000) * 1000;
+	const oldTime = new Date(now - 60 * 60 * 1000).toISOString();
+	const newTime = new Date(now - 10 * 60 * 1000).toISOString();
 	let checkpointWrites = 0;
 	t.mock.method(globalThis, 'fetch', (input: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
 		assert.ok(input.endsWith('/contents/data/time-moegirl.json'));
 		if (init.method === 'PUT') {
 			checkpointWrites++;
+			const { content } = JSON.parse(String(init.body)) as { content: string };
+			const saved = JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>;
+			assert.deepEqual(Object.keys(saved), ['fix-anchor']);
+			assert.ok(Date.parse(saved['fix-anchor']) > Date.parse(newTime));
 			return Response.json({});
 		}
 		assert.equal(init.method, 'GET');
 		return Response.json({
-			type: 'file', sha: 'test-sha', encoding: 'base64', content: Buffer.from('{}').toString('base64'),
+			type: 'file', sha: 'test-sha', encoding: 'base64',
+			content: Buffer.from(JSON.stringify({ 'fix-anchor': oldTime })).toString('base64'),
 		});
 	});
 	const revisions: string[] = [];
@@ -63,7 +69,10 @@ test('Moegirl excludes User talk from scheduled repair while keeping Module as a
 		}
 		switch (body.get('list')) {
 			case 'recentchanges':
-				return json({ query: { recentchanges: [{ title: 'Module:Example' }, { title: 'User talk:Example' }] } });
+				return json({ query: { recentchanges: body.get('rclimit') === '1'
+					? [{ timestamp: oldTime }]
+					: [{ title: 'Module:Example', timestamp: newTime }, { title: 'User talk:Example', timestamp: newTime }],
+				} });
 			case 'backlinks':
 				assert.equal(body.get('bltitle'), 'Module:Example');
 				return json({ query: { backlinks: [{ title: 'User:Example' }, { title: 'User talk:Backlink' }] } });
@@ -96,7 +105,9 @@ test('Moegirl excludes User talk from scheduled repair while keeping Module as a
 		} } } });
 	});
 	const config = { archiveTemplates: [], archivePages: [], archiveSubpages: [], ignorePages: [] };
-	await runAnchorRepair(api, undefined, config, { skipNamespaces: MOEGIRL_SKIP_NAMESPACES, deniesEdit: () => false });
+	await runAnchorRepair(api, undefined, config, {
+		skipNamespaces: MOEGIRL_SKIP_NAMESPACES, deniesEdit: () => false, windowedCheckpoint: true,
+	});
 	assert.deepEqual(revisions.toSorted(), ['Legacy', 'Legacy_alias', 'Module:Example', 'Talk:Legacy', 'User:Example']);
 	assert.deepEqual(writes, [{ title: 'User:Example', text: '[[Module:Example#New_title]]' }]);
 	assert.equal(checkpointWrites, 1);

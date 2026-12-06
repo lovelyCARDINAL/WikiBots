@@ -7,6 +7,7 @@ import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { editTimeData, getTimeData, getTimePath } from '#lib/runtime/lastTime.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
+import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 import {
 	buildFuzzyAnchorMap,
 	extractAnchors,
@@ -34,6 +35,7 @@ import {
 	type AnchorTaskOptions,
 	type PageAnchorState,
 } from './wiki.ts';
+import { oldestRecentChange, runAnchorWindows, windowTargets } from './windows.ts';
 
 const TIME_KEY = 'fix-anchor';
 const LEGACY_PENDING_PREFIX = `${TIME_KEY}:pending:`;
@@ -60,6 +62,7 @@ function historyLimitMessage(title: string, sinceIso: string): string {
 
 interface AnchorRepairOptions extends AnchorTaskOptions {
 	checkpointPath?: string;
+	windowedCheckpoint?: boolean;
 	removeNoticeTemplate?: string;
 }
 
@@ -269,6 +272,7 @@ async function processTargetPage(
 	sinceIso: string,
 	force = false,
 	onDeferred?: () => void,
+	canStart?: () => boolean,
 ): Promise<boolean> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle, options.skipNamespaces);
@@ -299,15 +303,20 @@ async function processTargetPage(
 		return targetSnapshot(api, targetTitle, freshState, links.titles, options, force);
 	};
 
-	await mapLimit([...candidates].filter(includeTitle), 5, (pageTitle) => processCandidatePage({
-		...snapshot,
-		api,
-		pageTitle,
-		targetTitle,
-		normalizedTarget,
-		resolveVariantRenames,
-		options,
-	}, pageRun, refreshTarget, onDeferred));
+	await mapLimit([...candidates].filter(includeTitle), 5, (pageTitle) => {
+		if (canStart && !canStart()) {
+			return;
+		}
+		return processCandidatePage({
+			...snapshot,
+			api,
+			pageTitle,
+			targetTitle,
+			normalizedTarget,
+			resolveVariantRenames,
+			options,
+		}, pageRun, refreshTarget, onDeferred);
+	});
 	return !exceededLimit;
 }
 
@@ -395,6 +404,90 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRe
 	));
 }
 
+function logAnchorChanges(pageTitle: string, state: PageAnchorState): void {
+	logger.info(`Detected anchor changes on ${c.page(pageTitle)}:`, {
+		renames: Object.fromEntries(state.renameMap),
+		removed: Object.fromEntries(state.brokenAnchors),
+	});
+}
+
+async function repairAnchorWindows(
+	api: MediaWikiApi,
+	{ options, pageRun, ignoredPages, resolveVariantRenames }: {
+		options: AnchorRepairOptions;
+		pageRun: AnchorPageRun;
+		ignoredPages: Set<string>;
+		resolveVariantRenames: ResolveVariantRenames;
+	},
+	timePath: string,
+	from: number,
+	to: number,
+): Promise<void> {
+	const oldest = from < to ? await oldestRecentChange(api) : undefined;
+	if (from < to && oldest === undefined) {
+		throw new Error('No visible recent changes; cannot establish the anchor scan range');
+	}
+	if (oldest !== undefined && from < oldest) {
+		warnWriteDependency('锚点历史区间', `站内最近更改最早可见记录为 ${new Date(oldest).toISOString()}，`
+			+ `${new Date(from).toISOString()} 至该记录之间无法核实；从最早可见记录继续。`);
+	}
+	const caughtUp = await runAnchorWindows({
+		start: Math.max(from, Math.min(oldest ?? from, to)),
+		end: to,
+		save: (checkpoint) => editTimeData(TIME_KEY, new Date(checkpoint).toISOString(), timePath),
+		scan: async (since, until, canStart) => {
+			const sinceIso = new Date(since).toISOString();
+			const range = `[${sinceIso}, ${new Date(until).toISOString()})`;
+			let interrupted = false;
+			const withinBudget = (): boolean => {
+				if (!canStart()) {
+					interrupted = true;
+				}
+				return !interrupted;
+			};
+			try {
+				const targets = await windowTargets(api, since, until, (title) => {
+					const normalized = Parser.normalizeTitle(title).title;
+					return isAnchorScanAllowed(title, options.skipNamespaces) && !ignoredPages.has(normalized)
+						? normalized : undefined;
+				}, withinBudget);
+				if (targets) {
+					logger.step(`Checking ${c.num(targets.size)} page(s) in ${range}...`);
+					await mapLimit([...targets], 3, (title) => {
+						if (!withinBudget()) {
+							return;
+						}
+						return pageRun.attempt(title, async () => {
+							const state = await computePageAnchorState(api, title, sinceIso, options.anchorOptions);
+							if (state.historyTruncated) {
+								logger.warn(`${historyLimitMessage(title, sinceIso)}仅处理已确认的变更；可手动指定该页面复核。`);
+							}
+							if ((state.renameMap.size || state.brokenAnchors.size) && withinBudget()) {
+								logAnchorChanges(title, state);
+								await processTargetPage(
+									api, title, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, false, undefined, withinBudget,
+								);
+							}
+						}, { retryStaleWrite: false });
+					});
+				}
+				if (targets && !interrupted && !process.exitCode) {
+					return true;
+				}
+				warnWriteDependency('推进锚点进度', `区间 ${range} 未完成，下次从已保存的进度续跑。`);
+				return false;
+			} catch (error) {
+				warnWriteDependency('推进锚点进度', `区间 ${range} 失败，下次从已保存的进度续跑。`);
+				throw error;
+			}
+		},
+	});
+	if (caughtUp && !process.exitCode) {
+		logger.step('Sweeping {{Broken anchors}}...');
+		await cleanupResolvedBrokenAnchors(api, options, pageRun);
+	}
+}
+
 async function repairAnchors(
 	api: MediaWikiApi,
 	targetTitle: string | undefined,
@@ -429,6 +522,14 @@ async function repairAnchors(
 	const timePath = options.checkpointPath ?? getTimePath();
 	const timeData = await getTimeData(undefined, timePath);
 	const lastMs = timeData[TIME_KEY] ? Date.parse(timeData[TIME_KEY]) : NaN;
+	// An already-recorded deferred target must finish under the old rules before switching.
+	if (options.windowedCheckpoint && !Object.keys(timeData).some((key) => pendingTarget(key))) {
+		// MediaWiki recent changes are timestamped to the second. Round down to replay
+		// any boundary second from a checkpoint written by the previous implementation.
+		const seconds = (time: number): number => Math.floor(time / 1000) * 1000;
+		await repairAnchorWindows(api, { options, pageRun, ignoredPages, resolveVariantRenames }, timePath, seconds(Number.isFinite(lastMs) ? lastMs : minSinceMs), seconds(nowMs - 2 * 60 * 1000));
+		return;
+	}
 	const sinceIso = new Date(Number.isFinite(lastMs) ? Math.max(lastMs, minSinceMs) : minSinceMs).toISOString();
 	const nowIso = new Date(nowMs - 2 * 60 * 1000).toISOString();
 
@@ -483,10 +584,7 @@ async function repairAnchors(
 		if (!state.renameMap.size && !state.brokenAnchors.size) {
 			return;
 		}
-		logger.info(`Detected anchor changes on ${c.page(pageTitle)}:`, {
-			renames: Object.fromEntries(state.renameMap),
-			removed: Object.fromEntries(state.brokenAnchors),
-		});
+		logAnchorChanges(pageTitle, state);
 		const scannedAll = await processTargetPage(
 			api, pageTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, targetSince, false, defer,
 		);
