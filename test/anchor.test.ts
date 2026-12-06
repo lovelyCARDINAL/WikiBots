@@ -928,3 +928,32 @@ for (const scheduled of [true, false]) {
 		}
 	});
 }
+
+test('a checkpointed target continues beyond 200 revisions unless the run budget expires', async () => {
+	const baseline = '2026-12-03T00:59:00.000Z';
+	const since = '2026-12-03T01:00:00.000Z';
+	const newer = '2026-12-03T01:01:00.000Z';
+	for (const stopAtFourPages of [false, true]) {
+		let reads = 0;
+		const api = {
+			post: (params: MwApiParams) => {
+				assert.equal(params.rvdir, 'older');
+				if (++reads === 5) {
+					return Promise.resolve({ data: { query: { pages: [{ revisions: [
+						{ revid: 20, timestamp: baseline, content: '== Test old ==' },
+					] }] } } });
+				}
+				const revisions = Array.from({ length: 50 }, (_, i) => ({
+					revid: 251 - (reads - 1) * 50 - i, timestamp: newer, content: '== Test new ==',
+				}));
+				return Promise.resolve({ data: {
+					query: { pages: [{ revisions }] }, 'continue': { rvcontinue: String(reads) },
+				} });
+			},
+		} as unknown as MediaWikiApi;
+		const result = await computePageAnchorState(api, 'Target', since, undefined, () => !stopAtFourPages || reads < 4);
+		assert.equal(reads, stopAtFourPages ? 4 : 5);
+		assert.equal(result.historyTruncated, stopAtFourPages);
+		assert.deepEqual(result.renameMap, new Map(stopAtFourPages ? [] : [ ['Test_old', 'Test_new'] ]));
+	}
+});

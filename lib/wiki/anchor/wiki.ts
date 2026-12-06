@@ -138,6 +138,7 @@ async function* fetchPageRevisions(
 	maxRevisions: number,
 	sinceMs?: number,
 	onTruncated?: () => void,
+	canContinue?: () => boolean,
 ): AsyncGenerator<RevisionItem> {
 	let count = 0;
 	for await (const data of paginate<{
@@ -166,6 +167,10 @@ async function* fetchPageRevisions(
 				return;
 			}
 		}
+		if (data.continue && canContinue && !canContinue()) {
+			onTruncated?.();
+			return;
+		}
 	}
 }
 
@@ -174,26 +179,26 @@ export async function computePageAnchorState(
 	title: string,
 	sinceIso: string,
 	anchorOptions?: ExtractAnchorsOptions,
+	canContinue?: () => boolean,
 ): Promise<PageAnchorState> {
 	const sinceMs = Date.parse(sinceIso);
 	let historyTruncated = false;
-	const revs = await Array.fromAsync(fetchPageRevisions(api, title, MAX_REVISIONS_SCAN, sinceMs, () => {
-		historyTruncated = true;
-	}));
+	// A checkpointed scan must reach its baseline, even on a heavily edited page.
+	// Keep parsed anchors rather than retaining unbounded page text as we paginate.
+	const snapshots = await Array.fromAsync(fetchPageRevisions(
+		api, title, canContinue ? Infinity : MAX_REVISIONS_SCAN, sinceMs, () => {
+			historyTruncated = true;
+		}, canContinue,
+	), ({ revid, timestamp, content }) => ({ revid, timestamp, anchors: extractAnchors(content, anchorOptions) }));
 
-	const chronological = [...revs].reverse();
+	const finalAnchors = snapshots[0]?.anchors.all ?? new Set<string>();
+	const chronological = snapshots.reverse();
 	const firstInWindowIdx = chronological.findIndex((r) => Date.parse(r.timestamp) >= sinceMs);
 	const relevant = firstInWindowIdx < 0 ? [] : chronological.slice(Math.max(0, firstInWindowIdx - 1));
-	if (relevant.length < 2) {
-		const finalAnchors = revs[0] ? extractAnchors(revs[0].content, anchorOptions).all : new Set<string>();
-		return { renameMap: new Map(), brokenAnchors: new Map(), finalAnchors, historyTruncated };
-	}
-
-	const anchorSnapshots = relevant.map((r) => extractAnchors(r.content, anchorOptions));
 	const stepRenames: Array<Map<string, string>> = [];
 	const removedCandidates = new Map<string, number | undefined>();
-	for (let i = 1; i < anchorSnapshots.length; i++) {
-		const { renames, removed } = detectSectionChanges(anchorSnapshots[i - 1], anchorSnapshots[i]);
+	for (let i = 1; i < relevant.length; i++) {
+		const { renames, removed } = detectSectionChanges(relevant[i - 1].anchors, relevant[i].anchors);
 		if (renames.size) {
 			stepRenames.push(renames);
 		}
@@ -202,7 +207,6 @@ export async function computePageAnchorState(
 		}
 	}
 
-	const finalAnchors = anchorSnapshots[anchorSnapshots.length - 1].all;
 	const renameMap = buildRenameMap(stepRenames, finalAnchors);
 	const brokenAnchors = new Map<string, number | undefined>();
 	for (const [anchor, revid] of removedCandidates) {

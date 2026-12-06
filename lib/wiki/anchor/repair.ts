@@ -184,13 +184,17 @@ async function rewriteCandidatePage({
 async function processCandidatePage(
 	input: ProcessCandidateOptions,
 	pageRun: AnchorPageRun,
-	refreshTarget: () => Promise<TargetSnapshot>,
+	refreshTarget: () => Promise<TargetSnapshot | undefined>,
 	onProtected?: () => void,
 ): Promise<void> {
 	const { api, pageTitle, normalizedTarget, options } = input;
 	const { sectionLinkTemplates, deniesEdit, removeNoticeTemplate } = options;
 	const result = await pageRun.attempt(pageTitle, async (retry) => {
-		const current = retry ? { ...input, ...await refreshTarget() } : input;
+		const refreshed = retry ? await refreshTarget() : input;
+		if (!refreshed) {
+			return;
+		}
+		const current = retry ? { ...input, ...refreshed } : input;
 		const rewritten = await rewriteCandidatePage(current, pageRun.signal);
 		return rewritten && { rewritten, current };
 	}, { onProtected });
@@ -211,7 +215,11 @@ async function processCandidatePage(
 		if (!latestContent || retry && deniesEdit(latestContent)) {
 			return;
 		}
-		const { targetTitles, state: { brokenAnchors, finalAnchors } } = retry ? await refreshTarget() : current;
+		const refreshed = retry ? await refreshTarget() : current;
+		if (!refreshed) {
+			return;
+		}
+		const { targetTitles, state: { brokenAnchors, finalAnchors } } = refreshed;
 		const isSelf = parsedPageTitle.title === normalizedTarget;
 		const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
 		if (!remainingBroken.length && !rewritten.changed) {
@@ -289,11 +297,18 @@ async function processTargetPage(
 	const snapshot = targetSnapshot(api, targetTitle, state, targetTitles, options, force);
 	let warnedAboutHistoryLimit = state.historyTruncated;
 	const refreshTarget = async () => {
+		if (canStart && !canStart()) {
+			return;
+		}
 		const [freshState, links] = await Promise.all([
-			computePageAnchorState(api, targetTitle, sinceIso, options.anchorOptions),
+			computePageAnchorState(api, targetTitle, sinceIso, options.anchorOptions, canStart),
 			getTargetLinks(api, targetTitle, options.skipNamespaces),
 		]);
 		if (freshState.historyTruncated) {
+			if (canStart) {
+				logger.warn(`${c.page(targetTitle)}：运行时间到，冲突重试未读完整修订历史；本段不存档。`);
+				return;
+			}
 			onDeferred?.();
 			if (!warnedAboutHistoryLimit) {
 				warnedAboutHistoryLimit = true;
@@ -431,7 +446,7 @@ async function repairAnchorWindows(
 		warnWriteDependency('锚点历史区间', `站内最近更改最早可见记录为 ${new Date(oldest).toISOString()}，`
 			+ `${new Date(from).toISOString()} 至该记录之间无法核实；从最早可见记录继续。`);
 	}
-	const caughtUp = await runAnchorWindows({
+	const { caughtUp, canStartCleanup } = await runAnchorWindows({
 		start: Math.max(from, Math.min(oldest ?? from, to)),
 		end: to,
 		save: (checkpoint) => editTimeData(TIME_KEY, new Date(checkpoint).toISOString(), timePath),
@@ -458,9 +473,11 @@ async function repairAnchorWindows(
 							return;
 						}
 						return pageRun.attempt(title, async () => {
-							const state = await computePageAnchorState(api, title, sinceIso, options.anchorOptions);
+							const state = await computePageAnchorState(api, title, sinceIso, options.anchorOptions, withinBudget);
 							if (state.historyTruncated) {
-								logger.warn(`${historyLimitMessage(title, sinceIso)}仅处理已确认的变更；可手动指定该页面复核。`);
+								interrupted = true;
+								logger.warn(`${c.page(title)}：运行时间到，未读完整修订历史；本段不存档。`);
+								return;
 							}
 							if ((state.renameMap.size || state.brokenAnchors.size) && withinBudget()) {
 								logAnchorChanges(title, state);
@@ -482,7 +499,11 @@ async function repairAnchorWindows(
 			}
 		},
 	});
-	if (caughtUp && !process.exitCode) {
+	if (!caughtUp) {
+		warnWriteDependency('清理讨论页锚点提示', '仍有未完成的扫描区间，已完成区间的进度已保存；下次从断点续跑。');
+	} else if (!canStartCleanup) {
+		warnWriteDependency('清理讨论页锚点提示', '全部扫描区间已完成，进度已保存；已到本轮运行时限，清理留到下次。');
+	} else if (!process.exitCode) {
 		logger.step('Sweeping {{Broken anchors}}...');
 		await cleanupResolvedBrokenAnchors(api, options, pageRun);
 	}

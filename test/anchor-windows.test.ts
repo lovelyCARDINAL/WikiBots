@@ -12,7 +12,7 @@ test('150-minute saves capture only completed windows; stop starting work at 320
 	let now = 0;
 	const saves: number[] = [];
 	const scanned: number[] = [];
-	const caughtUp = await runAnchorWindows({
+	const { caughtUp, canStartCleanup } = await runAnchorWindows({
 		start: 0,
 		end: 5 * WINDOW,
 		clock: () => now,
@@ -35,17 +35,21 @@ test('150-minute saves capture only completed windows; stop starting work at 320
 		},
 	});
 	assert.equal(caughtUp, false);
+	assert.equal(canStartCleanup, false);
 	assert.deepEqual(scanned, [0, WINDOW, 2 * WINDOW, 3 * WINDOW]);
 	assert.deepEqual(saves, [WINDOW, 2 * WINDOW, 3 * WINDOW]);
 });
 
 test('a short run flushes at completion, without passing a failed or incomplete interval', async () => {
-	for (const stop of ['complete', 'incomplete', 'throw'] as const) {
+	for (const stop of ['complete', 'complete-at-deadline', 'incomplete', 'throw'] as const) {
+		let now = 0;
+		const complete = stop === 'complete' || stop === 'complete-at-deadline';
 		const writes: number[] = [];
 		const error = new Error('Recent changes query failed');
 		const run = runAnchorWindows({
 			start: 0,
 			end: 2 * WINDOW,
+			clock: () => now,
 			save: (point) => {
 				writes.push(point);
 				return Promise.resolve();
@@ -54,15 +58,19 @@ test('a short run flushes at completion, without passing a failed or incomplete 
 				if (from === WINDOW && stop === 'throw') {
 					throw error;
 				}
-				return Promise.resolve(from === 0 || stop === 'complete');
+				if (from === WINDOW && stop === 'complete-at-deadline') {
+					now = 320 * MINUTE;
+				}
+				return Promise.resolve(from === 0 || complete);
 			},
 		});
 		if (stop === 'throw') {
 			await assert.rejects(run, (err) => err === error);
 		} else {
-			assert.equal(await run, stop === 'complete');
+			const result = await run;
+			assert.deepEqual(result, { caughtUp: complete, canStartCleanup: stop !== 'complete-at-deadline' });
 		}
-		assert.deepEqual(writes, [stop === 'complete' ? 2 * WINDOW : WINDOW]);
+		assert.deepEqual(writes, [complete ? 2 * WINDOW : WINDOW]);
 	}
 });
 
@@ -74,11 +82,11 @@ test('adjacent window queries cover the boundary once, preserve pagination and r
 	const api = {
 		post: (params: MwApiParams) => {
 			requests.push(params);
-			const timestamp = iso(params.rcstart === iso(start) ? boundary - 1000 : boundary);
-			let recentchanges = [{ title: 'Included', timestamp }];
-			if (params.rcstart === iso(start)) {
-				recentchanges = params.rccontinue ? recentchanges : [{ title: 'Ignored', timestamp }];
-			}
+			const boundaryEdit = { title: 'On boundary', timestamp: iso(boundary) };
+			const firstWindow = params.rcstart === iso(start);
+			const recentchanges = !firstWindow ? [boundaryEdit] : params.rccontinue
+				? [{ title: 'Before boundary', timestamp: iso(boundary - 1000) }, boundaryEdit]
+				: [{ title: 'Ignored', timestamp: iso(start) }];
 			return Promise.resolve({
 				data: {
 					query: { recentchanges },
@@ -88,8 +96,8 @@ test('adjacent window queries cover the boundary once, preserve pagination and r
 		},
 	} as unknown as MediaWikiApi;
 	const include = (title: string): string | undefined => title === 'Ignored' ? undefined : title;
-	assert.deepEqual(await windowTargets(api, start, boundary, include, () => true), new Set(['Included']));
-	assert.deepEqual(await windowTargets(api, boundary, boundary + WINDOW, include, () => true), new Set(['Included']));
+	assert.deepEqual(await windowTargets(api, start, boundary, include, () => true), new Set(['Before boundary']));
+	assert.deepEqual(await windowTargets(api, boundary, boundary + WINDOW, include, () => true), new Set(['On boundary']));
 	assert.equal(requests[0].rcend, iso(boundary));
 	assert.equal(requests[1].rccontinue, 'next');
 	assert.equal(requests[2].rcstart, iso(boundary));

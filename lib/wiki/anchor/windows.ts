@@ -90,7 +90,7 @@ async function runAnchorWindows({
 	scan: ScanWindow;
 	save: (checkpoint: number) => Promise<void>;
 	clock?: () => number;
-}): Promise<boolean> {
+}): Promise<{ caughtUp: boolean; canStartCleanup: boolean }> {
 	const deadline = clock() + WORK_BUDGET_MS;
 	let completed = start;
 	let queued = start;
@@ -127,7 +127,7 @@ async function runAnchorWindows({
 		flush();
 		await writes;
 	}
-	return completed >= end && canStart();
+	return { caughtUp: completed >= end, canStartCleanup: canStart() };
 }
 
 export { oldestRecentChange, runAnchorWindows, windowTargets };
