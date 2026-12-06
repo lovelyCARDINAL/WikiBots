@@ -79,7 +79,7 @@ await runTask('Navbox/article', async () => {
 	}).then(({ data }) => new Set((data?.query?.categorymembers ?? []).map(({ title }) => title)));
 
 	for (const data of navdata) {
-		if (talkpages.has(data[0]) || data[0] === 'Help talk:常用模板') {
+		if (talkpages.has(data[0]) || data[0] === 'Help_talk:常用模板' || data[0] === 'Help_talk:Navbox问与答') {
 			navdata.delete(data);
 		}
 	}
