@@ -101,3 +101,32 @@ test('valid text-only cards and direct uploads are ignored, while a missing file
 	assert.equal(inventory.get('title'), 'User:星海子/BotData/mainpageImage.json');
 	assert.equal(inventory.get('nocreate'), '1');
 });
+
+test('a protection refusal leaves the homepage inventory and old protections intact', async (t) => {
+	const warnings = t.mock.method(console, 'warn', () => {});
+	t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json({
+		index: [{ pages: [{ imageSrc: 'https://img.moegirl.org.cn/common/a/ab/Protected.png' }] }],
+	})));
+	const actions: string[] = [];
+	const fetchWiki: typeof fetch = async (request) => {
+		assert.ok(request instanceof Request);
+		if (request.method === 'GET') {
+			return Response.json({ query: { tokens: { csrftoken: 'mock-csrf' } } });
+		}
+		const form = await request.formData();
+		const action = String(form.get('action') ?? new URL(request.url).searchParams.get('action'));
+		actions.push(action);
+		if (action === 'query') {
+			return Response.json({ query: { pages: [{ title: 'File:Protected.png', protection: [] }] } });
+		}
+		assert.equal(action, 'protect');
+		assert.equal(form.get('title'), 'File:Protected.png');
+		return Response.json({ errors: [{ code: 'protectedpage', text: 'Cannot change protection' }] });
+	};
+	await main((site) => Promise.resolve(new BotMediaWikiApi({
+		baseURL: `https://${site}.wiki.example.invalid/api.php`,
+		fexiosConfigs: { fetch: fetchWiki },
+	})));
+	assert.deepEqual(actions, ['query', 'protect']);
+	assert.match(String(warnings.mock.calls[0]?.arguments[0]), /File:Protected\.png.*protectedpage/);
+});

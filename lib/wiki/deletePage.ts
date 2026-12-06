@@ -1,6 +1,6 @@
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
 import { isFatalWikiAccessError } from '#lib/api/mediaWikiApi.ts';
-import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
+import { assertEditSuccess, safePostWithToken, throwWriteApiErrors } from '#lib/api/retry.ts';
 import type { MwPageContentResponse, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
 const deleteRightsCache = new WeakMap<MediaWikiApi, Promise<boolean>>();
@@ -47,7 +47,8 @@ export interface SaveOrDeleteTalkPageOptions {
 
 /**
  * Save updated talk-page wikitext, or delete the talk page when clearing it leaves
- * nothing behind and the current account can delete pages. Falls back to blanking on denial.
+ * nothing behind and the current account can delete pages. Falls back to blanking on a
+ * delete-permission denial, but propagates page protection without a second write.
  */
 export async function saveOrDeleteTalkPage(
 	api: MediaWikiApi,
@@ -76,7 +77,11 @@ export async function saveOrDeleteTalkPage(
 		}
 		try {
 			signal?.throwIfAborted();
-			const { data } = await api.postWithToken('csrf', deleteParams, { retry: 25, signal });
+			const { data } = await api.postWithToken<{ delete?: { title?: string } }>('csrf', deleteParams, { retry: 25, signal });
+			throwWriteApiErrors(data);
+			if (!data?.delete?.title) {
+				throw new Error(`Could not confirm deletion of ${title}`);
+			}
 			console.log(JSON.stringify(data));
 			return { deleted: true };
 		} catch (error) {

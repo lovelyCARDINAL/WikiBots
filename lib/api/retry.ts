@@ -1,5 +1,6 @@
 import process from 'node:process';
 import { MediaWikiApiError, WikiSaikouError, type MediaWikiApi, type MwApiParams, type MwTokenName } from 'wiki-saikou';
+import { logProtectedWrite, recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import { QUERY_VALIDATION_KEY, readRetryDelay } from './mediaWikiApi.ts';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -47,11 +48,15 @@ function queryWithRetry<T>(
 	});
 }
 
-function assertEditSuccess(data: unknown): void {
+function throwWriteApiErrors(data: unknown): void {
 	const errors = WikiSaikouError.extractMediaWikiApiErrors(data);
 	if (errors.length) {
 		throw new MediaWikiApiError(errors);
 	}
+}
+
+function assertEditSuccess(data: unknown): void {
+	throwWriteApiErrors(data);
 	const result = (data as { edit?: { result?: string } } | undefined)?.edit?.result;
 	if (result !== 'Success') {
 		throw new Error(`Edit returned ${result ?? 'no result'}`);
@@ -67,6 +72,7 @@ function assertRevisionDeleteSuccess(
 	data: { revisiondelete?: { status?: string; items?: Array<{ status?: string }> } },
 	expectedItems: number,
 ): void {
+	throwWriteApiErrors(data);
 	const result = data?.revisiondelete;
 	const successful = result?.items?.filter(({ status }) => status === 'Success').length ?? 0;
 	if (result?.status !== 'Success' || result.items?.length !== expectedItems || successful !== expectedItems) {
@@ -104,8 +110,37 @@ function warnPageProtection(error: unknown, label: string): boolean {
 		return false;
 	}
 	const codes = [...new Set(error.errors.map(({ code }) => code))].join(', ');
-	console.warn(`${label} 跳过: 页面受保护（${codes}）: ${error.message}`);
+	logProtectedWrite(label, codes, error.message);
 	return true;
+}
+
+function writeLabel(tokenType: MwTokenName, params: MwApiParams): string {
+	const target = params.title ?? (params.pageid !== undefined ? `pageid=${String(params.pageid)}` : params.user ?? '');
+	return `${String(params.action || tokenType)}${target ? `(${String(target)})` : ''}`;
+}
+
+/** Return undefined only for a confirmed protection refusal; other failures propagate. */
+async function postWithTokenOrSkipProtected<T = unknown>(
+	api: MediaWikiApi,
+	tokenType: MwTokenName,
+	params: MwApiParams,
+	options?: PostWithTokenOptions,
+) {
+	try {
+		const res = await api.postWithToken<T>(tokenType, params, options);
+		if (params.action === 'edit') {
+			assertEditSuccess(res.data);
+		} else {
+			throwWriteApiErrors(res.data);
+		}
+		console.log(JSON.stringify(res.data));
+		return res;
+	} catch (error) {
+		if (warnPageProtection(error, writeLabel(tokenType, params))) {
+			return undefined;
+		}
+		throw error;
+	}
 }
 
 /**
@@ -122,30 +157,16 @@ async function safePostWithToken<T = unknown>(
 		skipEditConflict = false, ...options
 	}: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean } = {},
 ) {
-	const target = params.title ?? (params.pageid !== undefined ? `pageid=${String(params.pageid)}` : params.user ?? '');
-	const label = `${String(params.action || tokenType)}${target ? `(${String(target)})` : ''}`;
+	const label = writeLabel(tokenType, params);
 	try {
-		const res = await api.postWithToken<T>(tokenType, params, options);
-		const { data } = res;
-		if (params.action === 'edit') {
-			assertEditSuccess(data);
-		} else {
-			const errors = WikiSaikouError.extractMediaWikiApiErrors(data);
-			if (errors.length) {
-				throw new MediaWikiApiError(errors);
-			}
-		}
-		console.log(JSON.stringify(data));
-		return res;
+		return await postWithTokenOrSkipProtected<T>(api, tokenType, params, options);
 	} catch (error) {
 		if (skipEditConflict && params.action === 'edit' && isEditConflict(error)) {
 			console.warn(`${label} 跳过: 编辑冲突`);
 			return undefined;
 		}
-		if (warnPageProtection(error, label)) {
-			return undefined;
-		}
 		const msg = error instanceof Error ? error.message : String(error);
+		recordWriteFailure(label, msg);
 		console.error(`${label} 执行失败:`, msg);
 		process.exitCode = 1;
 		return undefined;
@@ -157,6 +178,8 @@ export {
 	withRetry,
 	queryWithRetry,
 	assertEditSuccess,
+	throwWriteApiErrors,
+	postWithTokenOrSkipProtected,
 	isEditConflict,
 	isPageProtectionError,
 	warnPageProtection,

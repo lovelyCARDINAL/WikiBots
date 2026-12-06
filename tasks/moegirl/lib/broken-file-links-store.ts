@@ -3,6 +3,7 @@ import { MediaWikiApiError } from 'wiki-saikou';
 import { getHttpStatus, getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
 import { warnPageProtection } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import { REPORT_PAGEID, safePost, SIZE_LIMIT, zhapi, type CacheEntry } from './broken-file-links-client.ts';
 
 const GH_OWNER = 'lovelyCARDINAL';
@@ -114,7 +115,9 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 			console.log(`  ✓ ${label}（${size} 字节）→ revid ${data.edit.newrevid ?? ''}`);
 			return true;
 		}
-		console.error(`  ✗ ${label} 编辑失败，结果为 ${data?.edit?.result ?? '未知'}`);
+		const reason = `编辑结果为 ${data?.edit?.result ?? '未知'}`;
+		recordWriteFailure(label, reason);
+		console.error(`  ✗ ${label} ${reason}`);
 	} catch (error) {
 		if (warnPageProtection(error, label)) {
 			return undefined;
@@ -136,7 +139,9 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 			console.warn(`  ! ${label} 编辑冲突，当前内容与预期不一致，跳过写入`);
 			return false;
 		}
-		console.error(`  ✗ ${label} 编辑失败：${error instanceof Error ? error.message : String(error)}`);
+		const reason = error instanceof Error ? error.message : String(error);
+		recordWriteFailure(label, reason);
+		console.error(`  ✗ ${label} 编辑失败：${reason}`);
 		if (code === 'contenttoobig') {
 			console.error(`    实际 ${size} 字节。可调小 SIZE_LIMIT / GCM_LIMIT 压缩体积`);
 		}

@@ -48,3 +48,50 @@ test('Sunday cleanup never writes when a required lookup fails', async (t) => {
 		assert.deepEqual(actions, Array<string>(expectedQueries).fill('query'), failedLookup);
 	}
 });
+
+test('a protected Sunday deletion skips recreation and leaves other sandbox cleanup running', async (t) => {
+	t.mock.method(Date, 'now', () => Date.parse('2026-11-29T12:00:00Z'));
+	const warnings = t.mock.method(console, 'warn', () => {});
+	const writes: Array<[string, string]> = [];
+	const api = new BotMediaWikiApi({
+		baseURL: 'https://wiki.example.invalid/api.php',
+		fexiosConfigs: {
+			fetch: async (request) => {
+				assert.ok(request instanceof Request);
+				if (request.method === 'GET') {
+					return Response.json({ query: { tokens: { csrftoken: 'mock-csrf' } } });
+				}
+				const params = await request.formData();
+				const action = String(params.get('action') ?? new URL(request.url).searchParams.get('action'));
+				const title = String(params.get('title') ?? params.get('titles'));
+				if (action === 'delete' || action === 'edit') {
+					writes.push([action, title]);
+				}
+				switch (action) {
+					case 'delete': return Response.json(title === 'Draft:沙盒'
+						? { errors: [{ code: 'protectedpage', text: 'Cannot delete' }] }
+						: { 'delete': { title } });
+					case 'edit': return Response.json({ edit: { result: 'Success' } });
+					case 'query':
+						if (params.has('gapprefix')) {
+							return Response.json({ query: { pages: [] } });
+						}
+						if (!params.has('inprop')) {
+							return overLimit();
+						}
+						return Response.json({ query: { pages: [{
+							title: 'Draft:沙盒',
+							revisions: [{ content: 'Old text' }],
+							protection: [{ type: 'move', level: 'sysop' }],
+						}] } });
+					default: throw new Error(`Unexpected action: ${action}`);
+				}
+			},
+		},
+	});
+	await cleanSandboxes(api);
+	assert.deepEqual(writes, [
+		['delete', 'Draft:沙盒'], ['delete', 'Template:沙盒'], ['edit', 'Template:沙盒'],
+	]);
+	assert.match(String(warnings.mock.calls[0]?.arguments[0]), /Draft:沙盒.*protectedpage/);
+});

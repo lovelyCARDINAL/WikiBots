@@ -8,6 +8,7 @@ import mapLimit from '#lib/runtime/concurrency.ts';
 import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import {
 	deleteAvatar,
 	hideAbuseLog,
@@ -90,7 +91,9 @@ await runTask('Suppress/userLog', async () => {
 			if (warnPageProtection(error, 'revisiondelete(logging)')) {
 				return;
 			}
-			console.error('revisiondelete(logging) 执行失败:', error instanceof Error ? error.message : String(error));
+			const reason = error instanceof Error ? error.message : String(error);
+			recordWriteFailure(`revisiondelete(logging: ${ids.split('|').length} 条)`, reason);
+			console.error('revisiondelete(logging) 执行失败:', reason);
 			process.exitCode = 1;
 		}
 	});

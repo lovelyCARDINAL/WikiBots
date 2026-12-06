@@ -467,6 +467,7 @@ test('an explicitly disabled parse action degrades without repeated conversion r
 
 test('archive anchor repair continues after a protected backlink and recomputes a conflict on the fresh revision', async (t) => {
 	const warn = t.mock.method(logger, 'warn', () => {});
+	const protectionWarn = t.mock.method(console, 'warn', () => {});
 	const titles = ['Protected', 'Conflicted', 'One', 'Two', 'Three', 'Later'];
 	const writes: MwApiParams[] = [];
 	let readAgain = false;
@@ -510,13 +511,15 @@ test('archive anchor repair continues after a protected backlink and recomputes 
 		[1, '[[Board/Archive#Old]]'], [2, 'New text [[Board/2025#Old]]'],
 	]);
 	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
-		'锚点页面处理汇总：跳过 1 项，失败 0 项。', '[跳过] Protected：Page is protected',
+		'锚点页面处理汇总：跳过 1 项，失败 0 项。',
 	]);
+	assert.match(String(protectionWarn.mock.calls[0]?.arguments[0]), /Protected.*protectedpage.*Page is protected/);
 });
 
 for (const unexpected of [false, true]) {
 	test(`scheduled anchor repair isolates backlink and sweep failures (${unexpected ? 'keeps' : 'advances'} checkpoint)`, async (t) => {
 		const warn = t.mock.method(logger, 'warn', () => {});
+		const protectionWarn = t.mock.method(console, 'warn', () => {});
 		let now = Date.parse('2026-12-04T03:00:00Z');
 		t.mock.method(Date, 'now', () => now);
 		const oldTime = new Date(now - 60 * 60 * 1000).toISOString();
@@ -598,8 +601,10 @@ for (const unexpected of [false, true]) {
 		assert.equal(process.exitCode, unexpected ? 1 : exitCode);
 		assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
 			`锚点页面处理汇总：跳过 ${unexpected ? 1 : 2} 项，失败 ${unexpected ? 1 : 0} 项。`,
-			'[跳过] Protected：Cannot edit',
-			`[${unexpected ? '失败' : '跳过'}] Talk:SweepProtected：Cannot edit`,
+			...unexpected ? ['[失败] Talk:SweepProtected：Cannot edit'] : [],
+		]);
+		assert.deepEqual(protectionWarn.mock.calls.map(({ arguments: args }) => String(args[0]).split(' 跳过:')[0]), [
+			'[PROTECTED] Protected', ...unexpected ? [] : ['[PROTECTED] Talk:SweepProtected'],
 		]);
 		if (!unexpected) {
 			unprotected = true;

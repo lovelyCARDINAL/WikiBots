@@ -107,3 +107,18 @@ test('fatal delete-rights lookup errors propagate unchanged without a blank edit
 		assert.equal(writes, 0);
 	}
 });
+
+test('a fulfilled protected deletion response cannot trigger a blank edit or report success', async () => {
+	const actions: unknown[] = [];
+	const api = {
+		post: () => Promise.resolve({ data: { query: { userinfo: { rights: ['delete'] } } } }),
+		postWithToken: (_token: string, { action }: MwApiParams) => {
+			actions.push(action);
+			return Promise.resolve({ data: { errors: [{ code: 'protectedpage', text: 'Protected talk page' }] } });
+		},
+	} as unknown as MediaWikiApi;
+	await assert.rejects(saveOrDeleteTalkPage(api, {
+		title: 'Talk:Protected', content: '', baseRevisionId: 11, allowDelete: true, summary: 'Remove notice',
+	}), (error: unknown) => MediaWikiApiError.is(error) && error.code === 'protectedpage');
+	assert.deepEqual(actions, ['delete']);
+});

@@ -6,6 +6,7 @@ import mapLimit from '#lib/runtime/concurrency.ts';
 import { getTimeData, editTimeData } from '#lib/runtime/lastTime.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 
 await runTask('File/revisionDelete', async () => {
 	const api = await createAndLogin('cm', 'abot');
@@ -95,7 +96,9 @@ await runTask('File/revisionDelete', async () => {
 				if (warnPageProtection(error, `revisiondelete(${target})`)) {
 					continue;
 				}
-				console.error(`revisiondelete(${target}) 执行失败:`, error instanceof Error ? error.message : String(error));
+				const reason = error instanceof Error ? error.message : String(error);
+				recordWriteFailure(`revisiondelete(${target})`, reason);
+				console.error(`revisiondelete(${target}) 执行失败:`, reason);
 				process.exitCode = 1;
 			}
 		}

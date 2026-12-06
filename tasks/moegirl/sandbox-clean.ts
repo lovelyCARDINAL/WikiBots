@@ -1,10 +1,11 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { safePostWithToken } from '#lib/api/retry.ts';
+import { postWithTokenOrSkipProtected, safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { elapsedDays, elapsedMinutes, isUtcSunday } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 
 const PAGE_MAP: Record<string, { content: string; summary: string }> = {
 	'Draft:沙盒': {
@@ -29,8 +30,9 @@ const PAGE_MAP: Record<string, { content: string; summary: string }> = {
 	},
 };
 
-function pageEdit(api: MediaWikiApi, title: string) {
-	return safePostWithToken(api, 'csrf', {
+function pageEdit(api: MediaWikiApi, title: string, recreating = false) {
+	const write = recreating ? postWithTokenOrSkipProtected : safePostWithToken;
+	return write(api, 'csrf', {
 		action: 'edit',
 		title,
 		text: PAGE_MAP[title].content,
@@ -45,6 +47,7 @@ function pageEdit(api: MediaWikiApi, title: string) {
 }
 
 export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
+	const skippedTitles = new Set<string>();
 	if (isUtcSunday()) {
 		const sandboxTitles = ['Draft:沙盒', 'Template:沙盒'];
 		const sandboxRevisions = await mapLimit(sandboxTitles, 2, async (title) => {
@@ -92,7 +95,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 
 		for (const { title, count } of sandboxRevisions) {
 			if (count > 2000) {
-				const deletion = await safePostWithToken<{ delete?: { title?: string } }>(api, 'csrf', {
+				const deletion = await postWithTokenOrSkipProtected<{ delete?: { title?: string } }>(api, 'csrf', {
 					action: 'delete',
 					title,
 					reason: '沙盒清理作业：删除并重建版本过多的公共沙盒。',
@@ -101,11 +104,16 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 				}, {
 					retry: 50,
 				});
-				if (!deletion?.data.delete?.title) {
+				if (!deletion) {
+					warnWriteDependency(`重建 ${title}`, '原沙盒受保护，未删除。');
+					skippedTitles.add(title);
+					continue;
+				}
+				if (!deletion.data?.delete?.title) {
 					throw new Error(`Could not confirm deletion of ${title}`);
 				}
-				if (!await pageEdit(api, title)) {
-					throw new Error(`Could not confirm recreation of ${title}`);
+				if (!await pageEdit(api, title, true)) {
+					skippedTitles.add(title);
 				}
 			}
 		}
@@ -143,6 +151,9 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 	});
 
 	await mapLimit(data?.query?.pages ?? [], 5, async ({ title, revisions, protection, touched }) => {
+		if (skippedTitles.has(title)) {
+			return;
+		}
 		if (!protection?.some((p) => p.type === 'move' && p.level === 'sysop')) {
 			await safePostWithToken(api, 'csrf', {
 				action: 'protect',

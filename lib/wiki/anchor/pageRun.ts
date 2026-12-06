@@ -1,8 +1,9 @@
 import process from 'node:process';
 import { MediaWikiApiError } from 'wiki-saikou';
 import { isFatalWikiAccessError } from '#lib/api/mediaWikiApi.ts';
-import { isPageProtectionError } from '#lib/api/retry.ts';
+import { isPageProtectionError, warnPageProtection } from '#lib/api/retry.ts';
 import logger from '#lib/runtime/logger.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 
 const STALE_WRITE = new Set(['editconflict', 'articleexists', 'pagedeleted']);
 const MISSING_TITLE = new Set(['missingtitle']);
@@ -16,7 +17,7 @@ type PageOperation<T> = (retry: boolean) => Promise<T>;
 export function createAnchorPageRun() {
 	const controller = new AbortController();
 	const { signal } = controller;
-	const issues: Array<{ title: string; reason: string; skipped: boolean }> = [];
+	const issues: Array<{ title: string; reason: string; skipped: boolean; protection?: unknown }> = [];
 	return {
 		signal,
 		async attempt<T>(
@@ -52,7 +53,7 @@ export function createAnchorPageRun() {
 				if (protectedPage) {
 					onProtected?.();
 				}
-				issues.push({ title, skipped, reason });
+				issues.push({ title, skipped, reason, ...protectedPage && { protection: error } });
 				if (!skipped) {
 					// Keep the previous incremental checkpoint if a temporary or unknown
 					// failure could leave backlinks behind.
@@ -68,6 +69,12 @@ export function createAnchorPageRun() {
 			const skipped = issues.filter((issue) => issue.skipped).length;
 			logger.warn(`锚点页面处理汇总：跳过 ${skipped} 项，失败 ${issues.length - skipped} 项。`);
 			for (const issue of issues.sort((a, b) => a.title.localeCompare(b.title))) {
+				if (warnPageProtection(issue.protection, issue.title)) {
+					continue;
+				}
+				if (!issue.skipped) {
+					recordWriteFailure(issue.title, issue.reason);
+				}
 				logger.warn(`[${issue.skipped ? '跳过' : '失败'}] ${issue.title}：${issue.reason}`);
 			}
 		},

@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { inspect } from 'node:util';
 import { paint, timestamp } from './logger.ts';
+import { PROTECTION_WARNING_PREFIX } from './wikiWriteSummary.ts';
 
 const INSTALLED_KEY = Symbol.for('wikibots.colorConsole');
 
@@ -162,6 +163,10 @@ function installColorConsole(): void {
 	};
 
 	console.warn = (...args: unknown[]): void => {
+		if (typeof args[0] === 'string' && args[0].startsWith(PROTECTION_WARNING_PREFIX)) {
+			origWarn(`${timestamp()} ${paint(['bold', 'magentaBright'], '[WARN:PROTECTED]')}`, args[0].slice(PROTECTION_WARNING_PREFIX.length), ...args.slice(1));
+			return;
+		}
 		if (hasAnsi(args[0])) {
 			origWarn(...args);
 			return;

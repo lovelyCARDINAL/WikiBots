@@ -1032,7 +1032,7 @@ test('NoteTA batches isolate skipped writes, retry only with fresh revisions and
 	assert.equal(writes.filter(({ title }) => title === 'Already fixed').length, 1);
 	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
 		'NoteTA 页面处理汇总：跳过 2 页，失败 0 页。',
-		'[跳过] Conflicts again：editconflict', '[跳过] Protected：protectedpage',
+		'[跳过] Conflicts again：editconflict', '[PROTECTED] Protected 跳过: 页面受保护（protectedpage）: protectedpage',
 	]);
 });
 
@@ -1060,7 +1060,7 @@ test('NoteTA reports failures by actual talk-page title and keeps unknown failur
 		assert.equal(seen.length, 2);
 		assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
 			'NoteTA 页面处理汇总：跳过 1 页，失败 1 页。',
-			'[跳过] Talk:Blocked：protectedpage', '[失败] Talk:Problem：unknownfailure',
+			'[PROTECTED] Talk:Blocked 跳过: 页面受保护（protectedpage）: protectedpage', '[失败] Talk:Problem：unknownfailure',
 		]);
 	} finally {
 		process.exitCode = exitCode;

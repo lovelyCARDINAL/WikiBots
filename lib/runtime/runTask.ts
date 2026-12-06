@@ -1,6 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 import logger from './logger.ts';
+import { withWikiWriteSummary } from './wikiWriteSummary.ts';
 
 /**
  * Run a bot entry task with unified colored start/end/fail banners, duration tracking,
@@ -10,7 +11,7 @@ export async function runTask(name: string, fn: () => Promise<void> | void): Pro
 	const startedAt = performance.now();
 	logger.start(name);
 	try {
-		await fn();
+		await withWikiWriteSummary(fn);
 	} catch (error) {
 		const detail = error instanceof Error ? error.message : 'A non-Error value was thrown';
 		logger.error(`Unhandled error in ${name}:`, detail);

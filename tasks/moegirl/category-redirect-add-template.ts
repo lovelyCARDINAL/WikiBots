@@ -1,8 +1,9 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { warnPageProtection } from '#lib/api/retry.ts';
+import { assertEditSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
 
@@ -90,16 +91,15 @@ await runTask('Category/redirectTemplate', async () => {
 					}, {
 						retry: 50,
 					});
+					assertEditSuccess(data);
 					console.log(JSON.stringify(data));
-					if (data?.edit?.result && data.edit.result !== 'Success') {
-						console.error(`${site} ${pageid} 编辑未成功:`, JSON.stringify(data));
-						process.exitCode = 1;
-					}
 				} catch (error) {
 					if (warnPageProtection(error, `${site} ${pageid}`)) {
 						return;
 					}
-					console.error(`${site} ${pageid} 编辑失败:`, error instanceof Error ? error.message : String(error));
+					const reason = error instanceof Error ? error.message : String(error);
+					recordWriteFailure(`${site} ${pageid}`, reason);
+					console.error(`${site} ${pageid} 编辑失败:`, reason);
 					process.exitCode = 1;
 				}
 			},

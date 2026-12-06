@@ -3,9 +3,10 @@ import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { isFatalWikiAccessError, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { isPageProtectionError } from '#lib/api/retry.ts';
+import { isPageProtectionError, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import {
 	buildConversionAliases,
 	collectCategoryTree,
@@ -61,7 +62,7 @@ export async function processNoteTABatches(
 	for (let i = 0; i < titles.length; i += 100) {
 		revisionChunks.push(titles.slice(i, i + 100));
 	}
-	const pageIssues: Array<{ title: string; message: string; skipped: boolean }> = [];
+	const pageIssues: Array<{ title: string; message: string; skipped: boolean; protection?: unknown }> = [];
 	const controller = new AbortController();
 	const { signal } = controller;
 	try {
@@ -119,11 +120,13 @@ export async function processNoteTABatches(
 						throw error;
 					}
 					const original = error instanceof NoteTAWriteError ? error.cause : error;
-					const skipped = isPageProtectionError(original) || hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
+					const protectedPage = isPageProtectionError(original);
+					const skipped = protectedPage || hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
 					pageIssues.push({
 						title: error instanceof NoteTAWriteError ? error.title : title,
 						message: error instanceof Error ? error.message : String(error),
 						skipped,
+						...protectedPage && { protection: original },
 					});
 					if (!skipped) {
 						process.exitCode = 1;
@@ -135,7 +138,13 @@ export async function processNoteTABatches(
 		if (pageIssues.length) {
 			const skippedCount = pageIssues.filter(({ skipped }) => skipped).length;
 			console.warn(`NoteTA 页面处理汇总：跳过 ${skippedCount} 页，失败 ${pageIssues.length - skippedCount} 页。`);
-			for (const { title, message, skipped } of pageIssues.sort((a, b) => a.title.localeCompare(b.title))) {
+			for (const { title, message, skipped, protection } of pageIssues.sort((a, b) => a.title.localeCompare(b.title))) {
+				if (warnPageProtection(protection, title)) {
+					continue;
+				}
+				if (!skipped) {
+					recordWriteFailure(title, message);
+				}
 				console.warn(`[${skipped ? '跳过' : '失败'}] ${title}：${message}`);
 			}
 		}

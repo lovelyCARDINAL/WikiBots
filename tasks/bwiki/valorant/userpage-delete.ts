@@ -1,9 +1,10 @@
 import process from 'node:process';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { warnPageProtection } from '#lib/api/retry.ts';
+import { throwWriteApiErrors, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 
 await runTask('bwiki/valorant/userpageDelete', async () => {
 	const api = await createAndLogin('bwiki:valorant', 'bot');
@@ -18,6 +19,7 @@ await runTask('bwiki/valorant/userpageDelete', async () => {
 		}, {
 			retry: 50,
 		});
+		throwWriteApiErrors(data);
 		console.log(JSON.stringify(data));
 	};
 
@@ -47,7 +49,9 @@ await runTask('bwiki/valorant/userpageDelete', async () => {
 				if (warnPageProtection(error, `删除页面 ${pageid}`)) {
 					return;
 				}
-				console.error(`Failed to delete page ${pageid}:`, error instanceof Error ? error.message : String(error));
+				const reason = error instanceof Error ? error.message : String(error);
+				recordWriteFailure(`pageid=${pageid}`, reason);
+				console.error(`Failed to delete page ${pageid}:`, reason);
 				process.exitCode = 1;
 			}
 		});
