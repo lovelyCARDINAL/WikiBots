@@ -97,6 +97,45 @@ test('full revision content uses the main slot without extra GET or POST request
 	assert(!Object.hasOwn(params, 'rvslots'));
 });
 
+test('only the effective format version 2 opts into the main revision slot', async () => {
+	const seen: Array<[string, string | null, string | null]> = [];
+	const api = new BotMediaWikiApi({
+		baseURL: endpoint,
+		mainRevisionSlot: true,
+		defaultParams: { formatversion: '1' },
+		fexiosConfigs: {
+			fetch: async (request) => {
+				assert(request instanceof Request);
+				const query = new URL(request.url).searchParams;
+				const body = request.method === 'POST' ? await request.formData() : undefined;
+				const version = body?.get('formatversion') ?? query.get('formatversion');
+				const slots = body?.get('rvslots') ?? query.get('rvslots');
+				assert(version === null || typeof version === 'string');
+				assert(slots === null || typeof slots === 'string');
+				seen.push([request.method, version, slots]);
+				return json({ query: { pages: version === '2'
+					? [{ revisions: [{ slots: { main: { content: 'modern' } } }] }]
+					: { 2: { revisions: [{ '*': 'legacy' }] } },
+				} });
+			},
+		},
+	});
+	const params = { prop: 'revisions', rvprop: 'content', titles: 'Example' };
+	type RevisionResult = { query: { pages: Record<string, { revisions: object[] }> } };
+	for (const method of ['get', 'post'] as const) {
+		const legacy = await api[method]<RevisionResult>(params, retryOptions);
+		assert.deepEqual(Object.values(legacy.data.query.pages)[0]?.revisions, [{ '*': 'legacy' }]);
+
+		const modern = await api[method]<RevisionResult>({ ...params, formatversion: 2 }, retryOptions);
+		assert.deepEqual(Object.values(modern.data.query.pages)[0]?.revisions, [
+			{ slots: { main: { content: 'modern' } }, content: 'modern' },
+		]);
+	}
+	assert.deepEqual(seen, [
+		['GET', '1', null], ['GET', '2', 'main'], ['POST', '1', null], ['POST', '2', 'main'],
+	]);
+});
+
 test('legacy sections, metadata, explicit slots and non-opted-in sites are unchanged', async () => {
 	const seen: Array<string | null> = [];
 	const fetch: typeof globalThis.fetch = (request) => {

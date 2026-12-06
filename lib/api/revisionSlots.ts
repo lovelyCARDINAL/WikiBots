@@ -10,12 +10,13 @@ function hasValue(field: unknown, value: string): boolean {
 }
 
 /** Opt in only for ordinary full-text queries; explicit/legacy requests keep their response contract. */
-export function requestMainRevisionSlot(params: MwApiParams, defaultAction: unknown): MwApiParams | undefined {
-	if ((params.action ?? defaultAction) === 'query' && hasValue(params.prop, 'revisions')
-		&& hasValue(params.rvprop, 'content') && !hasValue(params.rvprop, 'parsetree') && params.rvslots === undefined
-		&& (params.format === undefined || params.format === 'json')
-		&& params.formatversion !== 1 && params.formatversion !== '1'
-		&& LEGACY_REVISION_OPTIONS.every((key) => params[key] === undefined)) {
+export function requestMainRevisionSlot(params: MwApiParams, defaults: MwApiParams): MwApiParams | undefined {
+	const formatVersion = params.formatversion === undefined ? defaults.formatversion : params.formatversion;
+	if ((params.action ?? defaults.action) === 'query' && hasValue(params.prop, 'revisions')
+		&& hasValue(params.rvprop, 'content') && !hasValue(params.rvprop, 'parsetree')
+		&& (params.format ?? defaults.format) === 'json' && (formatVersion === 2 || formatVersion === '2')
+		&& params.rvslots === undefined && defaults.rvslots === undefined
+		&& LEGACY_REVISION_OPTIONS.every((key) => params[key] === undefined && defaults[key] === undefined)) {
 		return { ...params, rvslots: 'main' };
 	}
 }

@@ -372,7 +372,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 		};
 		try {
 			const slotted = this.mainRevisionSlot && options?.query === undefined
-				? requestMainRevisionSlot(query, this.config.defaultParams.action) : undefined;
+				? requestMainRevisionSlot(query, this.config.defaultParams) : undefined;
 			const result = await this.attemptBudget.run(budget, () => super.get<T>(slotted ?? query, guardedPolicy));
 			if (slotted) {
 				exposeMainRevisionContent(result.data);
@@ -407,7 +407,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 		};
 		const slotted = this.mainRevisionSlot && !(data instanceof URLSearchParams || data instanceof FormData)
 			&& options?.query === undefined
-			? requestMainRevisionSlot(data, this.config.defaultParams.action) : undefined;
+			? requestMainRevisionSlot(data, this.config.defaultParams) : undefined;
 		const result = await this.attemptBudget.run(budget, () => super.post<T>(slotted ?? data, guardedPolicy));
 		if (slotted) {
 			exposeMainRevisionContent(result.data);
