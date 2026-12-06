@@ -102,3 +102,48 @@ export async function collectNullEditCategoryPages(
 	}
 	return [...pageIds];
 }
+
+/** Find empty subcategories under maintenance roots without refreshing their ordinary pages or files. */
+export async function collectEmptyMaintenanceSubcategories(
+	api: MediaWikiApi,
+	titles: Iterable<string>,
+	depth: number,
+): Promise<number[]> {
+	type Category = { pageid?: number; title?: string; categoryinfo?: { size?: number; subcats?: number } };
+	const roots = new Set(titles);
+	const visited = new Set<number>();
+	const empty = new Set<number>();
+	let frontier: MwApiParams[] = [...roots].map((title) => ({ gcmtitle: `Category:${title}` }));
+
+	for (let level = 0; level <= depth && frontier.length; level++) {
+		const next: MwApiParams[] = [];
+		for (const params of frontier) {
+			for await (const data of paginate<{ query?: { pages?: Category[] | Record<string, Category> } }>(api, {
+				generator: 'categorymembers',
+				gcmtype: 'subcat',
+				gcmlimit: 'max',
+				prop: 'categoryinfo',
+				formatversion: 2,
+				...params,
+			}, { retry: 15 })) {
+				for (const { pageid, title, categoryinfo } of Object.values(data.query?.pages ?? {})) {
+					if (typeof pageid !== 'number' || visited.has(pageid)) {
+						continue;
+					}
+					visited.add(pageid);
+					if (title && roots.has(title.replace(/^(?:Category|分类|分類):/iu, ''))) {
+						continue;
+					}
+					if (categoryinfo?.size === 0) {
+						empty.add(pageid);
+					} else if (level < depth && categoryinfo?.subcats !== 0) {
+						next.push({ gcmpageid: pageid });
+					}
+				}
+			}
+		}
+		frontier = next;
+	}
+
+	return [...empty];
+}
