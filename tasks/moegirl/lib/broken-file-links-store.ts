@@ -1,6 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { MediaWikiApiError } from 'wiki-saikou';
 import { getHttpStatus, getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
+import { warnPageProtection } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import { REPORT_PAGEID, safePost, SIZE_LIMIT, zhapi, type CacheEntry } from './broken-file-links-client.ts';
 
@@ -87,7 +88,7 @@ async function reportMatches({ title, pageid, text }: { title?: string; pageid?:
 	return typeof content === 'string' && normalizeReportText(content) === normalizeReportText(text);
 }
 
-export async function editPage({ title, pageid, text, summary }: { title?: string; pageid?: string; text: string; summary: string }): Promise<boolean> {
+export async function editPage({ title, pageid, text, summary }: { title?: string; pageid?: string; text: string; summary: string }): Promise<boolean | undefined> {
 	const label = title ?? `pageid=${pageid}`;
 	const size = bytes(text);
 	if (size > SIZE_LIMIT) {
@@ -115,6 +116,9 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 		}
 		console.error(`  ✗ ${label} 编辑失败，结果为 ${data?.edit?.result ?? '未知'}`);
 	} catch (error) {
+		if (warnPageProtection(error, label)) {
+			return undefined;
+		}
 		const code = MediaWikiApiError.is(error) ? error.code : undefined;
 		if (code === 'editconflict') {
 			// The first attempt may have succeeded before its response was lost.

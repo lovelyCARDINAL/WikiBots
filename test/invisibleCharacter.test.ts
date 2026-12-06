@@ -34,7 +34,7 @@ test('invisible-character cleanup skips unchanged pages and warns without failin
 		[12, 'AB'], [13, 'AB'], [14, '[[Category:示例]]'],
 	]);
 	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
-		'edit(pageid=12) 跳过: 页面受保护', 'edit(pageid=13) 跳过: 页面受保护',
+		'edit(pageid=12) 跳过: 页面受保护（protectedpage）: Edit denied', 'edit(pageid=13) 跳过: 页面受保护（cascadeprotected）: Edit denied',
 	]);
 	assert.equal(error.mock.callCount(), 0);
 	assert.equal(process.exitCode, undefined);

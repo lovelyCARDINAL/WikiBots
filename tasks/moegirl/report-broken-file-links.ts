@@ -217,30 +217,40 @@ await runTask('Report/brokenFileLinks', async () => {
 	console.log(`合计：${totalPages} 个页面 / ${totalFiles} 个受损文件 / ${plan.length} 个子页`);
 
 	let failures = 0;
+	let protectedPages = 0;
 	for (const item of plan) {
 		const ok = await editPage({
 			title: item.title,
 			text: item.text,
 			summary: `更新受损文件报告（${item.type}）`,
 		});
-		if (!ok) {
+		if (ok === undefined) {
+			protectedPages++;
+		} else if (!ok) {
 			failures++;
 		}
 		await sleep(EDIT_INTERVAL);
 	}
 
-	if (!failures && !await editPage({
-		pageid: REPORT_PAGEID,
-		text: buildIndexText({ stats, totalPages, totalFiles }),
-		summary: '更新受损文件报告索引',
-	})) {
-		failures++;
+	if (protectedPages) {
+		console.warn(`跳过 ${protectedPages} 个受保护的报告子页；不发布指向本轮未完成内容的索引。`);
+	} else if (!failures) {
+		const ok = await editPage({
+			pageid: REPORT_PAGEID,
+			text: buildIndexText({ stats, totalPages, totalFiles }),
+			summary: '更新受损文件报告索引',
+		});
+		if (ok === undefined) {
+			protectedPages++;
+		} else if (!ok) {
+			failures++;
+		}
 	}
 
 	if (failures) {
 		console.error(`\n共 ${failures} 个页面编辑失败`);
 		process.exitCode = 1;
-	} else {
+	} else if (!protectedPages) {
 		console.log('\n全部页面写入成功');
 	}
 

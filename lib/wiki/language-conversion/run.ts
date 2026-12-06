@@ -3,6 +3,7 @@ import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { isFatalWikiAccessError, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
+import { isPageProtectionError } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import {
@@ -39,7 +40,7 @@ import {
 import { DEFAULT_UNREGISTERED_TEMPLATE } from './talkPage.ts';
 
 const STALE_WRITE_CODES = new Set(['editconflict', 'articleexists', 'pagedeleted']);
-const PAGE_SKIP_CODES = new Set([...STALE_WRITE_CODES, 'protectedpage', 'cascadeprotected', 'protectednamespace', 'titleprotected', 'missingtitle']);
+const PAGE_SKIP_CODES = new Set([...STALE_WRITE_CODES, 'missingtitle']);
 
 function hasOnlyWriteCodes(error: unknown, codes: ReadonlySet<string>): error is NoteTAWriteError {
 	return error instanceof NoteTAWriteError && MediaWikiApiError.is(error.cause)
@@ -117,7 +118,8 @@ export async function processNoteTABatches(
 						controller.abort();
 						throw error;
 					}
-					const skipped = hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
+					const original = error instanceof NoteTAWriteError ? error.cause : error;
+					const skipped = isPageProtectionError(original) || hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
 					pageIssues.push({
 						title: error instanceof NoteTAWriteError ? error.title : title,
 						message: error instanceof Error ? error.message : String(error),

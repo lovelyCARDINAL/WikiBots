@@ -101,6 +101,43 @@ describe('qiuwen tasks', () => {
 		assert.equal(posted[0].baserevid, 99);
 	});
 
+	it('warns for protected category members without retrying and still fails on mixed errors', async (t) => {
+		const { exitCode } = process;
+		t.after(() => {
+			process.exitCode = exitCode;
+		});
+		process.exitCode = undefined;
+		const warnings = t.mock.method(console, 'warn', () => {});
+		const errors = t.mock.method(console, 'error', () => {});
+		const attempted: string[] = [];
+		const api = {
+			postWithToken: (_token: string, { pageid }: MwApiParams) => {
+				const id = String(pageid);
+				attempted.push(id);
+				const codes = id === '1' ? ['protectedpage'] : id === '2' ? ['cascadeprotected']
+					: id === '4' ? ['protectedpage', 'assertbotfailed'] : [];
+				return Promise.resolve({ data: codes.length
+					? { errors: codes.map((code) => ({ code, text: code })) }
+					: { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+		const pending: CategoryRedirectEdit = {
+			content: '[[Category:新分类]]',
+			revid: 99,
+			rewrites: [{ linkDiff: '[[Cat:旧分类]] → [[Cat:新分类]]', apply: () => {} }],
+		};
+		await applyRedirectEdits(api, { 1: pending, 2: pending, 3: pending });
+		assert.deepEqual(attempted, ['1', '2', '3']);
+		assert.match(String(warnings.mock.calls[0]?.arguments[0]), /qiuwen 1.*protectedpage/);
+		assert.match(String(warnings.mock.calls[1]?.arguments[0]), /qiuwen 2.*cascadeprotected/);
+		assert.equal(process.exitCode, undefined);
+		await applyRedirectEdits(api, { 4: pending, 5: pending });
+		assert.deepEqual(attempted, ['1', '2', '3', '4', '5']);
+		assert.equal(warnings.mock.callCount(), 2);
+		assert.match(String(errors.mock.calls[0]?.arguments[0]), /qiuwen 4/);
+		assert.equal(process.exitCode, 1);
+	});
+
 	it('updates category-valued Qiuwen template parameters while preserving formatting', () => {
 		useQiuwenParser();
 		const root = Parser.parse(`{{Year by category

@@ -4,7 +4,7 @@ import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
 import type { MwPageContentResponse, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
 const deleteRightsCache = new WeakMap<MediaWikiApi, Promise<boolean>>();
-const DELETE_DENIAL_CODES = new Set(['permissiondenied', 'cantdelete', 'cannotdelete', 'protectedpage']);
+const DELETE_DENIAL_CODES = new Set(['permissiondenied', 'cantdelete', 'cannotdelete']);
 
 /**
  * Check whether the current API session holds the MediaWiki `delete` user right,

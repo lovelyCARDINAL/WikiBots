@@ -92,12 +92,26 @@ interface MediaWikiQueryData {
 }
 
 type PostWithTokenOptions = Parameters<MediaWikiApi['postWithToken']>[2];
-const PAGE_PROTECTION_CODES = new Set(['protectedpage', 'cascadeprotected']);
+const PAGE_PROTECTION_CODES = new Set(['protectedpage', 'cascadeprotected', 'protectednamespace', 'titleprotected']);
+
+function isPageProtectionError(error: unknown): boolean {
+	return MediaWikiApiError.is(error) && error.errors.length > 0
+		&& error.errors.every(({ code }) => PAGE_PROTECTION_CODES.has(code));
+}
+
+function warnPageProtection(error: unknown, label: string): boolean {
+	if (!MediaWikiApiError.is(error) || !isPageProtectionError(error)) {
+		return false;
+	}
+	const codes = [...new Set(error.errors.map(({ code }) => code))].join(', ');
+	console.warn(`${label} 跳过: 页面受保护（${codes}）: ${error.message}`);
+	return true;
+}
 
 /**
  * Execute a token-authenticated MediaWiki write action without aborting sibling tasks.
  * Logs the response JSON and checks `edit.result` when applicable.
- * With the corresponding skip option enabled, edit conflicts or page protection errors are logged as warnings
+ * Page protection errors and opted-in edit conflicts are logged as warnings
  * without changing the exit code. Other failures set `process.exitCode = 1` so remaining items still run before exiting.
  */
 async function safePostWithToken<T = unknown>(
@@ -105,8 +119,8 @@ async function safePostWithToken<T = unknown>(
 	tokenType: MwTokenName,
 	params: MwApiParams,
 	{
-		skipEditConflict = false, skipProtectedPage = false, ...options
-	}: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean; skipProtectedPage?: boolean } = {},
+		skipEditConflict = false, ...options
+	}: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean } = {},
 ) {
 	const target = params.title ?? (params.pageid !== undefined ? `pageid=${String(params.pageid)}` : params.user ?? '');
 	const label = `${String(params.action || tokenType)}${target ? `(${String(target)})` : ''}`;
@@ -115,6 +129,11 @@ async function safePostWithToken<T = unknown>(
 		const { data } = res;
 		if (params.action === 'edit') {
 			assertEditSuccess(data);
+		} else {
+			const errors = WikiSaikouError.extractMediaWikiApiErrors(data);
+			if (errors.length) {
+				throw new MediaWikiApiError(errors);
+			}
 		}
 		console.log(JSON.stringify(data));
 		return res;
@@ -123,9 +142,7 @@ async function safePostWithToken<T = unknown>(
 			console.warn(`${label} 跳过: 编辑冲突`);
 			return undefined;
 		}
-		if (skipProtectedPage && params.action === 'edit' && MediaWikiApiError.is(error)
-			&& error.errors.length > 0 && error.errors.every(({ code }) => PAGE_PROTECTION_CODES.has(code))) {
-			console.warn(`${label} 跳过: 页面受保护`);
+		if (warnPageProtection(error, label)) {
 			return undefined;
 		}
 		const msg = error instanceof Error ? error.message : String(error);
@@ -141,6 +158,8 @@ export {
 	queryWithRetry,
 	assertEditSuccess,
 	isEditConflict,
+	isPageProtectionError,
+	warnPageProtection,
 	assertRevisionDeleteSuccess,
 	safePostWithToken,
 };

@@ -2,7 +2,7 @@ import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { assertEditSuccess } from '#lib/api/retry.ts';
+import { safePostWithToken } from '#lib/api/retry.ts';
 import { formatCST } from '#lib/runtime/date.ts';
 import readData from '#lib/runtime/readData.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
@@ -127,7 +127,7 @@ function buildImproveReport({ pages, header }: BuildImproveReportOptions): strin
  * Publish a generated report page via CSRF edit.
  */
 async function publishReport(api: MediaWikiApi, pageid: string, text: string): Promise<void> {
-	const { data } = await api.postWithToken('csrf', {
+	await safePostWithToken(api, 'csrf', {
 		action: 'edit',
 		pageid,
 		text,
@@ -139,8 +139,6 @@ async function publishReport(api: MediaWikiApi, pageid: string, text: string): P
 	}, {
 		retry: 50,
 	});
-	assertEditSuccess(data);
-	console.log(JSON.stringify(data));
 }
 
 interface RunImproveReportOptions {

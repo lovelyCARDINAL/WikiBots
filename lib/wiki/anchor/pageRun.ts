@@ -1,11 +1,11 @@
 import process from 'node:process';
 import { MediaWikiApiError } from 'wiki-saikou';
 import { isFatalWikiAccessError } from '#lib/api/mediaWikiApi.ts';
+import { isPageProtectionError } from '#lib/api/retry.ts';
 import logger from '#lib/runtime/logger.ts';
 
 const STALE_WRITE = new Set(['editconflict', 'articleexists', 'pagedeleted']);
-const PROTECTED_WRITE = new Set(['protectedpage', 'cascadeprotected', 'protectednamespace', 'titleprotected']);
-const SKIPPABLE_WRITE = new Set([...PROTECTED_WRITE, 'missingtitle']);
+const MISSING_TITLE = new Set(['missingtitle']);
 
 function hasOnlyCodes(error: unknown, codes: ReadonlySet<string>): boolean {
 	return MediaWikiApiError.is(error) && error.errors.length > 0 && error.errors.every(({ code }) => codes.has(code));
@@ -47,8 +47,9 @@ export function createAnchorPageRun() {
 					controller.abort(error);
 					throw error;
 				}
-				const skipped = hasOnlyCodes(error, SKIPPABLE_WRITE);
-				if (hasOnlyCodes(error, PROTECTED_WRITE)) {
+				const protectedPage = isPageProtectionError(error);
+				const skipped = protectedPage || hasOnlyCodes(error, MISSING_TITLE);
+				if (protectedPage) {
 					onProtected?.();
 				}
 				issues.push({ title, skipped, reason });

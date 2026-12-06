@@ -1,6 +1,6 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { assertEditSuccess, queryWithRetry } from '#lib/api/retry.ts';
+import { assertEditSuccess, queryWithRetry, warnPageProtection } from '#lib/api/retry.ts';
 import { deniesBotEdit } from '#lib/wiki/bots.ts';
 import { saveOrDeleteTalkPage } from '#lib/wiki/deletePage.ts';
 import { resolveSimplifiedGroupNames } from './aliases.ts';
@@ -115,7 +115,14 @@ ${reportWikitext}
 		params.tags = tags;
 	}
 
-	await editPage(api, params).then(({ data }) => console.log(JSON.stringify(data)));
+	try {
+		const { data } = await editPage(api, params);
+		console.log(JSON.stringify(data));
+	} catch (error) {
+		if (!warnPageProtection(error, title)) {
+			throw error;
+		}
+	}
 }
 
 export function buildConversionListReport(conversionOfPage: Record<string, ConversionEntry>): {

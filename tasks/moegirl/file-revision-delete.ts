@@ -1,7 +1,7 @@
 import process from 'node:process';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { assertRevisionDeleteSuccess } from '#lib/api/retry.ts';
+import { assertRevisionDeleteSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { getTimeData, editTimeData } from '#lib/runtime/lastTime.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -92,6 +92,9 @@ await runTask('File/revisionDelete', async () => {
 					?.map(({ status, archivename, timestamp }) => ({ status, archivename, timestamp }))));
 				assertRevisionDeleteSuccess(data, ids.split('|').length);
 			} catch (error) {
+				if (warnPageProtection(error, `revisiondelete(${target})`)) {
+					continue;
+				}
 				console.error(`revisiondelete(${target}) 执行失败:`, error instanceof Error ? error.message : String(error));
 				process.exitCode = 1;
 			}

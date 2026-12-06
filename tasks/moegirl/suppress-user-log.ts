@@ -2,7 +2,7 @@ import process from 'node:process';
 import clientLogin from '#lib/api/clientLogin.ts';
 import { createApi } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { assertRevisionDeleteSuccess } from '#lib/api/retry.ts';
+import { assertRevisionDeleteSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
@@ -87,6 +87,9 @@ await runTask('Suppress/userLog', async () => {
 				?.map(({ status, id, action, type }) => ({ status, id, action, type }))));
 			assertRevisionDeleteSuccess(data, ids.split('|').length);
 		} catch (error) {
+			if (warnPageProtection(error, 'revisiondelete(logging)')) {
+				return;
+			}
 			console.error('revisiondelete(logging) 执行失败:', error instanceof Error ? error.message : String(error));
 			process.exitCode = 1;
 		}

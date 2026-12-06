@@ -1,5 +1,6 @@
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { collectEmbeddedPages } from '#lib/wiki/embeddedIn.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
@@ -40,7 +41,7 @@ await runTask('draft/infobox3', async () => {
 			summary += `{{[[T:${legacy ? 'Infobox3/legacy|Infobox3/legacy' : 'Infobox3|Infobox3'}]]}}`;
 		}
 
-		await api.postWithToken('csrf', {
+		await safePostWithToken(api, 'csrf', {
 			action: 'edit',
 			title,
 			text: parser.toString(),
@@ -51,7 +52,7 @@ await runTask('draft/infobox3', async () => {
 			watchlist: 'nochange',
 		}, {
 			retry: 50,
-		}).then(({ data }) => console.log(JSON.stringify(data)));
+		});
 	}
 
 });

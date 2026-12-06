@@ -1,7 +1,7 @@
 import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { assertEditSuccess, isEditConflict, queryWithRetry } from '#lib/api/retry.ts';
+import { assertEditSuccess, isEditConflict, queryWithRetry, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { WikiToken } from './parserTypes.ts';
@@ -143,6 +143,9 @@ export async function applyCategoryRedirectEdits(
 				await submit({ content, revid: revision.revid, rewrites });
 			}
 		} catch (error) {
+			if (warnPageProtection(error, label)) {
+				return;
+			}
 			if (isEditConflict(error)) {
 				console.warn(`${label} 跳过: 重试时再次发生编辑冲突`);
 				return;

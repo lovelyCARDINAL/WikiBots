@@ -1,5 +1,6 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
+import { warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
@@ -95,6 +96,9 @@ await runTask('Category/redirectTemplate', async () => {
 						process.exitCode = 1;
 					}
 				} catch (error) {
+					if (warnPageProtection(error, `${site} ${pageid}`)) {
+						return;
+					}
 					console.error(`${site} ${pageid} 编辑失败:`, error instanceof Error ? error.message : String(error));
 					process.exitCode = 1;
 				}

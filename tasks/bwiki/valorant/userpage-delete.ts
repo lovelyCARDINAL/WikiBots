@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
+import { warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
@@ -43,6 +44,9 @@ await runTask('bwiki/valorant/userpageDelete', async () => {
 			try {
 				await pageDelete(pageid);
 			} catch (error) {
+				if (warnPageProtection(error, `删除页面 ${pageid}`)) {
+					return;
+				}
 				console.error(`Failed to delete page ${pageid}:`, error instanceof Error ? error.message : String(error));
 				process.exitCode = 1;
 			}
