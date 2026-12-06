@@ -24,6 +24,7 @@ import {
 	type ConversionQueryResult,
 	type QueryPage,
 } from './collect.ts';
+import type { NoteTAContinuation } from './continuation.ts';
 import {
 	fetchSystemConversionIndex,
 	getGroupNameFromTitle,
@@ -57,7 +58,9 @@ export async function processNoteTABatches(
 	api: MediaWikiApi,
 	titles: string[],
 	processPage: (page: QueryPage, signal: AbortSignal) => Promise<void>,
-): Promise<void> {
+	canStart: () => boolean = () => true,
+): Promise<string[]> {
+	const completedBatches = new Set<number>();
 	const revisionChunks: string[][] = [];
 	for (let i = 0; i < titles.length; i += 100) {
 		revisionChunks.push(titles.slice(i, i + 100));
@@ -66,8 +69,8 @@ export async function processNoteTABatches(
 	const controller = new AbortController();
 	const { signal } = controller;
 	try {
-		await mapLimit(revisionChunks, 2, async (titlesBatch) => {
-			if (signal.aborted) {
+		await mapLimit(revisionChunks, 2, async (titlesBatch, index) => {
+			if (signal.aborted || !canStart()) {
 				return;
 			}
 			let pages: QueryPage[];
@@ -85,9 +88,14 @@ export async function processNoteTABatches(
 				process.exitCode = 1;
 				return;
 			}
+			let unfinished = false;
 			await mapLimit(pages, 5, async (page) => {
 				const { title } = page;
-				if (!title || signal.aborted) {
+				if (signal.aborted || !canStart()) {
+					unfinished = true;
+					return;
+				}
+				if (!title) {
 					return;
 				}
 				try {
@@ -133,6 +141,9 @@ export async function processNoteTABatches(
 					}
 				}
 			});
+			if (!unfinished) {
+				completedBatches.add(index);
+			}
 		});
 	} finally {
 		if (pageIssues.length) {
@@ -149,6 +160,7 @@ export async function processNoteTABatches(
 			}
 		}
 	}
+	return revisionChunks.filter((_batch, index) => !completedBatches.has(index)).flat();
 }
 
 const DEFAULT_MAIN_CATEGORY = 'Category:公共转换组模块';
@@ -198,6 +210,7 @@ export interface RunLanguageConversionOptions {
 	duplicatedReportPage: string;
 	unregisteredTemplate?: string;
 	reportOptions?: UpdateReportOptions;
+	continuation?: NoteTAContinuation;
 	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate' | 'validateGroupSnapshot' | 'signal'>;
 }
 
@@ -214,8 +227,14 @@ export async function runLanguageConversionInspection(
 		unregisteredTemplate = DEFAULT_UNREGISTERED_TEMPLATE,
 		reportOptions,
 		noteTAOptions,
+		continuation,
 	}: RunLanguageConversionOptions,
 ): Promise<void> {
+	const checkpoint = await continuation?.load();
+	if (checkpoint?.stale) {
+		console.info('Ignoring a stale NoteTA continuation.');
+		return;
+	}
 	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages, systemConversion, noteTATemplates] = await Promise.all([
 		collectCategoryTree(api, mainCategory),
 		fetchCGroupPrefix(api, 828),
@@ -271,25 +290,27 @@ export async function runLanguageConversionInspection(
 		redirectAliases,
 	);
 
-	const listReport = buildConversionListReport(conversionOfPage);
-	await updateConversionReport(
-		api,
-		conversionListPage,
-		listReport.wikitext,
-		listReport.introduction,
-		listReport.summary,
-		reportOptions,
-	);
+	if (!checkpoint?.pending) {
+		const listReport = buildConversionListReport(conversionOfPage);
+		await updateConversionReport(
+			api,
+			conversionListPage,
+			listReport.wikitext,
+			listReport.introduction,
+			listReport.summary,
+			reportOptions,
+		);
 
-	const dupReport = buildDuplicatedVocabReport(vocabOwners);
-	await updateConversionReport(
-		api,
-		duplicatedReportPage,
-		dupReport.wikitext,
-		dupReport.introduction,
-		dupReport.summary,
-		reportOptions,
-	);
+		const dupReport = buildDuplicatedVocabReport(vocabOwners);
+		await updateConversionReport(
+			api,
+			duplicatedReportPage,
+			dupReport.wikitext,
+			dupReport.introduction,
+			dupReport.summary,
+			reportOptions,
+		);
+	}
 
 	const invalidTalkPages = new Set<string>();
 	for await (const data of paginate(api, { list: 'embeddedin', eititle: unregisteredTemplate, eilimit: 'max' })) {
@@ -300,9 +321,12 @@ export async function runLanguageConversionInspection(
 		}
 	}
 
-	const noteTAPages = await fetchNoteTAArticles(api, noteTATemplates);
-	console.log(`Found ${noteTAPages.size} NoteTA article(s), filtering by touched >= 90 days...`);
-	const activeNoteTAPages = await selectActiveNoteTAPages(api, noteTAPages, invalidTalkPages, Date.now() - TOUCHED_LOOKBACK_MS);
+	let activeNoteTAPages = checkpoint?.pending;
+	if (!activeNoteTAPages) {
+		const noteTAPages = await fetchNoteTAArticles(api, noteTATemplates);
+		console.log(`Found ${noteTAPages.size} NoteTA article(s), filtering by touched >= 90 days...`);
+		activeNoteTAPages = await selectActiveNoteTAPages(api, noteTAPages, invalidTalkPages, Date.now() - TOUCHED_LOOKBACK_MS);
+	}
 
 	console.log(`Checking ${activeNoteTAPages.length} recently touched NoteTA article(s) in batches of 100...`);
 
@@ -311,7 +335,7 @@ export async function runLanguageConversionInspection(
 		unregisteredTemplate,
 		validateGroupSnapshot: (groups) => verifyNoteTAAliasSnapshot(api, groups, noteTAPlan.aliasChecks),
 	};
-	await processNoteTABatches(api, activeNoteTAPages, (page, signal) => processSingleNoteTAPage(
+	const pending = await processNoteTABatches(api, activeNoteTAPages, (page, signal) => processSingleNoteTAPage(
 		api,
 		page,
 		noteTAPlan.rules,
@@ -320,5 +344,21 @@ export async function runLanguageConversionInspection(
 		systemConversion,
 		noteTATemplates,
 		{ ...pageOptions, signal },
-	));
+	), continuation?.canStart);
+	if (!continuation || process.exitCode) {
+		return;
+	}
+	if (!pending.length) {
+		if (checkpoint?.pending) {
+			await continuation.save([]);
+		}
+		return;
+	}
+	if (pending.length < activeNoteTAPages.length) {
+		await continuation.save(pending);
+		await continuation.signalResume();
+		console.info(`Saved ${pending.length} pending NoteTA pages; stopped at the run budget.`);
+	} else {
+		console.warn('No complete NoteTA batch before the run budget; no automatic continuation.');
+	}
 }
