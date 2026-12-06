@@ -341,7 +341,6 @@ jobs:
     needs: daily-1135
     if: >-
       github.ref == 'refs/heads/main' &&
-      github.run_attempt == '1' &&
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' && inputs.target_page == '')) &&
       needs.daily-1135.result == 'success' && needs.daily-1135.outputs.anchor_continue == 'true'
