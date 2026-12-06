@@ -174,7 +174,7 @@ export async function fixNavboxNames(api: MediaWikiApi): Promise<void> {
 	useQiuwenParser();
 	const calls = await loadCalls(api);
 	const sources = [...calls.keys(), 'Module:Navbox', 'Module:Navbox_with_columns'];
-	const continuation = getNavboxNameContinuation('qiuwen');
+	const continuation = getNavboxNameContinuation();
 	if (continuation) {
 		await processNavboxNameBatches(continuation, async () => {
 			const candidates: number[] = [];

@@ -41,7 +41,7 @@ await runTask('Navbox/fixName', async () => {
 			.map(({ pageid }) => pageid);
 	};
 	const apply = async (pageids: string | number[], canStart: () => boolean = () => true): Promise<boolean> => {
-		const { data: { query: { pages }, warnings, 'continue': next } } = await api.post<{
+		const { data: { query: { pages }, 'continue': next } } = await api.post<{
 			query: { pages: Array<{ ns: number; title: string; redirect?: boolean; revisions?: Array<{ revid: number; content?: string }> }> };
 		}>({
 			prop: 'info|revisions',
@@ -50,7 +50,7 @@ await runTask('Navbox/fixName', async () => {
 		}, {
 			retry: 25,
 		});
-		if (warnings || next || !Array.isArray(pages)) {
+		if (next || !Array.isArray(pages)) {
 			throw new Error('萌百未返回完整的 Navbox 最新修订');
 		}
 		let finished = true;
@@ -92,7 +92,7 @@ await runTask('Navbox/fixName', async () => {
 		});
 		return finished;
 	};
-	const continuation = getNavboxNameContinuation('moegirl');
+	const continuation = getNavboxNameContinuation();
 	if (continuation) {
 		await processNavboxNameBatches(continuation, discover, apply);
 	} else {

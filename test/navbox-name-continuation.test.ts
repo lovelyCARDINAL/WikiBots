@@ -1,43 +1,39 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { processNavboxNameBatches } from '#lib/wiki/navbox-name-continuation.ts';
+import { parseNavboxNamePending, processNavboxNameBatches } from '#lib/wiki/navbox-name-continuation.ts';
 
-test('Navbox continuation records remaining stable IDs and resumes without new candidate search', async () => {
-	const pendingWrites: string[][] = [];
+test('Navbox passes only unprocessed IDs as a job output and resumes without searching again', async () => {
+	const outputs: string[] = [];
 	const applied: number[][] = [];
-	let signal = 0;
 	let budget = true;
 	await processNavboxNameBatches({
-		load: () => Promise.resolve({ stale: false }),
 		canStart: () => budget,
-		save: (pending) => {
-			pendingWrites.push(pending);
+		emit: (pending) => {
+			outputs.push(pending);
 			return Promise.resolve();
 		},
-		signalResume: () => {
-			signal++;
-			return Promise.resolve();
-		},
-	}, () => Promise.resolve([...Array.from({ length: 55 }, (_, i) => 55 - i), 1]), (ids) => {
+	}, () => Promise.resolve([...Array.from({ length: 55 }, (_, i) => 55 - i), 1]), (ids, canFinish) => {
 		applied.push(ids);
 		budget = false;
+		assert.equal(canFinish(), true);
 		return Promise.resolve(true);
 	});
 	assert.deepEqual(applied, [Array.from({ length: 50 }, (_, i) => i + 1)]);
-	assert.deepEqual(pendingWrites, [ ['51', '52', '53', '54', '55'] ]);
-	assert.equal(signal, 1);
+	assert.deepEqual(outputs, ['[51,52,53,54,55]']);
 	await processNavboxNameBatches({
-		load: () => Promise.resolve({ stale: false, pending: pendingWrites[0] }),
+		pending: parseNavboxNamePending(outputs[0]!),
 		canStart: () => true,
-		save: (pending) => {
-			pendingWrites.push(pending);
-			return Promise.resolve();
-		},
-		signalResume: () => Promise.reject(new Error('no next run expected')),
-	}, () => Promise.reject(new Error('continuation must not rediscover')), (ids) => {
+		emit: () => Promise.reject(new Error('a continuation must not emit another handoff')),
+	}, () => Promise.reject(new Error('a continuation must not rediscover candidates')), (ids) => {
 		applied.push(ids);
 		return Promise.resolve(true);
 	});
 	assert.deepEqual(applied[1], [51, 52, 53, 54, 55]);
-	assert.deepEqual(pendingWrites[1], []);
+	assert.equal(outputs.length, 1);
+});
+
+test('Navbox job outputs reject malformed, duplicate and unordered page IDs', () => {
+	for (const raw of ['[]', '[2,1]', '[1,1]', '[0]', '["1"]']) {
+		assert.throws(() => parseNavboxNamePending(raw), /Invalid page IDs/u);
+	}
 });

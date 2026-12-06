@@ -1,8 +1,4 @@
 import { Buffer } from 'node:buffer';
-import { appendFile } from 'node:fs/promises';
-import { performance } from 'node:perf_hooks';
-import process from 'node:process';
-import { getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 
 const BUDGET_MS = 320 * 60 * 1000;
 const MAX_CHECKPOINT_BYTES = 512 * 1024;
@@ -91,25 +87,4 @@ export function createNoteTAContinuation(
 			}
 		},
 	};
-}
-
-export function getNoteTAContinuation(site: 'moegirl' | 'qiuwen'): NoteTAContinuation | undefined {
-	const attempt = process.env.LANGUAGE_CONVERSION_ATTEMPT;
-	const from = process.env.LANGUAGE_CONVERSION_FROM;
-	const output = process.env.GITHUB_OUTPUT;
-	if (!attempt && !from) {
-		return;
-	}
-	if (!attempt || !output) {
-		throw new Error('Missing NoteTA continuation environment');
-	}
-	const path = `data/language-conversion/${site}.json`;
-	return createNoteTAContinuation({
-		attempt,
-		from,
-		now: () => performance.now(),
-		read: () => getRepoFile(path),
-		write: (content, sha) => putRepoFile(path, { content, sha, message: `chore: update ${site} NoteTA checkpoint` }),
-		signal: (owner) => appendFile(output, `language_conversion_resume=${owner}\n`),
-	});
 }

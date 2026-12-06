@@ -1,61 +1,72 @@
+import { Buffer } from 'node:buffer';
 import { appendFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
-import { getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
-import { createNoteTAContinuation, type NoteTAContinuation } from './language-conversion/continuation.ts';
 
-export function getNavboxNameContinuation(site: 'moegirl' | 'qiuwen'): NoteTAContinuation | undefined {
-	const attempt = process.env.NAVBOX_NAME_ATTEMPT;
-	const from = process.env.NAVBOX_NAME_FROM;
-	const output = process.env.GITHUB_OUTPUT;
-	if (!attempt && !from) {
+const MAX_OUTPUT_BYTES = 64 * 1024;
+const BUDGET_MS = 320 * 60 * 1000;
+
+interface NavboxNameContinuation {
+	pending?: number[];
+	canStart: () => boolean;
+	emit?: (pending: string) => Promise<void>;
+}
+
+export function parseNavboxNamePending(raw: string): number[] {
+	if (Buffer.byteLength(raw, 'utf8') > MAX_OUTPUT_BYTES) {
+		throw new Error('Navbox continuation output is too large');
+	}
+	const pending: unknown = JSON.parse(raw);
+	if (!Array.isArray(pending) || !pending.length || pending.some((id, i) => typeof id !== 'number'
+		|| !Number.isSafeInteger(id) || id <= 0 || i > 0 && id <= pending[i - 1])) {
+		throw new Error('Invalid page IDs in Navbox continuation output');
+	}
+	return pending;
+}
+
+export function getNavboxNameContinuation(): NavboxNameContinuation | undefined {
+	const mode = process.env.NAVBOX_NAME_MODE;
+	if (!mode) {
 		return;
 	}
-	if (!attempt || !output) {
+	const deadline = performance.now() + BUDGET_MS;
+	const canStart = () => performance.now() < deadline;
+	if (mode === 'resume') {
+		const pending = parseNavboxNamePending(process.env.NAVBOX_NAME_PENDING ?? '');
+		return { pending, canStart };
+	}
+	const output = process.env.GITHUB_OUTPUT;
+	if (mode !== 'initial' || !output) {
 		throw new Error('Missing Navbox continuation environment');
 	}
-	const path = `data/navbox-name/${site}.json`;
-	return createNoteTAContinuation({
-		attempt,
-		from,
-		now: () => performance.now(),
-		read: () => getRepoFile(path),
-		write: (content, sha) => putRepoFile(path, { content, sha, message: `chore: update ${site} Navbox checkpoint` }),
-		signal: (owner) => appendFile(output, `navbox_name_resume=${owner}\n`),
-	});
+	return { canStart, emit: (pending) => appendFile(output, `navbox_name_pending=${pending}\n`) };
 }
 
 export async function processNavboxNameBatches(
-	continuation: NoteTAContinuation,
+	continuation: NavboxNameContinuation,
 	discover: () => Promise<number[]>,
 	apply: (pageIds: number[], canStart: () => boolean) => Promise<boolean>,
 ): Promise<void> {
-	const state = await continuation.load();
-	if (state.stale) {
-		console.info('Navbox checkpoint is stale; skipping this continuation.');
-		return;
-	}
-	const ids = state.pending ? state.pending.map(Number) : [...new Set(await discover())].sort((a, b) => a - b);
-	if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)
-		|| state.pending?.some((id, i) => id !== String(ids[i]))) {
-		throw new Error('Invalid page IDs in Navbox checkpoint');
+	const ids = continuation.pending ?? [...new Set(await discover())].sort((a, b) => a - b);
+	if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+		throw new Error('Invalid Navbox candidate IDs');
 	}
 	let cursor = 0;
 	while (cursor < ids.length && continuation.canStart()) {
 		const batch = ids.slice(cursor, cursor + 50);
-		if (!await apply(batch, continuation.canStart) || process.exitCode) {
-			break;
+		// Finish a started batch so the output contains only untouched IDs.
+		if (!await apply(batch, () => true) || process.exitCode) {
+			return;
 		}
 		cursor += batch.length;
 	}
-	if (process.exitCode) {
-		return;
-	}
-	if (cursor === ids.length && state.pending) {
-		await continuation.save([]);
-	} else if (cursor > 0 && cursor < ids.length) {
-		await continuation.save(ids.slice(cursor).map(String));
-		await continuation.signalResume();
-		console.info(`Saved ${ids.length - cursor} pending Navbox page IDs.`);
+	if (cursor > 0 && cursor < ids.length && continuation.emit && !continuation.pending) {
+		const pending = JSON.stringify(ids.slice(cursor));
+		if (Buffer.byteLength(pending, 'utf8') > MAX_OUTPUT_BYTES) {
+			console.warn('Pending Navbox page IDs do not fit in the job output; no continuation will run.');
+			return;
+		}
+		await continuation.emit(pending);
+		console.info(`Passed ${ids.length - cursor} pending Navbox page IDs to the follow-up job.`);
 	}
 }

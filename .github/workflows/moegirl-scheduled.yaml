@@ -93,19 +93,10 @@ on:
           - suppress-revoke-user
           - suppress-user-log
           - update-override-category
-      language_conversion_from:
-        description: "Resume language-conversion from a saved run.attempt (normally blank)"
-        type: string
-        required: false
-        default: ""
       target_page:
         description: "Archive board to check (for anchor-fix-archive). Leave blank to run normally."
         type: string
         required: false
-        default: ""
-      navbox_name_from:
-        description: "Internal: Navbox resume source run.attempt"
-        type: string
         default: ""
 
 env:
@@ -371,12 +362,10 @@ jobs:
         github.event.schedule == '35 7 4 * *' ||
         github.event.inputs.task == 'navbox-fix-name'
       )
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 345
     outputs:
-      resume: ${{ steps.navbox.outputs.navbox_name_resume }}
+      pending: ${{ steps.navbox.outputs.navbox_name_pending }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -387,9 +376,7 @@ jobs:
       - name: Run navbox-fix-name
         id: navbox
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          NAVBOX_NAME_ATTEMPT: ${{ github.run_id }}.${{ github.run_attempt }}
-          NAVBOX_NAME_FROM: ${{ inputs.navbox_name_from }}
+          NAVBOX_NAME_MODE: initial
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
         run: npm run bot -- navbox-fix-name
 
@@ -397,19 +384,26 @@ jobs:
     needs: navbox-fix-name
     if: >-
       github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
-      needs.navbox-fix-name.outputs.resume != ''
-    permissions:
-      actions: write
+      needs.navbox-fix-name.result == 'success' && needs.navbox-fix-name.outputs.pending != ''
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-navbox-fix-name
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 345
     steps:
-      - name: Queue one Navbox name continuation
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run navbox-fix-name
         env:
-          GH_TOKEN: ${{ github.token }}
-          NAVBOX_FROM: ${{ needs.navbox-fix-name.outputs.resume }}
-        run: >-
-          gh workflow run moegirl-scheduled.yaml --repo "$GITHUB_REPOSITORY" --ref main
-          --raw-field task=navbox-fix-name --raw-field navbox_name_from="$NAVBOX_FROM"
+          NAVBOX_NAME_MODE: resume
+          NAVBOX_NAME_PENDING: ${{ needs.navbox-fix-name.outputs.pending }}
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- navbox-fix-name
 
   navbox-article:
     concurrency:
@@ -578,12 +572,10 @@ jobs:
         github.event.schedule == '55 21 * * 6' ||
         (github.event_name == 'workflow_dispatch' && github.event.inputs.task == 'language-conversion')
       )
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 345
     outputs:
-      resume: ${{ steps.language-conversion.outputs.language_conversion_resume }}
+      pending: ${{ steps.language-conversion.outputs.pending }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -594,9 +586,7 @@ jobs:
       - name: Run language-conversion
         id: language-conversion
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          LANGUAGE_CONVERSION_ATTEMPT: ${{ github.run_id }}.${{ github.run_attempt }}
-          LANGUAGE_CONVERSION_FROM: ${{ inputs.language_conversion_from }}
+          LANGUAGE_CONVERSION_MODE: initial
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- language-conversion
 
@@ -604,20 +594,26 @@ jobs:
     needs: sun-0555
     if: >-
       github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
-      needs.sun-0555.outputs.resume != ''
-    permissions:
-      actions: write
+      needs.sun-0555.outputs.pending != ''
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-sun-0555
+      cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 345
     steps:
-      - name: Queue one NoteTA continuation
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Resume language-conversion
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GH_TOKEN: ${{ github.token }}
-          NOTE_TA_FROM: ${{ needs.sun-0555.outputs.resume }}
-        run: >-
-          gh workflow run moegirl-scheduled.yaml --repo "$GITHUB_REPOSITORY" --ref main
-          --raw-field task=language-conversion --raw-field language_conversion_from="$NOTE_TA_FROM"
+          LANGUAGE_CONVERSION_MODE: resume
+          NOTE_TA_PENDING: ${{ needs.sun-0555.outputs.pending }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- language-conversion
 
   report-bad-display-title:
     concurrency:
