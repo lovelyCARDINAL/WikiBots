@@ -98,6 +98,10 @@ interface MediaWikiQueryData {
 }
 
 type PostWithTokenOptions = Parameters<MediaWikiApi['postWithToken']>[2];
+type WikiWriteOptions<T> = NonNullable<PostWithTokenOptions> & {
+	skipEditConflict?: boolean;
+	confirm?: (data: T) => void;
+};
 const PAGE_PROTECTION_CODES = new Set(['protectedpage', 'cascadeprotected', 'protectednamespace', 'titleprotected']);
 
 function isPageProtectionError(error: unknown): boolean {
@@ -119,13 +123,14 @@ function writeLabel(tokenType: MwTokenName, params: MwApiParams): string {
 	return `${String(params.action || tokenType)}${target ? `(${String(target)})` : ''}`;
 }
 
-/** Return undefined only for a confirmed protection refusal; other failures propagate. */
+/** Skip known protection refusals or opted-in edit conflicts; record and propagate other failures. */
 async function postWithTokenOrSkipProtected<T = unknown>(
 	api: MediaWikiApi,
 	tokenType: MwTokenName,
 	params: MwApiParams,
-	options?: PostWithTokenOptions,
+	{ skipEditConflict = false, confirm, ...options }: WikiWriteOptions<T> = {},
 ) {
+	const label = writeLabel(tokenType, params);
 	try {
 		const res = await api.postWithToken<T>(tokenType, params, options);
 		if (params.action === 'edit') {
@@ -133,12 +138,18 @@ async function postWithTokenOrSkipProtected<T = unknown>(
 		} else {
 			throwWriteApiErrors(res.data);
 		}
+		confirm?.(res.data);
 		console.log(JSON.stringify(res.data));
 		return res;
 	} catch (error) {
-		if (warnPageProtection(error, writeLabel(tokenType, params))) {
+		if (skipEditConflict && params.action === 'edit' && isEditConflict(error)) {
+			console.warn(`${label} 跳过: 编辑冲突`);
 			return undefined;
 		}
+		if (warnPageProtection(error, label)) {
+			return undefined;
+		}
+		recordWriteFailure(label, error instanceof Error ? error.message : String(error));
 		throw error;
 	}
 }
@@ -153,20 +164,13 @@ async function safePostWithToken<T = unknown>(
 	api: MediaWikiApi,
 	tokenType: MwTokenName,
 	params: MwApiParams,
-	{
-		skipEditConflict = false, ...options
-	}: NonNullable<PostWithTokenOptions> & { skipEditConflict?: boolean } = {},
+	options?: WikiWriteOptions<T>,
 ) {
-	const label = writeLabel(tokenType, params);
 	try {
 		return await postWithTokenOrSkipProtected<T>(api, tokenType, params, options);
 	} catch (error) {
-		if (skipEditConflict && params.action === 'edit' && isEditConflict(error)) {
-			console.warn(`${label} 跳过: 编辑冲突`);
-			return undefined;
-		}
+		const label = writeLabel(tokenType, params);
 		const msg = error instanceof Error ? error.message : String(error);
-		recordWriteFailure(label, msg);
 		console.error(`${label} 执行失败:`, msg);
 		process.exitCode = 1;
 		return undefined;

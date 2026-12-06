@@ -77,14 +77,13 @@ async function pageProtect(cmapi: MediaWikiApi, title: string, protections: stri
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
+		confirm(data) {
+			if (!data?.protect?.title) {
+				throw new Error(`Could not confirm protection update for ${title}`);
+			}
+		},
 	});
-	if (!result) {
-		return false;
-	}
-	if (!result.data?.protect?.title) {
-		throw new Error(`Could not confirm protection update for ${title}`);
-	}
-	return true;
+	return Boolean(result);
 }
 
 async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summary: string, sectiontitle?: string): Promise<boolean> {

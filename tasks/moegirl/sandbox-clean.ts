@@ -103,14 +103,16 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 					watchlist: 'nochange',
 				}, {
 					retry: 50,
+					confirm(data) {
+						if (!data?.delete?.title) {
+							throw new Error(`Could not confirm deletion of ${title}`);
+						}
+					},
 				});
 				if (!deletion) {
 					warnWriteDependency(`重建 ${title}`, '原沙盒受保护，未删除。');
 					skippedTitles.add(title);
 					continue;
-				}
-				if (!deletion.data?.delete?.title) {
-					throw new Error(`Could not confirm deletion of ${title}`);
 				}
 				if (!await pageEdit(api, title, true)) {
 					skippedTitles.add(title);
