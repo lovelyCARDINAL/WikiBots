@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import process from 'node:process';
 import { test } from 'node:test';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
-import { NULL_EDIT_SUMMARY, nullEditPages } from '#lib/wiki/nulledit.ts';
+import { collectNullEditCategoryDepthOne, NULL_EDIT_SUMMARY, nullEditPages } from '#lib/wiki/nulledit.ts';
 
 test('shared null edits preserve the site summary, tag and retry settings', async (t) => {
 	t.mock.method(console, 'log', () => {});
@@ -61,4 +61,42 @@ test('shared null edits warn for protection but still fail on mixed errors and c
 	assert.equal(warn.mock.callCount(), 2);
 	assert.equal(error.mock.calls[0]?.arguments[0], 'edit(pageid=4) 执行失败:');
 	assert.deepEqual(seen, [1, 2, 3, 4, 5]);
+});
+
+test('depth one reads direct subcategories with pagination and deduplicates page IDs', async () => {
+	const calls: MwApiParams[] = [];
+	const api = {
+		post: (params: MwApiParams, options: { retry: number }) => {
+			calls.push(params);
+			assert.equal(options.retry, 15);
+			assert.equal(params.list, 'categorymembers');
+			if (params.cmtitle === 'Category:Root') {
+				assert.equal(params.cmtype, 'page|file|subcat');
+				return Promise.resolve({
+					data: params.cmcontinue ? { query: { categorymembers: [{ pageid: 2, type: 'subcat' }] } } : {
+						'continue': { 'continue': '-||', cmcontinue: 'root-next' },
+						query: { categorymembers: [{ pageid: 1, type: 'page' }, { pageid: 2, type: 'subcat' }] },
+					},
+				});
+			}
+			if (params.cmtitle === 'Category:Other root') {
+				return Promise.resolve({ data: { query: { categorymembers: [{ pageid: 2, type: 'subcat' }] } } });
+			}
+			assert.equal(params.cmpageid, 2);
+			assert.equal(params.cmtype, 'page|file');
+			return Promise.resolve({
+				data: params.cmcontinue ? { query: { categorymembers: [{ pageid: 4 }] } } : {
+					'continue': { 'continue': '-||', cmcontinue: 'child-next' },
+					query: { categorymembers: [{ pageid: 1 }, { pageid: 3 }] },
+				},
+			});
+		},
+	} as unknown as MediaWikiApi;
+	const visited = new Set<number>();
+	assert.deepEqual(await collectNullEditCategoryDepthOne(api, 'Root', visited), [1, 2, 3, 4]);
+	assert.deepEqual(await collectNullEditCategoryDepthOne(api, 'Other root', visited), [2]);
+	assert.deepEqual(calls.map(({ cmtitle, cmpageid, cmcontinue }) => [cmtitle ?? cmpageid, cmcontinue]), [
+		['Category:Root', undefined], ['Category:Root', 'root-next'],
+		[2, undefined], [2, 'child-next'], ['Category:Other root', undefined],
+	]);
 });

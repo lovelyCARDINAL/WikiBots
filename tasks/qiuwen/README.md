@@ -14,3 +14,5 @@
 | 23:35 | Monthly, 2nd | [update-navbox-wrappers](./internal/update-navbox-wrappers.ts) | [qiuwen](../../.github/workflows/qiuwen.yaml) |
 
 [navbox-fix-name](./navbox-fix-name.ts) 也可手动运行。
+
+For manual `nulledit-in-category`, set `nulledit_depth` to `1` to include page and file members of direct subcategories. The default `0` preserves direct members only; built-in empty-category checks are unchanged.

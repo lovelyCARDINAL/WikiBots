@@ -40,6 +40,13 @@ on:
           - nulledit-by-template
           - nulledit-in-category
           - update-navbox-wrappers
+      nulledit_depth:
+        description: "nulledit-in-category: 0 = direct members; 1 = include direct subcategories"
+        type: choice
+        default: "0"
+        options:
+          - "0"
+          - "1"
       target_page:
         description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Leave blank to run normally."
         type: string
@@ -72,6 +79,8 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run nulledit-in-category
+        env:
+          NULL_EDIT_CATEGORY_DEPTH: ${{ github.event_name == 'workflow_dispatch' && inputs.nulledit_depth || '0' }}
         run: npm run bot -- qiuwen:nulledit-in-category
 
   fix-redirect-category:

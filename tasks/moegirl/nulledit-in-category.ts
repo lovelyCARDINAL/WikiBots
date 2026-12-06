@@ -1,11 +1,13 @@
+import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
-import { nullEditPages } from '#lib/wiki/nulledit.ts';
+import { collectNullEditCategoryDepthOne, nullEditPages } from '#lib/wiki/nulledit.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
+const BUILTIN_EMPTY_CHECK_CATEGORIES = new Set(['尚未清空的已重定向分类', '尚未清空的消歧义分类']);
 
 await runTask('nulledit/category', async () => {
 	const zhapi = await createAndLogin('zh', 'bot');
@@ -18,10 +20,13 @@ await runTask('nulledit/category', async () => {
 		retry: 15,
 	});
 	const setting = JSON.parse(content || '{}') as Record<'zh' | 'cm', string[]>;
+	const includeSubcategories = process.env.NULL_EDIT_CATEGORY_DEPTH === '1';
 	
 	await Promise.all(
 		SITE_LIST.map(async (site) => {
 			const api: MediaWikiApi = site === 'zh' ? zhapi : await createAndLogin(site, 'bot');
+			const visitedSubcategories = new Set<number>();
+			const editedPageIds = new Set<number>();
 			const queryCats = async (title: string): Promise<number[]> => {
 				const { data: { query } } = await api.post<{
 					query?: { pages: Array<{ pageid: number; categoryinfo: { size: number } }> };
@@ -39,30 +44,32 @@ await runTask('nulledit/category', async () => {
 					return [];
 				}
 				const queryPages = query.pages;
-				switch (title) {
-					case '尚未清空的已重定向分类':
-					case '尚未清空的消歧义分类':
-						return queryPages
-							.filter(({ categoryinfo: { size } }) => size === 0)
-							.map(({ pageid }) => pageid);
-					default:
-						return queryPages.map(({ pageid }) => pageid);
-				}
+				return queryPages
+					.filter(({ categoryinfo }) => !BUILTIN_EMPTY_CHECK_CATEGORIES.has(title) || categoryinfo?.size === 0)
+					.map(({ pageid }) => pageid);
 			};
 			
-			const catlist = [...setting[site], '尚未清空的已重定向分类', '尚未清空的消歧义分类'];
+			const catlist = [...setting[site], ...BUILTIN_EMPTY_CHECK_CATEGORIES];
 
 			await mapLimit(
 				catlist,
 				5,
 				async (title) => {
-					const pagelist = await queryCats(title);
+					const pagelist = await (includeSubcategories && !BUILTIN_EMPTY_CHECK_CATEGORIES.has(title)
+						? collectNullEditCategoryDepthOne(api, title, visitedSubcategories) : queryCats(title));
 
-					if (pagelist.length) {
-						await nullEditPages(api, pagelist, { concurrency: 5, retry: 50, tags: 'Bot' });
-					} else {
+					if (!pagelist.length) {
 						console.log(`Site:${site} Category:${title} is empty.`);
+						return;
 					}
+					const pageIds = includeSubcategories ? pagelist.filter((pageId) => {
+						if (editedPageIds.has(pageId)) {
+							return false;
+						}
+						editedPageIds.add(pageId);
+						return true;
+					}) : pagelist;
+					await nullEditPages(api, pageIds, { concurrency: 5, retry: 50, tags: 'Bot' });
 				},
 			);
 		}),
