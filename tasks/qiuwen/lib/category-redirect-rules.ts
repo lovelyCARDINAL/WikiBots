@@ -1,7 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { updatePageCategories } from '#lib/wiki/categories.ts';
-import { categoryName, literalFieldValue, readParameterFields, updateCategoryParameter } from '#lib/wiki/categoryParameters.ts';
+import { categoryName, literalFieldValue, readParameterFields, replaceLiteralField, updateCategoryParameter } from '#lib/wiki/categoryParameters.ts';
 import { applyCategoryRedirectEdits, type CategoryRedirectEdit, type CategoryRedirectRewrite } from '#lib/wiki/categoryRedirectEdits.ts';
 import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
@@ -13,6 +13,7 @@ const CATEGORY_REDIRECT_TEMPLATE_RE = /^Template:(?:分类重定向|分類重定
 const CATNAV_TEMPLATE_RE = /^Template:Catnav$/i;
 const YESNO_TRUE = new Set(['yes', 'y', 'true', 't', 'on', '是', '开', '開']);
 const CAT_NAV_TEMPLATE_RE = /^Template:Cat[ _]nav[ _]10years$/i;
+const DECADE_IN_COUNTRY_TEMPLATE_RE = /^Template:Decade[ _]in[ _]country[ _]category$/i;
 
 interface CategoryTemplateRule {
 	pattern: RegExp;
@@ -91,6 +92,49 @@ function literalArgument(arg: ParameterToken): string | undefined {
 	return literalFieldValue(readParameterFields(arg)[0])?.trim();
 }
 
+function updateDecadeInCountryCategories(tpl: TranscludeToken, target: string, variants: ReadonlySet<string>): void {
+	// Reproduce {{DECADE|{{{1}}}{{{2}}}0}} only for literal numeric parameters.
+	const getDecadePart = (name: string) => {
+		const arg = tpl.getArg(name);
+		if (!arg) {
+			return undefined;
+		}
+		const value = literalFieldValue(readParameterFields(arg)[0]);
+		return arg.anon ? value : value?.trim();
+	};
+	const century = getDecadePart('1');
+	const decade = getDecadePart('2');
+	if (century === undefined || !/^-?\d{0,4}$/.test(century) || decade === undefined || !/^\d$/.test(decade)) {
+		return;
+	}
+	const year = Number(`${century}${decade}0`);
+	const prefix = `${year < 0 ? '前' : ''}${Math.abs(year)}年代`;
+	const targetName = categoryName(target);
+	const normalizedTarget = target.replaceAll('_', ' ').trim();
+	const suffix = normalizedTarget.slice(prefix.length).trim();
+	if (!targetName || !normalizedTarget.startsWith(prefix) || !suffix) {
+		return;
+	}
+	// Only these parameters independently control one category each. The country argument
+	// also controls the navigation, sort keys and several other category memberships.
+	for (const name of ['4', '5', '6']) {
+		const arg = tpl.getArg(name);
+		if (!arg) {
+			continue;
+		}
+		const [field] = readParameterFields(arg);
+		const original = literalFieldValue(field);
+		if (original === undefined || !original.trim()) {
+			continue;
+		}
+		const current = categoryName(prefix + (arg.anon ? original : original.trim()));
+		const leading = arg.anon ? original.match(/^\s*/u)?.[0] ?? '' : '';
+		if (current && current !== targetName && variants.has(current) && categoryName(prefix + leading + suffix) === targetName) {
+			arg.setValue(replaceLiteralField(field, original, suffix, arg.anon));
+		}
+	}
+}
+
 function hasCatnavFlag(tpl: TranscludeToken, name: string): boolean {
 	const arg = tpl.getArg(name);
 	if (!arg) {
@@ -124,6 +168,7 @@ function catnavParent(tpl: TranscludeToken, currentCategory: string): ParameterT
  * Rewrite category-valued template parameters on Qiuwen templates
  * (`{{依分類劃分的年份}}`/`{{Year by category}}`, `{{依分類劃分的世紀}}`,
  * `{{Catnav}}`, `{{Cat nav 10years}}`, `{{Stub category}}`, `{{Asbox}}`, `{{Category2}}`/`{{Cat2}}`, `{{Popcat}}`)
+ * and the optional additional memberships in {{Decade in country category}}
  * when they match any variant of the redirected category.
  */
 export function updateQiuwenTemplates(
@@ -141,6 +186,12 @@ export function updateQiuwenTemplates(
 				const before = parent.toString();
 				updateCategoryParameter(parent, target, variantNames);
 				changedCatnav ||= parent.toString() !== before;
+			}
+			continue;
+		}
+		if (DECADE_IN_COUNTRY_TEMPLATE_RE.test(tpl.name)) {
+			if (!isInsideUnusedParameter(tpl)) {
+				updateDecadeInCountryCategories(tpl, target, variantNames);
 			}
 			continue;
 		}
