@@ -61,20 +61,22 @@ export function queueCategoryRedirectEdit(
 	deniesBotEdit?: CategoryRedirectEditOptions['deniesBotEdit'],
 ): boolean {
 	const pending = edits[pageid];
-	const revision = pending ?? revisions?.[0];
-	if (typeof revision?.content !== 'string' || !revision.revid) {
+	const revision = revisions?.[0];
+	const content = pending?.content ?? revision?.slots?.main?.content ?? revision?.content;
+	const revid = pending?.revid ?? revision?.revid;
+	if (typeof content !== 'string' || !revid) {
 		return false;
 	}
 	// Keep all title-sensitive changes in a combined edit on the same title snapshot.
 	const currentTitle = pending?.expectedTitle ?? title;
-	const updated = rewriteCategoryRedirect(revision.content, rewrite, currentTitle, pending ? undefined : deniesBotEdit);
+	const updated = rewriteCategoryRedirect(content, rewrite, currentTitle, pending ? undefined : deniesBotEdit);
 	if (!updated) {
 		return false;
 	}
 	const rewrites = pending?.rewrites ?? [];
 	rewrites.push(rewrite);
 	const expectedTitle = pending?.expectedTitle ?? (updated.dependsOnTitle ? currentTitle : undefined);
-	edits[pageid] = { content: updated.content, revid: revision.revid, rewrites, ...expectedTitle && { expectedTitle } };
+	edits[pageid] = { content: updated.content, revid, rewrites, ...expectedTitle && { expectedTitle } };
 	return true;
 }
 
