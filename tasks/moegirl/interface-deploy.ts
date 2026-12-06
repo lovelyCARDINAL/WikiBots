@@ -430,6 +430,7 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 							skipped.push(`${label}：页面受保护。`);
 							continue;
 						}
+						recordWriteFailure(label, error instanceof Error ? error.message : String(error));
 						throw error;
 					}
 					written.push(`${label}（${timestamp} UTC）`);

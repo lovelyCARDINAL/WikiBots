@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { MediaWikiApiError } from 'wiki-saikou';
 import { getHttpStatus, getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
-import { warnPageProtection } from '#lib/api/retry.ts';
+import { assertEditSuccess, isEditConflict, warnPageProtection } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import { REPORT_PAGEID, safePost, SIZE_LIMIT, zhapi, type CacheEntry } from './broken-file-links-client.ts';
@@ -111,19 +111,15 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 			starttimestamp: Math.floor(Date.now() / 1000),
 		});
 
-		if (data?.edit?.result === 'Success') {
-			console.log(`  ✓ ${label}（${size} 字节）→ revid ${data.edit.newrevid ?? ''}`);
-			return true;
-		}
-		const reason = `编辑结果为 ${data?.edit?.result ?? '未知'}`;
-		recordWriteFailure(label, reason);
-		console.error(`  ✗ ${label} ${reason}`);
+		assertEditSuccess(data);
+		console.log(`  ✓ ${label}（${size} 字节）→ revid ${data?.edit?.newrevid ?? ''}`);
+		return true;
 	} catch (error) {
 		if (warnPageProtection(error, label)) {
 			return undefined;
 		}
 		const code = MediaWikiApiError.is(error) ? error.code : undefined;
-		if (code === 'editconflict') {
+		if (isEditConflict(error)) {
 			// The first attempt may have succeeded before its response was lost.
 			// Check the current text, without rebasing or issuing another edit.
 			try {
@@ -133,9 +129,11 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 				}
 			} catch (verificationError) {
 				const message = verificationError instanceof Error ? verificationError.message : String(verificationError);
+				recordWriteFailure(label, `编辑冲突，无法核实当前内容：${message}`);
 				console.warn(`  ! ${label} 编辑冲突，无法核实当前内容：${message}`);
 				return false;
 			}
+			recordWriteFailure(label, '编辑冲突，当前内容与预期不一致');
 			console.warn(`  ! ${label} 编辑冲突，当前内容与预期不一致，跳过写入`);
 			return false;
 		}

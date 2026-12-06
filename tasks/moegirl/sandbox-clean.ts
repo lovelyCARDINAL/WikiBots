@@ -115,6 +115,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 					continue;
 				}
 				if (!await pageEdit(api, title, true)) {
+					warnWriteDependency(`恢复 ${title}`, '原沙盒已删除，重建被保护拒绝；请人工恢复。');
 					skippedTitles.add(title);
 				}
 			}
