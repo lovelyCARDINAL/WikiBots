@@ -142,6 +142,14 @@ jobs:
         run: npm run bot -- abuse-filter-sync
 
   thu-0555:
+    concurrency:
+      queue: max
+      group: >-
+        ${{ inputs.task == 'activity-group-leader'
+          && format('moegirl-activity-group-leader-{0}', github.run_id)
+          || format('moegirl-anchor-fix-archive-{0}',
+            inputs.task == 'anchor-fix-archive' && inputs.target_page != '' && 'single-page' || 'full') }}
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 21 * * 3' ||
       contains(fromJSON('["activity-group-leader","anchor-fix-archive"]'), github.event.inputs.task)

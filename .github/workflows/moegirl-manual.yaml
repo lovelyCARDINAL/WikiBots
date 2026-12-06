@@ -113,6 +113,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
+      queue: max
       group: moegirl-interface-fallback
       cancel-in-progress: false
     steps:
