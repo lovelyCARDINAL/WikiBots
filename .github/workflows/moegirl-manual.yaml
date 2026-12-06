@@ -174,6 +174,9 @@ jobs:
         run: bash scripts/interface-deploy-lock.sh release "$DEPLOYMENT_LOCK_SHA"
 
   news-sender:
+    concurrency:
+      group: moegirl-news-sender-${{ inputs.number == '1' && 'subscribers' || 'preview' }}
+      cancel-in-progress: false
     if: github.event.inputs.task == 'news-sender'
     runs-on: ubuntu-latest
     steps:
@@ -190,6 +193,9 @@ jobs:
         run: npm run bot -- news-sender
 
   personal-test:
+    concurrency:
+      group: moegirl-manual-personal-test
+      cancel-in-progress: false
     if: github.event.inputs.task == 'test'
     runs-on: ubuntu-latest
     steps:

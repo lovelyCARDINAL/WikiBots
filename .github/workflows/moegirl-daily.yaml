@@ -72,6 +72,10 @@ permissions:
 
 jobs:
   daily-4x:
+    concurrency:
+      queue: max
+      group: moegirl-daily-4x
+      cancel-in-progress: false
     if: |
       contains(fromJSON('["35 19 * * *","35 2 * * *","35 9 * * *","35 14 * * *"]'), github.event.schedule) ||
       contains(fromJSON('["delete-userpage","delete-redirect","invisible-character-zh"]'), github.event.inputs.task)
@@ -106,6 +110,10 @@ jobs:
         run: npm run bot -- invisible-character
 
   daily-3x:
+    concurrency:
+      queue: max
+      group: moegirl-daily-3x
+      cancel-in-progress: false
     permissions:
       contents: write
     if: |
@@ -136,6 +144,10 @@ jobs:
         run: npm run bot -- nulledit-in-category
 
   daily-0035:
+    concurrency:
+      queue: max
+      group: moegirl-daily-0035
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 16 * * *' ||
       contains(fromJSON('["purge","homepage-image-protection","category-redirect-fix"]'), github.event.inputs.task)
@@ -171,6 +183,10 @@ jobs:
         run: npm run bot -- category-redirect-fix
 
   daily-0135:
+    concurrency:
+      queue: max
+      group: moegirl-daily-0135
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 17 * * *' ||
       contains(fromJSON('["invisible-character-cm","watch","delete-draft"]'), github.event.inputs.task)
@@ -205,6 +221,10 @@ jobs:
         run: npm run bot -- delete-draft
 
   daily-0450:
+    concurrency:
+      queue: max
+      group: moegirl-daily-0450
+      cancel-in-progress: false
     if: |
       github.event.schedule == '50 20 * * *' ||
       contains(fromJSON('["sandbox-clean","delete-broken-redirect","activity-maintainer"]'), github.event.inputs.task)
@@ -239,6 +259,10 @@ jobs:
         run: npm run bot -- activity-maintainer
 
   daily-0935:
+    concurrency:
+      queue: max
+      group: moegirl-daily-0935
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 1 * * *' ||
       contains(fromJSON('["song-counter","url-unquote"]'), github.event.inputs.task)
@@ -290,6 +314,7 @@ jobs:
           TARGET_PAGE: ${{ inputs.target_page }}
         run: |
           if [ -n "$TARGET_PAGE" ]; then
+            node -e 'if (!process.env.TARGET_PAGE.trim()) throw new Error("Enter a page title or leave the field empty for a full scan.");'
             npm run bot -- anchor-fix -- "$TARGET_PAGE"
           else
             npm run bot -- anchor-fix
