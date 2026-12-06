@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import process from 'node:process';
 import { test } from 'node:test';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
-import { collectNullEditCategoryPages, NULL_EDIT_SUMMARY, nullEditPages, parseNullEditCategoryDepth } from '#lib/wiki/nulledit.ts';
+import { collectEmptyMaintenanceSubcategories, collectNullEditCategoryPages, NULL_EDIT_SUMMARY, nullEditPages, parseNullEditCategoryDepth } from '#lib/wiki/nulledit.ts';
 
 test('shared null edits preserve the site summary, tag and retry settings', async (t) => {
 	t.mock.method(console, 'log', () => {});
@@ -126,5 +126,43 @@ test('category depth uses the shortest path, paginates, and stops cycles and dup
 		}
 		assert.deepEqual(new Set(pageIds), expectedPages);
 		assert.equal(pageIds.length, new Set(pageIds).size);
+	}
+});
+
+test('maintenance roots honor depth while refreshing only empty subcategories', async () => {
+	const page = (pageid: number, title: string, size?: number, subcats?: number) => ({
+		pageid, title: `Category:${title}`, ...size !== undefined && { categoryinfo: { size, subcats } },
+	});
+	for (const [depth, expected, requests] of [
+		[0, [10, 11], ['Category:A', 'A-continued', 'Category:B'] ],
+		[1, [10, 11, 20], ['Category:A', 'A-continued', 'Category:B', 2, 5] ],
+		[2, [10, 11, 20, 30], ['Category:A', 'A-continued', 'Category:B', 2, 5, 6] ],
+	] as const) {
+		const reads: Array<string | number> = [];
+		const api = {
+			post: (params: MwApiParams, options: { retry: number }) => {
+				assert.equal(params.generator, 'categorymembers');
+				assert.equal(params.gcmtype, 'subcat');
+				assert.equal(params.prop, 'categoryinfo');
+				assert.equal(options.retry, 15);
+				const key = params.gcmcontinue ? 'A-continued' : params.gcmtitle as string | undefined ?? Number(params.gcmpageid);
+				reads.push(key);
+				const pages = {
+					'Category:A': [page(2, 'Parent', 3, 2), page(3, 'No subcategories', 4, 0), page(10, 'Empty', 0, 0)],
+					'A-continued': [page(11, 'Continued empty', 0, 0), page(5, 'Unknown counts')],
+					'Category:B': [page(2, 'Parent', 3, 2), page(1, 'A', 5, 3)],
+					2: [page(4, 'B', 2, 1), page(6, 'Deep parent', 1, 1), page(20, 'Nested empty', 0, 0)],
+					5: [page(2, 'Parent', 3, 2), page(20, 'Nested empty', 0, 0)],
+					6: [page(30, 'Third-level empty', 0, 0)],
+				}[key];
+				assert(pages);
+				return Promise.resolve({ data: {
+					query: { pages },
+					...key === 'Category:A' && { 'continue': { 'continue': '-||', gcmcontinue: 'next' } },
+				} });
+			},
+		} as unknown as MediaWikiApi;
+		assert.deepEqual(await collectEmptyMaintenanceSubcategories(api, ['A', 'B', 'A'], depth), expected);
+		assert.deepEqual(reads, requests);
 	}
 });
