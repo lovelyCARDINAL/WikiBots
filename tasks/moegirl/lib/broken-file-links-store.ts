@@ -1,7 +1,9 @@
 import { Buffer } from 'node:buffer';
 import { MediaWikiApiError } from 'wiki-saikou';
 import { getHttpStatus, getRepoFileSha, putRepoFile } from '#lib/api/githubContents.ts';
+import { assertEditSuccess, isEditConflict, warnPageProtection } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import { REPORT_PAGEID, safePost, SIZE_LIMIT, zhapi, type CacheEntry } from './broken-file-links-client.ts';
 
 const GH_OWNER = 'lovelyCARDINAL';
@@ -87,7 +89,7 @@ async function reportMatches({ title, pageid, text }: { title?: string; pageid?:
 	return typeof content === 'string' && normalizeReportText(content) === normalizeReportText(text);
 }
 
-export async function editPage({ title, pageid, text, summary }: { title?: string; pageid?: string; text: string; summary: string }): Promise<boolean> {
+export async function editPage({ title, pageid, text, summary }: { title?: string; pageid?: string; text: string; summary: string }): Promise<boolean | undefined> {
 	const label = title ?? `pageid=${pageid}`;
 	const size = bytes(text);
 	if (size > SIZE_LIMIT) {
@@ -109,14 +111,15 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 			starttimestamp: Math.floor(Date.now() / 1000),
 		});
 
-		if (data?.edit?.result === 'Success') {
-			console.log(`  ✓ ${label}（${size} 字节）→ revid ${data.edit.newrevid ?? ''}`);
-			return true;
-		}
-		console.error(`  ✗ ${label} 编辑失败，结果为 ${data?.edit?.result ?? '未知'}`);
+		assertEditSuccess(data);
+		console.log(`  ✓ ${label}（${size} 字节）→ revid ${data?.edit?.newrevid ?? ''}`);
+		return true;
 	} catch (error) {
+		if (warnPageProtection(error, label)) {
+			return undefined;
+		}
 		const code = MediaWikiApiError.is(error) ? error.code : undefined;
-		if (code === 'editconflict') {
+		if (isEditConflict(error)) {
 			// The first attempt may have succeeded before its response was lost.
 			// Check the current text, without rebasing or issuing another edit.
 			try {
@@ -126,13 +129,17 @@ export async function editPage({ title, pageid, text, summary }: { title?: strin
 				}
 			} catch (verificationError) {
 				const message = verificationError instanceof Error ? verificationError.message : String(verificationError);
+				recordWriteFailure(label, `编辑冲突，无法核实当前内容：${message}`);
 				console.warn(`  ! ${label} 编辑冲突，无法核实当前内容：${message}`);
 				return false;
 			}
+			recordWriteFailure(label, '编辑冲突，当前内容与预期不一致');
 			console.warn(`  ! ${label} 编辑冲突，当前内容与预期不一致，跳过写入`);
 			return false;
 		}
-		console.error(`  ✗ ${label} 编辑失败：${error instanceof Error ? error.message : String(error)}`);
+		const reason = error instanceof Error ? error.message : String(error);
+		recordWriteFailure(label, reason);
+		console.error(`  ✗ ${label} 编辑失败：${reason}`);
 		if (code === 'contenttoobig') {
 			console.error(`    实际 ${size} 字节。可调小 SIZE_LIMIT / GCM_LIMIT 压缩体积`);
 		}

@@ -1,5 +1,6 @@
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { collectEmbeddedPages } from '#lib/wiki/embeddedIn.ts';
@@ -40,7 +41,7 @@ await runTask('draft/VocaloidSongbox', async () => {
 		}
 		const text = parser.toString();
 		if (text !== content) {
-			await api.postWithToken('csrf', {
+			await safePostWithToken(api, 'csrf', {
 				action: 'edit',
 				title,
 				text,
@@ -51,7 +52,7 @@ await runTask('draft/VocaloidSongbox', async () => {
 				watchlist: 'nochange',
 			}, {
 				retry: 50,
-			}).then(({ data }) => console.log(JSON.stringify(data)));
+			});
 		}
 	});
 

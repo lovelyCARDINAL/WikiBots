@@ -97,6 +97,7 @@ function mockSync({
 	concurrentAfterWrite = false,
 	concurrentAfterWikiEdit = false,
 	failWrite = false,
+	protectedConfig = false,
 	targetTitle = '',
 	fragment = '',
 	retargetOnRead = 0,
@@ -201,6 +202,9 @@ function mockSync({
 			assert.equal(params.redirects, undefined);
 			assert.equal(params.baserevid, configRevision);
 			assert.equal(params.nocreate, true);
+			if (protectedConfig) {
+				return Promise.resolve({ data: { errors: [{ code: 'protectedpage', text: 'Page is protected' }] } });
+			}
 			sourceText = String(params.text);
 			configRevision++;
 			wikiWrites.push(params);
@@ -336,4 +340,13 @@ test('stops when the config is retargeted, even if the revision number has not c
 		assert.equal(mock.wikiWrites.length, retargetOnRead - 2);
 		assert.deepEqual(mock.githubWrites, []);
 	}
+});
+
+test('protected registry skips publishing the dependent GitHub index', async (t) => {
+	const warnings = t.mock.method(console, 'warn', () => {});
+	const mock = mockSync({ protectedConfig: true });
+	await updateNavboxWrappers(mock.api, mock);
+	assert.ok(warnings.mock.calls.some(({ arguments: args }) => String(args[0]).includes('protectedpage')));
+	assert.deepEqual(mock.githubWrites, []);
+	assert.equal(mock.sourceChecks.length, 1);
 });

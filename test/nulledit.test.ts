@@ -54,7 +54,7 @@ test('shared null edits warn for protection but still fail on mixed errors and c
 	await nullEditPages(api, [1, 2, 3]);
 	assert.equal(process.exitCode, undefined);
 	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
-		'edit(pageid=1) 跳过: 页面受保护', 'edit(pageid=2) 跳过: 页面受保护',
+		'[PROTECTED] edit(pageid=1) 跳过: 页面受保护（protectedpage）: Edit denied', '[PROTECTED] edit(pageid=2) 跳过: 页面受保护（cascadeprotected）: Edit denied',
 	]);
 	await nullEditPages(api, [4, 5]);
 	assert.equal(process.exitCode, 1);

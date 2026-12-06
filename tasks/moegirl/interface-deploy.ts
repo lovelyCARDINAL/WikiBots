@@ -5,8 +5,9 @@ import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin, createApi } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import { READ_MAX_ATTEMPTS } from '#lib/api/mediaWikiApi.ts';
-import { assertEditSuccess } from '#lib/api/retry.ts';
+import { assertEditSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { recordWriteFailure, warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 import { createInterfaceCommitReader, formatInterfaceConfigurationSummary } from '#moegirl/lib/interface-commit.ts';
 import {
 	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, findInterfaceSource, formatInterfaceUnusedAt, gadgetsDefinitionTitle, hasInterfaceUnusedMarker, type InterfacePage,
@@ -410,19 +411,28 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 						await assertUpstreamCurrent(commit);
 						lastSourceCheck = Date.now();
 					}
-					const { data } = await api.postWithToken('csrf', {
-						action: 'edit',
-						assert: 'user',
-						title: next.title,
-						text: next.text,
-						baserevid: next.baseRevision,
-						nocreate: true,
-						summary: `界管库部署：标记未使用（${commit.slice(0, 12)}）`,
-						bot: true,
-						watchlist: 'nochange',
-						maxlag: 5,
-					});
-					assertEditSuccess(data);
+					try {
+						const { data } = await api.postWithToken('csrf', {
+							action: 'edit',
+							assert: 'user',
+							title: next.title,
+							text: next.text,
+							baserevid: next.baseRevision,
+							nocreate: true,
+							summary: `界管库部署：标记未使用（${commit.slice(0, 12)}）`,
+							bot: true,
+							watchlist: 'nochange',
+							maxlag: 5,
+						});
+						assertEditSuccess(data);
+					} catch (error) {
+						if (warnPageProtection(error, label)) {
+							skipped.push(`${label}：页面受保护。`);
+							continue;
+						}
+						recordWriteFailure(label, error instanceof Error ? error.message : String(error));
+						throw error;
+					}
 					written.push(`${label}（${timestamp} UTC）`);
 					console.info(`已标记 ${written.at(-1)}`);
 				}
@@ -500,6 +510,7 @@ async function applyPlan(filename: string) {
 	const pending = ordered.filter((edit) => ready.includes(edit));
 	const completed: string[] = [];
 	let failure: string | undefined;
+	let protectionStop: string | undefined;
 	let lastSourceCheck = 0;
 	for (const [i, { site, title, text, baseRevision, summary }] of pending.entries()) {
 		const api = apis.get(site);
@@ -540,9 +551,15 @@ async function applyPlan(filename: string) {
 			completed.push(label);
 			console.info(`已发布 ${label}`);
 		} catch (error) {
+			if (warnPageProtection(error, label)) {
+				protectionStop = `${label} 受保护；停止后续依赖写入及退役标记。`;
+				warnWriteDependency('后续界面部署及退役标记', protectionStop);
+				break;
+			}
 			const reason = MediaWikiApiError.is(error)
 				? error.errors.map(({ code }) => code).filter((code) => /^[\w-]+$/.test(code)).join(', ')
 				: '';
+			recordWriteFailure(label, reason || '无法确认写入结果');
 			failure = `${label}（${reason || '无法确认写入结果'}）`;
 			break;
 		}
@@ -558,13 +575,16 @@ async function applyPlan(filename: string) {
 		'### 界面部署结果',
 		`已确认写入 ${completed.length} 页，已是预览内容 ${edits.length - pending.length} 页，未确认 ${pending.length - completed.length} 页。`,
 		...failure ? [`停止原因：${failure}`, '不会自动回滚。请重新跑预览，并检查已写入与未确认页面。'] : [],
+		...protectionStop ? [`跳过：${protectionStop}`] : [],
 		...completed.map((title) => `- 已写入：${title}`),
 		...pending.slice(completed.length).map(({ site, title }) => `- 未确认：${site} ${title.replaceAll('`', '')}`),
 	]);
 	if (failure) {
 		throw new Error(failure);
 	}
-	await applyUnusedPlan(commit, retiredEdits, apis);
+	if (!protectionStop) {
+		await applyUnusedPlan(commit, retiredEdits, apis);
+	}
 }
 
 await runTask('Interface deploy', async () => {

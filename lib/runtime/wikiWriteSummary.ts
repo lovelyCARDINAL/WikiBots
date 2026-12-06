@@ -1,0 +1,77 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { appendFile } from 'node:fs/promises';
+import process from 'node:process';
+import { stripVTControlCharacters } from 'node:util';
+
+const sections = {
+	protection: '页面保护跳过',
+	failure: '最终写入失败',
+	dependency: '未执行的后续步骤',
+} as const;
+type Section = keyof typeof sections;
+type Summary = Record<Section, string[][]>;
+
+const summaries = new AsyncLocalStorage<Summary>();
+const MAX_SECTION_BYTES = 80 * 1024;
+export const PROTECTION_WARNING_PREFIX = '[PROTECTED] ';
+
+function singleLine(value: string): string {
+	return stripVTControlCharacters(value).split(/[\r\n\u2028\u2029]+/u).join(' ').trim();
+}
+
+function codeSpan(value: string): string {
+	return `\`${value.replaceAll('`', 'ˋ') || '未提供说明'}\``;
+}
+
+function record(section: Section, ...text: string[]): void {
+	summaries.getStore()?.[section].push(text.map(singleLine));
+}
+
+export function recordWriteFailure(target: string, reason: string): void {
+	record('failure', target, reason);
+}
+
+export function warnWriteDependency(step: string, reason: string): void {
+	record('dependency', step, reason);
+	console.warn(`${step}未执行：${reason}`);
+}
+
+export function logProtectedWrite(target: string, codes: string, reason: string): void {
+	record('protection', target, codes, reason);
+	console.warn(`${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面受保护（${codes}）: ${singleLine(reason)}`);
+}
+
+export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>): Promise<T> {
+	const entries: Summary = { protection: [], failure: [], dependency: [] };
+	try {
+		return await summaries.run(entries, fn);
+	} finally {
+		const path = process.env.GITHUB_STEP_SUMMARY;
+		if (path) {
+			const lines: string[] = [];
+			for (const [kind, rows] of Object.entries(entries) as Array<[Section, string[][]]>) {
+				if (!rows.length) {
+					continue;
+				}
+				lines.push(`\n### ${sections[kind]}（${rows.length} 次）\n\n`);
+				let bytes = 0;
+				for (const [i, fields] of rows.entries()) {
+					const row = `- ${fields.map(codeSpan).join(' · ')}\n`;
+					bytes += Buffer.byteLength(row);
+					if (bytes > MAX_SECTION_BYTES) {
+						lines.push(`\n另有 ${rows.length - i} 条，见运行日志。\n`);
+						break;
+					}
+					lines.push(row);
+				}
+			}
+			if (lines.length) {
+				try {
+					await appendFile(path, lines.join(''));
+				} catch {
+					console.warn('无法写入 Actions 页面写入汇总，请查看运行日志。');
+				}
+			}
+		}
+	}
+}

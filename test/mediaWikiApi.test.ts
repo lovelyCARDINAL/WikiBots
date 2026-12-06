@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { test, type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { FexiosResponseError } from 'fexios';
@@ -152,6 +153,41 @@ test('sequential writes reuse the token through the shared write helper', async 
 	await safePostWithToken(api, 'csrf', { action: 'edit', title: 'Second', text: 'new content' }, retryOptions);
 	assert.equal(tokenRequests, 1);
 	assert.deepEqual(tokens, ['test-token-1', 'test-token-1']);
+});
+
+test('page protection on writes warns once without probing protection levels or retrying', async (t) => {
+	const { exitCode } = process;
+	t.after(() => {
+		process.exitCode = exitCode;
+	});
+	process.exitCode = undefined;
+	const warn = t.mock.method(console, 'warn', () => {});
+	const error = t.mock.method(console, 'error', () => {});
+	const actions: string[] = [];
+	const api = client(async (input) => {
+		assert.ok(input instanceof Request);
+		if (input.method === 'GET') {
+			assert.equal(new URL(input.url).searchParams.get('meta'), 'tokens');
+			return json({ query: { tokens: { csrftoken: 'test-token' } } });
+		}
+		const params = await input.formData();
+		const action = String(params.get('action'));
+		actions.push(action);
+		const code = { 'delete': 'protectedpage', protect: 'cascadeprotected', edit: 'titleprotected' }[action] ?? 'permissiondenied';
+		return json({ errors: [{ code, text: 'Access denied' }] });
+	});
+
+	for (const action of ['delete', 'protect', 'edit']) {
+		assert.equal(await safePostWithToken(api, 'csrf', { action, title: 'Protected' }, retryOptions), undefined);
+	}
+	assert.deepEqual(actions, ['delete', 'protect', 'edit']);
+	assert.equal(warn.mock.callCount(), 3);
+	assert.equal(error.mock.callCount(), 0);
+	assert.equal(process.exitCode, undefined);
+	await safePostWithToken(api, 'csrf', { action: 'move', title: 'Denied' }, retryOptions);
+	assert.equal(warn.mock.callCount(), 3);
+	assert.equal(error.mock.callCount(), 1);
+	assert.equal(process.exitCode, 1);
 });
 
 test('a rejected badtoken write still refreshes its token', async () => {

@@ -9,8 +9,8 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
 import { deniesBotEdit } from '#lib/wiki/bots.ts';
 
-async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summary: string, sectiontitle: string): Promise<void> {
-	await safePostWithToken(zhapi, 'csrf', {
+async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summary: string, sectiontitle: string): Promise<boolean> {
+	const response = await safePostWithToken(zhapi, 'csrf', {
 		action: 'edit',
 		title,
 		sectiontitle,
@@ -23,6 +23,7 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 	}, {
 		retry: 50,
 	});
+	return Boolean(response);
 }
 
 interface FileInfoPage {
@@ -69,17 +70,19 @@ function badLinkCheck(str: string): string | false {
 	return sourceAddress && !sourceAddress.toLowerCase().startsWith('http') ? sourceAddress : false;
 }
 
-async function notifyAndLog(
+export async function notifyAndLog(
 	zhapi: MediaWikiApi,
 	user: string,
 	hasNoBots: boolean,
 	message: string,
 	logColumns: string,
 ): Promise<string> {
+	let status = ' {{tlx|bots}}';
 	if (!hasNoBots) {
-		await pageEdit(zhapi, `User talk:${user}`, message, '关于您近期上传的文件～', '关于您近期上传的文件');
+		const sent = await pageEdit(zhapi, `User talk:${user}`, message, '关于您近期上传的文件～', '关于您近期上传的文件');
+		status = sent ? '' : ' 未通知';
 	}
-	return `\n|-\n|{{user|${user}}} || ${logColumns} ||${hasNoBots ? ' {{tlx|bots}}' : ''}`;
+	return `\n|-\n|{{user|${user}}} || ${logColumns} ||${status}`;
 }
 
 async function processFilePage(page: FileInfoPage, ctx: FileCheckContext): Promise<string> {
@@ -194,7 +197,7 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 	return users;
 }
 
-await runTask('File/info', async () => {
+const main = () => runTask('File/info', async () => {
 	const [zhapi, cmapi] = await Promise.all([
 		createAndLogin('zh', 'bot'),
 		createAndLogin('cm', 'bot'),
@@ -269,3 +272,7 @@ await runTask('File/info', async () => {
 	}
 
 });
+
+if (import.meta.main) {
+	await main();
+}

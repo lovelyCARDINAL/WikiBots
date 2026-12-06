@@ -80,3 +80,17 @@ test('broken-file report treats a replay conflict as success only when the saved
 		});
 	}
 });
+
+test('broken-file reports treat a fulfilled protected response as a skip without extra requests', async (t) => {
+	const warning = t.mock.method(console, 'warn', () => {});
+	const read = t.mock.method(zhapi, 'post', () => Promise.resolve({
+		data: { query: { pages: [{ revisions: [{ revid: 123 }] }] } },
+	}));
+	const write = t.mock.method(zhapi, 'postWithToken', () => Promise.resolve({
+		data: { errors: [{ code: 'cascadeprotected', text: 'Report is protected' }] },
+	}));
+	assert.equal(await editPage({ pageid: '456', text: 'report', summary: 'mock report' }), undefined);
+	assert.equal(read.mock.callCount(), 1);
+	assert.equal(write.mock.callCount(), 1);
+	assert.match(String(warning.mock.calls[0]?.arguments[0]), /pageid=456.*cascadeprotected/u);
+});

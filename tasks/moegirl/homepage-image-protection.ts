@@ -1,11 +1,12 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
-import { safePostWithToken } from '#lib/api/retry.ts';
+import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 
 function findImageSrc(data: unknown): string[] {
 	if (!data || typeof data !== 'object' || !('index' in data) || !Array.isArray(data.index)) {
@@ -65,8 +66,8 @@ function findImageName(imgSrc: string): { bad_image_info: string; image_name: st
 	return result;
 }
 
-async function pageProtect(cmapi: MediaWikiApi, title: string, protections: string, reason: string): Promise<void> {
-	await safePostWithToken(cmapi, 'csrf', {
+async function pageProtect(cmapi: MediaWikiApi, title: string, protections: string, reason: string): Promise<boolean> {
+	const result = await postWithTokenOrSkipProtected<{ protect?: { title?: string } }>(cmapi, 'csrf', {
 		action: 'protect',
 		reason,
 		protections,
@@ -76,11 +77,17 @@ async function pageProtect(cmapi: MediaWikiApi, title: string, protections: stri
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
+		confirm(data) {
+			if (!data?.protect?.title) {
+				throw new Error(`Could not confirm protection update for ${title}`);
+			}
+		},
 	});
+	return Boolean(result);
 }
 
 async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summary: string, sectiontitle?: string): Promise<boolean> {
-	const result = await safePostWithToken(zhapi, 'csrf', {
+	const result = await postWithTokenOrSkipProtected(zhapi, 'csrf', {
 		action: 'edit',
 		title,
 		...sectiontitle ? { section: 'new', sectiontitle } : { nocreate: true },
@@ -132,6 +139,7 @@ export async function main(login = createAndLogin): Promise<void> {
 	]);
 	
 	const imgNameLists = splitAndJoin(newImgList, 500);
+	let protectionSkipped = false;
 	
 	await mapLimit(
 		imgNameLists,
@@ -158,7 +166,9 @@ export async function main(login = createAndLogin): Promise<void> {
 					} else if (item.redirect) {
 						badImageInfo += `* 重定向页面：${item.title}\n`;
 					} else if (!item.protection.length) {
-						await pageProtect(cmapi, item.title, 'edit=patrolleredit|move=sysop|upload=sysop', '首页图片');
+						if (!await pageProtect(cmapi, item.title, 'edit=patrolleredit|move=sysop|upload=sysop', '首页图片')) {
+							protectionSkipped = true;
+						}
 					}
 				},
 			);
@@ -169,6 +179,11 @@ export async function main(login = createAndLogin): Promise<void> {
 		await pageEdit(zhapi, 'User_talk:星海子/MainpageImage.json', badImageInfo, '报告问题图片', '{{subst:#time:Y年n月j日|||1}}');
 	} else {
 		console.log('No bad image!');
+	}
+
+	if (protectionSkipped) {
+		warnWriteDependency('发布首页图片名单及撤销旧保护', '部分首页图片受保护，无法设置所需保护；保留原名单及原保护。');
+		return;
 	}
 
 	const { data: { parse: { wikitext } } } = await zhapi.post<{
@@ -186,7 +201,8 @@ export async function main(login = createAndLogin): Promise<void> {
 		console.log('No change!');
 	} else {
 		if (!await pageEdit(zhapi, 'User:星海子/BotData/mainpageImage.json', JSON.stringify(newImgList), '更新首页图片数据')) {
-			throw new Error('Failed to publish the homepage image list');
+			warnWriteDependency('撤销旧首页图片保护', '首页图片名单受保护，未发布新名单。');
+			return;
 		}
 
 		const delImgList = originImgList.filter((imgName) => !newImgList.includes(imgName));
