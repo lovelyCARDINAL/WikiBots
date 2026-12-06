@@ -315,7 +315,6 @@ jobs:
     needs: fix-anchor
     if: >-
       github.ref == 'refs/heads/main' &&
-      github.run_attempt == '1' &&
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' && inputs.target_page == '')) &&
       needs.fix-anchor.result == 'success' && needs.fix-anchor.outputs.anchor_continue == 'true'
