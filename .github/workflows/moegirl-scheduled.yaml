@@ -536,9 +536,14 @@ jobs:
       group: moegirl-scheduled-sun-0555
       cancel-in-progress: false
     if: |
-      github.event.schedule == '55 21 * * 6' ||
-      github.event.inputs.task == 'language-conversion'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '55 21 * * 6' ||
+        (github.event_name == 'workflow_dispatch' && github.event.inputs.task == 'language-conversion')
+      )
     runs-on: ubuntu-latest
+    timeout-minutes: 345
+    outputs:
+      pending: ${{ steps.language-conversion.outputs.pending }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -547,7 +552,34 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run language-conversion
+        id: language-conversion
         env:
+          LANGUAGE_CONVERSION_MODE: initial
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- language-conversion
+
+  resume-language-conversion:
+    needs: sun-0555
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      needs.sun-0555.outputs.pending != ''
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-sun-0555
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Resume language-conversion
+        env:
+          LANGUAGE_CONVERSION_MODE: resume
+          NOTE_TA_PENDING: ${{ needs.sun-0555.outputs.pending }}
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- language-conversion
 
