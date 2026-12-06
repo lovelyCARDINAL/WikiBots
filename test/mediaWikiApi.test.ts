@@ -173,7 +173,7 @@ test('page protection on writes warns once without probing protection levels or 
 		const params = await input.formData();
 		const action = String(params.get('action'));
 		actions.push(action);
-		const code = { delete: 'protectedpage', protect: 'cascadeprotected', edit: 'titleprotected' }[action] ?? 'permissiondenied';
+		const code = { 'delete': 'protectedpage', protect: 'cascadeprotected', edit: 'titleprotected' }[action] ?? 'permissiondenied';
 		return json({ errors: [{ code, text: 'Access denied' }] });
 	});
 
