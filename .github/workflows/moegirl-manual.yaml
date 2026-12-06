@@ -45,8 +45,29 @@ permissions:
   contents: read
 
 jobs:
-  interface-deploy-plan:
+  interface-deploy-lock:
     if: inputs.task == 'interface-deploy' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.lock.outputs.sha }}
+      attempt: ${{ steps.lock.outputs.attempt }}
+    steps:
+      - name: Checkout WikiBots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Acquire exclusive deployment lock
+        id: lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/interface-deploy-lock.sh acquire
+
+  interface-deploy-plan:
+    if: needs.interface-deploy-lock.outputs.attempt == github.run_attempt
+    needs: interface-deploy-lock
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -108,13 +129,10 @@ jobs:
           retention-days: 1
 
   interface-deploy-apply:
-    if: inputs.task == 'interface-deploy' && github.ref == 'refs/heads/main'
-    needs: interface-deploy-plan
+    if: needs.interface-deploy-lock.outputs.attempt == github.run_attempt
+    needs: [interface-deploy-lock, interface-deploy-plan]
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    concurrency:
-      group: moegirl-interface-fallback
-      cancel-in-progress: false
     steps:
       - name: Checkout WikiBots
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -135,8 +153,50 @@ jobs:
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- interface-deploy apply "$RUNNER_TEMP/interface-plan.json"
 
+  interface-deploy-unlock:
+    if: >-
+      always() && needs.interface-deploy-lock.outputs.sha != '' &&
+      needs.interface-deploy-lock.outputs.attempt == github.run_attempt
+    needs: [interface-deploy-lock, interface-deploy-plan, interface-deploy-apply]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout WikiBots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Release exclusive deployment lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_LOCK_SHA: ${{ needs.interface-deploy-lock.outputs.sha }}
+        run: bash scripts/interface-deploy-lock.sh release "$DEPLOYMENT_LOCK_SHA"
+
+  news-sender-lock:
+    if: inputs.task == 'news-sender'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.lock.outputs.sha }}
+      attempt: ${{ steps.lock.outputs.attempt }}
+    steps:
+      - name: Checkout WikiBots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Acquire exclusive news-sender lock
+        id: lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOEGIRL_EXCLUSIVE_TASK: news-sender
+        run: bash scripts/interface-deploy-lock.sh acquire
+
   news-sender:
-    if: github.event.inputs.task == 'news-sender'
+    if: needs.news-sender-lock.outputs.attempt == github.run_attempt
+    needs: news-sender-lock
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -151,7 +211,32 @@ jobs:
           ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- news-sender
 
+  news-sender-unlock:
+    if: >-
+      always() && needs.news-sender-lock.outputs.sha != '' &&
+      needs.news-sender-lock.outputs.attempt == github.run_attempt
+    needs: [news-sender-lock, news-sender]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout WikiBots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Release exclusive news-sender lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MOEGIRL_EXCLUSIVE_TASK: news-sender
+          NEWS_LOCK_SHA: ${{ needs.news-sender-lock.outputs.sha }}
+        run: bash scripts/interface-deploy-lock.sh release "$NEWS_LOCK_SHA"
+
   personal-test:
+    concurrency:
+      queue: max
+      group: moegirl-manual-personal-test
+      cancel-in-progress: false
     if: github.event.inputs.task == 'test'
     runs-on: ubuntu-latest
     steps:

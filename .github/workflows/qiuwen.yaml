@@ -56,6 +56,10 @@ permissions:
 
 jobs:
   nulledit-in-category:
+    concurrency:
+      queue: max
+      group: qiuwen-nulledit-in-category
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 17 * * *' ||
       github.event.inputs.task == 'nulledit-in-category'
@@ -71,6 +75,10 @@ jobs:
         run: npm run bot -- qiuwen:nulledit-in-category
 
   fix-redirect-category:
+    concurrency:
+      queue: max
+      group: qiuwen-fix-redirect-category
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 16 * * *' ||
       github.event.inputs.task == 'category-redirect-fix'
@@ -87,6 +95,7 @@ jobs:
 
   fix-anchor:
     concurrency:
+      queue: max
       group: qiuwen-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
       cancel-in-progress: false
     permissions:
@@ -107,12 +116,17 @@ jobs:
           TARGET_PAGE: ${{ inputs.target_page }}
         run: |
           if [ -n "$TARGET_PAGE" ]; then
+            node -e 'if (!process.env.TARGET_PAGE.trim()) throw new Error("Enter a page title or leave the field empty for a full scan.");'
             npm run bot -- qiuwen:anchor-fix -- "$TARGET_PAGE"
           else
             npm run bot -- qiuwen:anchor-fix
           fi
 
   nulledit-by-template:
+    concurrency:
+      queue: max
+      group: qiuwen-nulledit-by-template
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 19 * * 2' ||
       github.event.inputs.task == 'nulledit-by-template'
@@ -128,6 +142,10 @@ jobs:
         run: npm run bot -- qiuwen:nulledit-by-template
 
   fix-archive-anchor:
+    concurrency:
+      queue: max
+      group: qiuwen-anchor-fix-archive-${{ inputs.target_page != '' && 'single-page' || 'full' }}
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 19 * * 3' ||
       github.event.inputs.task == 'anchor-fix-archive'
@@ -144,12 +162,17 @@ jobs:
           TARGET_PAGE: ${{ inputs.target_page }}
         run: |
           if [ -n "$TARGET_PAGE" ]; then
+            node -e 'if (!process.env.TARGET_PAGE.trim()) throw new Error("Enter a page title or leave the field empty for a full scan.");'
             npm run bot -- qiuwen:anchor-fix-archive -- "$TARGET_PAGE"
           else
             npm run bot -- qiuwen:anchor-fix-archive
           fi
 
   report-language-conversion:
+    concurrency:
+      queue: max
+      group: qiuwen-report-language-conversion
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 19 * * 4' ||
       github.event.inputs.task == 'language-conversion'
@@ -173,6 +196,7 @@ jobs:
         (github.event_name == 'workflow_dispatch' && inputs.task == 'update-navbox-wrappers')
       )
     concurrency:
+      queue: max
       group: qiuwen-update-navbox-wrappers
       cancel-in-progress: false
     runs-on: ubuntu-latest
@@ -193,6 +217,7 @@ jobs:
         (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-fix-name')
       )
     concurrency:
+      queue: max
       group: qiuwen-navbox-fix-name
       cancel-in-progress: false
     runs-on: ubuntu-latest
