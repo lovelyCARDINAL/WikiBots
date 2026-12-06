@@ -1036,6 +1036,33 @@ test('NoteTA batches isolate skipped writes, retry only with fresh revisions and
 	]);
 });
 
+test('NoteTA hands off only unprocessed pages when the budget expires mid-batch', async () => {
+	const requested = ['Already_done', 'Next page', 'Missing page'];
+	const seen: string[] = [];
+	let reads = 0;
+	let inBudget = true;
+	const api = {
+		post: () => {
+			reads++;
+			return Promise.resolve({
+				data: { query: { pages: ['Already done', 'Next page'].map((title) => ({
+					title, revisions: [{ revid: 1, content: 'text' }],
+				})) } },
+			});
+		},
+	} as unknown as MediaWikiApi;
+	const remaining = await processNoteTABatches(api, requested, (page) => {
+		assert(page.title);
+		seen.push(page.title);
+		inBudget = false;
+		return Promise.resolve();
+	}, () => inBudget);
+
+	assert.deepEqual(seen, ['Already done']);
+	assert.deepEqual(remaining, ['Next page']);
+	assert.equal(reads, 1);
+});
+
 test('NoteTA reports failures by actual talk-page title and keeps unknown failures visible to CI', async (t) => {
 	const warn = t.mock.method(console, 'warn', () => {});
 	const seen: string[] = [];
