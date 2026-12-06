@@ -54,6 +54,10 @@ on:
         description: "Internal: prevent an automatically continued anchor run from enqueueing again."
         type: boolean
         default: false
+      navbox_name_from:
+        description: "Internal: Navbox resume source run.attempt"
+        type: string
+        default: ""
 
 env:
   QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
@@ -264,7 +268,12 @@ jobs:
       queue: max
       group: qiuwen-navbox-fix-name
       cancel-in-progress: false
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
+    timeout-minutes: 345
+    outputs:
+      resume: ${{ steps.navbox.outputs.navbox_name_resume }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -273,7 +282,30 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run navbox-fix-name
+        id: navbox
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          NAVBOX_NAME_ATTEMPT: ${{ github.run_id }}.${{ github.run_attempt }}
+          NAVBOX_NAME_FROM: ${{ inputs.navbox_name_from }}
         run: npm run bot -- qiuwen:navbox-fix-name
+
+  resume-navbox-name:
+    needs: navbox-fix-name
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      needs.navbox-fix-name.outputs.resume != ''
+    permissions:
+      actions: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Queue one Navbox name continuation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAVBOX_FROM: ${{ needs.navbox-fix-name.outputs.resume }}
+        run: >-
+          gh workflow run qiuwen.yaml --repo "$GITHUB_REPOSITORY" --ref main
+          --raw-field task=navbox-fix-name --raw-field navbox_name_from="$NAVBOX_FROM"
 
   continue-anchor-fix:
     needs: fix-anchor

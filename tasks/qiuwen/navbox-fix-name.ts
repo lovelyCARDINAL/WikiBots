@@ -6,6 +6,7 @@ import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { literalFieldValue, readParameterFields, replaceLiteralField } from '#lib/wiki/categoryParameters.ts';
+import { getNavboxNameContinuation, processNavboxNameBatches } from '#lib/wiki/navbox-name-continuation.ts';
 import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
 import { BATCH_SIZE, extendsSingleParameter, inspectNavboxWrapper, isNavboxNameParameter, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter } from '#qiuwen/lib/navbox.ts';
@@ -140,10 +141,81 @@ async function loadCalls(api: MediaWikiApi): Promise<Map<string, NavboxCall>> {
 	return calls;
 }
 
+function hasNavboxContent(page: Candidate): boolean {
+	const revision = page.revisions?.[0];
+	const main = revision?.slots?.main;
+	return page.ns === 10 && !page.missing && !page.redirect && Number.isSafeInteger(page.pageid) && page.pageid > 0
+		&& Boolean(revision?.revid && main?.contentmodel === 'wikitext' && typeof main.content === 'string');
+}
+
+async function applyNavboxPage(api: MediaWikiApi, page: Candidate, calls: ReadonlyMap<string, NavboxCall>): Promise<boolean> {
+	if (!hasNavboxContent(page)) {
+		return false;
+	}
+	const revision = page.revisions![0];
+	const edit = planNavboxName(revision.slots!.main!.content!, page.title, calls);
+	if (!edit) {
+		return false;
+	}
+	return Boolean(await safePostWithToken(api, 'csrf', {
+		action: 'edit',
+		title: page.title,
+		text: edit.text,
+		baserevid: revision.revid,
+		nocreate: true,
+		bot: true,
+		minor: true,
+		watchlist: 'nochange',
+		summary: withBotSummary(`修复 Navbox 模板名称：${edit.oldName} → ${edit.name}`),
+	}, { skipEditConflict: true }));
+}
+
 export async function fixNavboxNames(api: MediaWikiApi): Promise<void> {
 	useQiuwenParser();
 	const calls = await loadCalls(api);
 	const sources = [...calls.keys(), 'Module:Navbox', 'Module:Navbox_with_columns'];
+	const continuation = getNavboxNameContinuation('qiuwen');
+	if (continuation) {
+		await processNavboxNameBatches(continuation, async () => {
+			const candidates: number[] = [];
+			for (const titles of splitAndJoin(sources, BATCH_SIZE)) {
+				for await (const data of paginate<{ query?: { pages?: Candidate[] } }>(api, {
+					generator: 'transcludedin', titles, gtinamespace: 10, gtishow: '!redirect',
+					gtilimit: BATCH_SIZE, prop: 'info', formatversion: 2,
+				})) {
+					if (data.warnings || !Array.isArray(data.query?.pages) && !(
+						data.query === undefined && (data.batchcomplete as unknown) === true && !data.continue
+					)) {
+						throw new Error('求闻未返回完整的 Navbox 模板候选页');
+					}
+					for (const page of data.query?.pages ?? []) {
+						if (page.ns === 10 && !page.missing && !page.redirect) {
+							candidates.push(page.pageid);
+						}
+					}
+					if (!continuation.canStart()) {
+						return [];
+					}
+				}
+			}
+			return candidates;
+		}, async (pageids, canStart) => {
+			const { data } = await api.post<{ query?: { pages?: Candidate[] } }>({
+				prop: 'info|revisions', pageids: pageids.map(String), rvprop: 'ids|contentmodel|content', rvslots: 'main', formatversion: 2,
+			});
+			if (data.warnings || data.continue || !Array.isArray(data.query?.pages)) {
+				throw new Error('求闻未返回完整的 Navbox 最新修订');
+			}
+			for (const page of data.query.pages) {
+				if (!canStart()) {
+					return false;
+				}
+				await applyNavboxPage(api, page, calls);
+			}
+			return true;
+		});
+		return;
+	}
 	const seen = new Set<number>();
 	let changed = 0;
 	for (const titles of splitAndJoin(sources, BATCH_SIZE)) {
@@ -168,32 +240,12 @@ export async function fixNavboxNames(api: MediaWikiApi): Promise<void> {
 			if (data.warnings || !Array.isArray(pages)) {
 				throw new Error('求闻未返回完整的 Navbox 模板候选页');
 			}
-			for (const { pageid, title, ns, missing, redirect, revisions } of pages) {
-				if (ns !== 10 || missing || redirect || !Number.isSafeInteger(pageid) || pageid <= 0 || seen.has(pageid)) {
+			for (const page of pages) {
+				if (seen.has(page.pageid) || !hasNavboxContent(page)) {
 					continue;
 				}
-				const revision = revisions?.[0];
-				const main = revision?.slots?.main;
-				if (!revision?.revid || main?.contentmodel !== 'wikitext' || typeof main.content !== 'string') {
-					continue;
-				}
-				seen.add(pageid);
-				const edit = planNavboxName(main.content, title, calls);
-				if (!edit) {
-					continue;
-				}
-				const result = await safePostWithToken(api, 'csrf', {
-					action: 'edit',
-					title,
-					text: edit.text,
-					baserevid: revision.revid,
-					nocreate: true,
-					bot: true,
-					minor: true,
-					watchlist: 'nochange',
-					summary: withBotSummary(`修复 Navbox 模板名称：${edit.oldName} → ${edit.name}`),
-				}, { skipEditConflict: true });
-				changed += Number(Boolean(result));
+				seen.add(page.pageid);
+				changed += Number(await applyNavboxPage(api, page, calls));
 			}
 		}
 	}
