@@ -58,7 +58,7 @@ on:
           - url-unquote
           - watch
       target_page:
-        description: "Page to check (for anchor-fix). Leave blank to run normally."
+        description: "Page to check (for anchor-fix). Full anchor-fix (blank) runs only on main."
         type: string
         required: false
         default: ""
@@ -299,7 +299,8 @@ jobs:
       contents: write
     if: |
       github.event.schedule == '35 3 * * *' ||
-      github.event.inputs.task == 'anchor-fix'
+      (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' &&
+        (github.ref == 'refs/heads/main' || inputs.target_page != ''))
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.target_page != '' && 360 || 345 }}
     outputs:
