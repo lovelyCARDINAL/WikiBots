@@ -42,12 +42,12 @@ on:
           - nulledit-in-category
           - update-navbox-wrappers
       target_page:
-        description: "Page or archive board for anchor fixes; source category for category-simplify."
+        description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Leave blank to run normally."
         type: string
         required: false
         default: ""
       category_target:
-        description: "Required destination category for category-simplify; existing pages are not merged."
+        description: "Destination for category-simplify. Put the source in target_page. The destination must be unused for a new move."
         type: string
         required: false
         default: ""

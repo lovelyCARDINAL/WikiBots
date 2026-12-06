@@ -6,15 +6,18 @@ import { simplifyQiuwenCategory } from '#qiuwen/category-simplify.ts';
 const OLD = 'Category:軟體';
 const CN = 'Category:软件';
 const MANUAL = 'Category:软件技术';
+const ALIAS = 'Category:软体';
 
 function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = false, sourceChanged = false,
-	redirectChanged = false, incompleteMembership = false, target = CN } = {}): {
+	redirectChanged = false, incompleteMembership = false, aliasOccupied = false, target = CN } = {}): {
 	api: MediaWikiApi;
 	writes: MwApiParams[];
+	targetReads: MwApiParams[];
 } {
 	let moved = alreadyMoved;
 	let migrated = false;
 	const writes: MwApiParams[] = [];
+	const targetReads: MwApiParams[] = [];
 	const api = {
 		post: (params: MwApiParams) => {
 			assert.equal(params.formatversion, 2);
@@ -23,7 +26,9 @@ function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = fa
 				assert.equal(params.rvslots, 'main');
 				return Promise.resolve({
 					data: { query: { pages: [{
-						pageid: 3, title: '文档', revisions: [{ revid: 30, slots: { main: { content: '正文\n[[Category:軟體|Software]]' } } }],
+						pageid: 3, title: '文档', revisions: [{ revid: 30, slots: { main: { content: aliasOccupied
+							? '正文\n[[Category:軟體|Software]]\n[[Category:软体]]\n{{Cat2|软体}}'
+							: '正文\n[[分類:软体|Software]]\n{{Cat2|软体}}\n{{Stub category|category=软体}}\n{{Asbox|category2=软体}}' } } }],
 					}] } },
 				});
 			}
@@ -35,16 +40,19 @@ function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = fa
 			}
 			if (Array.isArray(params.titles)) {
 				assert(params.titles.includes(target));
+				targetReads.push(params);
 				return Promise.resolve({ data: { query: { pages: [
 					{ title: target, ns: 14, ...moved || occupied ? { pageid: moved ? 1 : 5 } : { missing: true } },
 					...params.titles.includes(OLD) ? [{ title: OLD, ns: 14, pageid: sourceChanged ? 6 : 1 }] : [],
+					...params.titles.includes(ALIAS) ? [{ title: ALIAS, ns: 14, ...aliasOccupied ? { pageid: 7 } : { missing: true } }] : [],
+					...target !== CN && params.titles.includes(CN) ? [{ title: CN, ns: 14, missing: true }] : [],
 				] } } });
 			}
 			assert.equal(params.titles, OLD);
 			return Promise.resolve({ data: { query: {
 				pages: [{
 					pageid: moved ? 2 : 1, title: OLD, ns: 14, redirect: moved,
-					varianttitles: { 'zh-cn': CN, 'zh-hans': 'Category:软体' },
+					varianttitles: { 'zh-cn': CN, 'zh-hans': '分类:软体' },
 					revisions: [{
 						revid: 20,
 						slots: { main: { content: moved ? `#重定向 [[${redirectChanged ? 'Category:其他' : target}]]\n` : '繁体分类介绍' } },
@@ -65,7 +73,6 @@ function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = fa
 				case 'edit':
 					assert.equal(params.pageid, '3');
 					assert.equal(params.baserevid, 30);
-					assert.equal(params.text, `正文\n[[${target}|Software]]`);
 					migrated = true;
 					return Promise.resolve({ data: { edit: { result: 'Success' } } });
 				default:
@@ -73,13 +80,22 @@ function mockWiki({ occupied = false, alreadyMoved = false, stillHasMembers = fa
 			}
 		},
 	} as unknown as MediaWikiApi;
-	return { api, writes };
+	return { api, writes, targetReads };
 }
 
 test('category migration honors the explicit target instead of zh-cn, preserves sort keys, and retains the old redirect', async () => {
 	const { api, writes } = mockWiki({ target: MANUAL });
 	await simplifyQiuwenCategory(api, '分類:軟體', '分类:软件技术');
 	assert.deepEqual(writes.map(({ action }) => action), ['move', 'edit']);
+	assert.equal(writes[1].text, `正文\n[[${MANUAL}|Software]]\n{{Cat2|软件技术}}\n{{Stub category|category=软件技术}}\n{{Asbox|category2=软件技术}}`);
+});
+
+test('category migration preserves independent variant categories and queries the target once on a rerun', async () => {
+	const { api, writes, targetReads } = mockWiki({ alreadyMoved: true, aliasOccupied: true });
+	await simplifyQiuwenCategory(api, OLD, CN);
+	assert.deepEqual(writes.map(({ action }) => action), ['edit']);
+	assert.equal(writes[0].text, `正文\n[[${CN}|Software]]\n[[Category:软体]]\n{{Cat2|软体}}`);
+	assert.equal(targetReads.length, 1);
 });
 
 test('category migration rejects a missing destination before making requests', async () => {

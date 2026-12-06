@@ -93,16 +93,10 @@ export async function simplifyQiuwenCategory(api: MediaWikiApi, sourceInput: str
 	}
 	const cn = page.varianttitles?.['zh-cn'];
 	console.info(`${old.title}：zh-cn 建议 ${cn ?? '未返回'}；使用手动指定的目标 ${target.title}。`);
-	const before = await readCategoryInfo(api, page.redirect ? [target.title] : [old.title, target.title]);
-	const targetBefore = exactCategory(before, target.title);
-	let targetId = targetBefore.pageid;
-	if (page.redirect) {
-		if (!singleRedirectTo(initial, target.title) || !targetId || targetBefore.redirect) {
-			console.warn(`${old.title} 不是指向现存目标的单版本重定向，跳过。`);
-			return;
-		}
-	} else {
-		if (!targetBefore.missing || targetId) {
+	if (!page.redirect) {
+		const before = await readCategoryInfo(api, [old.title, target.title]);
+		const targetBefore = exactCategory(before, target.title);
+		if (!targetBefore.missing || targetBefore.pageid) {
 			console.warn(`${target.title} 已存在，不覆盖、不合并。`);
 			return;
 		}
@@ -130,14 +124,33 @@ export async function simplifyQiuwenCategory(api: MediaWikiApi, sourceInput: str
 			}
 			throw error;
 		}
-		targetId = page.pageid;
 	}
 
 	const redirect = page.redirect ? initial : await readSource(api, old.title);
-	const liveTarget = exactCategory(await readCategoryInfo(api, [target.title]), target.title);
-	if (!singleRedirectTo(redirect, target.title) || liveTarget.pageid !== targetId || liveTarget.redirect) {
+	if (!singleRedirectTo(redirect, target.title)) {
 		console.warn(`无法核实 ${old.title} 的重定向或目标页，停止迁移。`);
 		return;
+	}
+	const aliases = new Set<string>();
+	for (const value of Object.values(redirect.page.varianttitles ?? {})) {
+		const variant = Parser.normalizeTitle(value);
+		if (variant.valid && variant.ns === 14 && variant.main && !variant.interwiki && variant.fragment === undefined
+			&& variant.title !== old.title && variant.title !== target.title) {
+			aliases.add(variant.title);
+		}
+	}
+	const live = await readCategoryInfo(api, [target.title, ...aliases]);
+	const liveTarget = exactCategory(live, target.title);
+	if (!liveTarget.pageid || liveTarget.missing || liveTarget.redirect || !page.redirect && liveTarget.pageid !== page.pageid) {
+		console.warn(`无法核实 ${old.title} 的重定向或目标页，停止迁移。`);
+		return;
+	}
+	const variants = new Set([old.main]);
+	for (const alias of aliases) {
+		// An existing category at the variant title can have its own members.
+		if (exactCategory(live, alias).missing) {
+			variants.add(categoryTitle(alias).main);
+		}
 	}
 
 	const members = await fetchPaginatedPages<CategoryRedirectMember>(api, {
@@ -151,7 +164,7 @@ export async function simplifyQiuwenCategory(api: MediaWikiApi, sourceInput: str
 		formatversion: 2,
 	}, { retry: 15 });
 	const edits: Record<number, CategoryRedirectEdit> = {};
-	const rewrite = createQiuwenCategoryRedirectRewrite(old.title, target.main, new Set([old.main]));
+	const rewrite = createQiuwenCategoryRedirectRewrite(old.title, target.main, variants);
 	for (const member of members) {
 		if (!queueCategoryRedirectEdit(edits, member, rewrite, deniesBotEdit)) {
 			console.warn(`未改写 ${member.title ?? member.pageid}：无可安全替换的分类来源、读取不到正文或页面拒绝机器人。`);
