@@ -35,13 +35,14 @@ on:
           - anchor-fix
           - anchor-fix-archive
           - category-redirect-fix
+          - category-simplify
           - language-conversion
           - navbox-fix-name
           - nulledit-by-template
           - nulledit-in-category
           - update-navbox-wrappers
       target_page:
-        description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Leave blank to run normally."
+        description: "Page or archive board for anchor fixes; required old category title for category-simplify."
         type: string
         required: false
         default: ""
@@ -92,6 +93,25 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run category-redirect-fix
         run: npm run bot -- qiuwen:category-redirect-fix
+
+  category-simplify:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'category-simplify'
+    concurrency:
+      queue: max
+      group: qiuwen-fix-redirect-category
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run category-simplify
+        env:
+          TARGET_PAGE: ${{ inputs.target_page }}
+        run: npm run bot -- qiuwen:category-simplify -- "$TARGET_PAGE"
 
   fix-anchor:
     concurrency:
