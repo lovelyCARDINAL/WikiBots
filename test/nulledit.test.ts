@@ -51,16 +51,21 @@ test('shared null edits warn for protection but still fail on mixed errors and c
 			}
 		},
 	} as unknown as MediaWikiApi;
-	await nullEditPages(api, [1, 2, 3]);
+	const attemptedPageIds = new Set([1, 2, 3, 4, 5]);
+	const onFailure = (id: number) => {
+		attemptedPageIds.delete(id);
+	};
+	await nullEditPages(api, [1, 2, 3], { onFailure });
 	assert.equal(process.exitCode, undefined);
 	assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
 		'[PROTECTED] edit(pageid=1) 跳过: 页面受保护（protectedpage）: Edit denied', '[PROTECTED] edit(pageid=2) 跳过: 页面受保护（cascadeprotected）: Edit denied',
 	]);
-	await nullEditPages(api, [4, 5]);
+	await nullEditPages(api, [4, 5], { onFailure });
 	assert.equal(process.exitCode, 1);
 	assert.equal(warn.mock.callCount(), 2);
 	assert.equal(error.mock.calls[0]?.arguments[0], 'edit(pageid=4) 执行失败:');
 	assert.deepEqual(seen, [1, 2, 3, 4, 5]);
+	assert.deepEqual([...attemptedPageIds], [1, 2, 3, 5]);
 });
 
 test('manual category depth permits only 0 to 5 and defaults to 0', () => {
@@ -92,7 +97,7 @@ test('category depth uses the shortest path, paginates, and stops cycles and dup
 				assert(graph.has(id));
 				if (params.cmcontinue) {
 					continued++;
-					return Promise.resolve({ data: { query: { categorymembers: [{ pageid: 101, type: 'page' }] } } });
+					return Promise.resolve({ data: { query: { categorymembers: [{ pageid: 201, type: 'page' }] } } });
 				}
 				visited.push(id);
 				const subcats = String(params.cmtype).includes('subcat') ? graph.get(id) ?? [] : [];
@@ -115,7 +120,11 @@ test('category depth uses the shortest path, paginates, and stops cycles and dup
 		const pageIds = await collectNullEditCategoryPages(api, ['A', 'B', 'A'], depth);
 		assert.deepEqual(visited, expectedIds);
 		assert.equal(continued, depth > 0 ? 1 : 0);
-		assert.deepEqual(new Set(pageIds), new Set([3, 4, 5, ...expectedIds.map((id) => id + 100)]));
+		const expectedPages = new Set([3, 4, 5, ...expectedIds.map((id) => id + 100)]);
+		if (depth > 0) {
+			expectedPages.add(201);
+		}
+		assert.deepEqual(new Set(pageIds), expectedPages);
 		assert.equal(pageIds.length, new Set(pageIds).size);
 	}
 });

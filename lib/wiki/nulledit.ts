@@ -10,13 +10,14 @@ interface NullEditOptions {
 	retry?: number;
 	summary?: string;
 	tags?: string;
+	onFailure?: (pageid: number) => void;
 }
 
 /** Refresh already selected pages without replacing their text or creating pages. */
 export async function nullEditPages(
 	api: MediaWikiApi,
 	pageIds: Iterable<number>,
-	{ concurrency = 1, retry, summary = NULL_EDIT_SUMMARY, tags }: NullEditOptions = {},
+	{ concurrency = 1, retry, summary = NULL_EDIT_SUMMARY, tags, onFailure }: NullEditOptions = {},
 ): Promise<void> {
 	await mapLimit([...pageIds], concurrency, async (pageid) => {
 		await safePostWithToken(api, 'csrf', {
@@ -29,7 +30,7 @@ export async function nullEditPages(
 			summary,
 			watchlist: 'nochange',
 			...tags === undefined ? {} : { tags },
-		}, { retry });
+		}, { retry, ...onFailure && { onFailure: () => onFailure(pageid) } });
 	});
 }
 

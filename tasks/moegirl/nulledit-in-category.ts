@@ -25,7 +25,7 @@ await runTask('nulledit/category', async () => {
 	await Promise.all(
 		SITE_LIST.map(async (site) => {
 			const api: MediaWikiApi = site === 'zh' ? zhapi : await createAndLogin(site, 'bot');
-			const editedPageIds = new Set<number>();
+			const attemptedPageIds = new Set<number>();
 			const queryCats = async (title: string): Promise<number[]> => {
 				const { data: { query } } = await api.post<{
 					query?: { pages: Array<{ pageid: number; categoryinfo: { size: number } }> };
@@ -55,9 +55,15 @@ await runTask('nulledit/category', async () => {
 				const roots = configured.filter((title) => !BUILTIN_EMPTY_CHECK_CATEGORIES.has(title));
 				const expandedPages = await collectNullEditCategoryPages(api, roots, depth);
 				for (const id of expandedPages) {
-					editedPageIds.add(id);
+					attemptedPageIds.add(id);
 				}
-				await nullEditPages(api, expandedPages, { concurrency: 5, retry: 50, tags: 'Bot' });
+				// Let a built-in empty-category check retry an overlapping failed refresh,
+				// but keep successful and protected pages excluded.
+				await nullEditPages(api, expandedPages, {
+					concurrency: 5, retry: 50, tags: 'Bot', onFailure: (id) => {
+						attemptedPageIds.delete(id);
+					},
+				});
 			}
 
 			await mapLimit(
@@ -71,10 +77,10 @@ await runTask('nulledit/category', async () => {
 						return;
 					}
 					const pageIds = depth > 0 ? pagelist.filter((pageId) => {
-						if (editedPageIds.has(pageId)) {
+						if (attemptedPageIds.has(pageId)) {
 							return false;
 						}
-						editedPageIds.add(pageId);
+						attemptedPageIds.add(pageId);
 						return true;
 					}) : pagelist;
 					await nullEditPages(api, pageIds, { concurrency: 5, retry: 50, tags: 'Bot' });
