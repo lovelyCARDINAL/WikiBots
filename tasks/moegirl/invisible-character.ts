@@ -47,7 +47,6 @@ export async function cleanInvisibleCharacterPage(
 		watchlist: 'nochange',
 	}, {
 		retry: 50,
-		skipProtectedPage: true,
 	});
 }
 

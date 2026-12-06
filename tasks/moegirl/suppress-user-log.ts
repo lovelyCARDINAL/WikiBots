@@ -2,12 +2,13 @@ import process from 'node:process';
 import clientLogin from '#lib/api/clientLogin.ts';
 import { createApi } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { assertRevisionDeleteSuccess } from '#lib/api/retry.ts';
+import { assertRevisionDeleteSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import {
 	deleteAvatar,
 	hideAbuseLog,
@@ -87,7 +88,12 @@ await runTask('Suppress/userLog', async () => {
 				?.map(({ status, id, action, type }) => ({ status, id, action, type }))));
 			assertRevisionDeleteSuccess(data, ids.split('|').length);
 		} catch (error) {
-			console.error('revisiondelete(logging) 执行失败:', error instanceof Error ? error.message : String(error));
+			if (warnPageProtection(error, 'revisiondelete(logging)')) {
+				return;
+			}
+			const reason = error instanceof Error ? error.message : String(error);
+			recordWriteFailure(`revisiondelete(logging: ${ids.split('|').length} 条)`, reason);
+			console.error('revisiondelete(logging) 执行失败:', reason);
 			process.exitCode = 1;
 		}
 	});

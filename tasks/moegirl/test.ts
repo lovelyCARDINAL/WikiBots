@@ -1,10 +1,11 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 await runTask('Personal/test', async () => {
 	const api = await createAndLogin('zh', 'bot', 5);
 
-	await api.postWithToken('csrf', {
+	await safePostWithToken(api, 'csrf', {
 		action: 'edit',
 		title: 'User:星海子/test/001',
 		text: `${new Date().toISOString()}`,
@@ -14,5 +15,5 @@ await runTask('Personal/test', async () => {
 		tags: 'Bot',
 	}, {
 		retry: 5,
-	}).then(({ data }) => console.log(JSON.stringify(data)));
+	});
 });

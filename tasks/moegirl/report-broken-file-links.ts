@@ -4,6 +4,7 @@ import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 import {
 	cmapi,
 	loadCache,
@@ -217,30 +218,40 @@ await runTask('Report/brokenFileLinks', async () => {
 	console.log(`合计：${totalPages} 个页面 / ${totalFiles} 个受损文件 / ${plan.length} 个子页`);
 
 	let failures = 0;
+	let protectedPages = 0;
 	for (const item of plan) {
 		const ok = await editPage({
 			title: item.title,
 			text: item.text,
 			summary: `更新受损文件报告（${item.type}）`,
 		});
-		if (!ok) {
+		if (ok === undefined) {
+			protectedPages++;
+		} else if (!ok) {
 			failures++;
 		}
 		await sleep(EDIT_INTERVAL);
 	}
 
-	if (!failures && !await editPage({
-		pageid: REPORT_PAGEID,
-		text: buildIndexText({ stats, totalPages, totalFiles }),
-		summary: '更新受损文件报告索引',
-	})) {
-		failures++;
+	if (protectedPages) {
+		warnWriteDependency('发布受损文件报告索引', `${protectedPages} 个报告子页受保护，未写入。`);
+	} else if (!failures) {
+		const ok = await editPage({
+			pageid: REPORT_PAGEID,
+			text: buildIndexText({ stats, totalPages, totalFiles }),
+			summary: '更新受损文件报告索引',
+		});
+		if (ok === undefined) {
+			protectedPages++;
+		} else if (!ok) {
+			failures++;
+		}
 	}
 
 	if (failures) {
 		console.error(`\n共 ${failures} 个页面编辑失败`);
 		process.exitCode = 1;
-	} else {
+	} else if (!protectedPages) {
 		console.log('\n全部页面写入成功');
 	}
 

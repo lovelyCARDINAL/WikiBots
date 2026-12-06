@@ -1,9 +1,10 @@
 import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { assertEditSuccess, isEditConflict, queryWithRetry } from '#lib/api/retry.ts';
+import { assertEditSuccess, isEditConflict, queryWithRetry, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import type { WikiToken } from './parserTypes.ts';
 
 export interface CategoryRedirectRewrite {
@@ -143,11 +144,16 @@ export async function applyCategoryRedirectEdits(
 				await submit({ content, revid: revision.revid, rewrites });
 			}
 		} catch (error) {
+			if (warnPageProtection(error, label)) {
+				return;
+			}
 			if (isEditConflict(error)) {
 				console.warn(`${label} 跳过: 重试时再次发生编辑冲突`);
 				return;
 			}
-			console.error(`${label} 编辑失败:`, error instanceof Error ? error.message : String(error));
+			const reason = error instanceof Error ? error.message : String(error);
+			recordWriteFailure(label, reason);
+			console.error(`${label} 编辑失败:`, reason);
 			process.exitCode = 1;
 		}
 	};

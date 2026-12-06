@@ -5,9 +5,10 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import { READ_MAX_ATTEMPTS, SEARCH_VALIDATION_KEY, isRetryableSearchError } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
+import { assertEditSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { recordWriteFailure, warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
 import { BATCH_SIZE, batches, checkedQuery, extendsSingleParameter, isNavboxNameParameter, isTemplateTitle, inspectNavboxWrapper, navboxNames, readRedirects, resolveTitles, sameNameParameter, sorted, titleText, type NavboxNameParameter, type NavboxWrapperEvidence, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
 
@@ -256,18 +257,28 @@ export async function updateNavboxWrappers(
 	let expectedRevision = config.revid;
 	if (!isDeepStrictEqual(config.registry, nextRegistry)) {
 		await verifySources('写入站内名单');
-		const response = await safePostWithToken<{ edit?: { newrevid?: number } }>(api, 'csrf', {
-			action: 'edit',
-			pageid: config.pageid,
-			baserevid: config.revid,
-			nocreate: true,
-			text: JSON.stringify(nextRegistry, null, '\t'),
-			summary: withBotSummary('更新 Navbox 包装模板名单'),
-			bot: true,
-			watchlist: 'nochange',
-		}, { retry: 1 });
-		assertEditSuccess(response?.data);
-		const newRevision = response?.data.edit?.newrevid;
+		let newRevision: number | undefined;
+		try {
+			const { data } = await api.postWithToken<{ edit?: { newrevid?: number } }>('csrf', {
+				action: 'edit',
+				pageid: config.pageid,
+				baserevid: config.revid,
+				nocreate: true,
+				text: JSON.stringify(nextRegistry, null, '\t'),
+				summary: withBotSummary('更新 Navbox 包装模板名单'),
+				bot: true,
+				watchlist: 'nochange',
+			}, { retry: 1 });
+			assertEditSuccess(data);
+			newRevision = data.edit?.newrevid;
+		} catch (error) {
+			if (warnPageProtection(error, `${CONFIG_TITLE} (pageid=${config.pageid})`)) {
+				warnWriteDependency('发布 GitHub Navbox 索引', '站内配置页受保护，未写入名单。');
+				return;
+			}
+			recordWriteFailure(CONFIG_TITLE, error instanceof Error ? error.message : String(error));
+			throw error;
+		}
 		if (!newRevision) {
 			throw new Error('站内名单写入未返回新修订号，停止发布 GitHub 索引；请重新运行');
 		}

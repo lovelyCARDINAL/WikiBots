@@ -192,7 +192,7 @@ export async function fixNavboxNames(api: MediaWikiApi): Promise<void> {
 					minor: true,
 					watchlist: 'nochange',
 					summary: withBotSummary(`修复 Navbox 模板名称：${edit.oldName} → ${edit.name}`),
-				}, { skipEditConflict: true, skipProtectedPage: true });
+				}, { skipEditConflict: true });
 				changed += Number(Boolean(result));
 			}
 		}
