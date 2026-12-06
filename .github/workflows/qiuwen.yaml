@@ -56,6 +56,9 @@ permissions:
 
 jobs:
   nulledit-in-category:
+    concurrency:
+      group: qiuwen-nulledit-in-category
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 17 * * *' ||
       github.event.inputs.task == 'nulledit-in-category'
@@ -71,6 +74,9 @@ jobs:
         run: npm run bot -- qiuwen:nulledit-in-category
 
   fix-redirect-category:
+    concurrency:
+      group: qiuwen-fix-redirect-category
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 16 * * *' ||
       github.event.inputs.task == 'category-redirect-fix'
@@ -108,12 +114,16 @@ jobs:
           TARGET_PAGE: ${{ inputs.target_page }}
         run: |
           if [ -n "$TARGET_PAGE" ]; then
+            node -e 'if (!process.env.TARGET_PAGE.trim()) throw new Error("Enter a page title or leave the field empty for a full scan.");'
             npm run bot -- qiuwen:anchor-fix -- "$TARGET_PAGE"
           else
             npm run bot -- qiuwen:anchor-fix
           fi
 
   nulledit-by-template:
+    concurrency:
+      group: qiuwen-nulledit-by-template
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 19 * * 2' ||
       github.event.inputs.task == 'nulledit-by-template'
@@ -149,12 +159,16 @@ jobs:
           TARGET_PAGE: ${{ inputs.target_page }}
         run: |
           if [ -n "$TARGET_PAGE" ]; then
+            node -e 'if (!process.env.TARGET_PAGE.trim()) throw new Error("Enter a page title or leave the field empty for a full scan.");'
             npm run bot -- qiuwen:anchor-fix-archive -- "$TARGET_PAGE"
           else
             npm run bot -- qiuwen:anchor-fix-archive
           fi
 
   report-language-conversion:
+    concurrency:
+      group: qiuwen-report-language-conversion
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 19 * * 4' ||
       github.event.inputs.task == 'language-conversion'
