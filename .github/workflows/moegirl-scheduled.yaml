@@ -108,6 +108,10 @@ permissions:
 
 jobs:
   abuse-filter-update:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-abuse-filter-update
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 12 * * 2,6' ||
       github.event.inputs.task == 'abuse-filter-update'
@@ -125,6 +129,10 @@ jobs:
         run: npm run bot -- abuse-filter-update
 
   abuse-filter-global:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-abuse-filter-global
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 15 10,25 * *' ||
       github.event.inputs.task == 'abuse-filter-sync'
@@ -142,6 +150,12 @@ jobs:
         run: npm run bot -- abuse-filter-sync
 
   thu-0555:
+    concurrency:
+      queue: max
+      # The scheduled job also runs activity-group-leader; manual runs of that task
+      # must share the same group rather than overlapping the scheduled job.
+      group: moegirl-anchor-fix-archive-${{ inputs.task == 'anchor-fix-archive' && inputs.target_page != '' && 'single-page' || 'full' }}
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 21 * * 3' ||
       contains(fromJSON('["activity-group-leader","anchor-fix-archive"]'), github.event.inputs.task)
@@ -169,12 +183,17 @@ jobs:
           TARGET_PAGE: ${{ inputs.target_page }}
         run: |
           if [ -n "$TARGET_PAGE" ]; then
+            node -e 'if (!process.env.TARGET_PAGE.trim()) throw new Error("Enter a page title or leave the field empty for a full scan.");'
             npm run bot -- anchor-fix-archive -- "$TARGET_PAGE"
           else
             npm run bot -- anchor-fix-archive
           fi
 
   activity-group-member:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-activity-group-member
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 11 10,25 * *' ||
       github.event.inputs.task == 'activity-group-member'
@@ -192,6 +211,10 @@ jobs:
         run: npm run bot -- activity-group-member
 
   mon-1235:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-mon-1235
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 4 * * 1' ||
       contains(fromJSON('["blocked-mark-abuser-status","blocked-remove-userrights"]'), github.event.inputs.task)
@@ -218,6 +241,10 @@ jobs:
         run: npm run bot -- blocked-remove-userrights
 
   category-redirect-template:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-category-redirect-template
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 4 * * 6' ||
       github.event.inputs.task == 'category-redirect-add-template'
@@ -236,6 +263,10 @@ jobs:
         run: npm run bot -- category-redirect-add-template
 
   file-revision-deletion:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-file-revision-deletion
+      cancel-in-progress: false
     permissions:
       contents: write
     if: |
@@ -255,6 +286,10 @@ jobs:
         run: npm run bot -- file-revision-delete
 
   interface-protect:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-interface-protect
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 5 * * 1,5' ||
       github.event.inputs.task == 'interface-protection'
@@ -273,6 +308,10 @@ jobs:
         run: npm run bot -- interface-protection
 
   interface-messages:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-interface-messages
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 0 10,25 * *' ||
       github.event.inputs.task == 'interface-messages-sync'
@@ -291,6 +330,10 @@ jobs:
         run: npm run bot -- interface-messages-sync
 
   internal-override-category:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-internal-override-category
+      cancel-in-progress: false
     permissions:
       contents: write
     if: |
@@ -310,6 +353,10 @@ jobs:
         run: npm run bot -- internal/update-override-category
 
   navbox-fix-name:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-navbox-fix-name
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 7 4 * *' ||
       github.event.inputs.task == 'navbox-fix-name'
@@ -327,6 +374,10 @@ jobs:
         run: npm run bot -- navbox-fix-name
 
   navbox-article:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-navbox-article
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 7 5 * *' ||
       (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-in-article')
@@ -344,6 +395,10 @@ jobs:
         run: npm run bot -- navbox-in-article
 
   news-protection:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-news-protection
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 7 8 * *' ||
       github.event.inputs.task == 'news-protection'
@@ -361,6 +416,10 @@ jobs:
         run: npm run bot -- news-protection
 
   news-subscriber:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-news-subscriber
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 7 1 * *' ||
       github.event.inputs.task == 'news-subscriber'
@@ -378,6 +437,10 @@ jobs:
         run: npm run bot -- news-subscriber
 
   mon-0555:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-mon-0555
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 21 * * 0' ||
       contains(fromJSON('["report-most-transcluded-pages","report-bad-file-name"]'), github.event.inputs.task)
@@ -405,6 +468,10 @@ jobs:
         run: npm run bot -- report-bad-file-name
 
   tue-0555:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-tue-0555
+      cancel-in-progress: false
     permissions:
       contents: write
     if: |
@@ -434,6 +501,10 @@ jobs:
         run: npm run bot -- report-broken-file-links
 
   wed-0555:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-wed-0555
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 21 * * 2' ||
       contains(fromJSON('["report-need-improve","report-need-improve-welcome"]'), github.event.inputs.task)
@@ -460,6 +531,10 @@ jobs:
         run: npm run bot -- report-need-improve-welcome
 
   sun-0555:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-sun-0555
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 21 * * 6' ||
       github.event.inputs.task == 'language-conversion'
@@ -477,6 +552,10 @@ jobs:
         run: npm run bot -- language-conversion
 
   report-bad-display-title:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-report-bad-display-title
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 7 6,21 * *' ||
       github.event.inputs.task == 'report-bad-display-title'
@@ -494,6 +573,10 @@ jobs:
         run: npm run bot -- report-bad-display-title
 
   report-tentative-title:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-report-tentative-title
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 7 7,22 * *' ||
       github.event.inputs.task == 'report-tentative-title'
@@ -511,6 +594,10 @@ jobs:
         run: npm run bot -- report-tentative-title
 
   report-need-improve-vtuber:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-report-need-improve-vtuber
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 7 23 * *' ||
       github.event.inputs.task == 'report-need-improve-vtuber'
@@ -528,6 +615,10 @@ jobs:
         run: npm run bot -- report-need-improve-vtuber
 
   suppress-page-log:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-suppress-page-log
+      cancel-in-progress: false
     permissions:
       contents: write
     if: |
@@ -547,6 +638,10 @@ jobs:
         run: npm run bot -- suppress-page-log
 
   suppress-revoke-user:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-suppress-revoke-user
+      cancel-in-progress: false
     if: |
       github.event.schedule == '35 8 * * 2,6' ||
       github.event.inputs.task == 'suppress-revoke-user'
@@ -564,6 +659,10 @@ jobs:
         run: npm run bot -- suppress-revoke-user
 
   suppress-user-log:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-suppress-user-log
+      cancel-in-progress: false
     permissions:
       contents: write
     if: |
