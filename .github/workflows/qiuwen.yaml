@@ -87,6 +87,7 @@ jobs:
 
   fix-anchor:
     concurrency:
+      queue: max
       group: qiuwen-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
       cancel-in-progress: false
     permissions:
@@ -128,6 +129,10 @@ jobs:
         run: npm run bot -- qiuwen:nulledit-by-template
 
   fix-archive-anchor:
+    concurrency:
+      queue: max
+      group: qiuwen-anchor-fix-archive-${{ inputs.target_page != '' && 'single-page' || 'full' }}
+      cancel-in-progress: false
     if: |
       github.event.schedule == '55 19 * * 3' ||
       github.event.inputs.task == 'anchor-fix-archive'
