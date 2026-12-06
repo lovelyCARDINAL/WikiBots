@@ -47,12 +47,17 @@ export function parseNullEditCategoryDepth(value: string | undefined): number {
 
 const CATEGORY_PROGRESS_INTERVAL = 25;
 
+interface CategoryScanOptions {
+	concurrency?: number;
+	log?: (message: string) => void;
+}
+
 /** Refresh all members of the configured roots, then descend into subcategories up to the requested depth. */
 export async function collectNullEditCategoryPages(
 	api: MediaWikiApi,
 	titles: Iterable<string>,
 	depth: number,
-	log?: (message: string) => void,
+	{ concurrency = 1, log }: CategoryScanOptions = {},
 ): Promise<number[]> {
 	interface Member {
 		pageid?: number;
@@ -66,14 +71,16 @@ export async function collectNullEditCategoryPages(
 	log?.(`分类零编辑深度 ${depth}，根分类：${[...roots].join('、')}。`);
 
 	for (let level = 0; level <= depth && frontier.length; level++) {
+		const current = frontier;
 		const next: MwApiParams[] = [];
+		frontier = next;
 		let scanned = 0;
 		let categories = 0;
 		let pages = 0;
 		let files = 0;
 		const stage = `分类扫描第 ${level + 1} 轮`;
-		log?.(`${stage}开始：待查 ${frontier.length} 个分类。`);
-		for (const params of frontier) {
+		log?.(`${stage}开始：待查 ${current.length} 个分类。`);
+		await mapLimit(current, concurrency, async (params) => {
 			for await (const data of paginate<{ query?: { pages?: Member[] | Record<string, Member> } }>(api, {
 				generator: 'categorymembers',
 				gcmtype: 'page|file|subcat',
@@ -101,12 +108,11 @@ export async function collectNullEditCategoryPages(
 				}
 			}
 			scanned++;
-			if (scanned < frontier.length && scanned % CATEGORY_PROGRESS_INTERVAL === 0) {
-				log?.(`${stage}进度：已查 ${scanned}/${frontier.length}，新发现 ${categories + pages + files} 个成员。`);
+			if (scanned < current.length && scanned % CATEGORY_PROGRESS_INTERVAL === 0) {
+				log?.(`${stage}进度：已查 ${scanned}/${current.length}，新发现 ${categories + pages + files} 个成员。`);
 			}
-		}
-		log?.(`${stage}完成：新增分类 ${categories}、页面 ${pages}、文件 ${files}；下一轮 ${next.length} 个分类。`);
-		frontier = next;
+		});
+		log?.(`${stage}完成：已查 ${scanned}/${current.length}，新增分类 ${categories}、页面 ${pages}、文件 ${files}；下一轮 ${next.length} 个分类。`);
 	}
 
 	return [...visited];

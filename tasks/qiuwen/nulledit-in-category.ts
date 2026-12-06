@@ -29,7 +29,7 @@ if (import.meta.main) {
 		const configured = resolveConfiguredCategories(setting);
 		const depth = parseNullEditCategoryDepth(process.env.NULL_EDIT_CATEGORY_DEPTH);
 		const pageIds = await collectNullEditCategoryPages(
-			api, [...configured, ...MAINTENANCE_CATEGORIES], depth, (message) => console.info(`Site:qiuwen ${message}`),
+			api, [...configured, ...MAINTENANCE_CATEGORIES], depth, { log: (message) => console.info(`Site:qiuwen ${message}`) },
 		);
 		console.info(`Site:qiuwen 扫描完成：开始零编辑 ${pageIds.length} 页。`);
 		await nullEditPages(api, pageIds, {

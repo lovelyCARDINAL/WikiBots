@@ -114,32 +114,70 @@ test('category depth refreshes categories, pages, and files, and descends by sho
 			},
 		} as unknown as MediaWikiApi;
 		const logs: string[] = [];
-		assert.deepEqual(await collectNullEditCategoryPages(api, ['A_root', 'B', 'A root'], depth, (line) => logs.push(line)), expected);
+		assert.deepEqual(await collectNullEditCategoryPages(api, ['A_root', 'B', 'A root'], depth, { log: (line) => logs.push(line) }), expected);
 		assert.deepEqual(reads, requests);
-		assert.match(logs[0] ?? '', /根分类：Category:A_root、Category:B/u);
-		assert.match(logs[1] ?? '', /第 1 轮开始：待查 2 个分类/u);
-		assert.match(logs[2] ?? '', /新增分类 3、页面 2、文件 1/u);
-		assert.equal(logs.filter((line) => line.includes('轮完成')).length, depth + 1);
+		assert.deepEqual(logs, [
+			`分类零编辑深度 ${depth}，根分类：Category:A_root、Category:B。`,
+			'分类扫描第 1 轮开始：待查 2 个分类。',
+			`分类扫描第 1 轮完成：已查 2/2，新增分类 3、页面 2、文件 1；下一轮 ${depth > 0 ? 2 : 0} 个分类。`,
+			...depth > 0 ? [
+				'分类扫描第 2 轮开始：待查 2 个分类。',
+				`分类扫描第 2 轮完成：已查 2/2，新增分类 1、页面 2、文件 1；下一轮 ${depth > 1 ? 1 : 0} 个分类。`,
+			] : [],
+			...depth > 1 ? [
+				'分类扫描第 3 轮开始：待查 1 个分类。',
+				'分类扫描第 3 轮完成：已查 1/1，新增分类 0、页面 0、文件 1；下一轮 0 个分类。',
+			] : [],
+		]);
 	}
 });
 
 test('progress is logged periodically without issuing extra category queries', async () => {
-	let reads = 0;
+	for (const count of [25, 26]) {
+		let reads = 0;
+		const api = {
+			post: (params: MwApiParams) => {
+				reads++;
+				const pages = params.gcmtitle
+					? Array.from({ length: count }, (_, i) => ({
+						pageid: i + 2, ns: 14, categoryinfo: { size: 1 },
+					}))
+					: [];
+				return Promise.resolve({ data: { query: { pages } } });
+			},
+		} as unknown as MediaWikiApi;
+		const logs: string[] = [];
+		assert.equal((await collectNullEditCategoryPages(api, ['A'], 1, { log: (line) => logs.push(line) })).length, count);
+		assert.equal(reads, count + 1);
+		assert.deepEqual(logs.filter((line) => line.includes('轮进度')), [
+			...count === 26 ? ['分类扫描第 2 轮进度：已查 25/26，新发现 0 个成员。'] : [],
+		]);
+		assert.equal(logs.at(-1), `分类扫描第 2 轮完成：已查 ${count}/${count}，新增分类 0、页面 0、文件 0；下一轮 0 个分类。`);
+	}
+});
+
+test('category scan bounds concurrency and still reads page and file members of a leaf just once', async () => {
+	let active = 0;
+	let peak = 0;
+	let leafReads = 0;
+	let rootsCompleted = 0;
 	const api = {
-		post: (params: MwApiParams) => {
-			reads++;
-			const pages = params.gcmtitle
-				? Array.from({ length: 26 }, (_, i) => ({
-					pageid: i + 2, ns: 14, categoryinfo: { size: 1 },
-				}))
-				: [];
-			return Promise.resolve({ data: { query: { pages } } });
+		post: async ({ gcmtitle }: MwApiParams) => {
+			active++;
+			peak = Math.max(peak, active);
+			await Promise.resolve();
+			active--;
+			if (gcmtitle) {
+				rootsCompleted++;
+				return { data: { query: { pages: [{ pageid: 2, ns: 14, categoryinfo: { size: 2, subcats: 0 } }] } } };
+			}
+			assert.equal(rootsCompleted, 6);
+			leafReads++;
+			return { data: { query: { pages: [{ pageid: 3, ns: 0 }, { pageid: 4, ns: 6 }] } } };
 		},
 	} as unknown as MediaWikiApi;
-	const logs: string[] = [];
-	assert.equal((await collectNullEditCategoryPages(api, ['A'], 1, (line) => logs.push(line))).length, 26);
-	assert.equal(reads, 27);
-	assert.deepEqual(logs.filter((line) => line.includes('轮进度')), [
-		'分类扫描第 2 轮进度：已查 25/26，新发现 0 个成员。',
-	]);
+	const roots = Array.from({ length: 6 }, (_, i) => `Root ${i}`);
+	assert.deepEqual(await collectNullEditCategoryPages(api, roots, 1, { concurrency: 5 }), [2, 3, 4]);
+	assert.equal(peak, 5);
+	assert.equal(leafReads, 1);
 });

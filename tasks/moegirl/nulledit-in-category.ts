@@ -26,7 +26,7 @@ await runTask('nulledit/category', async () => {
 			const api: MediaWikiApi = site === 'zh' ? zhapi : await createAndLogin(site, 'bot');
 			const roots = [...setting[site] ?? [], ...MAINTENANCE_CATEGORIES];
 			const pageIds = await collectNullEditCategoryPages(
-				api, roots, depth, (message) => console.info(`Site:${site} ${message}`),
+				api, roots, depth, { concurrency: 5, log: (message) => console.info(`Site:${site} ${message}`) },
 			);
 			console.info(`Site:${site} 扫描完成：开始零编辑 ${pageIds.length} 页。`);
 			await nullEditPages(api, pageIds, { concurrency: 5, retry: 50, tags: 'Bot' });
