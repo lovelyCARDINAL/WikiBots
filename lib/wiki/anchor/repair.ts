@@ -384,8 +384,16 @@ async function sweepTalkPage(
 	}
 }
 
-async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRepairOptions, pageRun: AnchorPageRun): Promise<void> {
+async function cleanupResolvedBrokenAnchors(
+	api: MediaWikiApi,
+	options: AnchorRepairOptions,
+	pageRun: AnchorPageRun,
+	canStart: () => boolean = () => true,
+): Promise<boolean> {
 	const talkPages: string[] = [];
+	if (!canStart()) {
+		return false;
+	}
 	for await (const data of paginate(api, { list: 'embeddedin', eititle: 'Template:Broken anchors', eilimit: 'max' })) {
 		for (const item of data?.query?.embeddedin || []) {
 			if (!item.title) {
@@ -398,9 +406,12 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRe
 				talkPages.push(item.title);
 			}
 		}
+		if (data.continue && !canStart()) {
+			return false;
+		}
 	}
 	if (!talkPages.length) {
-		return;
+		return true;
 	}
 
 	const anchorCache = new Map<string, Set<string>>();
@@ -415,12 +426,16 @@ async function cleanupResolvedBrokenAnchors(api: MediaWikiApi, options: AnchorRe
 		return anchors;
 	};
 
-	await mapLimit(talkPages, 3, (talkTitle) => pageRun.attempt(
-		talkTitle, (retry) => {
-			const cache = retry ? new Map<string, Set<string>>() : anchorCache;
-			return sweepTalkPage(api, talkTitle, cache, makeLookup(cache), options, pageRun.signal);
-		},
-	));
+	let complete = true;
+	await mapLimit(talkPages, 3, (talkTitle) => pageRun.attempt(talkTitle, (retry) => {
+		if (!canStart()) {
+			complete = false;
+			return Promise.resolve();
+		}
+		const cache = retry ? new Map<string, Set<string>>() : anchorCache;
+		return sweepTalkPage(api, talkTitle, cache, makeLookup(cache), options, pageRun.signal);
+	}));
+	return complete;
 }
 
 function logAnchorChanges(pageTitle: string, state: PageAnchorState): void {
@@ -450,7 +465,7 @@ async function repairAnchorWindows(
 		warnWriteDependency('锚点历史区间', `站内最近更改最早可见记录为 ${new Date(oldest).toISOString()}，`
 			+ `${new Date(from).toISOString()} 至该记录之间无法核实；从最早可见记录继续。`);
 	}
-	const { caughtUp, canStartCleanup } = await runAnchorWindows({
+	const { caughtUp, canStartWork } = await runAnchorWindows({
 		start: Math.max(from, Math.min(oldest ?? from, to)),
 		end: to,
 		save: (checkpoint) => editTimeData(TIME_KEY, new Date(checkpoint).toISOString(), timePath),
@@ -505,11 +520,13 @@ async function repairAnchorWindows(
 	});
 	if (!caughtUp) {
 		warnWriteDependency('清理讨论页锚点提示', '仍有未完成的扫描区间，已完成区间的进度已保存；下次从断点续跑。');
-	} else if (!canStartCleanup) {
+	} else if (!canStartWork()) {
 		warnWriteDependency('清理讨论页锚点提示', '全部扫描区间已完成，进度已保存；已到本轮运行时限，清理留到下次。');
 	} else if (!process.exitCode) {
 		logger.step('Sweeping {{Broken anchors}}...');
-		await cleanupResolvedBrokenAnchors(api, options, pageRun);
+		if (!await cleanupResolvedBrokenAnchors(api, options, pageRun, canStartWork)) {
+			warnWriteDependency('清理剩余讨论页锚点提示', '扫描进度已保存；清理途中达到运行时限，剩余页面留到下次。');
+		}
 	}
 }
 

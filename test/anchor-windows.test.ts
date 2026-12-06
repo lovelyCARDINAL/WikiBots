@@ -12,7 +12,7 @@ test('150-minute saves capture only completed windows; stop starting work at 320
 	let now = 0;
 	const saves: number[] = [];
 	const scanned: number[] = [];
-	const { caughtUp, canStartCleanup } = await runAnchorWindows({
+	const { caughtUp, canStartWork } = await runAnchorWindows({
 		start: 0,
 		end: 5 * WINDOW,
 		clock: () => now,
@@ -35,7 +35,7 @@ test('150-minute saves capture only completed windows; stop starting work at 320
 		},
 	});
 	assert.equal(caughtUp, false);
-	assert.equal(canStartCleanup, false);
+	assert.equal(canStartWork(), false);
 	assert.deepEqual(scanned, [0, WINDOW, 2 * WINDOW, 3 * WINDOW]);
 	assert.deepEqual(saves, [WINDOW, 2 * WINDOW, 3 * WINDOW]);
 });
@@ -68,7 +68,10 @@ test('a short run flushes at completion, without passing a failed or incomplete 
 			await assert.rejects(run, (err) => err === error);
 		} else {
 			const result = await run;
-			assert.deepEqual(result, { caughtUp: complete, canStartCleanup: stop !== 'complete-at-deadline' });
+			assert.equal(result.caughtUp, complete);
+			assert.equal(result.canStartWork(), stop !== 'complete-at-deadline');
+			now = 320 * MINUTE;
+			assert.equal(result.canStartWork(), false, 'cleanup uses the same live deadline after the scan returns');
 		}
 		assert.deepEqual(writes, [complete ? 2 * WINDOW : WINDOW]);
 	}
