@@ -76,7 +76,7 @@ await runTask('Navbox/article', async () => {
 		cmprop: 'title',
 	}, {
 		retry: 25,
-	}).then(({ data }) => new Set((data?.query?.categorymembers ?? []).map(({ title }) => title)));
+	}).then(({ data }) => new Set((data?.query?.categorymembers ?? []).map(({ title }) => Parser.normalizeTitle(title).title)));
 
 	for (const data of navdata) {
 		if (talkpages.has(data[0]) || data[0] === 'Help_talk:常用模板' || data[0] === 'Help_talk:Navbox问与答') {
