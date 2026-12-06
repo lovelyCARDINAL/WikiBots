@@ -561,7 +561,7 @@ jobs:
   resume-language-conversion:
     needs: sun-0555
     if: >-
-      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      github.ref == 'refs/heads/main' &&
       needs.sun-0555.outputs.pending != ''
     concurrency:
       queue: max

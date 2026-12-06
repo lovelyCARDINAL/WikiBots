@@ -198,7 +198,7 @@ jobs:
   resume-language-conversion:
     needs: report-language-conversion
     if: >-
-      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      github.ref == 'refs/heads/main' &&
       needs.report-language-conversion.outputs.pending != ''
     concurrency:
       queue: max

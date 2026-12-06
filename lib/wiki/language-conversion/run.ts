@@ -356,8 +356,11 @@ export async function runLanguageConversionInspection(
 	if (handoff.pending) {
 		console.warn(`NoteTA follow-up reached the budget with ${pending.length} pages remaining; no second handoff.`);
 	} else if (pending.length < activeNoteTAPages.length) {
-		await handoff.send(pending);
-		console.info(`Passed ${pending.length} pending NoteTA pages to the follow-up job.`);
+		if (await handoff.send(pending)) {
+			console.info(`Passed ${pending.length} pending NoteTA pages to the follow-up job.`);
+		} else {
+			console.warn(`${pending.length} pending NoteTA pages exceed the job output size limit; no follow-up job.`);
+		}
 	} else {
 		console.warn('No NoteTA progress before the run budget; no follow-up job.');
 	}
