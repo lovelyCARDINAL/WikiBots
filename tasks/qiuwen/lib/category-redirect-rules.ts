@@ -43,7 +43,8 @@ const QIUWEN_CATEGORY_TEMPLATE_RULES: readonly CategoryTemplateRule[] = [
 	},
 	{
 		// {{Disambiguation}} reads only the first supplied parameter, even when it is empty.
-		pattern: /^Template:Disambiguation$/i,
+		// Qiuwen direct template redirects and the site-confirmed traditional spelling of 消歧义模板.
+		pattern: /^Template:(?:Disambiguation|Disambig|Disamb|Dab|Aimai|消歧[义義](?:模板)?)$/i,
 		getParams: (tpl) => ['Cat', 'cat', 'CAT'].filter((name) => tpl.hasArg(name)).slice(0, 1),
 	},
 	{
