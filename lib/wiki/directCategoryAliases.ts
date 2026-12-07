@@ -11,13 +11,13 @@ function categoryTitle(value: string) {
 
 const keyOf = (title: string) => categoryTitle(title)?.title;
 
-async function resolveTitles(api: MediaWikiApi, titles: string[]): Promise<Map<string, number | undefined>> {
-	// Never follow redirects here: the returned page must be the old category itself.
+async function resolveTitles(api: MediaWikiApi, titles: string[]): Promise<Map<string, string | undefined>> {
+	// Match only title conversion, never a redirect to a different category.
 	const { data } = await api.post<{
 		query?: {
 			normalized?: MwRedirectItem[];
 			converted?: MwRedirectItem[];
-			pages?: Array<{ pageid?: number; ns: number; title: string }>;
+			pages?: unknown[];
 		};
 	}>({ action: 'query', titles, converttitles: true, formatversion: 2 }, { retry: 50 });
 	const query = data?.query;
@@ -29,28 +29,27 @@ async function resolveTitles(api: MediaWikiApi, titles: string[]): Promise<Map<s
 	);
 	const normalized = titleMap(query.normalized);
 	const converted = titleMap(query.converted);
-	const pageIds = new Map(query.pages.filter(({ ns }) => ns === 14).map(({ title, pageid }) => [keyOf(title), pageid]));
 	return new Map(titles.map((title) => {
 		const key = normalized.get(title) ?? title;
-		return [title, pageIds.get(converted.get(key) ?? key)];
+		return [title, converted.get(key) ?? converted.get(title)];
 	}));
 }
 
 /** Confirm additional direct-link spellings on the current wiki; share results across one site batch. */
 export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit?: (root: WikiToken) => boolean) {
-	const requests = new Map<string, Promise<Map<string, number | undefined>>>();
+	const requests = new Map<string, Promise<Map<string, string | undefined>>>();
 	return async (
 		members: readonly CategoryRedirectMember[],
-		pageid: number,
 		target: string,
 		variants: ReadonlySet<string>,
 	): Promise<Set<string>> => {
-		const known = new Set([keyOf(`Category:${target}`)]);
+		const knownVariants = new Set<string>();
+		const targetKey = keyOf(`Category:${target}`);
 		const variantLengths = new Set<number>();
 		for (const name of variants) {
 			const variant = categoryTitle(`Category:${name}`);
 			if (variant) {
-				known.add(variant.title);
+				knownVariants.add(variant.title);
 				variantLengths.add([...variant.main.normalize('NFC')].length);
 			}
 		}
@@ -67,7 +66,7 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 			}
 			for (const link of root.querySelectorAll<CategoryToken>('category')) {
 				const title = categoryTitle(link.name);
-				if (title && !known.has(title.title) && variantLengths.has([...title.main.normalize('NFC')].length)) {
+				if (title && title.title !== targetKey && !knownVariants.has(title.title) && variantLengths.has([...title.main.normalize('NFC')].length)) {
 					candidates.add(title.title);
 				}
 			}
@@ -92,7 +91,8 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 		}
 		const aliases = await Promise.all(titles.map(async (title) => {
 			const result = await requests.get(title);
-			return result?.get(title) === pageid ? categoryTitle(title)?.main : undefined;
+			const converted = result?.get(title);
+			return converted && knownVariants.has(converted) ? categoryTitle(title)?.main : undefined;
 		}));
 		return new Set(aliases.filter((name) => name !== undefined));
 	};

@@ -35,7 +35,7 @@ interface RedirectCategoryPage {
 async function processCategoryRedirect(
 	api: MediaWikiApi,
 	site: typeof SITE_LIST[number],
-	{ pageid, title, varianttitles }: RedirectCategoryPage,
+	{ title, varianttitles }: RedirectCategoryPage,
 	redirects: MwRedirectItem[],
 	contentData: Record<number, CategoryRedirectEdit>,
 	findAliases: ReturnType<typeof createDirectCategoryAliasFinder>,
@@ -64,7 +64,7 @@ async function processCategoryRedirect(
 		await queueCategoryRedirectWithAliasFallback(
 			members,
 			(aliases) => createMoegirlCategoryRedirectRewrite(site, title, target, variant, aliases),
-			(unmatched) => findAliases(unmatched, pageid, target, variant),
+			(unmatched) => findAliases(unmatched, target, variant),
 			(member, rewrite) => {
 				const queued = queueCategoryRedirectEdit(contentData, member, rewrite);
 				if (queued) {

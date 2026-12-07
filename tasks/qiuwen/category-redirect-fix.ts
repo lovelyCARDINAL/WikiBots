@@ -120,7 +120,7 @@ async function processCategoryRedirect(
 		await queueCategoryRedirectWithAliasFallback(
 			members,
 			(aliases) => createQiuwenCategoryRedirectRewrite(title, target, variant, aliases),
-			(unmatched) => findAliases(unmatched, page.pageid, target, variant),
+			(unmatched) => findAliases(unmatched, target, variant),
 			(member, rewrite) => {
 				const queued = queueCategoryRedirectEdit(contentData, member, rewrite, deniesBotEdit);
 				if (queued) {

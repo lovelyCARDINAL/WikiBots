@@ -34,9 +34,9 @@ test('confirms the existing mixed-spelling member, preserves its sort key, and l
 		},
 	} as unknown as MediaWikiApi;
 	const findAliases = createDirectCategoryAliasFinder(api);
-	const aliases = await findAliases(members, 7, target, variants);
+	const aliases = await findAliases(members, target, variants);
 	assert.deepEqual(aliases, new Set([mixed]));
-	assert.deepEqual(await findAliases(members, 8, target, variants), new Set());
+	assert.deepEqual(await findAliases(members, target, new Set(['别的分类也不匹配标题'])), new Set());
 	assert.deepEqual(calls, [{ action: 'query', titles: [mixed, different].map((name) => `Category:${name.replaceAll(' ', '_')}`), converttitles: true, formatversion: 2 }]);
 	const edits: Record<number, CategoryRedirectEdit> = {};
 	const rewrite = createQiuwenCategoryRedirectRewrite(`Category:${source}`, target, variants, aliases);
@@ -47,7 +47,7 @@ test('confirms the existing mixed-spelling member, preserves its sort key, and l
 	assert.equal(edits[101].content, `[[Category:${target}|B]]\n`);
 	assert.equal(edits[102].content, `[[Category:${target}]]`);
 	const fetched = calls.length;
-	await createDirectCategoryAliasFinder(api)([members[2]], 7, target, variants);
+	await createDirectCategoryAliasFinder(api)([members[2]], target, variants);
 	assert.equal(calls.length, fetched);
 });
 
@@ -55,6 +55,7 @@ test('Moegirl zh and Commons use local title results without changing their temp
 	Parser.config = 'moegirl';
 	const mixed = '測试舊分類';
 	const source = '測試舊分類';
+	const convertedVariant = '测试旧分类';
 	const target = '测试新分类';
 	const variants = new Set([source, '测试旧分类']);
 	const template = { zh: '{{Cate|标签|测试旧分类}}', cm: '{{作品|测试旧分类}}' };
@@ -70,15 +71,15 @@ test('Moegirl zh and Commons use local title results without changing their temp
 				assert.equal(params.redirects, undefined);
 				await Promise.resolve();
 				return { data: { query: {
-					converted: [{ from: `Category:${mixed}`, to: `Category:${source}` }],
-					pages: [{ pageid, ns: 14, title: `Category:${source}` }],
+					converted: [{ from: `Category:${mixed}`, to: `Category:${convertedVariant}` }],
+					pages: [{ pageid, ns: 14, title: `Category:${convertedVariant}` }],
 				} } };
 			},
 		} as unknown as MediaWikiApi;
 		const findAliases = createDirectCategoryAliasFinder(api);
 		const [aliases, unrelated] = await Promise.all([
-			findAliases(member(site), pageid, target, variants),
-			findAliases(member(site), 300, target, variants),
+			findAliases(member(site), target, variants),
+			findAliases(member(site), target, new Set(['另外的分類'])),
 		]);
 		assert.deepEqual(aliases, new Set([mixed]));
 		assert.deepEqual(unrelated, new Set());
@@ -115,7 +116,7 @@ test('only unmatched members enter alias lookup, and a fully matched batch adds 
 	const execute = async (members: ReturnType<typeof member>[]) => {
 		const edits: Record<number, CategoryRedirectEdit> = {};
 		await queueCategoryRedirectWithAliasFallback(
-			members, create, (misses) => finder(misses, 20, target, variants), (page, rewrite) => queueCategoryRedirectEdit(edits, page, rewrite),
+			members, create, (misses) => finder(misses, target, variants), (page, rewrite) => queueCategoryRedirectEdit(edits, page, rewrite),
 		);
 		return edits;
 	};
