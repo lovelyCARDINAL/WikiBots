@@ -9,11 +9,15 @@ import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 useQiuwenParser();
 
-const CATEGORY_REDIRECT_TEMPLATE_RE = /^Template:(?:分类重定向|分類重定向|分類重新導向|Category[ _]redirect|CR|分)$/i;
+const CATEGORY_REDIRECT_TEMPLATE_RE = /^Template:(?:分[类類](?:重定向|重新[导導]向)|Category[ _]redirect|CR|分)$/i;
 const CATNAV_TEMPLATE_RE = /^Template:Catnav$/i;
 const YESNO_TRUE = new Set(['yes', 'y', 'true', 't', 'on', '是', '开', '開']);
 const CAT_NAV_TEMPLATE_RE = /^Template:Cat[ _]nav[ _]10years$/i;
 const DECADE_IN_COUNTRY_TEMPLATE_RE = /^Template:Decade[ _]in[ _]country[ _]category$/i;
+
+// The optional prefix also covers the alias 全国重点文物保护单位.
+const CULTURAL_RELIC_TEMPLATE_RE = /^Template:(?:全[国國]重[点點])?文物保[护護][单單]位$/u;
+const NATIONAL_RELIC_GRADE_RE = /^(?:全国|N|1)$/u;
 
 interface CategoryTemplateRule {
 	pattern: RegExp;
@@ -98,6 +102,40 @@ function literalArgument(arg: ParameterToken): string | undefined {
 	return literalFieldValue(readParameterFields(arg)[0])?.trim();
 }
 
+function firstLiteralArgument(tpl: TranscludeToken, names: readonly string[]): string | undefined {
+	const name = names.find((key) => tpl.hasArg(key));
+	const arg = name && tpl.getArg(name);
+	return arg ? literalArgument(arg) : '';
+}
+
+function updateCulturalRelicCategory(
+	tpl: TranscludeToken,
+	target: string,
+	variants: ReadonlySet<string>,
+	pageNamespace?: number,
+): boolean {
+	const grade = firstLiteralArgument(tpl, ['级别', '級別', 'grade']);
+	if (grade === undefined) {
+		return false;
+	}
+	const isNational = NATIONAL_RELIC_GRADE_RE.test(grade);
+	// Also handle the unqualified default, but do not infer a branch for other grades.
+	if (!isNational && (grade !== '' || pageNamespace !== 0
+		|| firstLiteralArgument(tpl, ['市/县名', '市/縣名']) !== ''
+		|| firstLiteralArgument(tpl, ['省区市', '省區市', '省名']) !== '')) {
+		return false;
+	}
+	// The template's #if tests Cat or cat, even though the category link itself also mentions CAT.
+	const name = tpl.hasArg('Cat') ? 'Cat' : 'cat';
+	const arg = tpl.getArg(name);
+	if (!arg) {
+		return false;
+	}
+	const before = arg.toString();
+	updateCategoryParameter(arg, target, variants);
+	return !isNational && arg.toString() !== before;
+}
+
 function updateDecadeInCountryCategories(tpl: TranscludeToken, target: string, variants: ReadonlySet<string>): void {
 	// Reproduce {{DECADE|{{{1}}}{{{2}}}0}} only for literal numeric parameters.
 	const getDecadePart = (name: string) => {
@@ -174,7 +212,7 @@ function catnavParent(tpl: TranscludeToken, currentCategory: string): ParameterT
  * Rewrite category-valued template parameters on Qiuwen templates
  * (`{{依分類劃分的年份}}`/`{{Year by category}}`, `{{依分類劃分的世紀}}`,
  * `{{Catnav}}`, `{{Cat nav 10years}}`, `{{Stub category}}`, `{{Asbox}}`, `{{Disambiguation}}`, `{{Category2}}`/`{{Cat2}}`, `{{Popcat}}`)
- * and the optional additional memberships in {{Decade in country category}}
+ * as well as {{文物保护单位}} and the optional additional memberships in {{Decade in country category}}
  * when they match any variant of the redirected category.
  */
 export function updateQiuwenTemplates(
@@ -182,8 +220,9 @@ export function updateQiuwenTemplates(
 	target: string,
 	variants: Set<string>,
 	currentCategory?: string,
+	pageNamespace?: number,
 ): boolean {
-	let changedCatnav = false;
+	let dependsOnTitle = false;
 	const variantNames = new Set(Array.from(variants, categoryName).filter((name) => name !== undefined));
 	for (const tpl of wikitext.querySelectorAll<TranscludeToken>('template')) {
 		if (CATNAV_TEMPLATE_RE.test(tpl.name)) {
@@ -191,13 +230,20 @@ export function updateQiuwenTemplates(
 			if (parent) {
 				const before = parent.toString();
 				updateCategoryParameter(parent, target, variantNames);
-				changedCatnav ||= parent.toString() !== before;
+				dependsOnTitle ||= parent.toString() !== before;
 			}
 			continue;
 		}
 		if (DECADE_IN_COUNTRY_TEMPLATE_RE.test(tpl.name)) {
 			if (!isInsideUnusedParameter(tpl)) {
 				updateDecadeInCountryCategories(tpl, target, variantNames);
+			}
+			continue;
+		}
+		if (CULTURAL_RELIC_TEMPLATE_RE.test(tpl.name)) {
+			if (!isInsideUnusedParameter(tpl)) {
+				const changedTitleDependentCategory = updateCulturalRelicCategory(tpl, target, variantNames, pageNamespace);
+				dependsOnTitle ||= changedTitleDependentCategory;
 			}
 			continue;
 		}
@@ -212,7 +258,7 @@ export function updateQiuwenTemplates(
 			}
 		}
 	}
-	return changedCatnav;
+	return dependsOnTitle;
 }
 
 export function createQiuwenCategoryRedirectRewrite(
@@ -227,7 +273,7 @@ export function createQiuwenCategoryRedirectRewrite(
 		apply(wikitext, title) {
 			const page = title ? Parser.normalizeTitle(title) : undefined;
 			updatePageCategories(wikitext, target, linkVariants);
-			return updateQiuwenTemplates(wikitext, target, variants, page?.ns === 14 ? page.main : undefined);
+			return updateQiuwenTemplates(wikitext, target, variants, page?.ns === 14 ? page.main : undefined, page?.ns);
 		},
 	};
 }

@@ -40,13 +40,13 @@ it('combines every Disambiguation alias with simplified and traditional category
 it('also rewrites category variants through aliases of existing supported templates', () => {
 	const source = `{{Year by category|parent=舊分類}}
 {{依分类划分的年份|subcat=旧分类}}
-{{依分类划分的世纪|parent=舊分類}}
+{{依分类劃分的世紀|parent=舊分類}}
 {{Stub Category|category=舊分類}}
 {{Cat2|旧分类}}
 {{消歧义测试|Cat=舊分類}}`;
 	const expected = `{{Year by category|parent=新分类}}
 {{依分类划分的年份|subcat=新分类}}
-{{依分类划分的世纪|parent=新分类}}
+{{依分类劃分的世紀|parent=新分类}}
 {{Stub Category|category=新分类}}
 {{Cat2|新分类}}
 {{消歧义测试|Cat=舊分類}}`;
