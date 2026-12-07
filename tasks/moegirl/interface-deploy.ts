@@ -5,6 +5,7 @@ import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin, createApi } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import { READ_MAX_ATTEMPTS } from '#lib/api/mediaWikiApi.ts';
+import { warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import { assertEditSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { recordWriteFailure, warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
@@ -522,6 +523,11 @@ async function applyPlan(filename: string) {
 			try {
 				await verifyDefinitionResources(api, checks.filter((check) => check.site === site), assetsBySite.get(site) ?? new Map(), true);
 			} catch (error) {
+				if (warnRestrictedPageRead(error, label)) {
+					protectionStop = `${label} 的依赖页面无法读取；停止后续写入及退役标记。`;
+					warnWriteDependency('后续界面部署及退役标记', protectionStop);
+					break;
+				}
 				failure = error instanceof Error ? error.message : '无法复核定义引用的资源。';
 				break;
 			}

@@ -1,6 +1,7 @@
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
+import { warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import paginate from '#lib/api/paginate.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -243,7 +244,9 @@ export async function fetchRevisionPages(
 				return;
 			}
 			if (batch.length === 1) {
-				console.warn(`Skipping unreadable page ${batch[0]}: ${err instanceof Error ? err.message : String(err)}`);
+				if (!warnRestrictedPageRead(err, batch[0])) {
+					console.warn(`Skipping unreadable page ${batch[0]}: ${err instanceof Error ? err.message : String(err)}`);
+				}
 				return;
 			}
 			const mid = Math.ceil(remaining.length / 2);

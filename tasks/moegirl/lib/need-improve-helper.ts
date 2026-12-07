@@ -1,7 +1,7 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import paginate from '#lib/api/paginate.ts';
+import { paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { formatCST } from '#lib/runtime/date.ts';
 import readData from '#lib/runtime/readData.ts';
@@ -90,7 +90,7 @@ async function collectPages(
 	parseReason: (content: string) => string,
 ): Promise<ParsedReportPage[]> {
 	const pageMap = new Map<string | number, ParsedReportPage>();
-	for await (const data of paginate<{ query?: { pages?: Record<string, ReportPage> } }>(api, params)) {
+	for await (const data of paginateReadableRevisions<{ query?: { pages?: Record<string, ReportPage> } }>(api, params)) {
 		for (const page of Object.values(data?.query?.pages || {})) {
 			mergePageIntoMap(pageMap, page, overrideSet, parseReason);
 		}

@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -43,18 +44,17 @@ await runTask('Navbox/fixName', async () => {
 			.map(({ pageid }) => pageid);
 	};
 	const apply = async (pageids: string | number[]): Promise<void> => {
-		const { data } = await api.post<{
-			query?: { pages?: Array<{ ns: number; title: string; redirect?: boolean; revisions?: Array<{ revid: number; content?: string }> }> };
-		}>({
+		type Page = { ns: number; title: string; redirect?: boolean; revisions?: Array<{ revid: number; content?: string }> };
+		const pages: Page[] = [];
+		for await (const data of paginateReadableRevisions<{ query?: { pages?: Page[] } }>(api, {
 			prop: 'info|revisions',
 			pageids: typeof pageids === 'string' ? pageids : pageids.map(String),
 			rvprop: 'ids|content',
-		}, {
-			retry: 25,
-		});
-		const pages = data?.query?.pages;
-		if (data?.continue || data?.warnings || !Array.isArray(pages)) {
-			throw new Error('萌百未返回完整的 Navbox 最新修订');
+		}, { retry: 25 })) {
+			if (data.warnings || !Array.isArray(data.query?.pages)) {
+				throw new Error('萌百未返回完整的 Navbox 最新修订');
+			}
+			pages.push(...data.query.pages);
 		}
 		await mapLimit(pages, 5, async ({ ns, title, redirect, revisions }) => {
 			const revision = revisions?.[0];

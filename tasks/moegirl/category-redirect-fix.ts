@@ -2,6 +2,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { fetchPaginatedPages } from '#lib/api/paginate.ts';
+import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import moegirlParserConfig from '#lib/config/parser/moegirl.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
@@ -63,7 +64,7 @@ async function processCategoryRedirect(
 				updateTemplates(wikitext, target, variantNames);
 			},
 		};
-		const members = await fetchPaginatedPages<CategoryRedirectMember>(api, {
+		const members = await fetchReadableRevisionPages<CategoryRedirectMember>(api, {
 			prop: 'revisions',
 			generator: 'categorymembers',
 			rvprop: 'ids|content',

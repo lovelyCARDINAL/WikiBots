@@ -1,6 +1,7 @@
 import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
+import { warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import { assertEditSuccess, isEditConflict, queryWithRetry, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -144,7 +145,7 @@ export async function applyCategoryRedirectEdits(
 				await submit({ content, revid: revision.revid, rewrites });
 			}
 		} catch (error) {
-			if (warnPageProtection(error, label)) {
+			if (warnPageProtection(error, label) || warnRestrictedPageRead(error, label)) {
 				return;
 			}
 			if (isEditConflict(error)) {
