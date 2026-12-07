@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { MediaWikiApiError } from 'wiki-saikou';
 import { isFatalWikiAccessError } from '#lib/api/mediaWikiApi.ts';
+import { isRestrictedPageRead, warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import { isPageProtectionError, warnPageProtection } from '#lib/api/retry.ts';
 import logger from '#lib/runtime/logger.ts';
 import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
@@ -49,11 +50,12 @@ export function createAnchorPageRun() {
 					throw error;
 				}
 				const protectedPage = isPageProtectionError(error);
-				const skipped = protectedPage || hasOnlyCodes(error, MISSING_TITLE);
+				const restrictedRead = isRestrictedPageRead(error);
+				const skipped = protectedPage || restrictedRead || hasOnlyCodes(error, MISSING_TITLE);
 				if (protectedPage) {
 					onProtected?.();
 				}
-				issues.push({ title, skipped, reason, ...protectedPage && { protection: error } });
+				issues.push({ title, skipped, reason, ...(protectedPage || restrictedRead) && { protection: error } });
 				if (!skipped) {
 					// Keep the previous incremental checkpoint if a temporary or unknown
 					// failure could leave backlinks behind.
@@ -69,7 +71,7 @@ export function createAnchorPageRun() {
 			const skipped = issues.filter((issue) => issue.skipped).length;
 			logger.warn(`锚点页面处理汇总：跳过 ${skipped} 项，失败 ${issues.length - skipped} 项。`);
 			for (const issue of issues.sort((a, b) => a.title.localeCompare(b.title))) {
-				if (warnPageProtection(issue.protection, issue.title)) {
+				if (warnPageProtection(issue.protection, issue.title) || warnRestrictedPageRead(issue.protection, issue.title)) {
 					continue;
 				}
 				if (!issue.skipped) {

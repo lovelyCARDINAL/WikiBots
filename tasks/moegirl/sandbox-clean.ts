@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
+import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { postWithTokenOrSkipProtected, safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { elapsedDays, elapsedMinutes, isUtcSunday } from '#lib/runtime/date.ts';
@@ -135,16 +136,12 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 		});
 	}
 
-	const { data } = await api.post<{
-		query?: {
-			pages?: Array<{
-				title: string;
-				revisions?: Array<{ content?: string }>;
-				protection?: Array<{ type: string; level: string }>;
-				touched?: string;
-			}>;
-		};
-	}>({
+	const pages = await fetchReadableRevisionPages<{
+		title: string;
+		revisions?: Array<{ content?: string }>;
+		protection?: Array<{ type: string; level: string }>;
+		touched?: string;
+	}>(api, {
 		prop: 'revisions|info',
 		titles: Object.keys(PAGE_MAP),
 		rvprop: 'content',
@@ -153,7 +150,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 		retry: 15,
 	});
 
-	await mapLimit(data?.query?.pages ?? [], 5, async ({ title, revisions, protection, touched }) => {
+	await mapLimit(pages, 5, async ({ title, revisions, protection, touched }) => {
 		if (skippedTitles.has(title)) {
 			return;
 		}

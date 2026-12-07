@@ -13,6 +13,7 @@ import {
 	type MwTokenName,
 	type WikiSaikouRequestOptions,
 } from 'wiki-saikou';
+import { markRestrictedPageRead } from './pageReadProtection.ts';
 import { exposeMainRevisionContent, requestMainRevisionSlot } from './revisionSlots.ts';
 
 const READ_ACTIONS = new Set<unknown>(['query', 'parse']);
@@ -228,6 +229,7 @@ function writeRetryPredicate(params: ActionParams, query?: RequestQuery) {
 export type BotMediaWikiConfig = MediaWikiNodeInitConfig & {
 	minRequestIntervalMs?: number;
 	mainRevisionSlot?: boolean;
+	skipRestrictedPageReads?: boolean;
 	requestPacer?: RequestPacer;
 };
 
@@ -292,12 +294,14 @@ export function createRequestPacer(minIntervalMs: number, maxRetryAfterMs = MAX_
 }
 
 export class BotMediaWikiApi extends MediaWikiApi {
+	readonly skipRestrictedPageReads: boolean;
 	private readonly mainRevisionSlot: boolean;
 	private readonly attemptBudget = new AsyncLocalStorage<AttemptBudget>();
 
-	constructor({ minRequestIntervalMs = 0, requestPacer, mainRevisionSlot = false, ...config }: BotMediaWikiConfig) {
+	constructor({ minRequestIntervalMs = 0, requestPacer, mainRevisionSlot = false, skipRestrictedPageReads = false, ...config }: BotMediaWikiConfig) {
 		super({ throwOnApiError: true, ...config });
 		this.mainRevisionSlot = mainRevisionSlot;
+		this.skipRestrictedPageReads = skipRestrictedPageReads;
 		const pacer = requestPacer ?? (minRequestIntervalMs > 0 ? createRequestPacer(minRequestIntervalMs) : undefined);
 		this.request.on('beforeActualFetch', async (ctx) => {
 			const budget = this.attemptBudget.getStore();
@@ -379,6 +383,9 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			}
 			return result;
 		} catch (error) {
+			if (this.skipRestrictedPageReads && !tokenWrite && options?.query === undefined) {
+				markRestrictedPageRead(error, query);
+			}
 			if (tokenWrite && WikiSaikouError.isBadTokenError(error)) {
 				throw new AmbiguousTokenError(error);
 			}
@@ -408,11 +415,18 @@ export class BotMediaWikiApi extends MediaWikiApi {
 		const slotted = this.mainRevisionSlot && !(data instanceof URLSearchParams || data instanceof FormData)
 			&& options?.query === undefined
 			? requestMainRevisionSlot(data, this.config.defaultParams) : undefined;
-		const result = await this.attemptBudget.run(budget, () => super.post<T>(slotted ?? data, guardedPolicy));
-		if (slotted) {
-			exposeMainRevisionContent(result.data);
+		try {
+			const result = await this.attemptBudget.run(budget, () => super.post<T>(slotted ?? data, guardedPolicy));
+			if (slotted) {
+				exposeMainRevisionContent(result.data);
+			}
+			return result;
+		} catch (error) {
+			if (this.skipRestrictedPageReads && options?.query === undefined && !(data instanceof URLSearchParams || data instanceof FormData)) {
+				markRestrictedPageRead(error, data);
+			}
+			throw error;
 		}
-		return result;
 	}
 
 	override async postWithToken<T = unknown>(tokenType: MwTokenName, body: MwApiParams | URLSearchParams | FormData, options?: PostWithTokenOptions) {

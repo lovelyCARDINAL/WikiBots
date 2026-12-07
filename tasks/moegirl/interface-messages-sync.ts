@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
@@ -48,6 +49,9 @@ async function parseGadgetNames(siteApi: MediaWikiApi): Promise<string[]> {
 			.map((line) => line.replace(/^\*\s*/, '').split(/[|[]/)[0].trim())
 			.filter(Boolean);
 	} catch (error) {
+		if (warnRestrictedPageRead(error, 'MediaWiki:Gadgets-definition')) {
+			return [];
+		}
 		console.error('读取 MediaWiki:Gadgets-definition 失败，跳过 Gadget 同步:', error);
 		process.exitCode = 1;
 		return [];

@@ -86,7 +86,7 @@ interface MediaWikiQueryData {
 	query?: {
 		pages?: unknown;
 		backlinks?: Array<{ title?: string }>;
-		embeddedin?: Array<{ title?: string; pageid?: number }>;
+		embeddedin?: Array<{ title?: string }>;
 		allpages?: Array<{ title?: string; ns?: number }>;
 		categorymembers?: Array<{ title?: string; ns?: number; pageid?: number }>;
 		allredirects?: Array<{ fromid?: number; title?: string }>;

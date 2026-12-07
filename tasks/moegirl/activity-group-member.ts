@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { withReadablePage } from '#lib/api/pageReadProtection.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -52,14 +53,14 @@ await runTask('Activity/groupMember', async () => {
 
 	// signature
 	await Promise.all(pageids.signature.map(async (pageid) => {
-		const { data } = await api.post<{ parse?: { wikitext?: string } }>({
+		const response = await withReadablePage(`pageid=${pageid}`, () => api.post<{ parse?: { wikitext?: string } }>({
 			action: 'parse',
 			pageid,
 			prop: 'wikitext',
 		}, {
 			retry: 15,
-		});
-		const wikitext = data?.parse?.wikitext;
+		}));
+		const wikitext = response?.data?.parse?.wikitext;
 		if (!wikitext) {
 			return;
 		}
@@ -96,7 +97,7 @@ await runTask('Activity/groupMember', async () => {
 
 	// template
 	await Promise.all(pageids.template.map(async (pageid) => {
-		const { data } = await api.post<{
+		const response = await withReadablePage(`pageid=${pageid}`, () => api.post<{
 			parse?: { wikitext?: string; links?: Array<{ ns: number; title: string }> };
 		}>({
 			action: 'parse',
@@ -104,9 +105,9 @@ await runTask('Activity/groupMember', async () => {
 			prop: 'wikitext|links',
 		}, {
 			retry: 15,
-		});
-		const wikitext = data?.parse?.wikitext;
-		const links = data?.parse?.links ?? [];
+		}));
+		const wikitext = response?.data?.parse?.wikitext;
+		const links = response?.data?.parse?.links ?? [];
 		if (!wikitext) {
 			return;
 		}

@@ -1,6 +1,7 @@
 import { env } from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin, type SiteKey } from '#lib/api/createApi.ts';
+import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -80,9 +81,7 @@ async function cleanInvisibleCharacters(): Promise<void> {
 	);
 	if (pagelists.length) {
 		await mapLimit(pagelists, 5, async (pagelist) => {
-			const { data: { query: { pages } } } = await api.post<{
-				query: { pages: Array<{ pageid: number; revisions: Array<{ content: string }> }> };
-			}>({
+			const pages = await fetchReadableRevisionPages<{ pageid: number; revisions?: Array<{ content?: string }> }>(api, {
 				prop: 'revisions',
 				pageids: pagelist,
 				rvprop: 'content',
@@ -91,8 +90,8 @@ async function cleanInvisibleCharacters(): Promise<void> {
 			});
 			await mapLimit(pages, 5, async (page) => {
 				const { pageid, revisions } = page;
-				if (revisions.length) {
-					const { content: wikitext } = revisions[0];
+				const wikitext = revisions?.[0]?.content;
+				if (typeof wikitext === 'string') {
 					await cleanInvisibleCharacterPage(api, pageid, wikitext, setting);
 				}
 			});

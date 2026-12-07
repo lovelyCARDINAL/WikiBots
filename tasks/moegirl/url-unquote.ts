@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { withReadablePage } from '#lib/api/pageReadProtection.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -52,14 +53,14 @@ await runTask('Clean/urlUnquote', async () => {
 				.filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end) && end >= start)
 				.map(([start, end]) => Array.from({ length: end - start + 1 }, (_, i) => start + i - 1))
 				.flat();
-			const { data: pageRes } = await api.post<MwPageContentResponse>({
+			const response = await withReadablePage(title, () => api.post<MwPageContentResponse>({
 				prop: 'revisions',
 				titles: title,
 				rvprop: 'content',
 			}, {
 				retry: 20,
-			});
-			const pageContent = pageRes?.query?.pages?.[0]?.revisions?.[0]?.content;
+			}));
+			const pageContent = response?.data?.query?.pages?.[0]?.revisions?.[0]?.content;
 			if (!pageContent) {
 				return;
 			}

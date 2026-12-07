@@ -1,5 +1,6 @@
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
 import { isFatalWikiAccessError } from '#lib/api/mediaWikiApi.ts';
+import { withReadablePage } from '#lib/api/pageReadProtection.ts';
 import { assertEditSuccess, safePostWithToken, throwWriteApiErrors } from '#lib/api/retry.ts';
 import type { MwPageContentResponse, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
@@ -125,13 +126,17 @@ export async function saveOrDeleteTalkPage(
  * Remove a deletion-request template from a page that cannot be auto-deleted.
  */
 export async function removeDeletionTemplate(api: MediaWikiApi, pageid: number, templatePattern: RegExp): Promise<void> {
-	const { data } = await api.post<MwPageContentResponse>({
+	const response = await withReadablePage(`pageid=${pageid}`, () => api.post<MwPageContentResponse>({
 		prop: 'revisions',
 		pageids: pageid,
 		rvprop: 'content',
 	}, {
 		retry: 15,
-	});
+	}));
+	if (!response) {
+		return;
+	}
+	const { data } = response;
 	const content = data?.query?.pages?.[0]?.revisions?.[0]?.content;
 	if (content === undefined) {
 		return;
