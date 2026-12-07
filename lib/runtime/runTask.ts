@@ -1,5 +1,6 @@
 import { performance } from 'node:perf_hooks';
 import process from 'node:process';
+import { warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import logger from './logger.ts';
 import { withWikiWriteSummary } from './wikiWriteSummary.ts';
 
@@ -11,7 +12,16 @@ export async function runTask(name: string, fn: () => Promise<void> | void): Pro
 	const startedAt = performance.now();
 	logger.start(name);
 	try {
-		await withWikiWriteSummary(fn);
+		await withWikiWriteSummary(async () => {
+			try {
+				await fn();
+			} catch (error) {
+				if (!warnRestrictedPageRead(error, name)) {
+					throw error;
+				}
+				logger.warn('必要页面无法读取，跳过剩余步骤。');
+			}
+		});
 	} catch (error) {
 		const detail = error instanceof Error ? error.message : 'A non-Error value was thrown';
 		logger.error(`Unhandled error in ${name}:`, detail);

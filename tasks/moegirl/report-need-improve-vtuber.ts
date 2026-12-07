@@ -1,6 +1,6 @@
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import paginate from '#lib/api/paginate.ts';
+import { paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { formatCST } from '#lib/runtime/date.ts';
@@ -86,7 +86,7 @@ await runTask('Report/needImproveVtuber', async () => {
 
 	for (const pageids of idslist) {
 		const batchMap = new Map<string | number, ParsedVtuberPage>();
-		for await (const data of paginate<{ query?: { pages?: Record<string, VtuberApiPage> } }>(api, {
+		for await (const data of paginateReadableRevisions<{ query?: { pages?: Record<string, VtuberApiPage> } }>(api, {
 			prop: 'revisions|categories',
 			pageids,
 			rvprop: 'content|timestamp|size',

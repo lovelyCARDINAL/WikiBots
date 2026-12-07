@@ -1,5 +1,6 @@
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -72,9 +73,7 @@ await runTask('Report/songCounter', async () => {
 	}))];
 
 	for (const chunk of splitAndJoin(titles, 50)) {
-		const { data } = await api.post<{
-			query?: { pages?: Array<{ title: string; revisions?: Array<{ content?: string }> }> };
-		}>({
+		const pages = await fetchReadableRevisionPages<{ title: string; revisions?: Array<{ content?: string }> }>(api, {
 			prop: 'revisions',
 			titles: chunk,
 			rvprop: 'content',
@@ -82,7 +81,7 @@ await runTask('Report/songCounter', async () => {
 			retry: 15,
 		});
 
-		for (const { title, revisions } of data?.query?.pages ?? []) {
+		for (const { title, revisions } of pages) {
 			const content = revisions?.[0]?.content;
 			if (!content) {
 				continue;

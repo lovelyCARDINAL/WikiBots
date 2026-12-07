@@ -1,5 +1,5 @@
 import type { MediaWikiApi } from 'wiki-saikou';
-import {
+import config, {
 	getWikiSiteLabel,
 	resolveSiteConfig,
 	type AccountKey,
@@ -36,6 +36,7 @@ function createApi(site: SiteKey = 'zh'): MediaWikiApi {
 	const api = new BotMediaWikiApi({
 		baseURL,
 		mainRevisionSlot: site === 'zh' || site === 'cm' || site === 'qiuwen',
+		skipRestrictedPageReads: Object.hasOwn(config.moegirl.sites, site),
 		requestPacer: getSitePacer(site),
 		fexiosConfigs: {
 			headers: {

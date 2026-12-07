@@ -2,6 +2,7 @@ import process from 'node:process';
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { isFatalWikiAccessError, isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
+import { isRestrictedPageRead, warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import paginate from '#lib/api/paginate.ts';
 import { isPageProtectionError, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
@@ -138,12 +139,13 @@ export async function processNoteTABatches(
 					}
 					const original = error instanceof NoteTAWriteError ? error.cause : error;
 					const protectedPage = isPageProtectionError(original);
-					const skipped = protectedPage || hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
+					const restrictedRead = isRestrictedPageRead(original);
+					const skipped = protectedPage || restrictedRead || hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
 					pageIssues.push({
 						title: error instanceof NoteTAWriteError ? error.title : title,
 						message: error instanceof Error ? error.message : String(error),
 						skipped,
-						...protectedPage && { protection: original },
+						...(protectedPage || restrictedRead) && { protection: original },
 					});
 					if (!skipped) {
 						process.exitCode = 1;
@@ -160,7 +162,7 @@ export async function processNoteTABatches(
 			const skippedCount = pageIssues.filter(({ skipped }) => skipped).length;
 			console.warn(`NoteTA 页面处理汇总：跳过 ${skippedCount} 页，失败 ${pageIssues.length - skippedCount} 页。`);
 			for (const { title, message, skipped, protection } of pageIssues.sort((a, b) => a.title.localeCompare(b.title))) {
-				if (warnPageProtection(protection, title)) {
+				if (warnPageProtection(protection, title) || warnRestrictedPageRead(protection, title)) {
 					continue;
 				}
 				if (!skipped) {

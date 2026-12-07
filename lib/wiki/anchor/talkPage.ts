@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
+import { isRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import type { ExtToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { normalizeAnchor } from './index.ts';
 
@@ -218,6 +219,9 @@ async function loadFixAnchorConfig(
 			ignorePages: Array.isArray(parsed.ignorePages) ? parsed.ignorePages : defaults.ignorePages,
 		};
 	} catch (err) {
+		if (isRestrictedPageRead(err)) {
+			throw err;
+		}
 		console.warn(`Failed to load ${title}, using defaults:`, err instanceof Error ? err.message : String(err));
 		return defaults;
 	}

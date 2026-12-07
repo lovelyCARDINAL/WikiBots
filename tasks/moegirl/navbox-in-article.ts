@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -43,16 +44,14 @@ await runTask('Navbox/article', async () => {
 	const navdata = new Set<[string, string | undefined]>();
 
 	for (const chunk of splitAndJoin(pageids, 500)) {
-		const { data } = await api.post<{
-			query?: { pages?: Array<{ title: string; revisions?: Array<{ content?: string }> }> };
-		}>({
+		const pages = await fetchReadableRevisionPages<{ title: string; revisions?: Array<{ content?: string }> }>(api, {
 			prop: 'revisions',
 			pageids: chunk,
 			rvprop: 'content',
 		}, {
 			retry: 25,
 		});
-		for (const { title, revisions } of data?.query?.pages ?? []) {
+		for (const { title, revisions } of pages) {
 			const content = revisions?.[0]?.content;
 			if (!content) {
 				continue;

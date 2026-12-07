@@ -1,5 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { withReadablePage } from '#lib/api/pageReadProtection.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -29,7 +30,7 @@ await runTask('News/subscriber', async () => {
 
 	await Promise.all(pageids.map(async (pageid) => {
 
-		const { data } = await api.post<{
+		const response = await withReadablePage(`pageid=${pageid}`, () => api.post<{
 			parse?: { wikitext?: string };
 		}>({
 			action: 'parse',
@@ -38,8 +39,8 @@ await runTask('News/subscriber', async () => {
 			section: '1',
 		}, {
 			retry: 15,
-		});
-		const wikitext = data?.parse?.wikitext;
+		}));
+		const wikitext = response?.data?.parse?.wikitext;
 		if (!wikitext) {
 			return;
 		}

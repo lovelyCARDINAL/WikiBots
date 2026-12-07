@@ -2,6 +2,7 @@ import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
+import { paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { getTimeData, editTimeData } from '#lib/runtime/lastTime.ts';
@@ -216,7 +217,7 @@ const main = () => runTask('File/info', async () => {
 	}
 
 	const fileData = new Map<string, FileInfoPage>();
-	for await (const { query } of paginate<{ query?: { pages?: FileInfoPage[] } }>(cmapi, {
+	for await (const { query } of paginateReadableRevisions<{ query?: { pages?: FileInfoPage[] } }>(cmapi, {
 		prop: 'revisions|categories',
 		generator: 'allimages',
 		rvprop: 'user|content|timestamp|ids',
