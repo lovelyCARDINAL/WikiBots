@@ -63,7 +63,6 @@ test('full revision content uses the main slot without extra GET or POST request
 	const seen: Array<string | null> = [];
 	const api = new BotMediaWikiApi({
 		baseURL: endpoint,
-		mainRevisionSlot: true,
 		fexiosConfigs: {
 			fetch: async (request) => {
 				assert(request instanceof Request);
@@ -97,11 +96,27 @@ test('full revision content uses the main slot without extra GET or POST request
 	assert(!Object.hasOwn(params, 'rvslots'));
 });
 
+test('BWIKI, the other Moegirl sites and Meta all request the main slot by default', async (t) => {
+	for (const site of ['bwiki:valorant', 'lb', 'en', 'ja', 'meta'] as const) {
+		const api = createApi(site);
+		const fetch = t.mock.fn((request: Request | string | URL) => {
+			assert(request instanceof Request);
+			assert.equal(new URL(request.url).searchParams.get('rvslots'), 'main', site);
+			return Promise.resolve(json({ query: { pages: [{ revisions: [{ slots: { main: { content: 'text' } } }] }] } }));
+		});
+		api.config.fexiosConfigs.fetch = fetch;
+		const { data } = await api.get<{ query: { pages: Array<{ revisions: Array<{ content: string }> }> } }>({
+			titles: 'Example', prop: 'revisions', rvprop: 'content',
+		}, retryOptions);
+		assert.equal(data.query.pages[0]?.revisions[0]?.content, 'text', site);
+		assert.equal(fetch.mock.callCount(), 1, site);
+	}
+});
+
 test('only the effective format version 2 opts into the main revision slot', async () => {
 	const seen: Array<[string, string | null, string | null]> = [];
 	const api = new BotMediaWikiApi({
 		baseURL: endpoint,
-		mainRevisionSlot: true,
 		defaultParams: { formatversion: '1' },
 		fexiosConfigs: {
 			fetch: async (request) => {
@@ -136,14 +151,14 @@ test('only the effective format version 2 opts into the main revision slot', asy
 	]);
 });
 
-test('legacy sections, metadata, explicit slots and non-opted-in sites are unchanged', async () => {
+test('legacy sections, metadata, explicit slots and format version 1 are unchanged', async () => {
 	const seen: Array<string | null> = [];
 	const fetch: typeof globalThis.fetch = (request) => {
 		assert(request instanceof Request);
 		seen.push(new URL(request.url).searchParams.get('rvslots'));
 		return Promise.resolve(json({ query: { pages: [{ revisions: [{ slots: { main: { content: 'nested' } } }] }] } }));
 	};
-	const api = new BotMediaWikiApi({ baseURL: endpoint, mainRevisionSlot: true, fexiosConfigs: { fetch } });
+	const api = new BotMediaWikiApi({ baseURL: endpoint, fexiosConfigs: { fetch } });
 	const params = { prop: 'revisions', rvprop: 'content' };
 	for (const extra of [
 		{ rvsection: '0' }, { rvprop: 'ids|timestamp' }, { rvslots: '*' }, { rvparse: true }, { formatversion: 1 },
@@ -151,8 +166,7 @@ test('legacy sections, metadata, explicit slots and non-opted-in sites are uncha
 		const { data } = await api.get<{ query: { pages: Array<{ revisions: object[] }> } }>({ ...params, ...extra }, retryOptions);
 		assert(!Object.hasOwn(data.query.pages[0]!.revisions[0]!, 'content'));
 	}
-	await client(fetch).get(params, retryOptions);
-	assert.deepEqual(seen, [null, null, '*', null, null, null]);
+	assert.deepEqual(seen, [null, null, '*', null, null]);
 });
 
 test('read-only queries retry gateway, invalid and empty JSON, and maxlag errors but stop on HTTP 403', async () => {
