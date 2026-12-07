@@ -213,12 +213,14 @@ export function createQiuwenCategoryRedirectRewrite(
 	sourceTitle: string,
 	target: string,
 	variants: Set<string>,
+	directAliases?: ReadonlySet<string>,
 ): CategoryRedirectRewrite {
+	const linkVariants = directAliases?.size ? new Set([...variants, ...directAliases]) : variants;
 	return {
 		linkDiff: `[[${sourceTitle.replace(/^Category:/, 'Cat:')}]] → [[Cat:${target}]]`,
 		apply(wikitext, title) {
 			const page = title ? Parser.normalizeTitle(title) : undefined;
-			updatePageCategories(wikitext, target, variants);
+			updatePageCategories(wikitext, target, linkVariants);
 			return updateQiuwenTemplates(wikitext, target, variants, page?.ns === 14 ? page.main : undefined);
 		},
 	};
