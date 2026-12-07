@@ -228,7 +228,6 @@ function writeRetryPredicate(params: ActionParams, query?: RequestQuery) {
 
 export type BotMediaWikiConfig = MediaWikiNodeInitConfig & {
 	minRequestIntervalMs?: number;
-	mainRevisionSlot?: boolean;
 	skipRestrictedPageReads?: boolean;
 	requestPacer?: RequestPacer;
 };
@@ -295,12 +294,10 @@ export function createRequestPacer(minIntervalMs: number, maxRetryAfterMs = MAX_
 
 export class BotMediaWikiApi extends MediaWikiApi {
 	readonly skipRestrictedPageReads: boolean;
-	private readonly mainRevisionSlot: boolean;
 	private readonly attemptBudget = new AsyncLocalStorage<AttemptBudget>();
 
-	constructor({ minRequestIntervalMs = 0, requestPacer, mainRevisionSlot = false, skipRestrictedPageReads = false, ...config }: BotMediaWikiConfig) {
+	constructor({ minRequestIntervalMs = 0, requestPacer, skipRestrictedPageReads = false, ...config }: BotMediaWikiConfig) {
 		super({ throwOnApiError: true, ...config });
-		this.mainRevisionSlot = mainRevisionSlot;
 		this.skipRestrictedPageReads = skipRestrictedPageReads;
 		const pacer = requestPacer ?? (minRequestIntervalMs > 0 ? createRequestPacer(minRequestIntervalMs) : undefined);
 		this.request.on('beforeActualFetch', async (ctx) => {
@@ -375,7 +372,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			shouldRetry: (error: Error, retryCount: number) => budget.sent < budget.limit && baseShouldRetry(error, retryCount),
 		};
 		try {
-			const slotted = this.mainRevisionSlot && options?.query === undefined
+			const slotted = options?.query === undefined
 				? requestMainRevisionSlot(query, this.config.defaultParams) : undefined;
 			const result = await this.attemptBudget.run(budget, () => super.get<T>(slotted ?? query, guardedPolicy));
 			if (slotted) {
@@ -412,7 +409,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			...policy,
 			shouldRetry: (error: Error, retryCount: number) => budget.sent < budget.limit && baseShouldRetry(error, retryCount),
 		};
-		const slotted = this.mainRevisionSlot && !(data instanceof URLSearchParams || data instanceof FormData)
+		const slotted = !(data instanceof URLSearchParams || data instanceof FormData)
 			&& options?.query === undefined
 			? requestMainRevisionSlot(data, this.config.defaultParams) : undefined;
 		try {
