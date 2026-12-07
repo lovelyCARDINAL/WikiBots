@@ -79,7 +79,7 @@ export async function updateConversionReport(
 		formatSummary,
 		deniesEdit,
 	}: UpdateReportOptions = {},
-): Promise<void> {
+): Promise<boolean> {
 	const categoryBlock = categories.length ? `\n\n${categories.map((cat) => `[[${cat}]]`).join('\n')}` : '';
 	const text = `* 本页面为${introPrefix}生成的${introduction}
 * 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}
@@ -95,11 +95,11 @@ ${reportWikitext}
 		throw new Error(`无法读取报告内容：${title}`);
 	}
 	if (deniesEdit?.(existingContent)) {
-		return;
+		return false;
 	}
 	if (!isMissing && stripReportTimestampLine(existingContent) === stripReportTimestampLine(text)) {
 		console.log(`Skipped ${title}: report content unchanged.`);
-		return;
+		return true;
 	}
 
 	const params: MwApiParams = {
@@ -115,7 +115,7 @@ ${reportWikitext}
 		params.tags = tags;
 	}
 
-	await postWithTokenOrSkipProtected(api, 'csrf', params, { retry: 25 });
+	return await postWithTokenOrSkipProtected(api, 'csrf', params, { retry: 25 }) !== undefined;
 }
 
 export function buildConversionListReport(conversionOfPage: Record<string, ConversionEntry>): {

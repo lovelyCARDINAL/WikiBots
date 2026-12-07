@@ -106,6 +106,19 @@ env:
 permissions:
   contents: read
 
+# Hold the language-conversion lock across all jobs; other tasks keep their existing job locks.
+concurrency:
+  queue: max
+  group: >-
+    ${{
+      (github.ref == 'refs/heads/main' &&
+        (github.event.schedule == '55 21 * * 6' ||
+         (github.event_name == 'workflow_dispatch' && inputs.task == 'language-conversion')) &&
+        'moegirl-language-conversion-workflow')
+      || format('moegirl-scheduled-run-{0}', github.run_id)
+    }}
+  cancel-in-progress: false
+
 jobs:
   abuse-filter-update:
     concurrency:
@@ -563,10 +576,7 @@ jobs:
         run: npm run bot -- report-need-improve-welcome
 
   sun-0555:
-    concurrency:
-      queue: max
-      group: moegirl-scheduled-sun-0555
-      cancel-in-progress: false
+    name: Publish language-conversion reports
     if: |
       github.ref == 'refs/heads/main' && (
         github.event.schedule == '55 21 * * 6' ||
@@ -583,22 +593,42 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Run language-conversion
+      - name: Publish language-conversion reports
         id: language-conversion
         env:
-          LANGUAGE_CONVERSION_MODE: initial
+          LANGUAGE_CONVERSION_MODE: report
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- language-conversion
 
-  resume-language-conversion:
+  repair-language-conversion:
     needs: sun-0555
     if: >-
       github.ref == 'refs/heads/main' &&
       needs.sun-0555.outputs.pending != ''
-    concurrency:
-      queue: max
-      group: moegirl-scheduled-sun-0555
-      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    outputs:
+      pending: ${{ steps.language-conversion.outputs.pending }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Repair NoteTA
+        id: language-conversion
+        env:
+          LANGUAGE_CONVERSION_MODE: repair
+          NOTE_TA_PENDING: ${{ needs.sun-0555.outputs.pending }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- language-conversion
+
+  resume-language-conversion:
+    needs: repair-language-conversion
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      needs.repair-language-conversion.outputs.pending != ''
     runs-on: ubuntu-latest
     timeout-minutes: 345
     steps:
@@ -608,10 +638,10 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Resume language-conversion
+      - name: Resume NoteTA
         env:
           LANGUAGE_CONVERSION_MODE: resume
-          NOTE_TA_PENDING: ${{ needs.sun-0555.outputs.pending }}
+          NOTE_TA_PENDING: ${{ needs.repair-language-conversion.outputs.pending }}
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- language-conversion
 

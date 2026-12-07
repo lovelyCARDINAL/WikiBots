@@ -38,11 +38,12 @@ export function decodeNoteTAHandoff(data: string): string[] {
 	return parseTitles(gunzipSync(Buffer.from(data, 'base64'), { maxOutputLength: MAX_BYTES }).toString('utf8'));
 }
 
-export interface NoteTAJobHandoff {
-	pending?: string[];
-	canStart: () => boolean;
-	send: (titles: string[]) => Promise<boolean>;
-}
+type SendPending = (titles: string[]) => Promise<boolean>;
+
+export type NoteTAJobHandoff =
+	| { mode: 'report'; send: SendPending }
+	| { mode: 'repair'; pending: string[]; canStart: () => boolean; send: SendPending }
+	| { mode: 'resume'; pending: string[]; canStart: () => boolean };
 
 export function getNoteTAJobHandoff(): NoteTAJobHandoff | undefined {
 	const mode = process.env.LANGUAGE_CONVERSION_MODE;
@@ -52,25 +53,20 @@ export function getNoteTAJobHandoff(): NoteTAJobHandoff | undefined {
 	const deadline = performance.now() + BUDGET_MS;
 	const canStart = (): boolean => performance.now() < deadline;
 	if (mode === 'resume') {
-		return {
-			pending: decodeNoteTAHandoff(process.env.NOTE_TA_PENDING ?? ''),
-			canStart,
-			send: () => Promise.reject(new Error('NoteTA follow-ups do not hand off again')),
-		};
+		return { mode, pending: decodeNoteTAHandoff(process.env.NOTE_TA_PENDING ?? ''), canStart };
 	}
 	const output = process.env.GITHUB_OUTPUT;
-	if (mode !== 'initial' || !output) {
-		throw new Error('Missing NoteTA job handoff environment');
+	if (mode !== 'report' && mode !== 'repair' || !output) {
+		throw new Error('Invalid NoteTA job handoff mode or missing GITHUB_OUTPUT');
 	}
-	return {
-		canStart,
-		send: async (titles) => {
-			const payload = encodeNoteTAHandoff(titles);
-			if (!payload) {
-				return false;
-			}
-			await appendFile(output, `pending=${payload}\n`);
-			return true;
-		},
+	const send: SendPending = async (titles) => {
+		const payload = encodeNoteTAHandoff(titles);
+		if (!payload) {
+			return false;
+		}
+		await appendFile(output, `pending=${payload}\n`);
+		return true;
 	};
+	return mode === 'report' ? { mode, send }
+		: { mode, pending: decodeNoteTAHandoff(process.env.NOTE_TA_PENDING ?? ''), canStart, send };
 }
