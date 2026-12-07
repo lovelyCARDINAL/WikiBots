@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { queueCategoryRedirectEdit, type CategoryRedirectEdit } from '#lib/wiki/categoryRedirectEdits.ts';
-import { createDirectCategoryAliasFinder } from '#lib/wiki/directCategoryAliases.ts';
+import { createDirectCategoryAliasFinder, queueCategoryRedirectWithAliasFallback } from '#lib/wiki/directCategoryAliases.ts';
 import { createMoegirlCategoryRedirectRewrite } from '#moegirl/lib/category-redirect-rules.ts';
 import { createQiuwenCategoryRedirectRewrite } from '#qiuwen/lib/category-redirect-rules.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
@@ -87,4 +87,43 @@ test('Moegirl zh and Commons use local title results without changing their temp
 		assert.equal(edit[1].content, `${template[site].replace('测试旧分类', target)}\n[[Category:${target}|A]]`);
 	}
 	assert.deepEqual(calls, { zh: 1, cm: 1 });
+});
+
+test('only unmatched members enter alias lookup, and a fully matched batch adds no requests', async () => {
+	useQiuwenParser();
+	const source = '舊分類';
+	const target = '新分類';
+	const mixed = '舊的分类';
+	const variants = new Set([source, '旧的分类']);
+	const from = `Category:${source}`;
+	const create = (aliases?: Set<string>) => createQiuwenCategoryRedirectRewrite(from, target, variants, aliases);
+	const member = (pageid: number, content: string) => ({ pageid, revisions: [{ revid: pageid + 10, content }] });
+	const standard = member(1, `[[Category:${source}]]\n[[Category:不要查]]`);
+	const template = member(2, `{{Stub category|category=${source}}}\n[[Category:也不要查]]`);
+	const unmatched = member(3, `[[Category:${mixed}|排序鍵]]\n[[Category:长度不符的分类]]`);
+	const calls: MwApiParams[] = [];
+	const api = {
+		post(params: MwApiParams) {
+			calls.push(params);
+			return Promise.resolve({ data: { query: {
+				converted: [{ from: `Category:${mixed}`, to: from }],
+				pages: [{ ns: 14, title: from, pageid: 20 }],
+			} } });
+		},
+	} as unknown as MediaWikiApi;
+	const finder = createDirectCategoryAliasFinder(api);
+	const execute = async (members: ReturnType<typeof member>[]) => {
+		const edits: Record<number, CategoryRedirectEdit> = {};
+		await queueCategoryRedirectWithAliasFallback(
+			members, create, (misses) => finder(misses, 20, target, variants), (page, rewrite) => queueCategoryRedirectEdit(edits, page, rewrite),
+		);
+		return edits;
+	};
+	assert.equal(Object.keys(await execute([standard, template])).length, 2);
+	assert.deepEqual(calls, []);
+	const edits = await execute([standard, template, unmatched]);
+	assert.equal(edits[1].content, `[[Category:${target}]]\n[[Category:不要查]]`);
+	assert.equal(edits[2].content, `{{Stub category|category=${target}}}\n[[Category:也不要查]]`);
+	assert.equal(edits[3].content, `[[Category:${target}|排序鍵]]\n[[Category:长度不符的分类]]`);
+	assert.deepEqual(calls.map(({ titles }) => titles), [ [`Category:${mixed}`] ]);
 });

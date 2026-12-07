@@ -1,7 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import type { MwRedirectItem } from '#lib/types/mediawiki.d.ts';
-import type { CategoryRedirectMember } from './categoryRedirectEdits.ts';
+import type { CategoryRedirectMember, CategoryRedirectRewrite } from './categoryRedirectEdits.ts';
 import type { CategoryToken, WikiToken } from './parserTypes.ts';
 
 function categoryTitle(value: string) {
@@ -45,7 +45,15 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 		target: string,
 		variants: ReadonlySet<string>,
 	): Promise<Set<string>> => {
-		const known = new Set([...variants, target].map((name) => keyOf(`Category:${name}`)));
+		const known = new Set([keyOf(`Category:${target}`)]);
+		const variantLengths = new Set<number>();
+		for (const name of variants) {
+			const variant = categoryTitle(`Category:${name}`);
+			if (variant) {
+				known.add(variant.title);
+				variantLengths.add([...variant.main.normalize('NFC')].length);
+			}
+		}
 		const candidates = new Set<string>();
 		for (const { revisions } of members) {
 			const revision = revisions?.[0];
@@ -58,9 +66,9 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 				continue;
 			}
 			for (const link of root.querySelectorAll<CategoryToken>('category')) {
-				const key = keyOf(link.name);
-				if (key && !known.has(key)) {
-					candidates.add(key);
+				const title = categoryTitle(link.name);
+				if (title && !known.has(title.title) && variantLengths.has([...title.main.normalize('NFC')].length)) {
+					candidates.add(title.title);
 				}
 			}
 		}
@@ -88,4 +96,26 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 		}));
 		return new Set(aliases.filter((name) => name !== undefined));
 	};
+}
+
+/** Keep the ordinary redirect rules as the fast path for each member and old category. */
+export async function queueCategoryRedirectWithAliasFallback(
+	members: readonly CategoryRedirectMember[],
+	makeRewrite: (aliases?: Set<string>) => CategoryRedirectRewrite,
+	findAliases: (unmatched: readonly CategoryRedirectMember[]) => Promise<Set<string>>,
+	queue: (member: CategoryRedirectMember, rewrite: CategoryRedirectRewrite) => boolean,
+): Promise<void> {
+	const ordinary = makeRewrite();
+	const unmatched = members.filter((member) => !queue(member, ordinary));
+	if (!unmatched.length) {
+		return;
+	}
+	const aliases = await findAliases(unmatched);
+	if (!aliases.size) {
+		return;
+	}
+	const fallback = makeRewrite(aliases);
+	for (const member of unmatched) {
+		queue(member, fallback);
+	}
 }

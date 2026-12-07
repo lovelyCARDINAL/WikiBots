@@ -15,7 +15,7 @@ import {
 	type CategoryRedirectEdit,
 	type CategoryRedirectMember,
 } from '#lib/wiki/categoryRedirectEdits.ts';
-import { createDirectCategoryAliasFinder } from '#lib/wiki/directCategoryAliases.ts';
+import { createDirectCategoryAliasFinder, queueCategoryRedirectWithAliasFallback } from '#lib/wiki/directCategoryAliases.ts';
 import { createMoegirlCategoryRedirectRewrite } from './lib/category-redirect-rules.ts';
 
 Parser.config = 'moegirl';
@@ -61,20 +61,18 @@ async function processCategoryRedirect(
 			gcmlimit: '500',
 		}, { retry: 50 });
 
-		let aliases: Set<string> | undefined;
-		try {
-			aliases = await findAliases(members, pageid, target, variant);
-		} catch (error) {
-			console.error(`${site} ${title} 查询混写分类失败:`, error instanceof Error ? error.message : String(error));
-			process.exitCode = 1;
-		}
-		const rewrite = createMoegirlCategoryRedirectRewrite(site, title, target, variant, aliases);
-
-		for (const member of members) {
-			if (queueCategoryRedirectEdit(contentData, member, rewrite)) {
-				console.log(`${site} ${member.pageid}: ${title} → ${target}`);
-			}
-		}
+		await queueCategoryRedirectWithAliasFallback(
+			members,
+			(aliases) => createMoegirlCategoryRedirectRewrite(site, title, target, variant, aliases),
+			(unmatched) => findAliases(unmatched, pageid, target, variant),
+			(member, rewrite) => {
+				const queued = queueCategoryRedirectEdit(contentData, member, rewrite);
+				if (queued) {
+					console.log(`${site} ${member.pageid}: ${title} → ${target}`);
+				}
+				return queued;
+			},
+		);
 	} catch (error) {
 		console.error(`${site} ${title} 处理失败:`, error instanceof Error ? error.message : String(error));
 		process.exitCode = 1;
