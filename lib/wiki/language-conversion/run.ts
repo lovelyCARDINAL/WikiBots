@@ -7,7 +7,7 @@ import paginate from '#lib/api/paginate.ts';
 import { isPageProtectionError, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
-import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
+import { recordWriteFailure, warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 import {
 	buildConversionAliases,
 	collectCategoryTree,
@@ -242,13 +242,12 @@ export async function runLanguageConversionInspection(
 		handoff,
 	}: RunLanguageConversionOptions,
 ): Promise<void> {
-	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages, systemConversion, noteTATemplates] = await Promise.all([
+	const pendingFromJob = handoff?.mode === 'repair' || handoff?.mode === 'resume' ? handoff.pending : undefined;
+	const [{ active, deprecated }, modPrefix, tplPrefix, sysPages] = await Promise.all([
 		collectCategoryTree(api, mainCategory),
 		fetchCGroupPrefix(api, 828),
 		fetchCGroupPrefix(api, 10),
-		fetchSystemConversionPages(api),
-		fetchSystemConversionIndex(),
-		fetchTemplateRedirects(api, 'Template:NoteTA'),
+		pendingFromJob ? [] : fetchSystemConversionPages(api),
 	]);
 
 	const IGNORED_GROUPS = new Set(['core', 'sandbox', 'preload']);
@@ -277,13 +276,71 @@ export async function runLanguageConversionInspection(
 		allConversionPages,
 		activeCategoryTitles,
 	);
+
+	if (!pendingFromJob) {
+		const listReport = buildConversionListReport(conversionOfPage);
+		const listConfirmed = await updateConversionReport(
+			api,
+			conversionListPage,
+			listReport.wikitext,
+			listReport.introduction,
+			listReport.summary,
+			reportOptions,
+		);
+
+		const dupReport = buildDuplicatedVocabReport(vocabOwners);
+		const duplicateConfirmed = await updateConversionReport(
+			api,
+			duplicatedReportPage,
+			dupReport.wikitext,
+			dupReport.introduction,
+			dupReport.summary,
+			reportOptions,
+		);
+		if (handoff?.mode === 'report' && (!listConfirmed || !duplicateConfirmed)) {
+			warnWriteDependency('修复 NoteTA', '报告被跳过，未确认两份报告均已更新或无需改动。');
+			return;
+		}
+	}
+
+	const noteTATemplates = await fetchTemplateRedirects(api, 'Template:NoteTA');
+	const invalidTalkPages = new Set<string>();
+	for await (const data of paginate(api, { list: 'embeddedin', eititle: unregisteredTemplate, eilimit: 'max' })) {
+		for (const item of data?.query?.embeddedin || []) {
+			if (item.title && Parser.normalizeTitle(item.title).isTalkPage()) {
+				invalidTalkPages.add(Parser.normalizeTitle(item.title).title);
+			}
+		}
+	}
+
+	let activeNoteTAPages = pendingFromJob;
+	if (!activeNoteTAPages) {
+		const noteTAPages = await fetchNoteTAArticles(api, noteTATemplates);
+		console.log(`Found ${noteTAPages.size} NoteTA article(s), filtering by touched >= 90 days...`);
+		activeNoteTAPages = await selectActiveNoteTAPages(api, noteTAPages, invalidTalkPages, Date.now() - TOUCHED_LOOKBACK_MS);
+	}
+
+	if (process.exitCode || !activeNoteTAPages.length) {
+		return;
+	}
+	if (handoff?.mode === 'report') {
+		if (!await handoff.send(activeNoteTAPages)) {
+			throw new Error(`${activeNoteTAPages.length} NoteTA pages exceed the job output size limit; no repair job`);
+		}
+		console.info(`Passed ${activeNoteTAPages.length} NoteTA pages to the repair job.`);
+		return;
+	}
+
 	const redirectQueryTitles = [
 		...cgroupPages.map((p) => p.title),
 		...cgroupPages
 			.filter((p) => p.ns === 828)
 			.map((p) => `Template:CGroup/${getGroupNameFromTitle(p.title)}`),
 	];
-	const wikiRedirects = await fetchCGroupRedirects(api, redirectQueryTitles);
+	const [wikiRedirects, systemConversion] = await Promise.all([
+		fetchCGroupRedirects(api, redirectQueryTitles),
+		fetchSystemConversionIndex(),
+	]);
 	const { groupRules, redirectAliases } = resolveGroupRules(rawGroupData, wikiRedirects);
 	const moduleTitles = new Set([
 		...modPrefix.map((page) => page.title),
@@ -296,44 +353,6 @@ export async function runLanguageConversionInspection(
 		[...Object.keys(groupRules), ...Object.keys(redirectAliases)],
 		redirectAliases,
 	);
-
-	if (!handoff?.pending) {
-		const listReport = buildConversionListReport(conversionOfPage);
-		await updateConversionReport(
-			api,
-			conversionListPage,
-			listReport.wikitext,
-			listReport.introduction,
-			listReport.summary,
-			reportOptions,
-		);
-
-		const dupReport = buildDuplicatedVocabReport(vocabOwners);
-		await updateConversionReport(
-			api,
-			duplicatedReportPage,
-			dupReport.wikitext,
-			dupReport.introduction,
-			dupReport.summary,
-			reportOptions,
-		);
-	}
-
-	const invalidTalkPages = new Set<string>();
-	for await (const data of paginate(api, { list: 'embeddedin', eititle: unregisteredTemplate, eilimit: 'max' })) {
-		for (const item of data?.query?.embeddedin || []) {
-			if (item.title && Parser.normalizeTitle(item.title).isTalkPage()) {
-				invalidTalkPages.add(Parser.normalizeTitle(item.title).title);
-			}
-		}
-	}
-
-	let activeNoteTAPages = handoff?.pending;
-	if (!activeNoteTAPages) {
-		const noteTAPages = await fetchNoteTAArticles(api, noteTATemplates);
-		console.log(`Found ${noteTAPages.size} NoteTA article(s), filtering by touched >= 90 days...`);
-		activeNoteTAPages = await selectActiveNoteTAPages(api, noteTAPages, invalidTalkPages, Date.now() - TOUCHED_LOOKBACK_MS);
-	}
 
 	console.log(`Checking ${activeNoteTAPages.length} recently touched NoteTA article(s) in batches of 100...`);
 
@@ -355,15 +374,11 @@ export async function runLanguageConversionInspection(
 	if (!handoff || process.exitCode || !pending.length) {
 		return;
 	}
-	if (handoff.pending) {
+	if (handoff.mode === 'resume') {
 		console.warn(`NoteTA follow-up reached the budget with ${pending.length} pages remaining; no second handoff.`);
-	} else if (pending.length < activeNoteTAPages.length) {
-		if (await handoff.send(pending)) {
-			console.info(`Passed ${pending.length} pending NoteTA pages to the follow-up job.`);
-		} else {
-			console.warn(`${pending.length} pending NoteTA pages exceed the job output size limit; no follow-up job.`);
-		}
+	} else if (await handoff.send(pending)) {
+		console.info(`Passed ${pending.length} pending NoteTA pages to the follow-up job.`);
 	} else {
-		console.warn('No NoteTA progress before the run budget; no follow-up job.');
+		throw new Error(`${pending.length} pending NoteTA pages exceed the job output size limit; no follow-up job`);
 	}
 }
