@@ -41,6 +41,11 @@ export function logProtectedWrite(target: string, codes: string, reason: string)
 	console.warn(`${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面受保护（${codes}）: ${singleLine(reason)}`);
 }
 
+export function logProtectedRead(target: string, code: string, reason: string): void {
+	record('protection', target, code, reason);
+	console.warn(`${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面限制访问（${code}）: ${singleLine(reason)}`);
+}
+
 export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>): Promise<T> {
 	const entries: Summary = { protection: [], failure: [], dependency: [] };
 	try {
