@@ -10,7 +10,10 @@ const rewrite = createQiuwenCategoryRedirectRewrite(
 );
 
 it('repairs the effective Cat parameter of the cultural relic infobox and its redirect', () => {
-	for (const name of ['文物保护单位', '文物保護單位', '全国重点文物保护单位', '全國重點文物保護單位']) {
+	const prefixes = ['', '全国重点', '全國重点', '全国重點', '全國重點'];
+	const titles = ['文物保护单位', '文物保护單位', '文物保護单位', '文物保護單位'];
+	const names = prefixes.flatMap((prefix) => titles.map((name) => prefix + name));
+	for (const name of names) {
 		for (const [grade, key, old] of [
 			['级别 = 全国', 'Cat', '浙江全国重点文物保护单位'],
 			['級別 = N', 'cat', '浙江全國重點文物保護單位'],

@@ -64,7 +64,9 @@ describe('qiuwen tasks', () => {
 	});
 
 	it('extractSoftCategoryRedirect parses zhwiki/Qiuwen category redirect templates and updates categories without Bot tag', async () => {
-		assert.equal(extractSoftCategoryRedirect('{{分类重定向|目标分类}}'), '目标分类');
+		for (const name of ['分类重定向', '分類重定向', '分类重新导向', '分类重新導向', '分類重新导向', '分類重新導向']) {
+			assert.equal(extractSoftCategoryRedirect(`{{${name}|目标分类}}`), '目标分类');
+		}
 		assert.equal(extractSoftCategoryRedirect('{{Category redirect|Category:Target category}}'), 'Target category');
 		assert.equal(extractSoftCategoryRedirect('{{Cr|目標分類}}'), '目標分類');
 		assert.equal(extractSoftCategoryRedirect('{{CR|Help:目标}}'), undefined);

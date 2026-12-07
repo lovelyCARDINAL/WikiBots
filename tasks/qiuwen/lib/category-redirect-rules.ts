@@ -9,14 +9,14 @@ import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 useQiuwenParser();
 
-const CATEGORY_REDIRECT_TEMPLATE_RE = /^Template:(?:分类重定向|分類重定向|分類重新導向|Category[ _]redirect|CR|分)$/i;
+const CATEGORY_REDIRECT_TEMPLATE_RE = /^Template:(?:分[类類](?:重定向|重新[导導]向)|Category[ _]redirect|CR|分)$/i;
 const CATNAV_TEMPLATE_RE = /^Template:Catnav$/i;
 const YESNO_TRUE = new Set(['yes', 'y', 'true', 't', 'on', '是', '开', '開']);
 const CAT_NAV_TEMPLATE_RE = /^Template:Cat[ _]nav[ _]10years$/i;
 const DECADE_IN_COUNTRY_TEMPLATE_RE = /^Template:Decade[ _]in[ _]country[ _]category$/i;
 
-// The latter is a redirect; both titles have site-confirmed traditional variants.
-const CULTURAL_RELIC_TEMPLATE_RE = /^Template:(?:文物保护单位|文物保護單位|全国重点文物保护单位|全國重點文物保護單位)$/u;
+// The optional prefix also covers the alias 全国重点文物保护单位.
+const CULTURAL_RELIC_TEMPLATE_RE = /^Template:(?:全[国國]重[点點])?文物保[护護][单單]位$/u;
 const NATIONAL_RELIC_GRADE_RE = /^(?:全国|N|1)$/u;
 
 interface CategoryTemplateRule {
