@@ -9,16 +9,14 @@ import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
-import { updatePageCategories } from '#lib/wiki/categories.ts';
-import { categoryName } from '#lib/wiki/categoryParameters.ts';
 import {
 	applyCategoryRedirectEdits,
 	queueCategoryRedirectEdit,
 	type CategoryRedirectEdit,
 	type CategoryRedirectMember,
-	type CategoryRedirectRewrite,
 } from '#lib/wiki/categoryRedirectEdits.ts';
-import { updateCmTemplates, updateZhTemplates } from './lib/category-redirect-rules.ts';
+import { createDirectCategoryAliasFinder } from '#lib/wiki/directCategoryAliases.ts';
+import { createMoegirlCategoryRedirectRewrite } from './lib/category-redirect-rules.ts';
 
 Parser.config = 'moegirl';
 Parser.conversionTable = new Map(moegirlParserConfig.conversionTable);
@@ -37,9 +35,10 @@ interface RedirectCategoryPage {
 async function processCategoryRedirect(
 	api: MediaWikiApi,
 	site: typeof SITE_LIST[number],
-	{ title, varianttitles }: RedirectCategoryPage,
+	{ pageid, title, varianttitles }: RedirectCategoryPage,
 	redirects: MwRedirectItem[],
 	contentData: Record<number, CategoryRedirectEdit>,
+	findAliases: ReturnType<typeof createDirectCategoryAliasFinder>,
 ): Promise<void> {
 	try {
 		const redirect = redirects.find(({ from }) => from === title);
@@ -54,16 +53,6 @@ async function processCategoryRedirect(
 		const variant = new Set<string>(
 			[title, ...Object.values(varianttitles ?? {})].map((item) => Parser.normalizeTitle(item).main),
 		);
-		const variantNames = new Set(Array.from(variant, categoryName).filter((name) => name !== undefined));
-
-		const updateTemplates = site === 'zh' ? updateZhTemplates : updateCmTemplates;
-		const rewrite: CategoryRedirectRewrite = {
-			linkDiff: `[[${title.replace('Category:', 'Cat:')}]] → [[Cat:${target}]]`,
-			apply(wikitext) {
-				updatePageCategories(wikitext, target, variant);
-				updateTemplates(wikitext, target, variantNames);
-			},
-		};
 		const members = await fetchReadableRevisionPages<CategoryRedirectMember>(api, {
 			prop: 'revisions',
 			generator: 'categorymembers',
@@ -71,6 +60,15 @@ async function processCategoryRedirect(
 			gcmtitle: title,
 			gcmlimit: '500',
 		}, { retry: 50 });
+
+		let aliases: Set<string> | undefined;
+		try {
+			aliases = await findAliases(members, pageid, target, variant);
+		} catch (error) {
+			console.error(`${site} ${title} 查询混写分类失败:`, error instanceof Error ? error.message : String(error));
+			process.exitCode = 1;
+		}
+		const rewrite = createMoegirlCategoryRedirectRewrite(site, title, target, variant, aliases);
 
 		for (const member of members) {
 			if (queueCategoryRedirectEdit(contentData, member, rewrite)) {
@@ -137,7 +135,8 @@ async function processSite(
 		}
 
 		const contentData: Record<number, CategoryRedirectEdit> = {};
-		await mapLimit(batchPages, 5, (page) => processCategoryRedirect(api, site, page, redirects, contentData));
+		const findAliases = createDirectCategoryAliasFinder(api);
+		await mapLimit(batchPages, 5, (page) => processCategoryRedirect(api, site, page, redirects, contentData, findAliases));
 		const editCount = Object.keys(contentData).length;
 		if (editCount > 0) {
 			console.info(`${site}: 提交第 ${batchIndex}/${totalBatches} 批（${editCount}个页面）`);

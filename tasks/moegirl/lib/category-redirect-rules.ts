@@ -1,4 +1,5 @@
 import Parser from 'wikiparser-node';
+import { updatePageCategories } from '#lib/wiki/categories.ts';
 import {
 	categoryName,
 	escapeParameterEquals,
@@ -7,6 +8,7 @@ import {
 	replaceLiteralField,
 	updateCategoryParameter,
 } from '#lib/wiki/categoryParameters.ts';
+import type { CategoryRedirectRewrite } from '#lib/wiki/categoryRedirectEdits.ts';
 import type { ParameterToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 Parser.config = 'moegirl';
@@ -93,4 +95,23 @@ export function updateCmTemplates(wikitext: WikiToken, target: string, variants:
 	for (const temp of wikitext.querySelectorAll<TranscludeToken>('template#Template:作品, template#Template:作品相关文件, template#Template:作品相關文件')) {
 		updatePositionalCategories(temp, target, variants);
 	}
+}
+
+export function createMoegirlCategoryRedirectRewrite(
+	site: 'zh' | 'cm',
+	title: string,
+	target: string,
+	variants: Set<string>,
+	directAliases?: ReadonlySet<string>,
+): CategoryRedirectRewrite {
+	const variantNames = new Set(Array.from(variants, categoryName).filter((name) => name !== undefined));
+	const linkVariants = directAliases?.size ? new Set([...variants, ...directAliases]) : variants;
+	const updateTemplates = site === 'zh' ? updateZhTemplates : updateCmTemplates;
+	return {
+		linkDiff: `[[${title.replace('Category:', 'Cat:')}]] → [[Cat:${target}]]`,
+		apply(wikitext) {
+			updatePageCategories(wikitext, target, linkVariants);
+			updateTemplates(wikitext, target, variantNames);
+		},
+	};
 }

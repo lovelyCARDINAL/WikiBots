@@ -9,7 +9,7 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
 import { queueCategoryRedirectEdit, type CategoryRedirectEdit, type CategoryRedirectMember } from '#lib/wiki/categoryRedirectEdits.ts';
-import type { CategoryToken } from '#lib/wiki/parserTypes.ts';
+import { createDirectCategoryAliasFinder } from '#lib/wiki/directCategoryAliases.ts';
 import { deniesBotEdit } from '#qiuwen/lib/bot.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import {
@@ -91,74 +91,12 @@ export function resolveBatchCategoryTargets(
 	return resolved;
 }
 
-/**
- * Confirm spellings with the site's title converter, not a local text conversion.
- * Never follow redirects here: the returned page must be the old category itself.
- */
-export async function findDirectCategoryAliases(
-	api: MediaWikiApi,
-	members: readonly CategoryRedirectMember[],
-	page: Pick<RedirectCategoryPage, 'pageid'>,
-	target: string,
-	variants: ReadonlySet<string>,
-	resolved: Map<string, number | undefined>,
-): Promise<Set<string>> {
-	const known = new Set([...variants, target].map((name) => categoryTitle(`Category:${name}`)?.title));
-	const candidates = new Set<string>();
-	for (const { revisions } of members) {
-		const { content } = revisions?.[0] ?? {};
-		if (!content) {
-			continue;
-		}
-		const root = Parser.parse(content);
-		if (deniesBotEdit(root)) {
-			continue;
-		}
-		for (const link of root.querySelectorAll<CategoryToken>('category')) {
-			const key = categoryTitle(link.name)?.title;
-			if (key && !known.has(key)) {
-				candidates.add(key);
-			}
-		}
-	}
-	const unknown = [...candidates].filter((key) => !resolved.has(key));
-	for (let i = 0; i < unknown.length; i += 50) {
-		const titles = unknown.slice(i, i + 50);
-		const { data } = await api.post<{
-			query?: {
-				normalized?: MwRedirectItem[];
-				converted?: MwRedirectItem[];
-				pages?: Array<{ pageid?: number; ns: number; title: string }>;
-			};
-		}>({ action: 'query', titles, converttitles: true, formatversion: 2 }, { retry: 50 });
-		const query = data?.query;
-		if (data?.warnings || !Array.isArray(query?.pages)) {
-			throw new Error('求闻未完整返回分类标题转换结果');
-		}
-		const keyOf = (title: string) => categoryTitle(title)?.title;
-		const titleMap = (items: readonly MwRedirectItem[] = []) => new Map(
-			items.map(({ from, to }) => [keyOf(from), keyOf(to)]),
-		);
-		const normalized = titleMap(query.normalized);
-		const converted = titleMap(query.converted);
-		const pageIds = new Map(query.pages.filter(({ ns }) => ns === 14).map(({ title, pageid }) => [keyOf(title), pageid]));
-		for (const title of titles) {
-			const key = normalized.get(title) ?? title;
-			resolved.set(title, pageIds.get(converted.get(key) ?? key));
-		}
-	}
-	return new Set([...candidates].flatMap((key) => {
-		const main = categoryTitle(key)?.main;
-		return main && resolved.get(key) === page.pageid ? [main] : [];
-	}));
-}
-
 async function processCategoryRedirect(
 	api: MediaWikiApi,
 	page: RedirectCategoryPage,
 	target: string | undefined,
 	contentData: Record<number, CategoryRedirectEdit>,
-	resolved: Map<string, number | undefined>,
+	findAliases: ReturnType<typeof createDirectCategoryAliasFinder>,
 ): Promise<void> {
 	const { title, varianttitles } = page;
 	try {
@@ -181,7 +119,7 @@ async function processCategoryRedirect(
 
 		let aliases: Set<string> | undefined;
 		try {
-			aliases = await findDirectCategoryAliases(api, members, page, target, variant, resolved);
+			aliases = await findAliases(members, page.pageid, target, variant);
 		} catch (error) {
 			console.error(`qiuwen ${title} 查询混写分类失败:`, error instanceof Error ? error.message : String(error));
 			process.exitCode = 1;
@@ -275,8 +213,8 @@ if (import.meta.main) {
 
 			const targets = resolveBatchCategoryTargets(batchPages, redirects, contentByPageId);
 			const contentData: Record<number, CategoryRedirectEdit> = {};
-			const resolved = new Map<string, number | undefined>();
-			await mapLimit(batchPages, 1, (page) => processCategoryRedirect(api, page, targets.get(page.title), contentData, resolved));
+			const findAliases = createDirectCategoryAliasFinder(api, deniesBotEdit);
+			await mapLimit(batchPages, 1, (page) => processCategoryRedirect(api, page, targets.get(page.title), contentData, findAliases));
 			const editCount = Object.keys(contentData).length;
 			if (editCount > 0) {
 				console.info(`qiuwen: 提交第 ${batchIndex}/${totalBatches} 批（${editCount}个页面）`);
