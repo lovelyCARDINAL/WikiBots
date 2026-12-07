@@ -42,6 +42,11 @@ const QIUWEN_CATEGORY_TEMPLATE_RULES: readonly CategoryTemplateRule[] = [
 		getParams: (tpl) => tpl.getKeys().filter((name) => /^category[0-9]*$/.test(name)),
 	},
 	{
+		// {{Disambiguation}} reads only the first supplied parameter, even when it is empty.
+		pattern: /^Template:Disambiguation$/i,
+		getParams: (tpl) => ['Cat', 'cat', 'CAT'].filter((name) => tpl.hasArg(name)).slice(0, 1),
+	},
+	{
 		// {{Category2}} / {{Cat2}} & {{Popcat}} -> [[Category:{{{1}}}|...]]
 		pattern: /^Template:(?:Category2|Cat2|Popcat)$/i,
 		getParams: () => ['1'],
@@ -167,7 +172,7 @@ function catnavParent(tpl: TranscludeToken, currentCategory: string): ParameterT
 /**
  * Rewrite category-valued template parameters on Qiuwen templates
  * (`{{依分類劃分的年份}}`/`{{Year by category}}`, `{{依分類劃分的世紀}}`,
- * `{{Catnav}}`, `{{Cat nav 10years}}`, `{{Stub category}}`, `{{Asbox}}`, `{{Category2}}`/`{{Cat2}}`, `{{Popcat}}`)
+ * `{{Catnav}}`, `{{Cat nav 10years}}`, `{{Stub category}}`, `{{Asbox}}`, `{{Disambiguation}}`, `{{Category2}}`/`{{Cat2}}`, `{{Popcat}}`)
  * and the optional additional memberships in {{Decade in country category}}
  * when they match any variant of the redirected category.
  */
