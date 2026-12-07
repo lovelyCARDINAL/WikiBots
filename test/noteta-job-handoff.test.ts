@@ -119,6 +119,10 @@ test('repair hands off only unprocessed titles and the resume phase never redisc
 	t.mock.method(console, 'warn', () => {});
 	t.mock.method(console, 'info', () => {});
 	const requested: string[] = [];
+	const edits: Array<{ title: MwApiParams[string]; text: MwApiParams[string]; baserevid: MwApiParams[string] }> = [];
+	const noteTA = '{{NoteTA|1=zh-hans:甲;zh-hant:乙}}';
+	const before = `${noteTA}\n-{H|zh-hans:甲;zh-hant:乙}-\n正文`;
+	const after = `${noteTA}\n\n正文`;
 	const api = {
 		post: (params: MwApiParams) => {
 			assert.notEqual(params.generator, 'transcludedin');
@@ -127,9 +131,19 @@ test('repair hands off only unprocessed titles and the resume phase never redisc
 				const batch = Array.isArray(params.titles) ? params.titles.join('|') : String(params.titles);
 				assert.ok(!Object.values(reportNames).includes(batch));
 				requested.push(batch);
-				return Promise.resolve({ data: { query: { pages: batch.split('|').map((title) => ({ title, revisions: [{ content: '' }] })) } } });
+				const pages = batch.split('|').map((title) => ({
+					title,
+					revisions: [{ revid: title === 'First' ? 11 : 22, content: before }],
+				}));
+				return Promise.resolve({ data: { query: { pages } } });
 			}
 			return Promise.resolve({ data: { query: {} } });
+		},
+		postWithToken: (token: string, { action, title, text, baserevid }: MwApiParams) => {
+			assert.equal(token, 'csrf');
+			assert.equal(action, 'edit');
+			edits.push({ title, text, baserevid });
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
 		},
 	} as unknown as MediaWikiApi;
 	let checks = 0;
@@ -142,9 +156,14 @@ test('repair hands off only unprocessed titles and the resume phase never redisc
 		} },
 	});
 	assert.deepEqual(remaining, ['Second']);
+	assert.deepEqual(edits, [{ title: 'First', text: after, baserevid: 11 }]);
 	await runLanguageConversionInspection(api, {
 		...reportNames,
 		handoff: { mode: 'resume', pending: remaining, canStart: () => true },
 	});
 	assert.deepEqual(requested, ['First|Second', 'Second']);
+	assert.deepEqual(edits, [
+		{ title: 'First', text: after, baserevid: 11 },
+		{ title: 'Second', text: after, baserevid: 22 },
+	]);
 });

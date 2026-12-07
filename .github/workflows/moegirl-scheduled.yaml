@@ -106,7 +106,7 @@ env:
 permissions:
   contents: read
 
-# Hold the language-conversion lock across all jobs; other tasks keep their existing job locks.
+# Reuse the old job group as a workflow lock so existing runs cannot write concurrently.
 concurrency:
   queue: max
   group: >-
@@ -114,7 +114,7 @@ concurrency:
       (github.ref == 'refs/heads/main' &&
         (github.event.schedule == '55 21 * * 6' ||
          (github.event_name == 'workflow_dispatch' && inputs.task == 'language-conversion')) &&
-        'moegirl-language-conversion-workflow')
+        'moegirl-scheduled-sun-0555')
       || format('moegirl-scheduled-run-{0}', github.run_id)
     }}
   cancel-in-progress: false
