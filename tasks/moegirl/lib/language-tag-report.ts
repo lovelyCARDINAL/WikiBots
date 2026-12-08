@@ -316,7 +316,7 @@ function renderLanguageTagEvidence(findings: Finding[]): string {
 	return evidence.join('<br>');
 }
 
-export function buildLanguageTagReport(pages: LanguageTagReportPage[], total: number): string {
+export function buildLanguageTagReport(pages: LanguageTagReportPage[], total: number, restricted = 0): string {
 	const lines = [
 		languageTagReportMarker,
 		'本页由机器人生成，列出主空间、模板、创作、文档和草稿空间中疑似使用错误语言标记的页面。命中不代表用错；专名、引文等请结合上下文判断。',
@@ -324,6 +324,7 @@ export function buildLanguageTagReport(pages: LanguageTagReportPage[], total: nu
 		'显式标记 Hans 或 Hant 时，额外检查有区分度的常用简繁字。',
 		'模型疑似中文是 CJClassifier 对标为日语的纯汉字片段的判断，不证明语言标记错误。',
 		`当前有 ${total} 个候选页面，其中 ${pages.length} 个有疑似问题。`,
+		...restricted ? [`另有 ${restricted} 个候选页面因访问限制未纳入报告。`] : [],
 	];
 	if (pages.length) {
 		const sorted = pages.toSorted((a, b) => a.pageid - b.pageid);
