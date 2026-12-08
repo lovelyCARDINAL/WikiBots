@@ -11,6 +11,7 @@ run-name: >-
       || (github.event.schedule == '35 4 * * 6' && '12:35 category-redirect-add-template')
       || (github.event.schedule == '35 4 * * 4' && '12:35 file-revision-delete')
       || (github.event.schedule == '35 5 * * 1,5' && '13:35 interface-protection')
+      || (github.event.schedule == '15 0 1,16 * *' && '08:15 report-language-tags')
       || (github.event.schedule == '35 0 10,25 * *' && '08:35 interface-messages-sync')
       || (github.event.schedule == '35 7 2 * *' && '15:35 update-override-category')
       || (github.event.schedule == '35 7 4 * *' && '15:35 navbox-fix-name')
@@ -41,6 +42,7 @@ on:
     - cron: "35 4 * * 6" # category-redirect-add-template (Sat 12:35 CST)
     - cron: "35 4 * * 4" # file-revision-delete (Thu 12:35 CST)
     - cron: "35 5 * * 1,5" # interface-protection (Mon, Fri 13:35 CST)
+    - cron: "15 0 1,16 * *" # report-language-tags (1st, 16th 08:15 CST)
     - cron: "35 0 10,25 * *" # interface-messages-sync (10th, 25th 08:35 CST)
     - cron: "35 7 2 * *" # update-override-category (2nd 15:35 CST)
     - cron: "35 7 4 * *" # navbox-fix-name (4th 15:35 CST)
@@ -83,6 +85,7 @@ on:
           - report-bad-display-title
           - report-bad-file-name
           - report-broken-file-links
+          - report-language-tags
           - report-most-transcluded-pages
           - report-need-improve
           - report-need-improve-vtuber
@@ -660,6 +663,35 @@ jobs:
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
         run: npm run bot -- report-bad-display-title
+
+  report-language-tags:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-report-language-tags
+      cancel-in-progress: false
+    if: |
+      github.ref == 'refs/heads/main' &&
+      (github.event.schedule == '15 0 1,16 * *' ||
+       github.event.inputs.task == 'report-language-tags')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Install language report classifier
+        run: |
+          python3 -m venv "$RUNNER_TEMP/language-tag-cjc"
+          "$RUNNER_TEMP/language-tag-cjc/bin/python3" -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes -r scripts/language-tag-cjc.requirements.txt
+          printf '%s\n' "$RUNNER_TEMP/language-tag-cjc/bin" >> "$GITHUB_PATH"
+      - name: Update language-tag report
+        env:
+          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+        run: npm run bot -- report-language-tags
 
   report-tentative-title:
     concurrency:

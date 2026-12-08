@@ -1,0 +1,2 @@
+# PyPI universal wheel (including the statistical model); installed with --only-binary.
+cjclassifier==1.0.5 --hash=sha256:1e24f7e8a57a75d206a630fa706e33298c3303d20756d52fe70696218e64e31d
