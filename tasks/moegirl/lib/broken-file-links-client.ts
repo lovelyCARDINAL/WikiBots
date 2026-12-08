@@ -106,6 +106,9 @@ export async function resolveMissingFiles(titles: string, imgData: Record<string
 		query?: { pages?: Record<string, MissingCheckPage> };
 	}>(cmapi, { prop: 'revisions', titles, rvprop: '' }, { label: `revisions(${titles.length})` });
 
+	if (data?.warnings !== undefined || data?.continue !== undefined) {
+		throw new Error('无法确认受损文件查询完整，未更新报告或清理分卷。');
+	}
 	const missingPages = Object.values(data?.query?.pages ?? {}).filter((page) => page.missing === true || page.missing === '');
 
 	await mapLimit(missingPages, DETAIL_CONCURRENCY, async ({ title, known }) => {
