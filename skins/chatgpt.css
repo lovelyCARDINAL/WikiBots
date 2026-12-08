@@ -19,8 +19,6 @@
   --on-brand: light-dark(#fff, #112921);
   --summary-bg: light-dark(#164d3d, #203d32);
   --summary-text: light-dark(#fff, #edf9f2);
-  --pulse-mark: polygon(0 47%, 22% 47%, 39% 10%, 60% 71%, 72% 47%, 100% 47%,
-    100% 59%, 79% 59%, 58% 96%, 38% 36%, 29% 59%, 0 59%);
   --radius-sm: 6px;
   --radius-md: 10px;
 }
@@ -62,13 +60,6 @@
   display: none;
 }
 
-[data-skin="chatgpt"] :is(.brand-icon, .skin-picker-mark)::before {
-  content: "";
-  display: block;
-  background: currentColor;
-  clip-path: var(--pulse-mark);
-}
-
 [data-skin="chatgpt"] .brand-icon::before {
   width: 22px;
   height: 18px;
@@ -81,14 +72,8 @@
   margin-bottom: 7px;
 }
 
-[data-skin="chatgpt"] .toolbar :is(.seg-group, .skin-picker) {
+[data-skin="chatgpt"] .toolbar .seg-group {
   border-radius: var(--radius-sm);
-}
-
-[data-skin="chatgpt"] .skin-picker-mark::before {
-  width: 14px;
-  height: 11px;
-  color: var(--accent);
 }
 
 [data-skin="chatgpt"] .seg-btn.active {
@@ -366,7 +351,12 @@
   [data-skin="chatgpt"] #tokenToggleBtn { grid-area: token; }
   [data-skin="chatgpt"] #refreshBtn { grid-area: refresh; }
 
-  [data-skin="chatgpt"] .toolbar :is(button, .skin-picker) {
+  [data-skin="chatgpt"] .skin-options {
+    inset-inline-start: 0;
+    inset-inline-end: auto;
+  }
+
+  [data-skin="chatgpt"] .toolbar button {
     min-height: 32px;
   }
 

@@ -256,40 +256,127 @@
       padding: 4px 7px;
     }
 
-    /* 美化的皮肤选择器 */
     .skin-picker {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      padding: 0 8px 0 9px;
-      height: 34px;
-      border-radius: 10px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow-sm);
-      font-size: 12px;
-      color: var(--muted);
+      position: relative;
     }
 
-    .skin-picker:focus-within {
+    .skin-toggle {
+      min-height: 34px;
+      gap: 7px;
+      white-space: nowrap;
+    }
+
+    .skin-toggle[aria-expanded="true"] {
+      color: var(--accent);
       border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-soft);
+      background: var(--accent-soft);
     }
 
-    .skin-picker-mark::before { content: "✦"; }
-
-    .skin-picker select {
-      border: none;
-      background: transparent;
-      padding: 2px 4px 2px 0;
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--text);
-      cursor: pointer;
+    .skin-toggle::before {
+      content: "";
+      width: 12px;
+      height: 12px;
+      border: 1px solid currentColor;
+      border-radius: 3px;
+      background: linear-gradient(135deg, currentColor 50%, transparent 50%);
     }
 
-    .skin-picker select:focus {
+    .skin-toggle::after {
+      content: "";
+      width: 5px;
+      height: 5px;
+      border: solid currentColor;
+      border-width: 0 1.5px 1.5px 0;
+      transform: translateY(-1px) rotate(45deg);
+      margin-inline-start: 2px;
+    }
+
+    .skin-toggle[aria-expanded="true"]::after {
+      transform: translateY(1px) rotate(225deg);
+    }
+
+    .skin-options {
+      position: absolute;
+      z-index: 2;
+      inset-block-start: calc(100% + 5px);
+      inset-inline-end: 0;
+      width: max-content;
+      padding: 3px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+    }
+
+    .skin-option {
+      display: grid;
+      grid-template-columns: 18px 1fr 10px;
+      min-height: 32px;
+      width: 100%;
+      gap: 6px;
+      padding: 3px 6px;
+      text-align: start;
+      border-color: transparent;
       box-shadow: none;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .skin-option[aria-pressed="true"] {
+      color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .skin-option[aria-pressed="true"]::after {
+      content: "";
+      width: 5px;
+      height: 8px;
+      border: solid currentColor;
+      border-width: 0 2px 2px 0;
+      transform: translateY(-1px) rotate(45deg);
+    }
+
+    .skin-option-mark {
+      display: grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      background: var(--surface-subtle);
+    }
+
+    .skin-option[data-skin-option="gemini"] .skin-option-mark {
+      color: #273793;
+      background: #e6e9ff;
+    }
+
+    .skin-option[data-skin-option="gemini"] .skin-option-mark::before {
+      content: "✦";
+      font-size: 13px;
+    }
+
+    .skin-option[data-skin-option="chatgpt"] .skin-option-mark {
+      color: #164d3d;
+      background: #def0e6;
+    }
+
+    .skin-option[data-skin-option="chatgpt"] .skin-option-mark::before,
+    [data-skin="chatgpt"] .brand-icon::before {
+      content: "";
+      display: block;
+      background: currentColor;
+      clip-path: polygon(0 47%, 22% 47%, 39% 10%, 60% 71%, 72% 47%, 100% 47%,
+        100% 59%, 79% 59%, 58% 96%, 38% 36%, 29% 59%, 0 59%);
+    }
+
+    .skin-option[data-skin-option="chatgpt"] .skin-option-mark::before {
+      width: 12px;
+      height: 10px;
+    }
+
+    .skin-picker button:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
     }
 
     /* 站点栏 + 紧凑延迟条同行布局 */
@@ -840,8 +927,7 @@
       .toolbar #rateInfo { width: 100%; margin: 0 0 2px !important; font-size: 11.5px; }
       .seg-btn { padding: 3px 7px; font-size: 11.5px; min-height: 24px; }
       .seg-icon-btn { padding: 3px 6px; }
-      .skin-picker { height: 30px; padding: 0 6px 0 7px; }
-      .skin-picker select { font-size: 12px; }
+      .skin-toggle { min-height: 32px; }
       button { padding: 5px 10px; font-size: 12px; }
 
       .top-bar { gap: 8px; margin-bottom: 10px; }
@@ -974,11 +1060,12 @@
           </button>
         </div>
 
-        <!-- 皮肤下拉栏 -->
-        <label class="skin-picker" id="skinPickerLabel" title="皮肤">
-          <span class="skin-picker-mark" aria-hidden="true"></span>
-          <select id="skinSelect" aria-label="Skin"></select>
-        </label>
+        <div class="skin-picker" id="skinPicker">
+          <button class="skin-toggle" id="skinToggle" type="button" aria-expanded="false" aria-controls="skinOptions">
+            <span id="skinLabel">皮肤</span>
+          </button>
+          <div class="skin-options" id="skinOptions" role="group" aria-labelledby="skinLabel" hidden></div>
+        </div>
 
         <button id="tokenToggleBtn" class="seg-btn" style="padding:6px 9px;border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow-sm);" type="button" title="GitHub API Token">🔑</button>
         <button id="refreshBtn" class="primary" type="button">↻ 刷新</button>
@@ -1128,7 +1215,7 @@
         themeAuto: "主题：自动跟随系统",
         themeLight: "主题：日间模式",
         themeDark: "主题：夜间模式",
-        skinTip: "切换皮肤",
+        skin: "皮肤",
         refresh: "↻ 刷新",
         loading: "加载中...",
         save: "保存",
@@ -1218,7 +1305,7 @@
         themeAuto: "主題：自動跟隨系統",
         themeLight: "主題：日間模式",
         themeDark: "主題：夜間模式",
-        skinTip: "切換皮膚",
+        skin: "皮膚",
         refresh: "↻ 重新整理",
         loading: "載入中...",
         save: "儲存",
@@ -1308,7 +1395,7 @@
         themeAuto: "Theme: Auto",
         themeLight: "Theme: Light",
         themeDark: "Theme: Dark",
-        skinTip: "Select skin",
+        skin: "Skin",
         refresh: "↻ Refresh",
         loading: "Loading...",
         save: "Save",
@@ -1578,9 +1665,45 @@ All monthly tasks are scheduled at 22:20.
     }
 
     function initSkinSelector() {
-      const sel = document.getElementById("skinSelect");
-      sel.innerHTML = SKINS.map((s) => `<option value="${s.id}">${s.label}</option>`).join("");
-      sel.value = state.skin;
+      const picker = document.getElementById("skinPicker");
+      const toggle = document.getElementById("skinToggle");
+      const options = document.getElementById("skinOptions");
+      options.innerHTML = SKINS.map(({ id, label }) => `
+        <button class="skin-option" type="button" data-skin-option="${id}" aria-pressed="false">
+          <span class="skin-option-mark" aria-hidden="true"></span>
+          <span>${label}</span>
+        </button>
+      `).join("");
+
+      function setExpanded(expanded) {
+        options.hidden = !expanded;
+        toggle.setAttribute("aria-expanded", String(expanded));
+      }
+
+      toggle.addEventListener("click", () => setExpanded(options.hidden));
+      options.addEventListener("click", (event) => {
+        const option = event.target.closest(".skin-option");
+        if (!option) return;
+        if (option.dataset.skinOption !== state.skin) {
+          applySkin(option.dataset.skinOption);
+          state.delayExpanded = null;
+          renderDelayBox();
+        }
+        setExpanded(false);
+        toggle.focus();
+      });
+      picker.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape" || options.hidden) return;
+        event.preventDefault();
+        setExpanded(false);
+        toggle.focus();
+      });
+      picker.addEventListener("focusout", (event) => {
+        if (!picker.contains(event.relatedTarget)) setExpanded(false);
+      });
+      document.addEventListener("pointerdown", (event) => {
+        if (!picker.contains(event.target)) setExpanded(false);
+      });
     }
 
     function applySkin(skinId) {
@@ -1592,8 +1715,9 @@ All monthly tasks are scheduled at 22:20.
       if (link && link.getAttribute("href") !== found.css) {
         link.setAttribute("href", found.css);
       }
-      const sel = document.getElementById("skinSelect");
-      if (sel) sel.value = found.id;
+      document.querySelectorAll(".skin-option").forEach((option) => {
+        option.setAttribute("aria-pressed", String(option.dataset.skinOption === found.id));
+      });
     }
 
     function applyTheme(theme) {
@@ -1624,7 +1748,7 @@ All monthly tasks are scheduled at 22:20.
       document.getElementById("themeBtnAuto").title = tr.themeAuto;
       document.getElementById("themeBtnLight").title = tr.themeLight;
       document.getElementById("themeBtnDark").title = tr.themeDark;
-      document.getElementById("skinPickerLabel").title = tr.skinTip;
+      document.getElementById("skinLabel").textContent = tr.skin;
       document.getElementById("saveTokenBtn").textContent = tr.save;
       document.getElementById("clearTokenBtn").textContent = tr.clear;
       document.getElementById("tokenHint").textContent = tr.tokenHint;
@@ -2458,12 +2582,6 @@ All monthly tasks are scheduled at 22:20.
     applySkin(state.skin);
     applyTheme(state.theme);
     applyLang(state.lang, false);
-
-    document.getElementById("skinSelect").addEventListener("change", (e) => {
-      applySkin(e.target.value);
-      state.delayExpanded = null;
-      renderDelayBox();
-    });
 
     delaySidebarMedia.addEventListener("change", () => {
       if (state.skin !== "chatgpt") return;
