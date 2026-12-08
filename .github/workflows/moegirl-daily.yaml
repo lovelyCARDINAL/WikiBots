@@ -79,7 +79,7 @@ on:
           - "4"
           - "5"
       target_page:
-        description: "Page to check (for anchor-fix). Full anchor-fix (blank) runs only on main."
+        description: "Page to check (for anchor-fix). All tasks run only on main."
         type: string
         required: false
         default: ""
@@ -96,9 +96,10 @@ concurrency:
   queue: max
   group: >-
     ${{
-      (contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
-       inputs.task == 'file-info' || inputs.task == 'nulledit-in-category')
-      && 'moegirl-file-info-and-nulledit-in-category'
+      (github.ref == 'refs/heads/main' &&
+        (contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
+         inputs.task == 'file-info' || inputs.task == 'nulledit-in-category') &&
+        'moegirl-file-info-and-nulledit-in-category')
       || format('moegirl-daily-{0}', github.run_id)
     }}
   cancel-in-progress: false
@@ -110,8 +111,10 @@ jobs:
       group: moegirl-page-deletions
       cancel-in-progress: false
     if: |
-      contains(fromJSON('["20 18 * * *","20 23 * * *","20 4 * * *","50 8 * * *","50 13 * * *"]'), github.event.schedule) ||
-      inputs.task == 'delete-userpage'
+      github.ref == 'refs/heads/main' && (
+        contains(fromJSON('["20 18 * * *","20 23 * * *","20 4 * * *","50 8 * * *","50 13 * * *"]'), github.event.schedule) ||
+        inputs.task == 'delete-userpage'
+      )
     runs-on: ubuntu-latest
     outputs:
       setup_outcome: ${{ steps.setup-bot.outcome }}
@@ -131,7 +134,7 @@ jobs:
   delete-redirect:
     needs: delete-userpage
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.delete-userpage.outputs.setup_outcome == 'success') ||
         inputs.task == 'delete-redirect'
       )
@@ -155,7 +158,7 @@ jobs:
   invisible-character:
     needs: delete-redirect
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         contains(fromJSON('["20 20 * * *","20 4 * * *","20 12 * * *"]'), github.event.schedule) ||
         inputs.task == 'invisible-character'
       )
@@ -180,7 +183,7 @@ jobs:
   sandbox-clean:
     needs: delete-redirect
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         contains(fromJSON('["50 20 * * *","50 8 * * *"]'), github.event.schedule) ||
         inputs.task == 'sandbox-clean'
       )
@@ -205,8 +208,10 @@ jobs:
     permissions:
       contents: write
     if: |
-      contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
-      github.event.inputs.task == 'file-info'
+      github.ref == 'refs/heads/main' && (
+        contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
+        github.event.inputs.task == 'file-info'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -227,7 +232,7 @@ jobs:
     name: Category null edit (1/3)
     needs: file-info
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
         inputs.task == 'nulledit-in-category'
       )
@@ -259,7 +264,7 @@ jobs:
   nulledit-in-category-2:
     name: Category null edit (2/3)
     needs: nulledit-in-category-1
-    if: needs.nulledit-in-category-1.outputs.checkpoint != ''
+    if: github.ref == 'refs/heads/main' && needs.nulledit-in-category-1.outputs.checkpoint != ''
     runs-on: ubuntu-latest
     outputs:
       checkpoint: ${{ steps.segment.outputs.checkpoint }}
@@ -283,7 +288,7 @@ jobs:
   nulledit-in-category-3:
     name: Category null edit (3/3)
     needs: nulledit-in-category-2
-    if: needs.nulledit-in-category-2.outputs.checkpoint != ''
+    if: github.ref == 'refs/heads/main' && needs.nulledit-in-category-2.outputs.checkpoint != ''
     runs-on: ubuntu-latest
     env: *nulledit-env
     steps:
@@ -303,8 +308,10 @@ jobs:
 
   purge:
     if: |
-      github.event.schedule == '50 11 * * *' ||
-      inputs.task == 'purge'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 11 * * *' ||
+        inputs.task == 'purge'
+      )
     concurrency:
       queue: max
       group: moegirl-page-maintenance
@@ -328,7 +335,7 @@ jobs:
   homepage-image-protection:
     needs: purge
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.purge.outputs.setup_outcome == 'success') ||
         inputs.task == 'homepage-image-protection'
       )
@@ -353,7 +360,7 @@ jobs:
   category-redirect-fix:
     needs: [purge, homepage-image-protection]
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.purge.outputs.setup_outcome == 'success') ||
         github.event.schedule == '50 23 * * *' ||
         inputs.task == 'category-redirect-fix'
@@ -378,8 +385,10 @@ jobs:
 
   invisible-character-cm:
     if: |
-      github.event.schedule == '50 16 * * *' ||
-      inputs.task == 'invisible-character-cm'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 16 * * *' ||
+        inputs.task == 'invisible-character-cm'
+      )
     concurrency:
       queue: max
       group: moegirl-overnight-maintenance
@@ -404,7 +413,7 @@ jobs:
   watch:
     needs: invisible-character-cm
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.invisible-character-cm.outputs.setup_outcome == 'success') ||
         inputs.task == 'watch'
       )
@@ -428,7 +437,7 @@ jobs:
   delete-draft:
     needs: [invisible-character-cm, watch]
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.invisible-character-cm.outputs.setup_outcome == 'success') ||
         inputs.task == 'delete-draft'
       )
@@ -451,8 +460,10 @@ jobs:
 
   delete-broken-redirect:
     if: |
-      github.event.schedule == '20 21 * * *' ||
-      inputs.task == 'delete-broken-redirect'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 21 * * *' ||
+        inputs.task == 'delete-broken-redirect'
+      )
     concurrency:
       queue: max
       group: moegirl-redirect-and-maintainer-maintenance
@@ -476,7 +487,7 @@ jobs:
   activity-maintainer:
     needs: delete-broken-redirect
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.delete-broken-redirect.outputs.setup_outcome == 'success') ||
         inputs.task == 'activity-maintainer'
       )
@@ -500,8 +511,10 @@ jobs:
 
   song-counter:
     if: |
-      github.event.schedule == '20 1 * * *' ||
-      inputs.task == 'song-counter'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 1 * * *' ||
+        inputs.task == 'song-counter'
+      )
     concurrency:
       queue: max
       group: moegirl-song-and-url-maintenance
@@ -526,7 +539,7 @@ jobs:
   url-unquote:
     needs: song-counter
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.song-counter.outputs.setup_outcome == 'success') ||
         inputs.task == 'url-unquote'
       )
@@ -555,9 +568,10 @@ jobs:
     permissions:
       contents: write
     if: |
-      github.event.schedule == '20 6 * * *' ||
-      (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' &&
-        (github.ref == 'refs/heads/main' || inputs.target_page != ''))
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 6 * * *' ||
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix')
+      )
     runs-on: ubuntu-latest
     outputs:
       anchor_continue: ${{ steps.anchor.outputs.anchor_continue }}
