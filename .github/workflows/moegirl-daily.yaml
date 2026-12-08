@@ -3,36 +3,46 @@ run-name: >-
   ${{
     (inputs.task && format('[moegirl] {0}', inputs.task))
     || format('[moegirl] {0}',
-      (github.event.schedule == '35 19 * * *' && '03:35 delete-userpage / delete-redirect / invisible-character-zh')
-      || (github.event.schedule == '35 2 * * *' && '10:35 delete-userpage / delete-redirect / invisible-character-zh')
-      || (github.event.schedule == '35 9 * * *' && '17:35 delete-userpage / delete-redirect / invisible-character-zh')
-      || (github.event.schedule == '35 14 * * *' && '22:35 delete-userpage / delete-redirect / invisible-character-zh')
-      || (github.event.schedule == '35 18 * * *' && '02:35 file-info / nulledit-in-category')
-      || (github.event.schedule == '35 6 * * *' && '14:35 file-info / nulledit-in-category')
-      || (github.event.schedule == '35 13 * * *' && '21:35 file-info / nulledit-in-category')
-      || (github.event.schedule == '35 16 * * *' && '00:35 purge / homepage-image-protection / category-redirect-fix')
-      || (github.event.schedule == '35 17 * * *' && '01:35 invisible-character-cm / watch / delete-draft')
-      || (github.event.schedule == '50 20 * * *' && '04:50 sandbox-clean / delete-broken-redirect / activity-maintainer')
-      || (github.event.schedule == '35 1 * * *' && '09:35 song-counter / url-unquote')
-      || (github.event.schedule == '35 3 * * *' && '11:35 anchor-fix')
+      (github.event.schedule == '50 16 * * *' && '00:50 invisible-character-cm / watch / delete-draft')
+      || (github.event.schedule == '20 18 * * *' && '02:20 delete-userpage / delete-redirect')
+      || (github.event.schedule == '20 19 * * *' && '03:20 file-info / nulledit-in-category')
+      || (github.event.schedule == '20 20 * * *' && '04:20 invisible-character')
+      || (github.event.schedule == '50 20 * * *' && '04:50 sandbox-clean')
+      || (github.event.schedule == '20 21 * * *' && '05:20 delete-broken-redirect / activity-maintainer')
+      || (github.event.schedule == '20 23 * * *' && '07:20 delete-userpage / delete-redirect')
+      || (github.event.schedule == '50 23 * * *' && '07:50 category-redirect-fix')
+      || (github.event.schedule == '20 1 * * *' && '09:20 song-counter / url-unquote')
+      || (github.event.schedule == '20 3 * * *' && '11:20 file-info / nulledit-in-category')
+      || (github.event.schedule == '20 4 * * *' && '12:20 delete-userpage / delete-redirect / invisible-character')
+      || (github.event.schedule == '20 6 * * *' && '14:20 anchor-fix')
+      || (github.event.schedule == '50 8 * * *' && '16:50 delete-userpage / delete-redirect / sandbox-clean')
+      || (github.event.schedule == '20 11 * * *' && '19:20 file-info / nulledit-in-category')
+      || (github.event.schedule == '50 11 * * *' && '19:50 purge / homepage-image-protection / category-redirect-fix')
+      || (github.event.schedule == '20 12 * * *' && '20:20 invisible-character')
+      || (github.event.schedule == '50 13 * * *' && '21:50 delete-userpage / delete-redirect')
       || github.event_name
     )
   }}
 
 on:
   schedule:
-    - cron: "35 19 * * *" # 03:35 CST (4x)
-    - cron: "35 2 * * *" # 10:35 CST (4x)
-    - cron: "35 9 * * *" # 17:35 CST (4x)
-    - cron: "35 14 * * *" # 22:35 CST (4x)
-    - cron: "35 18 * * *" # 02:35 CST (3x)
-    - cron: "35 6 * * *" # 14:35 CST (3x)
-    - cron: "35 13 * * *" # 21:35 CST (3x)
-    - cron: "35 16 * * *" # 00:35 CST
-    - cron: "35 17 * * *" # 01:35 CST
-    - cron: "50 20 * * *" # 04:50 CST
-    - cron: "35 1 * * *" # 09:35 CST
-    - cron: "35 3 * * *" # 11:35 CST
+    - cron: "50 16 * * *" # 00:50 UTC+8
+    - cron: "20 18 * * *" # 02:20 UTC+8
+    - cron: "20 19 * * *" # 03:20 UTC+8
+    - cron: "20 20 * * *" # 04:20 UTC+8
+    - cron: "50 20 * * *" # 04:50 UTC+8
+    - cron: "20 21 * * *" # 05:20 UTC+8
+    - cron: "20 23 * * *" # 07:20 UTC+8
+    - cron: "50 23 * * *" # 07:50 UTC+8
+    - cron: "20 1 * * *" # 09:20 UTC+8
+    - cron: "20 3 * * *" # 11:20 UTC+8
+    - cron: "20 4 * * *" # 12:20 UTC+8
+    - cron: "20 6 * * *" # 14:20 UTC+8
+    - cron: "50 8 * * *" # 16:50 UTC+8
+    - cron: "20 11 * * *" # 19:20 UTC+8
+    - cron: "50 11 * * *" # 19:50 UTC+8
+    - cron: "20 12 * * *" # 20:20 UTC+8
+    - cron: "50 13 * * *" # 21:50 UTC+8
   workflow_dispatch:
     inputs:
       task:
@@ -49,8 +59,8 @@ on:
           - delete-userpage
           - file-info
           - homepage-image-protection
+          - invisible-character
           - invisible-character-cm
-          - invisible-character-zh
           - nulledit-in-category
           - purge
           - sandbox-clean
@@ -82,14 +92,14 @@ permissions:
   contents: read
 
 jobs:
-  daily-4x:
+  daily-deletions:
     concurrency:
       queue: max
-      group: moegirl-daily-4x
+      group: moegirl-daily-deletions
       cancel-in-progress: false
     if: |
-      contains(fromJSON('["35 19 * * *","35 2 * * *","35 9 * * *","35 14 * * *"]'), github.event.schedule) ||
-      contains(fromJSON('["delete-userpage","delete-redirect","invisible-character-zh"]'), github.event.inputs.task)
+      contains(fromJSON('["20 18 * * *","20 23 * * *","20 4 * * *","50 8 * * *","50 13 * * *"]'), github.event.schedule) ||
+      contains(fromJSON('["delete-userpage","delete-redirect"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -111,14 +121,55 @@ jobs:
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-redirect
-      - name: Run invisible-character-zh
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'invisible-character-zh')
+
+  invisible-character:
+    needs: daily-deletions
+    if: |
+      !cancelled() && (
+        contains(fromJSON('["20 20 * * *","20 4 * * *","20 12 * * *"]'), github.event.schedule) ||
+        inputs.task == 'invisible-character'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-invisible-character
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run invisible-character
         env:
           SITE: zh
           ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- invisible-character
+
+  sandbox-clean:
+    needs: daily-deletions
+    if: |
+      !cancelled() && (
+        contains(fromJSON('["50 20 * * *","50 8 * * *"]'), github.event.schedule) ||
+        inputs.task == 'sandbox-clean'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-sandbox-clean
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run sandbox-clean
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- sandbox-clean
 
   daily-3x:
     concurrency:
@@ -128,7 +179,7 @@ jobs:
     permissions:
       contents: write
     if: |
-      contains(fromJSON('["35 18 * * *","35 6 * * *","35 13 * * *"]'), github.event.schedule) ||
+      contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
       github.event.inputs.task == 'file-info'
     runs-on: ubuntu-latest
     steps:
@@ -150,7 +201,7 @@ jobs:
     needs: daily-3x
     if: |
       !cancelled() && (
-        contains(fromJSON('["35 18 * * *","35 6 * * *","35 13 * * *"]'), github.event.schedule) ||
+        contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
         inputs.task == 'nulledit-in-category'
       )
     concurrency:
@@ -168,13 +219,13 @@ jobs:
       CM_BOT: ${{ secrets.CM_BOT }}
       MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
 
-  daily-0035:
+  page-maintenance:
     concurrency:
       queue: max
-      group: moegirl-daily-0035
+      group: moegirl-page-maintenance
       cancel-in-progress: false
     if: |
-      github.event.schedule == '35 16 * * *' ||
+      contains(fromJSON('["50 23 * * *","50 11 * * *"]'), github.event.schedule) ||
       contains(fromJSON('["purge","homepage-image-protection","category-redirect-fix"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
@@ -186,14 +237,14 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run purge
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'purge'
+        if: github.event.schedule == '50 11 * * *' || github.event.inputs.task == 'purge'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- purge
       - name: Run homepage-image-protection
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'homepage-image-protection')
+          (github.event.schedule == '50 11 * * *' || github.event.inputs.task == 'homepage-image-protection')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
@@ -207,13 +258,13 @@ jobs:
           CM_BOT: ${{ secrets.CM_BOT }}
         run: npm run bot -- category-redirect-fix
 
-  daily-0135:
+  overnight-maintenance:
     concurrency:
       queue: max
-      group: moegirl-daily-0135
+      group: moegirl-overnight-maintenance
       cancel-in-progress: false
     if: |
-      github.event.schedule == '35 17 * * *' ||
+      github.event.schedule == '50 16 * * *' ||
       contains(fromJSON('["invisible-character-cm","watch","delete-draft"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
@@ -245,14 +296,14 @@ jobs:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-draft
 
-  daily-0450:
+  redirect-and-maintainer-maintenance:
     concurrency:
       queue: max
-      group: moegirl-daily-0450
+      group: moegirl-redirect-and-maintainer-maintenance
       cancel-in-progress: false
     if: |
-      github.event.schedule == '50 20 * * *' ||
-      contains(fromJSON('["sandbox-clean","delete-broken-redirect","activity-maintainer"]'), github.event.inputs.task)
+      github.event.schedule == '20 21 * * *' ||
+      contains(fromJSON('["delete-broken-redirect","activity-maintainer"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -262,11 +313,6 @@ jobs:
       - name: Setup Bot
         id: setup-bot
         uses: ./.github/actions/setup-bot
-      - name: Run sandbox-clean
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'sandbox-clean'
-        env:
-          ZH_ABOT: ${{ secrets.ZH_ABOT }}
-        run: npm run bot -- sandbox-clean
       - name: Run delete-broken-redirect
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
@@ -283,13 +329,13 @@ jobs:
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- activity-maintainer
 
-  daily-0935:
+  song-and-url-maintenance:
     concurrency:
       queue: max
-      group: moegirl-daily-0935
+      group: moegirl-song-and-url-maintenance
       cancel-in-progress: false
     if: |
-      github.event.schedule == '35 1 * * *' ||
+      github.event.schedule == '20 1 * * *' ||
       contains(fromJSON('["song-counter","url-unquote"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
     steps:
@@ -314,7 +360,7 @@ jobs:
           ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- url-unquote
 
-  daily-1135:
+  anchor-fix:
     concurrency:
       queue: max
       group: moegirl-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
@@ -322,7 +368,7 @@ jobs:
     permissions:
       contents: write
     if: |
-      github.event.schedule == '35 3 * * *' ||
+      github.event.schedule == '20 6 * * *' ||
       (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' &&
         (github.ref == 'refs/heads/main' || inputs.target_page != ''))
     runs-on: ubuntu-latest
@@ -349,12 +395,12 @@ jobs:
           fi
 
   continue-anchor-fix:
-    needs: daily-1135
+    needs: anchor-fix
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' && inputs.target_page == '')) &&
-      needs.daily-1135.result == 'success' && needs.daily-1135.outputs.anchor_continue == 'true'
+      needs.anchor-fix.result == 'success' && needs.anchor-fix.outputs.anchor_continue == 'true'
     concurrency:
       queue: max
       group: moegirl-anchor-fix-incremental

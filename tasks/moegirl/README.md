@@ -1,79 +1,71 @@
-# MoegirlPedia Workflow Schedule (CST)
+# MoegirlPedia Workflow Schedule
 
-## Scheduled
+All times are China Standard Time (UTC+8) and refer to planned trigger times. GitHub Actions may start runs later.
 
-| Time | Frequency / Day | Job | Config |
+## Daily Schedule
+
+[Daily workflow](../../.github/workflows/moegirl-daily.yaml)
+
+| Time | Tasks |
+| --- | --- |
+| 00:50 | [invisible-character-cm](./invisible-character.ts), [watch](./watch.ts), [delete-draft](./delete-draft.ts) |
+| 02:20 | [delete-userpage](./delete-userpage.ts), [delete-redirect](./delete-redirect.ts) |
+| 03:20 | [file-info](./file-info.ts) → [nulledit-in-category](./nulledit-in-category.ts) |
+| 04:20 | [invisible-character](./invisible-character.ts) |
+| 04:50 | [sandbox-clean](./sandbox-clean.ts) |
+| 05:20 | [delete-broken-redirect](./delete-broken-redirect.ts), [activity-maintainer](./activity-maintainer.ts) |
+| 05:50 | See the [weekly schedule](#weekly-schedule) |
+| 07:20 | [delete-userpage](./delete-userpage.ts), [delete-redirect](./delete-redirect.ts) |
+| 07:50 | [category-redirect-fix](./category-redirect-fix.ts) |
+| 09:20 | [song-counter](./song-counter.ts), [url-unquote](./url-unquote.ts) |
+| 11:20 | [file-info](./file-info.ts) → [nulledit-in-category](./nulledit-in-category.ts) |
+| 12:20 | [delete-userpage](./delete-userpage.ts), [delete-redirect](./delete-redirect.ts), [invisible-character](./invisible-character.ts) |
+| 12:50 | See the [weekly schedule](#weekly-schedule) |
+| 14:20 | [anchor-fix](./anchor-fix.ts) |
+| 15:20 | See the [monthly schedule](#monthly-schedule) |
+| 16:50 | [delete-userpage](./delete-userpage.ts), [delete-redirect](./delete-redirect.ts), [sandbox-clean](./sandbox-clean.ts) |
+| 17:20 | See the [weekly schedule](#weekly-schedule) |
+| 19:20 | [file-info](./file-info.ts) → [nulledit-in-category](./nulledit-in-category.ts) |
+| 19:50 | [purge](./purge.ts), [homepage-image-protection](./homepage-image-protection.ts), [category-redirect-fix](./category-redirect-fix.ts) |
+| 20:20 | [invisible-character](./invisible-character.ts) |
+| 21:50 | [delete-userpage](./delete-userpage.ts), [delete-redirect](./delete-redirect.ts) |
+
+## Weekly Schedule
+
+[Scheduled workflow](../../.github/workflows/moegirl-scheduled.yaml)
+
+| Day | 05:50 | 12:50 | 17:20 |
 | --- | --- | --- | --- |
-| 00:35 | Daily | [purge](./purge.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 00:35 | Daily | [homepage-image-protection](./homepage-image-protection.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 00:35 | Daily | [category-redirect-fix](./category-redirect-fix.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 01:35 | Daily | [invisible-character-cm](./invisible-character.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 01:35 | Daily | [watch](./watch.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 01:35 | Daily | [delete-draft](./delete-draft.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 02:35 | Daily (3x) | [file-info](./file-info.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 02:35 | Daily (3x) | [nulledit-in-category](./nulledit-in-category.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 03:35 | Daily (4x) | [delete-userpage](./delete-userpage.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 03:35 | Daily (4x) | [delete-redirect](./delete-redirect.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 03:35 | Daily (4x) | [invisible-character-zh](./invisible-character.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 04:50 | Daily | [sandbox-clean](./sandbox-clean.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 04:50 | Daily | [delete-broken-redirect](./delete-broken-redirect.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 04:50 | Daily | [activity-maintainer](./activity-maintainer.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 05:55 | Mon | [report-most-transcluded-pages](./report-most-transcluded-pages.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 05:55 | Mon | [report-bad-file-name](./report-bad-file-name.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 05:55 | Tue | [report-short-pages](./report-short-pages.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 05:55 | Tue | [report-broken-file-links](./report-broken-file-links.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 05:55 | Wed | [report-need-improve](./report-need-improve.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 05:55 | Wed | [report-need-improve-welcome](./report-need-improve-welcome.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 05:55 | Thu | [activity-group-leader](./activity-group-leader.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 05:55 | Thu | [anchor-fix-archive](./anchor-fix-archive.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 05:55 | Sun | [language-conversion](./language-conversion.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 06:55 | - | log-archive | - |
-| 06:55 | - | talk-archive | - |
-| 08:15 | 1st, 16th | [report-language-tags](./report-language-tags.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 08:35 | 10th, 25th | [interface-messages-sync](./interface-messages-sync.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 09:35 | Daily | [song-counter](./song-counter.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 09:35 | Daily | [url-unquote](./url-unquote.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 10:35 | Daily (4x) | [delete-userpage](./delete-userpage.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 10:35 | Daily (4x) | [delete-redirect](./delete-redirect.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 10:35 | Daily (4x) | [invisible-character-zh](./invisible-character.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 11:35 | Daily | [anchor-fix](./anchor-fix.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 12:35 | Mon | [blocked-mark-abuser-status](./blocked-mark-abuser-status.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 12:35 | Mon | [blocked-remove-userrights](./blocked-remove-userrights.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 12:35 | Thu | [file-revision-delete](./file-revision-delete.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 12:35 | Sat | [category-redirect-add-template](./category-redirect-add-template.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 13:35 | Mon, Fri | [interface-protection](./interface-protection.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 14:35 | Daily (3x) | [file-info](./file-info.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 14:35 | Daily (3x) | [nulledit-in-category](./nulledit-in-category.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 15:35 | 1st | [news-subscriber](./news-subscriber.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 15:35 | 2nd | [update-override-category](./internal/update-override-category.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 15:35 | 3rd | [interface-visibility](./interface-visibility.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 15:35 | 4th | [navbox-fix-name](./navbox-fix-name.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 15:35 | 5th | [navbox-in-article](./navbox-in-article.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 15:35 | 6th, 21st | [report-bad-display-title](./report-bad-display-title.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 15:35 | 7th, 22nd | [report-tentative-title](./report-tentative-title.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 15:35 | 8th | [news-protection](./news-protection.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 15:35 | 23rd | [report-need-improve-vtuber](./report-need-improve-vtuber.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 16:35 | Mon, Fri | [suppress-page-log](./suppress-page-log.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 16:35 | Tue, Sat | [suppress-revoke-user](./suppress-revoke-user.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 16:35 | Wed, Sun | [suppress-user-log](./suppress-user-log.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 17:35 | Daily (4x) | [delete-userpage](./delete-userpage.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 17:35 | Daily (4x) | [delete-redirect](./delete-redirect.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 17:35 | Daily (4x) | [invisible-character-zh](./invisible-character.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 19:35 | 10th, 25th | [activity-group-member](./activity-group-member.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 20:35 | Tue, Sat | [abuse-filter-update](./abuse-filter-update.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
-| 21:35 | Daily (3x) | [file-info](./file-info.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 21:35 | Daily (3x) | [nulledit-in-category](./nulledit-in-category.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 22:35 | Daily (4x) | [delete-userpage](./delete-userpage.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 22:35 | Daily (4x) | [delete-redirect](./delete-redirect.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 22:35 | Daily (4x) | [invisible-character-zh](./invisible-character.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
-| 23:35 | 10th, 25th | [abuse-filter-sync](./abuse-filter-sync.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
+| Monday | [report-most-transcluded-pages](./report-most-transcluded-pages.ts), [report-bad-file-name](./report-bad-file-name.ts) | [interface-protection](./interface-protection.ts) | [suppress-page-log](./suppress-page-log.ts) |
+| Tuesday | [report-short-pages](./report-short-pages.ts), [report-broken-file-links](./report-broken-file-links.ts) | [abuse-filter-update](./abuse-filter-update.ts) | [suppress-revoke-user](./suppress-revoke-user.ts) |
+| Wednesday | [report-need-improve](./report-need-improve.ts), [report-need-improve-welcome](./report-need-improve-welcome.ts) | [blocked-mark-abuser-status](./blocked-mark-abuser-status.ts), [blocked-remove-userrights](./blocked-remove-userrights.ts) | [suppress-user-log](./suppress-user-log.ts) |
+| Thursday | [activity-group-leader](./activity-group-leader.ts), [anchor-fix-archive](./anchor-fix-archive.ts) | [file-revision-delete](./file-revision-delete.ts) | — |
+| Friday | — | [interface-protection](./interface-protection.ts) | [suppress-page-log](./suppress-page-log.ts) |
+| Saturday | [category-redirect-add-template](./category-redirect-add-template.ts) | [abuse-filter-update](./abuse-filter-update.ts) | [suppress-revoke-user](./suppress-revoke-user.ts) |
+| Sunday | [language-conversion](./language-conversion.ts) | — | [suppress-user-log](./suppress-user-log.ts) |
 
-## Continuous & Manual
+## Monthly Schedule
 
-| Type | Job | Config |
+All monthly tasks are scheduled at 15:20.
+
+| First run (day of month) | Second run (day of month) | Task |
 | --- | --- | --- |
-| Continuous | topiclist | - |
-| Continuous | signature | - |
-| Manual | [interface-deploy](./interface-deploy.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
-| Manual | [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
-| Manual | [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
+| 1 | 16 | [news-subscriber](./news-subscriber.ts) |
+| 2 | 17 | [update-override-category](./internal/update-override-category.ts) |
+| 3 | 18 | [interface-visibility](./interface-visibility.ts) |
+| 4 | 19 | [navbox-fix-name](./navbox-fix-name.ts) |
+| 5 | 20 | [navbox-in-article](./navbox-in-article.ts) |
+| 6 | 21 | [report-bad-display-title](./report-bad-display-title.ts) |
+| 7 | 22 | [report-tentative-title](./report-tentative-title.ts) |
+| 8 | 23 | [news-protection](./news-protection.ts) |
+| 9 | 24 | [report-language-tags](./report-language-tags.ts) |
+| 10 | 25 | [interface-messages-sync](./interface-messages-sync.ts) |
+| 11 | 26 | [activity-group-member](./activity-group-member.ts) |
+| 12 | 27 | [abuse-filter-sync](./abuse-filter-sync.ts) |
+| 13 | 28 | [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
+
+## Other Tasks
+
+- [Manual workflow](../../.github/workflows/moegirl-manual.yaml) for [interface-deploy](./interface-deploy.ts), [news-sender](./news-sender.ts), [test](./test.ts) (the test task is queued).
+- Continuous tasks listed separately from the workflows: `topiclist` and `signature`.
+- Archive tasks previously listed at 06:55: `log-archive` and `talk-archive`. Their scheduling source and frequency are unconfirmed.
