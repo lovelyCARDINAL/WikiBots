@@ -1318,6 +1318,9 @@
         secMonthly: "半月任务 (Semimonthly)",
         colTask: "任务名",
         colSchedule: "计划时间 (UTC+8)",
+        colMonthlyDays: "每月日期",
+        monthlySharedTime: (time) => `统一 ${time} (UTC+8)`,
+        monthlyDayChip: (d) => `${d}日`,
         colStatus: "上次状态",
         colLastRun: "上次执行时间 (UTC+8)",
         colLink: "链接",
@@ -1413,6 +1416,9 @@
         secMonthly: "半月任務 (Semimonthly)",
         colTask: "任務名",
         colSchedule: "計劃時間 (UTC+8)",
+        colMonthlyDays: "每月日期",
+        monthlySharedTime: (time) => `統一 ${time} (UTC+8)`,
+        monthlyDayChip: (d) => `${d}日`,
         colStatus: "上次狀態",
         colLastRun: "上次執行時間 (UTC+8)",
         colLink: "連結",
@@ -1508,6 +1514,9 @@
         secMonthly: "Semimonthly Tasks",
         colTask: "Task",
         colSchedule: "Schedule (UTC+8)",
+        colMonthlyDays: "Days of Month",
+        monthlySharedTime: (time) => `All at ${time} (UTC+8)`,
+        monthlyDayChip: (d) => `Day ${d}`,
         colStatus: "Last Status",
         colLastRun: "Last Run (UTC+8)",
         colLink: "Link",
@@ -2458,10 +2467,32 @@ All monthly tasks are scheduled at 22:20.
           return true;
         });
 
+        let sharedMonthlyTime = null;
+        if (sec.key === "monthly" && sec.rows.length > 0) {
+          const times = new Set();
+          let allMonthlyFmt = true;
+          for (const { task } of sec.rows) {
+            for (const s of task.schedules) {
+              const m = s.match(/^每月\s+(.+?)\s+日\s+(\d{2}:\d{2})$/);
+              if (m) times.add(m[2]);
+              else allMonthlyFmt = false;
+            }
+          }
+          if (allMonthlyFmt && times.size === 1) {
+            sharedMonthlyTime = Array.from(times)[0];
+          }
+        }
+
         const bodyHtml = filtered.length === 0
           ? `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px;">${tr.emptyRows}</td></tr>`
           : filtered.map(({ task, info, overdue }) => {
-              const schedChips = task.schedules.map((s) => `<span class="sched-chip">${formatSchedule(s)}</span>`).join("");
+              const schedChips = sharedMonthlyTime
+                ? task.schedules.flatMap((s) => {
+                    const m = s.match(/^每月\s+(.+?)\s+日\s+\d{2}:\d{2}$/);
+                    if (!m) return [`<span class="sched-chip">${formatSchedule(s)}</span>`];
+                    return m[1].split(/[、,，\s]+/).filter(Boolean).map((d) => `<span class="sched-chip">${tr.monthlyDayChip(d)}</span>`);
+                  }).join("")
+                : task.schedules.map((s) => `<span class="sched-chip">${formatSchedule(s)}</span>`).join("");
               const tsText = info.timestamp ? formatTime(info.timestamp, true) : tr.notFound;
               const relText = info.timestamp
                 ? `${formatRelative(info.timestamp)}${info.startedAt ? tr.durationPrefix + formatDuration(info.startedAt, info.timestamp) : ""}`
@@ -2493,10 +2524,14 @@ All monthly tasks are scheduled at 22:20.
               `;
             }).join("");
 
+        const sharedTimeHtml = sharedMonthlyTime
+          ? `<span class="sched-chip">${tr.monthlySharedTime(sharedMonthlyTime)}</span>`
+          : "";
+
         return `
           <section class="section">
             <div class="section-header">
-              <h2 class="section-title">${sec.title} <span class="badge badge-neutral">${filtered.length} / ${sec.rows.length}</span></h2>
+              <h2 class="section-title">${sec.title} <span class="badge badge-neutral">${filtered.length} / ${sec.rows.length}</span> ${sharedTimeHtml}</h2>
               <span class="section-meta">Workflow: <a href="https://github.com/${OWNER}/${REPO}/actions/workflows/${sec.workflow}" target="_blank" rel="noreferrer">${sec.workflow}</a></span>
             </div>
             <div class="table-wrap">
@@ -2504,7 +2539,7 @@ All monthly tasks are scheduled at 22:20.
                 <thead>
                   <tr>
                     <th>${tr.colTask}</th>
-                    <th>${tr.colSchedule}</th>
+                    <th>${sharedMonthlyTime ? tr.colMonthlyDays : tr.colSchedule}</th>
                     <th>${tr.colStatus}</th>
                     <th>${tr.colLastRun}</th>
                     <th>${tr.colLink}</th>
