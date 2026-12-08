@@ -353,7 +353,7 @@ export function isLanguageTagVolumeTitle(title: string): boolean {
 }
 
 function renderLanguageTagEvidence({ language, template, code, part, reason, characters, snippet }: Finding): string {
-	return `${languages[language]}（<code>${literal(template)}</code>${code ? `&#124;${literal(code)}` : ''}${part ? ` · ${literal(part)}` : ''}）：${literal(reason)}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`;
+	return `${languages[language]}（<code>${literal(template)}${code ? `&#124;${literal(code)}` : ''}</code>${part ? ` · ${literal(part)}` : ''}）：${literal(reason)}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`;
 }
 
 interface ReportVolume {

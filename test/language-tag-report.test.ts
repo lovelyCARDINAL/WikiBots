@@ -157,7 +157,7 @@ test('English tags report Han, kana or Hangul without guessing the language of H
 		['en', 'en', '含韩文字母'],
 	]);
 	const { volumes: [{ text }] } = buildLanguageTagReport([{ pageid: 2, title: 'English', findings: hits }]);
-	assert.match(text, /英语（<code>Lang<\/code>&#124;en-US）/u);
+	assert.match(text, /英语（<code>Lang&#124;en-US<\/code>）/u);
 	const model: LanguageTagModelCandidate[] = [];
 	findSuspiciousLanguageTags('{{Lang|ja-JP|今天天氣很好}}', undefined, model);
 	assert.equal(modelFinding(model[0], 'zh-Hant').code, 'ja-JP');
@@ -177,7 +177,7 @@ test('The index links all volumes and every distinct finding remains visible', (
 	assert.match(report.index, /报告\/日语2\|第 2 页/u);
 	assert.doesNotMatch(report.index, /CJClassifier|候选|未纳入/u);
 	assert.doesNotMatch(report.volumes[0].text, /未列出/u);
-	assert.match(report.volumes[1].text, /日语（<code>Lang<\/code>&#124;ja）/u);
+	assert.match(report.volumes[1].text, /日语（<code>Lang&#124;ja<\/code>）/u);
 	for (let i = 0; i < 9; i++) {
 		assert.match(report.volumes[1].text, new RegExp(`命中编号 ${i}<`, 'u'));
 	}
