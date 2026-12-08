@@ -2,29 +2,32 @@ name: "[qiuwen] Scheduled"
 run-name: >-
   ${{
     (inputs.task && format('[qiuwen] {0}', inputs.task))
-    || format('[qiuwen] {0}',
-      (github.event.schedule == '35 16 * * *' && '00:35 category-redirect-fix')
-      || (github.event.schedule == '35 17 * * *' && '01:35 nulledit-in-category')
-      || (github.event.schedule == '35 18 * * *' && '02:35 anchor-fix')
-      || (github.event.schedule == '55 15 * * 2' && '23:55 navbox-fix-name')
-      || (github.event.schedule == '55 19 * * 2' && '03:55 nulledit-by-template')
-      || (github.event.schedule == '55 19 * * 3' && '03:55 anchor-fix-archive')
-      || (github.event.schedule == '55 19 * * 4' && '03:55 language-conversion')
-      || (github.event.schedule == '35 15 2 * *' && '23:35 update-navbox-wrappers')
+    || format('[qiuwen:{0}] {1}',
+      (endsWith(github.event.schedule, ' * * *') && 'daily')
+      || (endsWith(github.event.schedule, ' * *') && 'semimonthly')
+      || 'weekly',
+      (github.event.schedule == '10 16 * * *' && '00:10 category-redirect-fix')
+      || (github.event.schedule == '40 21 * * *' && '05:40 nulledit-in-category')
+      || (github.event.schedule == '10 0 * * *' && '08:10 anchor-fix')
+      || (github.event.schedule == '10 12 * * 2' && '20:10 navbox-fix-name')
+      || (github.event.schedule == '10 12 * * 3' && '20:10 nulledit-by-template')
+      || (github.event.schedule == '10 12 * * 4' && '20:10 anchor-fix-archive')
+      || (github.event.schedule == '10 12 * * 5' && '20:10 language-conversion')
+      || (github.event.schedule == '40 14 2,17 * *' && '22:40 update-navbox-wrappers')
       || github.event_name
     )
   }}
 
 on:
   schedule:
-    - cron: "35 16 * * *" # 00:35 CST (Daily)
-    - cron: "35 17 * * *" # 01:35 CST (Daily)
-    - cron: "35 18 * * *" # 02:35 CST (Daily)
-    - cron: "55 15 * * 2" # Tue 23:55 CST
-    - cron: "55 19 * * 2" # Wed 03:55 CST
-    - cron: "55 19 * * 3" # Thu 03:55 CST
-    - cron: "55 19 * * 4" # Fri 03:55 CST
-    - cron: "35 15 2 * *" # 2nd of each month, 23:35 CST
+    - cron: "10 16 * * *" # Daily 00:10 UTC+8
+    - cron: "40 21 * * *" # Daily 05:40 UTC+8
+    - cron: "10 0 * * *" # Daily 08:10 UTC+8
+    - cron: "10 12 * * 2" # Tuesday 20:10 UTC+8
+    - cron: "10 12 * * 3" # Wednesday 20:10 UTC+8
+    - cron: "10 12 * * 4" # Thursday 20:10 UTC+8
+    - cron: "10 12 * * 5" # Friday 20:10 UTC+8
+    - cron: "40 14 2,17 * *" # Days 2 and 17 22:40 UTC+8
   workflow_dispatch:
     inputs:
       task:
@@ -71,7 +74,7 @@ concurrency:
   group: >-
     ${{
       (github.ref == 'refs/heads/main' &&
-        (github.event.schedule == '55 19 * * 4' ||
+        (github.event.schedule == '10 12 * * 5' ||
          (github.event_name == 'workflow_dispatch' && inputs.task == 'language-conversion')) &&
         'qiuwen-report-language-conversion')
       || format('qiuwen-scheduled-run-{0}', github.run_id)
@@ -81,7 +84,7 @@ concurrency:
 jobs:
   nulledit-in-category:
     if: |
-      github.event.schedule == '35 17 * * *' ||
+      github.event.schedule == '40 21 * * *' ||
       inputs.task == 'nulledit-in-category'
     concurrency:
       queue: max
@@ -97,13 +100,13 @@ jobs:
       QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
       QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
 
-  fix-redirect-category:
+  category-redirect-fix:
     concurrency:
       queue: max
       group: qiuwen-fix-redirect-category
       cancel-in-progress: false
     if: |
-      github.event.schedule == '35 16 * * *' ||
+      github.event.schedule == '10 16 * * *' ||
       github.event.inputs.task == 'category-redirect-fix'
     runs-on: ubuntu-latest
     steps:
@@ -116,7 +119,7 @@ jobs:
       - name: Run category-redirect-fix
         run: npm run bot -- qiuwen:category-redirect-fix
 
-  fix-anchor:
+  anchor-fix-segment-1:
     concurrency:
       queue: max
       group: qiuwen-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
@@ -124,7 +127,7 @@ jobs:
     permissions:
       contents: write
     if: |
-      github.event.schedule == '35 18 * * *' ||
+      github.event.schedule == '10 0 * * *' ||
       (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' &&
         (github.ref == 'refs/heads/main' || inputs.target_page != ''))
     runs-on: ubuntu-latest
@@ -155,7 +158,7 @@ jobs:
       group: qiuwen-nulledit-by-template
       cancel-in-progress: false
     if: |
-      github.event.schedule == '55 19 * * 2' ||
+      github.event.schedule == '10 12 * * 3' ||
       github.event.inputs.task == 'nulledit-by-template'
     runs-on: ubuntu-latest
     steps:
@@ -168,13 +171,13 @@ jobs:
       - name: Run nulledit-by-template
         run: npm run bot -- qiuwen:nulledit-by-template
 
-  fix-archive-anchor:
+  anchor-fix-archive:
     concurrency:
       queue: max
       group: qiuwen-anchor-fix-archive-${{ inputs.target_page != '' && 'single-page' || 'full' }}
       cancel-in-progress: false
     if: |
-      github.event.schedule == '55 19 * * 3' ||
+      github.event.schedule == '10 12 * * 4' ||
       github.event.inputs.task == 'anchor-fix-archive'
     runs-on: ubuntu-latest
     steps:
@@ -195,11 +198,11 @@ jobs:
             npm run bot -- qiuwen:anchor-fix-archive
           fi
 
-  report-language-conversion:
+  language-conversion-report:
     name: Publish language-conversion reports
     if: |
       github.ref == 'refs/heads/main' && (
-        github.event.schedule == '55 19 * * 4' ||
+        github.event.schedule == '10 12 * * 5' ||
         (github.event_name == 'workflow_dispatch' && github.event.inputs.task == 'language-conversion')
       )
     runs-on: ubuntu-latest
@@ -218,11 +221,11 @@ jobs:
           LANGUAGE_CONVERSION_MODE: report
         run: npm run bot -- qiuwen:language-conversion
 
-  repair-language-conversion:
-    needs: report-language-conversion
+  language-conversion-repair:
+    needs: language-conversion-report
     if: >-
       github.ref == 'refs/heads/main' &&
-      needs.report-language-conversion.outputs.pending != ''
+      needs.language-conversion-report.outputs.pending != ''
     runs-on: ubuntu-latest
     outputs:
       pending: ${{ steps.language-conversion.outputs.pending }}
@@ -237,14 +240,14 @@ jobs:
         id: language-conversion
         env:
           LANGUAGE_CONVERSION_MODE: repair
-          NOTE_TA_PENDING: ${{ needs.report-language-conversion.outputs.pending }}
+          NOTE_TA_PENDING: ${{ needs.language-conversion-report.outputs.pending }}
         run: npm run bot -- qiuwen:language-conversion
 
-  resume-language-conversion:
-    needs: repair-language-conversion
+  language-conversion-resume:
+    needs: language-conversion-repair
     if: >-
       github.ref == 'refs/heads/main' &&
-      needs.repair-language-conversion.outputs.pending != ''
+      needs.language-conversion-repair.outputs.pending != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -256,7 +259,7 @@ jobs:
       - name: Resume NoteTA
         env:
           LANGUAGE_CONVERSION_MODE: resume
-          NOTE_TA_PENDING: ${{ needs.repair-language-conversion.outputs.pending }}
+          NOTE_TA_PENDING: ${{ needs.language-conversion-repair.outputs.pending }}
         run: npm run bot -- qiuwen:language-conversion
 
   update-navbox-wrappers:
@@ -264,7 +267,7 @@ jobs:
       contents: write
     if: |
       github.ref == 'refs/heads/main' && (
-        github.event.schedule == '35 15 2 * *' ||
+        github.event.schedule == '40 14 2,17 * *' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'update-navbox-wrappers')
       )
     concurrency:
@@ -285,7 +288,7 @@ jobs:
   navbox-fix-name:
     if: |
       github.ref == 'refs/heads/main' && (
-        github.event.schedule == '55 15 * * 2' ||
+        github.event.schedule == '10 12 * * 2' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-fix-name')
       )
     concurrency:
@@ -308,7 +311,7 @@ jobs:
           NAVBOX_NAME_MODE: initial
         run: npm run bot -- qiuwen:navbox-fix-name
 
-  resume-navbox-name:
+  navbox-fix-name-resume:
     needs: navbox-fix-name
     if: >-
       github.ref == 'refs/heads/main' &&
@@ -331,13 +334,13 @@ jobs:
           NAVBOX_NAME_PENDING: ${{ needs.navbox-fix-name.outputs.pending }}
         run: npm run bot -- qiuwen:navbox-fix-name
 
-  continue-anchor-fix:
-    needs: fix-anchor
+  anchor-fix-segment-2:
+    needs: anchor-fix-segment-1
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' && inputs.target_page == '')) &&
-      needs.fix-anchor.result == 'success' && needs.fix-anchor.outputs.anchor_continue == 'true'
+      needs.anchor-fix-segment-1.result == 'success' && needs.anchor-fix-segment-1.outputs.anchor_continue == 'true'
     concurrency:
       queue: max
       group: qiuwen-anchor-fix-incremental
