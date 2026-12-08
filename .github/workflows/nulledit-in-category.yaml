@@ -53,6 +53,7 @@ jobs:
     timeout-minutes: 345
     steps:
       - name: Validate checkpoint source
+        id: source
         if: inputs.checkpoint_run != '' || inputs.checkpoint_artifact != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,9 +73,13 @@ jobs:
               (.event == "schedule" or .event == "workflow_dispatch") and
               ((.path | split("@")[0]) as $path |
                 $path == $first or $path == ".github/workflows/nulledit-in-category.yaml")' >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT" |
-            jq -e --arg name "nulledit-$SITE-" --arg run "$SOURCE_RUN" '
-              (.workflow_run.id | tostring) == $run and (.name | startswith($name)) and .expired == false' >/dev/null
+          previous_segment=$(
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT" |
+              jq -er --arg site "$SITE" --arg run "$SOURCE_RUN" '
+                select((.workflow_run.id | tostring) == $run and .expired == false) |
+                .name | capture("^nulledit-" + $site + "-(?<segment>[12])-[1-9][0-9]*$").segment'
+          )
+          echo "segment=$((previous_segment + 1))" >> "$GITHUB_OUTPUT"
       - name: Restore scan and edit progress
         if: inputs.checkpoint_run != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
@@ -122,12 +127,18 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: ${{ runner.temp }}/nulledit.json
-          name: nulledit-${{ inputs.site }}-${{ github.run_attempt }}
+          name: nulledit-${{ inputs.site }}-${{ steps.source.outputs.segment || '1' }}-${{ github.run_attempt }}
           if-no-files-found: error
           retention-days: 7
+      - name: Report the continuation limit
+        if: "!cancelled() && steps.checkpoint.outputs.artifact-id != '' && steps.source.outputs.segment == '3'"
+        env:
+          ARTIFACT: ${{ steps.checkpoint.outputs.artifact-id }}
+        run: |
+          echo "::warning::Category null edit reached 3 segments. Remaining progress saved (run $GITHUB_RUN_ID, artifact $ARTIFACT); no further run queued."
       - name: Queue the next run
         shell: bash
-        if: "!cancelled() && steps.checkpoint.outputs.artifact-id != ''"
+        if: "!cancelled() && steps.checkpoint.outputs.artifact-id != '' && steps.source.outputs.segment != '3'"
         env:
           GH_TOKEN: ${{ github.token }}
           SITE: ${{ inputs.site }}
