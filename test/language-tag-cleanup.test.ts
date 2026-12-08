@@ -13,6 +13,7 @@ test('Only expired bot-owned language volumes with no other editors are deleted'
 	const pages = [
 		page(1, '日语'), page(2, '日语/2'), page(3, '讨论'), page(4, '英语'), page(5, '中文'),
 		page(6, '韩语'), page(7, '越南语'), page(8, '日语/03'),
+		page(9, '日语1'), page(10, '日语3'), page(11, '日语01'), page(12, '日语1/2'), page(13, '日语0'),
 	];
 	const reads: Array<[number, string]> = [];
 	const deleted: MwApiParams[] = [];
@@ -46,12 +47,15 @@ test('Only expired bot-owned language volumes with no other editors are deleted'
 		},
 		postWithToken: (_token: string, params: MwApiParams) => {
 			deleted.push(params);
-			return { data: { 'delete': { title: pages[1].title, logid: 10 } } };
+			return { data: { 'delete': { title: pages.find(({ pageid }) => pageid === params.pageid)?.title, logid: 10 } } };
 		},
 	} as unknown as MediaWikiApi;
-	await deleteObsoleteLanguageTagVolumes(api, new Set([pages[0].title]));
-	assert.deepEqual(reads, [ [2, 'history'], [2, 'latest'], [4, 'history'], [5, 'history'], [5, 'latest'], [6, 'history'], [6, 'latest'], [7, 'history'], [7, 'latest'] ]);
-	assert.deepEqual(deleted.map(({ action, pageid, assertuser }) => [action, pageid, assertuser]), [ ['delete', 2, bot] ]);
+	await deleteObsoleteLanguageTagVolumes(api, new Set([pages[8].title]));
+	assert.deepEqual(reads, [
+		[1, 'history'], [1, 'latest'], [2, 'history'], [2, 'latest'], [4, 'history'], [5, 'history'], [5, 'latest'],
+		[6, 'history'], [6, 'latest'], [7, 'history'], [7, 'latest'], [10, 'history'], [10, 'latest'],
+	]);
+	assert.deepEqual(deleted.map(({ action, pageid, assertuser }) => [action, pageid, assertuser]), [ ['delete', 1, bot], ['delete', 2, bot], ['delete', 10, bot] ]);
 });
 
 test('A partial or untrusted listing cannot trigger deletion', async () => {
