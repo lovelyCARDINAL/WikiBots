@@ -9,7 +9,7 @@ import { fetchDisplayTitlePages } from './lib/display-title-pages.ts';
 Parser.config = 'moegirl';
 
 await runTask('Report/badDisplayTitle', async () => {
-	const api = await createAndLogin('zh', 'ibot');
+	const api = await createAndLogin('zh', 'abot');
 
 	let text = '* 本页面为[[U:星海-interfacebot|机器人]]生成的疑似错误使用{{tlx|标题替换}}模板的条目，完成修复的<b>任何用户</b>都可以<b class="plainlinks">[{{fullurl:{{FULLPAGENAME}}|action=edit}} 编辑下方表格]</b>。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n\n* 可能由于以下原因被列入此表：\n** 缺失<code>t=1</code>参数或{{tlx|lang}}标记；\n** 可使用<code>t=1</code>参数或{{tlx|NoteTA}}替代；\n** 花里胡哨、奇怪写法或误判。\n\n{| class="wikitable sortable plainlinks" width=100%\n|-\n! 序号 || 页面ID || 条目名 || style="width:60%"|参数 || style="width:10%"|编辑序言\n';
 	let count = 1;

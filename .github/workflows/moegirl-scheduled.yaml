@@ -365,7 +365,7 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run update-override-category
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- internal/update-override-category
 
   navbox-fix-name:
@@ -502,15 +502,15 @@ jobs:
       - name: Run report-most-transcluded-pages
         if: github.event_name == 'schedule' || github.event.inputs.task == 'report-most-transcluded-pages'
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-most-transcluded-pages
       - name: Run report-bad-file-name
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'report-bad-file-name')
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
-          CM_IBOT: ${{ secrets.CM_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- report-bad-file-name
 
   tue-0555:
@@ -535,15 +535,15 @@ jobs:
       - name: Run report-short-pages
         if: github.event_name == 'schedule' || github.event.inputs.task == 'report-short-pages'
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-short-pages
       - name: Run report-broken-file-links
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'report-broken-file-links')
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
-          CM_IBOT: ${{ secrets.CM_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- report-broken-file-links
 
   wed-0555:
@@ -566,14 +566,14 @@ jobs:
       - name: Run report-need-improve
         if: github.event_name == 'schedule' || github.event.inputs.task == 'report-need-improve'
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-need-improve
       - name: Run report-need-improve-welcome
         if: >-
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'report-need-improve-welcome')
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-need-improve-welcome
 
   sun-0555:
@@ -661,7 +661,7 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run report-bad-display-title
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-bad-display-title
 
   report-language-tags:
@@ -690,7 +690,7 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP/language-tag-cjc/bin" >> "$GITHUB_PATH"
       - name: Update language-tag report
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-language-tags
 
   report-tentative-title:
@@ -711,7 +711,7 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run report-tentative-title
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-tentative-title
 
   report-need-improve-vtuber:
@@ -732,7 +732,7 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run report-need-improve-vtuber
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-need-improve-vtuber
 
   suppress-page-log:

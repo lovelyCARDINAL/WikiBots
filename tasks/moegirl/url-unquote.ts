@@ -23,7 +23,7 @@ async function edit(api: MediaWikiApi, title: string, text: string, summary?: st
 }
 
 await runTask('Clean/urlUnquote', async () => {
-	const api = await createAndLogin('zh', 'ibot');
+	const api = await createAndLogin('zh', 'bot');
 	
 	const { data } = await api.post<MwPageContentResponse>({
 		prop: 'revisions',

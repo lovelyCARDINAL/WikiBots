@@ -44,7 +44,7 @@ function parseVtuberReason(title: string, content: string): string {
 }
 
 await runTask('Report/needImproveVtuber', async () => {
-	const api = await createAndLogin('zh', 'ibot');
+	const api = await createAndLogin('zh', 'abot');
 
 	const overrideSet = await (async () => {
 		const data = JSON.parse(await readData('overrideCategory.json'));
