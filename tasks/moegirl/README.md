@@ -64,9 +64,9 @@ All monthly tasks are scheduled at 22:20.
 | 11 | 26 | 🔴 [activity-group-member](./activity-group-member.ts) |
 | 12 | 27 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
 | 13 | 28 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
-| 14 | 28 | 🟢 [report-bot-use-warning](./report-bot-use-warning.ts) |
+| 14 | 29 | 🟢 [report-bot-use-warning](./report-bot-use-warning.ts) |
 
-On day 28, the Bot-use warning update runs after the VTuber report.
+The second Bot-use warning update is skipped in February in non-leap years.
 
 Archive tasks previously listed at 06:55: 🔴 `log-archive` and 🔴 `talk-archive`. Their scheduling source and frequency are unconfirmed.
 

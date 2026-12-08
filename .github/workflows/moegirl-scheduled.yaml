@@ -30,9 +30,8 @@ run-name: >-
       || (github.event.schedule == '20 14 10,25 * *' && '22:20 interface-messages-sync')
       || (github.event.schedule == '20 14 11,26 * *' && '22:20 activity-group-member')
       || (github.event.schedule == '20 14 12,27 * *' && '22:20 abuse-filter-sync')
-      || (github.event.schedule == '20 14 13 * *' && '22:20 report-need-improve-vtuber')
-      || (github.event.schedule == '20 14 14 * *' && '22:20 report-bot-use-warning')
-      || (github.event.schedule == '20 14 28 * *' && '22:20 report-need-improve-vtuber / report-bot-use-warning')
+      || (github.event.schedule == '20 14 13,28 * *' && '22:20 report-need-improve-vtuber')
+      || (github.event.schedule == '20 14 14,29 * *' && '22:20 report-bot-use-warning')
       || github.event_name
     )
   }}
@@ -64,9 +63,8 @@ on:
     - cron: "20 14 10,25 * *" # interface-messages-sync (days 10 and 25 at 22:20 UTC+8)
     - cron: "20 14 11,26 * *" # activity-group-member (days 11 and 26 at 22:20 UTC+8)
     - cron: "20 14 12,27 * *" # abuse-filter-sync (days 12 and 27 at 22:20 UTC+8)
-    - cron: "20 14 13 * *" # report-need-improve-vtuber (day 13 at 22:20 UTC+8)
-    - cron: "20 14 14 * *" # report-bot-use-warning (day 14 at 22:20 UTC+8)
-    - cron: "20 14 28 * *" # report-need-improve-vtuber / report-bot-use-warning (day 28 at 22:20 UTC+8)
+    - cron: "20 14 13,28 * *" # report-need-improve-vtuber (days 13 and 28 at 22:20 UTC+8)
+    - cron: "20 14 14,29 * *" # report-bot-use-warning (days 14 and 29 at 22:20 UTC+8)
   workflow_dispatch:
     inputs:
       task:
@@ -799,12 +797,9 @@ jobs:
         run: npm run bot -- language-conversion
 
   report-bot-use-warning:
-    needs: report-need-improve-vtuber
     if: |
-      !cancelled() && github.ref == 'refs/heads/main' && (
-        github.event.schedule == '20 14 14 * *' ||
-        github.event.schedule == '20 14 28 * *'
-      )
+      github.ref == 'refs/heads/main' &&
+      github.event.schedule == '20 14 14,29 * *'
     concurrency:
       group: moegirl-report-bot-use-warning
       queue: max
@@ -906,8 +901,7 @@ jobs:
       cancel-in-progress: false
     if: |
       github.ref == 'refs/heads/main' && (
-        github.event.schedule == '20 14 13 * *' ||
-        github.event.schedule == '20 14 28 * *' ||
+        github.event.schedule == '20 14 13,28 * *' ||
         github.event.inputs.task == 'report-need-improve-vtuber'
       )
     runs-on: ubuntu-latest
