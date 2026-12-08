@@ -40,19 +40,18 @@ test('Moegirl excludes User talk from scheduled repair while keeping Module as a
 	const newTime = new Date(now - 10 * 60 * 1000).toISOString();
 	let checkpointWrites = 0;
 	t.mock.method(globalThis, 'fetch', (input: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-		assert.ok(input.endsWith(init.method === 'GET' ? '/contents/moegirl/fix-anchor.json?ref=time' : '/contents/moegirl/fix-anchor.json'));
+		assert.ok(input.endsWith(init.method === 'GET' ? '/contents/moegirl/fix-anchor.txt?ref=time' : '/contents/moegirl/fix-anchor.txt'));
 		if (init.method === 'PUT') {
 			checkpointWrites++;
 			const { content } = JSON.parse(String(init.body)) as { content: string };
-			const saved = JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>;
-			assert.deepEqual(Object.keys(saved), ['fix-anchor']);
-			assert.ok(Date.parse(saved['fix-anchor']) > Date.parse(newTime));
+			const saved = Buffer.from(content, 'base64').toString('utf8').trim();
+			assert.ok(Date.parse(saved) > Date.parse(newTime));
 			return Response.json({});
 		}
 		assert.equal(init.method, 'GET');
 		return Response.json({
 			type: 'file', sha: 'test-sha', encoding: 'base64',
-			content: Buffer.from(JSON.stringify({ 'fix-anchor': oldTime })).toString('base64'),
+			content: Buffer.from(`${oldTime}\n`).toString('base64'),
 		});
 	});
 	const revisions: string[] = [];
@@ -106,7 +105,7 @@ test('Moegirl excludes User talk from scheduled repair while keeping Module as a
 	});
 	const config = { archiveTemplates: [], archivePages: [], archiveSubpages: [], ignorePages: [] };
 	await runAnchorRepair(api, undefined, config, {
-		skipNamespaces: MOEGIRL_SKIP_NAMESPACES, deniesEdit: () => false, windowedCheckpoint: true,
+		skipNamespaces: MOEGIRL_SKIP_NAMESPACES, deniesEdit: () => false,
 	});
 	assert.deepEqual(revisions.toSorted(), ['Legacy', 'Legacy_alias', 'Module:Example', 'Talk:Legacy', 'User:Example']);
 	assert.deepEqual(writes, [{ title: 'User:Example', text: '[[Module:Example#New_title]]' }]);
@@ -531,25 +530,23 @@ for (const unexpected of [false, true]) {
 	test(`scheduled anchor repair isolates backlink and sweep failures (${unexpected ? 'keeps' : 'advances'} checkpoint)`, async (t) => {
 		const warn = t.mock.method(logger, 'warn', () => {});
 		const protectionWarn = t.mock.method(console, 'warn', () => {});
-		let now = Date.parse('2026-12-04T03:00:00Z');
+		const now = Date.parse('2026-12-04T03:00:00Z');
 		t.mock.method(Date, 'now', () => now);
 		const oldTime = new Date(now - 60 * 60 * 1000).toISOString();
 		const newTime = new Date(now - 10 * 60 * 1000).toISOString();
-		let checkpoint = { 'fix-anchor': oldTime, 'file-info': oldTime } as Record<string, string>;
-		const checkpointWrites: Array<Record<string, string>> = [];
-		let unprotected = false;
-		let overLimit = false;
+		let checkpoint = oldTime;
+		const checkpointWrites: string[] = [];
 		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-			assert.ok(url.endsWith(init.method === 'GET' ? '/contents/qiuwen/fix-anchor.json?ref=time' : '/contents/qiuwen/fix-anchor.json'));
+			assert.ok(url.endsWith(init.method === 'GET' ? '/contents/qiuwen/fix-anchor.txt?ref=time' : '/contents/qiuwen/fix-anchor.txt'));
 			if (init.method === 'PUT') {
 				const { content, sha } = JSON.parse(String(init.body)) as { content: string; sha: string };
 				assert.equal(sha, 'test-sha');
-				checkpoint = JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>;
+				checkpoint = Buffer.from(content, 'base64').toString('utf8').trim();
 				checkpointWrites.push(checkpoint);
 				return json({});
 			}
 			assert.equal(init.method, 'GET');
-			return json({ type: 'file', sha: 'test-sha', encoding: 'base64', content: Buffer.from(JSON.stringify(checkpoint)).toString('base64') });
+			return json({ type: 'file', sha: 'test-sha', encoding: 'base64', content: Buffer.from(`${checkpoint}\n`).toString('base64') });
 		});
 		const backlinks = ['Protected', 'Linker1', 'Linker2', 'Linker3', 'LaterLinker'];
 		const talks = ['Talk:SweepProtected', 'Talk:Other1', 'Talk:Other2', 'Talk:LaterTalk'];
@@ -565,8 +562,8 @@ for (const unexpected of [false, true]) {
 				const edited = String(body.get('title'));
 				writes.push(edited);
 				assert.equal(warn.mock.callCount(), 0);
-				if (!unprotected && (edited === 'Protected' || edited === 'Talk:SweepProtected')) {
-					return json({ errors: [{ code: unexpected && edited.startsWith('Talk:') ? 'testfailure' : 'protectedpage', text: 'Cannot edit' }] });
+				if (edited === 'Protected' || edited === 'Talk:SweepProtected') {
+					return json({ errors: [{ code: unexpected && edited === 'Protected' ? 'testfailure' : 'protectedpage', text: 'Cannot edit' }] });
 				}
 				return json({ edit: { result: 'Success' } });
 			}
@@ -575,11 +572,14 @@ for (const unexpected of [false, true]) {
 			}
 			switch (body.get('list')) {
 				case 'recentchanges':
-					return json({ query: { recentchanges: unprotected ? [] : [{ title: 'Target' }] } });
+					return json({ query: { recentchanges: body.get('rclimit') === '1'
+						? [{ timestamp: oldTime }]
+						: [{ title: 'Target', timestamp: newTime }],
+					} });
 				case 'backlinks':
-					return json({ query: { backlinks: overLimit ? Array.from({ length: 2001 }, (_, i) => ({ title: `Link${i}` })) : backlinks.map((page) => ({ title: page })) } });
+					return json({ query: { backlinks: backlinks.map((page) => ({ title: page })) } });
 				case 'embeddedin':
-					return json({ query: { embeddedin: overLimit ? [] : talks.map((page) => ({ title: page })) } });
+					return json({ query: { embeddedin: talks.map((page) => ({ title: page })) } });
 			}
 			if (body.get('prop') === 'redirects') {
 				return json({ query: { pages: [{ title }] } });
@@ -595,53 +595,23 @@ for (const unexpected of [false, true]) {
 		t.after(() => {
 			process.exitCode = exitCode;
 		});
-		const run = () => runAnchorRepair(api, undefined, {
+		await runAnchorRepair(api, undefined, {
 			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
 		}, { deniesEdit: () => false, checkpointSite: 'qiuwen' });
-		await run();
 		assert.ok(writes.includes('LaterLinker'));
-		assert.ok(writes.includes('Talk:LaterTalk'));
-		assert.equal(checkpointWrites.length, unexpected ? 0 : 1);
-		const firstKey = Object.keys(checkpoint).find((key) => key.startsWith('fix-anchor:deferred:'));
-		if (!unexpected) {
-			assert.match(firstKey ?? '', /^fix-anchor:deferred:[a-f0-9-]+:Target$/u);
-			assert.deepEqual(checkpoint, {
-				'fix-anchor': '2026-12-04T02:58:00.000Z', 'file-info': oldTime, [firstKey!]: oldTime,
-			});
-		}
+		assert.equal(writes.includes('Talk:LaterTalk'), !unexpected);
+		assert.deepEqual(checkpointWrites, unexpected ? [] : ['2026-12-04T02:58:00.000Z']);
 		assert.equal(process.exitCode, unexpected ? 1 : exitCode);
 		assert.deepEqual(warn.mock.calls.map(({ arguments: args }) => args[0]), [
-			`锚点页面处理汇总：跳过 ${unexpected ? 1 : 2} 项，失败 ${unexpected ? 1 : 0} 项。`,
-			...unexpected ? ['[失败] Talk:SweepProtected：Cannot edit'] : [],
+			`锚点页面处理汇总：跳过 ${unexpected ? 0 : 2} 项，失败 ${unexpected ? 1 : 0} 项。`,
+			...unexpected ? ['[失败] Protected：Cannot edit'] : [],
 		]);
 		assert.deepEqual(protectionWarn.mock.calls.map(({ arguments: args }) => String(args[0]).split(' 跳过:')[0]), [
-			'[PROTECTED] Protected', ...unexpected ? [] : ['[PROTECTED] Talk:SweepProtected'],
+			...unexpected ? [
+				'推进锚点进度未执行：区间 [2026-12-04T02:00:00.000Z, 2026-12-04T02:58:00.000Z) 未完成，下次从已保存的进度续跑。',
+				'清理讨论页锚点提示未执行：仍有未完成的扫描区间，已完成区间的进度已保存；下次从断点续跑。',
+			] : ['[PROTECTED] Protected', '[PROTECTED] Talk:SweepProtected'],
 		]);
-		if (!unexpected) {
-			unprotected = true;
-			overLimit = true;
-			now += 10 * 60 * 1000;
-			writes.length = 0;
-			warn.mock.resetCalls();
-			await run();
-			assert.equal(writes.includes('Protected'), false);
-			const secondKey = Object.keys(checkpoint).find((key) => key.startsWith('fix-anchor:deferred:'));
-			assert.match(secondKey ?? '', /^fix-anchor:deferred:[a-f0-9-]+:Target$/u);
-			assert.notEqual(secondKey, firstKey);
-			assert.deepEqual(checkpointWrites.at(-1), {
-				'fix-anchor': '2026-12-04T03:08:00.000Z', 'file-info': oldTime, [secondKey!]: oldTime,
-			});
-
-			// Even with no new target edits, the pending window survives to the next complete scan.
-			overLimit = false;
-			now += 10 * 60 * 1000;
-			warn.mock.resetCalls();
-			await run();
-			assert.ok(writes.includes('Protected'));
-			assert.deepEqual(checkpointWrites.at(-1), {
-				'fix-anchor': '2026-12-04T03:18:00.000Z', 'file-info': oldTime,
-			});
-		}
 	});
 }
 
@@ -788,146 +758,52 @@ for (const archive of [true, false]) {
 	});
 }
 
-for (const truncated of [false, true]) {
-	test(`anchor checkpoint ${truncated ? 'retains a window beyond the revision cap' : 'keeps a concurrent re-deferral of the same window'}`, async (t) => {
-		const warn = t.mock.method(logger, 'warn', () => {});
-		const now = Date.parse('2026-12-04T03:00:00Z');
-		t.mock.method(Date, 'now', () => now);
-		const since = '2026-10-30T02:00:00.000Z';
-		const priorKey = truncated ? 'fix-anchor:pending:Target:With colon' : 'fix-anchor:deferred:older-run:Target:With colon';
-		const concurrentKey = 'fix-anchor:deferred:other-run:Target:With colon';
-		const oldCheckpoint = '2026-12-04T02:00:00.000Z';
-		const laterCheckpoint = '2026-12-04T03:02:00.000Z';
-		const initial: Record<string, string> = { 'fix-anchor': oldCheckpoint, [priorKey]: since };
-		const concurrent: Record<string, string> = {
-			'fix-anchor': laterCheckpoint, [priorKey]: since, [concurrentKey]: since, 'file-info': oldCheckpoint,
-		};
-		let reads = 0;
-		const stored: Array<Record<string, string>> = [];
-		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-			assert.ok(url.endsWith(init.method === 'GET' ? '/contents/qiuwen/fix-anchor.json?ref=time' : '/contents/qiuwen/fix-anchor.json'));
-			if (init.method === 'GET') {
-				const content = ++reads === 1 || truncated ? initial : concurrent;
-				return json({ type: 'file', sha: String(reads), encoding: 'base64', content: Buffer.from(JSON.stringify(content)).toString('base64') });
+test('manual anchor repair applies proven renames even when the revision window is incomplete', async (t) => {
+	const now = Date.parse('2026-12-04T03:00:00Z');
+	t.mock.method(Date, 'now', () => now);
+	const warn = t.mock.method(logger, 'warn', () => {});
+	const timestamp = '2026-12-04T02:00:00.000Z';
+	const writes: MwApiParams[] = [];
+	let historyReads = 0;
+	const api = {
+		post: (params: MwApiParams) => {
+			const reply = (query: Record<string, unknown>) => Promise.resolve({ data: { query } });
+			if (params.list === 'backlinks') {
+				return reply({ backlinks: [{ title: 'Linker' }] });
 			}
-			assert.equal(init.method, 'PUT');
-			const { content } = JSON.parse(String(init.body)) as { content: string };
-			stored.push(JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>);
-			return json({});
-		});
-		let historyReads = 0;
-		const api = {
-			post: (params: MwApiParams) => {
-				if (params.list === 'recentchanges' || params.list === 'embeddedin') {
-					return Promise.resolve({ data: { query: { [params.list]: [] } } });
-				}
-				assert.equal(params.prop, 'revisions');
-				assert.equal(params.titles, 'Target:With colon');
-				const timestamp = '2026-12-04T01:00:00.000Z';
-				if (!truncated) {
-					return Promise.resolve({ data: { query: { pages: [{ revisions: [{ revid: 1, timestamp, content: '== Old ==' }] }] } } });
-				}
-				const pageIndex = historyReads++;
-				const revisions = Array.from({ length: 50 }, (_, i) => ({ revid: 300 - pageIndex * 50 - i, timestamp, content: '== Unchanged ==' }));
-				return Promise.resolve({ data: { query: { pages: [{ revisions }] }, 'continue': { rvcontinue: String(historyReads) } } });
-			},
-			postWithToken: () => {
-				throw new Error('Incomplete or unchanged anchor history must not cause a Wiki write');
-			},
-		} as unknown as MediaWikiApi;
-		await runAnchorRepair(api, undefined, {
-			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
-		}, { deniesEdit: () => false, checkpointSite: 'qiuwen' });
-
-		if (truncated) {
-			assert.equal(historyReads, 4);
-			assert.equal(stored.length, 1);
-			const key = Object.keys(stored[0]).find((entry) => entry.startsWith('fix-anchor:deferred:'));
-			assert.match(key ?? '', /:Target:With colon$/u);
-			assert.deepEqual(stored[0], { 'fix-anchor': '2026-12-04T02:58:00.000Z', [key!]: since });
-			assert.match(String(warn.mock.calls[0]?.arguments[0]), /\[\[Target:With colon\]\].*修订历史达到读取上限.*保留待补扫/u);
-		} else {
-			assert.equal(reads, 2);
-			assert.deepEqual(stored, [{ 'fix-anchor': laterCheckpoint, [concurrentKey]: since, 'file-info': oldCheckpoint }]);
-			assert.equal(warn.mock.callCount(), 0);
-		}
-	});
-}
-
-for (const scheduled of [true, false]) {
-	test(`${scheduled ? 'scheduled' : 'manual'} anchor repair applies proven renames even when the revision window is incomplete`, async (t) => {
-		const now = Date.parse('2026-12-04T03:00:00Z');
-		t.mock.method(Date, 'now', () => now);
-		const start = '2026-12-04T01:00:00.000Z';
-		const saved: Array<Record<string, string>> = [];
-		const warn = t.mock.method(logger, 'warn', () => {});
-		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-			assert.ok(scheduled && url.endsWith(init.method === 'GET' ? '/contents/qiuwen/fix-anchor.json?ref=time' : '/contents/qiuwen/fix-anchor.json'));
-			if (init.method === 'GET') {
-				const content = Buffer.from(JSON.stringify({ 'fix-anchor': start })).toString('base64');
-				return json({ type: 'file', sha: 'test', encoding: 'base64', content });
+			if (params.prop === 'redirects') {
+				return reply({ pages: [{ title: 'Target' }] });
 			}
-			assert.equal(init.method, 'PUT');
-			const { content } = JSON.parse(String(init.body)) as { content: string };
-			saved.push(JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>);
-			return json({});
-		});
-		const timestamp = '2026-12-04T02:00:00.000Z';
-		const writes: MwApiParams[] = [];
-		let historyReads = 0;
-		const api = {
-			post: (params: MwApiParams) => {
-				const reply = (query: Record<string, unknown>) => Promise.resolve({ data: { query } });
-				if (params.list === 'recentchanges') {
-					return reply({ recentchanges: [{ title: 'Target' }] });
-				}
-				if (params.list === 'embeddedin') {
-					return reply({ embeddedin: [] });
-				}
-				if (params.list === 'backlinks') {
-					return reply({ backlinks: [{ title: 'Linker' }] });
-				}
-				if (params.prop === 'redirects') {
-					return reply({ pages: [{ title: 'Target' }] });
-				}
-				assert.equal(params.prop, 'revisions');
-				const title = String(params.titles);
-				if (title === 'Target' && params.rvdir === 'older') {
-					const offset = historyReads++ * 50;
-					assert.ok(historyReads <= 4, 'do not bypass the revision cap to look for guessed renames');
-					const revisions = Array.from({ length: 50 }, (_, i) => ({
-						revid: 600 - offset - i,
-						timestamp,
-						content: offset + i === 0 ? '== New title ==' : '== Old title ==',
-					}));
-					return Promise.resolve({ data: { query: { pages: [{ title, revisions }] }, 'continue': { rvcontinue: String(historyReads) } } });
-				}
-				const revisions = title === 'Target' ? [{ revid: 600, content: '== New title ==' }]
-					: title === 'Linker' ? [{ revid: 777, content: '[[Target#Old title]] [[Target#new TITLE]]' }] : [];
-				return reply({ pages: [{ title, revisions }] });
-			},
-			postWithToken: (_token: string, params: MwApiParams) => {
-				writes.push(params);
-				return Promise.resolve({ data: { edit: { result: 'Success' } } });
-			},
-		} as unknown as MediaWikiApi;
-		await runAnchorRepair(api, scheduled ? undefined : 'Target', {
-			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
-		}, { deniesEdit: () => false, checkpointSite: 'qiuwen' });
-		assert.deepEqual(writes.map(({ title, baserevid, text }) => [title, baserevid, text]), [
-			['Linker', 777, '[[Target#New_title]] [[Target#new TITLE]]'],
-		]);
-		assert.equal(historyReads, 4);
-		assert.match(String(warn.mock.calls[0]?.arguments[0]), /\[\[Target\]\].*仅处理已确认的变更/u);
-		if (scheduled) {
-			const pendingKey = Object.keys(saved[0] ?? {}).find((entry) => entry.startsWith('fix-anchor:deferred:'));
-			assert.ok(pendingKey?.endsWith(':Target'));
-			assert.deepEqual(saved, [{ 'fix-anchor': '2026-12-04T02:58:00.000Z', [pendingKey!]: start }]);
-		} else {
-			assert.deepEqual(saved, []);
-		}
-	});
-}
+			assert.equal(params.prop, 'revisions');
+			const title = String(params.titles);
+			if (title === 'Target' && params.rvdir === 'older') {
+				const offset = historyReads++ * 50;
+				assert.ok(historyReads <= 4, 'do not bypass the revision cap to look for guessed renames');
+				const revisions = Array.from({ length: 50 }, (_, i) => ({
+					revid: 600 - offset - i,
+					timestamp,
+					content: offset + i === 0 ? '== New title ==' : '== Old title ==',
+				}));
+				return Promise.resolve({ data: { query: { pages: [{ title, revisions }] }, 'continue': { rvcontinue: String(historyReads) } } });
+			}
+			const revisions = title === 'Target' ? [{ revid: 600, content: '== New title ==' }]
+				: title === 'Linker' ? [{ revid: 777, content: '[[Target#Old title]] [[Target#new TITLE]]' }] : [];
+			return reply({ pages: [{ title, revisions }] });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	await runAnchorRepair(api, 'Target', {
+		ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+	}, { deniesEdit: () => false, checkpointSite: 'qiuwen' });
+	assert.deepEqual(writes.map(({ title, baserevid, text }) => [title, baserevid, text]), [
+		['Linker', 777, '[[Target#New_title]] [[Target#new TITLE]]'],
+	]);
+	assert.equal(historyReads, 4);
+	assert.match(String(warn.mock.calls[0]?.arguments[0]), /\[\[Target\]\].*仅处理已确认的变更/u);
+});
 
 test('a checkpointed target continues beyond 200 revisions unless the run budget expires', async () => {
 	const baseline = '2026-12-03T00:59:00.000Z';

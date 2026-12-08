@@ -42,77 +42,38 @@ test('a task reads and writes its own text checkpoint without moving backward', 
 	assert.equal(writes, 2);
 });
 
-test('fix-anchor checkpoints read and update their site-specific JSON file on the time branch', async (t) => {
+test('site-specific checkpoints read and advance on the time branch without redundant writes', async (t) => {
 	const previousTime = '2026-12-01T12:00:00Z';
 	const updatedTime = '2026-12-02T12:00:00Z';
-	const deferred = 'fix-anchor:pending:Topic';
-	let times: Record<string, string> = { 'fix-anchor': previousTime, [deferred]: previousTime };
+	let timestamp = previousTime;
 	let writes = 0;
 	t.mock.method(globalThis, 'fetch', (input: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
 		if (init.method === 'GET') {
-			assert.ok(input.endsWith('/contents/qiuwen/fix-anchor.json?ref=time'));
+			assert.ok(input.endsWith('/contents/qiuwen/fix-anchor.txt?ref=time'));
 			return Response.json({
 				type: 'file',
 				sha: 'qw-sha-1',
 				encoding: 'base64',
-				content: Buffer.from(JSON.stringify(times)).toString('base64'),
+				content: Buffer.from(`${timestamp}\n`).toString('base64'),
 			});
 		}
 		assert.equal(init.method, 'PUT');
-		assert.ok(input.endsWith('/contents/qiuwen/fix-anchor.json'));
+		assert.ok(input.endsWith('/contents/qiuwen/fix-anchor.txt'));
 		const { branch, content, sha } = JSON.parse(String(init.body)) as { branch: string; content: string; sha: string };
 		assert.equal(branch, 'time');
 		assert.equal(sha, 'qw-sha-1');
 		writes++;
-		times = JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>;
+		timestamp = Buffer.from(content, 'base64').toString('utf8').trim();
 		return Response.json({});
 	});
 
 	const { editTimeData, getTimeData, getTimePath } = await import('#lib/runtime/lastTime.ts');
 	assert.equal(getTimePath('file-info', 'moegirl'), 'moegirl/file-info.txt');
-	assert.equal(getTimePath('fix-anchor', 'qiuwen'), 'qiuwen/fix-anchor.json');
-	assert.deepEqual(await getTimeData('fix-anchor', 'qiuwen'), { 'fix-anchor': previousTime, [deferred]: previousTime });
+	assert.equal(getTimePath('fix-anchor', 'qiuwen'), 'qiuwen/fix-anchor.txt');
+	assert.deepEqual(await getTimeData('fix-anchor', 'qiuwen'), { 'fix-anchor': previousTime });
 	await editTimeData('fix-anchor', previousTime, 'qiuwen');
 	assert.equal(writes, 0);
 	await editTimeData('fix-anchor', updatedTime, 'qiuwen');
 	assert.equal(writes, 1);
-	assert.deepEqual(times, { 'fix-anchor': updatedTime, [deferred]: previousTime });
-	assert.deepEqual(await getTimeData('fix-anchor', 'qiuwen'), times);
-});
-
-test('a related pending update is merged even after another run moves the checkpoint ahead', async (t) => {
-	const window = '2026-11-28T00:00:00Z';
-	const requested = '2026-11-30T00:00:00Z';
-	const newer = '2026-12-01T00:00:00Z';
-	const ours = 'fix-anchor:deferred:run-a:Topic';
-	const other = 'fix-anchor:deferred:run-b:Topic';
-	let times: Record<string, string> = { 'fix-anchor': requested };
-	let writes = 0;
-	t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-		if (init.method === 'GET') {
-			assert.ok(url.endsWith('/contents/qiuwen/fix-anchor.json?ref=time'));
-			return Response.json({
-				type: 'file', sha: String(writes + 1), encoding: 'base64',
-				content: Buffer.from(JSON.stringify(times)).toString('base64'),
-			});
-		}
-		assert.equal(init.method, 'PUT');
-		assert.ok(url.endsWith('/contents/qiuwen/fix-anchor.json'));
-		const { sha, content } = JSON.parse(String(init.body)) as { sha: string; content: string };
-		assert.equal(sha, String(writes + 1));
-		if (++writes === 1) {
-			times = { 'fix-anchor': newer, [other]: window };
-			return new Response('conflict', { status: 409 });
-		}
-		times = JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>;
-		return Response.json({});
-	});
-	const { editTimeData } = await import('#lib/runtime/lastTime.ts');
-	const recordPending = (stored: Record<string, string>) => {
-		stored[ours] = window;
-	};
-	await editTimeData('fix-anchor', requested, 'qiuwen', recordPending);
-	await editTimeData('fix-anchor', requested, 'qiuwen', recordPending);
-	assert.deepEqual(times, { 'fix-anchor': newer, [other]: window, [ours]: window });
-	assert.equal(writes, 2);
+	assert.deepEqual(await getTimeData('fix-anchor', 'qiuwen'), { 'fix-anchor': updatedTime });
 });

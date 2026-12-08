@@ -28,7 +28,6 @@ if (import.meta.main) {
 			sectionLinkTemplates: QIUWEN_SECTION_LINK_TEMPLATES,
 			skipNamespaces: QIUWEN_SKIP_NAMESPACES,
 			checkpointSite: 'qiuwen',
-			windowedCheckpoint: true,
 			deniesEdit: deniesBotEdit,
 			formatSummary: withBotSummary,
 			formatDeleteReason: withG5DeleteReason,
