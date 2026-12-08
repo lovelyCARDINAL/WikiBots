@@ -469,6 +469,7 @@ async function repairAnchorWindows(
 	const { caughtUp, canStartWork, shouldContinue } = await runAnchorWindows({
 		start: Math.max(from, Math.min(oldest ?? from, to)),
 		end: to,
+		finalSegment: process.env.ANCHOR_FIX_FINAL_SEGMENT === 'true',
 		save: (checkpoint) => editTimeData(TIME_KEY, new Date(checkpoint).toISOString(), timePath),
 		scan: async (since, until, canStart) => {
 			const sinceIso = new Date(since).toISOString();

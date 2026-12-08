@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 import { test } from 'node:test';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
@@ -24,6 +25,8 @@ test('NoteTA handoff preserves valid long titles with a namespace prefix', () =>
 test('NoteTA passes one validated output between each phase, with no outgoing resume handoff', async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), 'wikibots-noteta-'));
 	t.after(() => rm(directory, { recursive: true }));
+	let now = 0;
+	t.mock.method(performance, 'now', () => now);
 	const previous = process.env;
 	const env = { ...previous };
 	process.env = env;
@@ -58,6 +61,9 @@ test('NoteTA passes one validated output between each phase, with no outgoing re
 	assert.equal(resume?.mode, 'resume');
 	assert.deepEqual(resume.pending, titles.slice(1));
 	assert.equal('send' in resume, false);
+	now = 321 * 60_000;
+	assert.equal(repair.canStart(), false);
+	assert.equal(resume.canStart(), true);
 });
 
 const reportNames = { conversionListPage: 'First report', duplicatedReportPage: 'Second report' };

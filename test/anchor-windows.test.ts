@@ -134,3 +134,25 @@ test('adjacent window queries cover the boundary once, preserve pagination and r
 	const malformed = { post: () => Promise.resolve({ data: { query: {} } }) } as unknown as MediaWikiApi;
 	await assert.rejects(windowTargets(malformed, start, boundary, include, () => true), /Missing recent changes/u);
 });
+
+test('the final anchor segment keeps scanning past 320 minutes without another handoff', async () => {
+	let now = 0;
+	const saved: number[] = [];
+	const result = await runAnchorWindows({
+		start: 0,
+		end: 2 * WINDOW,
+		finalSegment: true,
+		clock: () => now,
+		scan: (_from, _to, canStart) => {
+			now = 321 * MINUTE;
+			return Promise.resolve(canStart());
+		},
+		save: (point) => {
+			saved.push(point);
+			return Promise.resolve();
+		},
+	});
+	assert.deepEqual(saved, [2 * WINDOW]);
+	assert.ok(result.caughtUp && result.canStartWork());
+	assert.equal(result.shouldContinue, false);
+});
