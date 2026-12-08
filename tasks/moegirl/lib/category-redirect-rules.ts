@@ -79,6 +79,7 @@ export function updateZhTemplates(wikitext: WikiToken, target: string, variants:
 	}
 }
 
+/** @wikiSite cm */
 export function updateCmTemplates(wikitext: WikiToken, target: string, variants: ReadonlySet<string>): void {
 	if (target.endsWith('角色')) {
 		const work = target.slice(0, -'角色'.length);
