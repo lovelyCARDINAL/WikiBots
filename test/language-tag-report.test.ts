@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
 import Parser from 'wikiparser-node';
-import { buildLanguageTagReport, findSuspiciousLanguageTags, languageTagReportVolumeLimit, modelFinding, resolveLanguageTemplateRules, type Finding, type LanguageTagModelCandidate } from '#moegirl/lib/language-tag-report.ts';
+import { buildLanguageTagReport, findSuspiciousLanguageTags, languageTagReportVolumeLimit, languageTagRules, modelFinding, type Finding, type LanguageTagModelCandidate } from '#moegirl/lib/language-tag-report.ts';
 
 Parser.config = 'moegirl';
 
@@ -51,16 +51,25 @@ test('Ljr and Ljd inspect Japanese text and not an independent romanization argu
 	assert.deepEqual(results.map(({ template, characters }) => [template, characters]), [ ['Ljr', '圆'], ['Ljd', '圆'] ]);
 });
 
-test('Template redirects inherit their target rule and parameters', () => {
-	const rules = resolveLanguageTemplateRules([
-		{ title: 'Template:Ljr', redirects: [{ title: 'Template:Japanese romanization' }] },
-		{ title: 'Template:Lang-ko', redirects: [{ title: 'Template:Korean label' }] },
-		{ title: 'Template:Lang', redirects: [{ title: 'Template:Language label' }] },
-		{ title: 'Template:Lang-zh', missing: true },
+test('Configured template redirects inherit their target rule and parameters', () => {
+	assert.equal(languageTagRules.get('Template:Furigana'), languageTagRules.get('Template:Ruby'));
+	assert.equal(languageTagRules.get('Template:PT'), languageTagRules.get('Template:Photrans'));
+	const results = findSuspiciousLanguageTags('{{Furigana|书|しょ|ja}} {{PT|车|くるま|ja}} {{Other|书|しょ|ja}}');
+	assert.deepEqual(results.map(({ template, part, characters }) => [template, part, characters]), [
+		['Furigana', '正文', '书'], ['PT', '正文', '车'],
 	]);
-	const results = findSuspiciousLanguageTags('{{Japanese romanization|小圆|车}} {{Korean label|まどか}} {{Language label|vi|한국어}} {{Lang-zh|中文}}', rules);
-	assert.deepEqual(results.map(({ language, characters }) => [language, characters]), [
-		['ja', '圆'], ['ko', 'ま、ど、か'], ['vi', '한、국、어'],
+});
+
+test('Photrans uses explicit tags, while all three annotation templates can inherit an outer tag', () => {
+	const results = findSuspiciousLanguageTags([
+		'{{Photrans|书|车|ja|zh-Hans}}',
+		'{{lj|{{PT|书|しょ}} {{Photrans2|车|くるま|fr|fr}} {{Photransa|书_しょ_车|东_ひがし|马、え|on=书}}}}',
+		'{{Photrans2|书|车|ja}} {{Photransa|书_车|lang=ja}} {{Photrans|书|车}}',
+		'{{lj|{{Photrans2|学|}}}}',
+	].join('\n'));
+	assert.deepEqual(results.map(({ template, language, part, characters }) => [template, language, part, characters]), [
+		['Photrans', 'ja', '正文', '书'], ['PT', 'ja', '正文', '书'], ['Photrans2', 'ja', '正文', '车'],
+		['Photransa', 'ja', '第 1 组正文', '书'], ['Photransa', 'ja', '第 2 组正文', '东'], ['Photransa', 'ja', '第 3 组正文', '马'],
 	]);
 });
 
