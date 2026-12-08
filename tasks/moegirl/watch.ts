@@ -110,8 +110,12 @@ export async function fetchSubpagesByPrefixes(
 	return lists.flat();
 }
 
+function toProjectTalkTitle(title: string): string {
+	return title.replace(/^萌娘百科:/, '萌娘百科 talk:');
+}
+
 /**
- * Find watched Project-namespace subpages under `prefixes` that no longer exist on the wiki.
+ * Find watched Project-namespace subpages under `prefixes` whose subject and talk pages are both missing.
  */
 export async function fetchDeletedWatchedSubpages(
 	api: MediaWikiApi,
@@ -141,8 +145,10 @@ export async function fetchDeletedWatchedSubpages(
 		return [];
 	}
 
-	const missingTitles: string[] = [];
-	for (const titles of splitAndJoin([...new Set(candidates)], 50)) {
+	const uniqueCandidates = [...new Set(candidates)];
+	const pagesToCheck = [...uniqueCandidates, ...uniqueCandidates.map(toProjectTalkTitle)];
+	const missingPages = new Set<string>();
+	for (const titles of splitAndJoin(pagesToCheck, 50)) {
 		const { data } = await api.post<{
 			query?: {
 				pages?: Record<string, { title?: string; missing?: boolean | '' }>
@@ -158,11 +164,11 @@ export async function fetchDeletedWatchedSubpages(
 		});
 		for (const page of Object.values(data.query?.pages ?? {})) {
 			if (page.title && page.missing !== undefined && page.missing !== false) {
-				missingTitles.push(page.title);
+				missingPages.add(page.title);
 			}
 		}
 	}
-	return missingTitles;
+	return uniqueCandidates.filter((title) => missingPages.has(title) && missingPages.has(toProjectTalkTitle(title)));
 }
 
 /**

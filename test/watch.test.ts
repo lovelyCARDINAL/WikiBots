@@ -78,7 +78,7 @@ test('fetchSubpagesByPrefixes resolves namespaces and queries each prefix with p
 	}
 });
 
-test('fetchDeletedWatchedSubpages paginates watchlistraw and unwatch-filters only missing pages under target prefixes', async () => {
+test('fetchDeletedWatchedSubpages paginates watchlistraw and unwatches only when both subject and talk pages are missing', async () => {
 	const infoCalls: MwApiParams[] = [];
 	const api = {
 		post: (params: MwApiParams) => {
@@ -99,6 +99,7 @@ test('fetchDeletedWatchedSubpages paginates watchlistraw and unwatch-filters onl
 					data: {
 						watchlistraw: [
 							{ title: '萌娘百科:公告/旧公告' },
+							{ title: '萌娘百科:公告/讨论页仍在的旧公告' },
 							{ title: '萌娘百科:疑似错误语言标记报告/日语1' },
 							{ title: '萌娘百科:疑似不当文件名数据/已重定向' },
 						],
@@ -113,8 +114,14 @@ test('fetchDeletedWatchedSubpages paginates watchlistraw and unwatch-filters onl
 							pages: [
 								{ title: '萌娘百科:受损文件详细信息/图像2', missing: true },
 								{ title: '萌娘百科:公告/旧公告', missing: true },
+								{ title: '萌娘百科:公告/讨论页仍在的旧公告', missing: true },
 								{ title: '萌娘百科:疑似错误语言标记报告/日语1', missing: false },
 								{ title: '萌娘百科:疑似不当文件名数据/已重定向' },
+								{ title: '萌娘百科 talk:受损文件详细信息/图像2', missing: true },
+								{ title: '萌娘百科 talk:公告/旧公告', missing: true },
+								{ title: '萌娘百科 talk:公告/讨论页仍在的旧公告', missing: false },
+								{ title: '萌娘百科 talk:疑似错误语言标记报告/日语1', missing: true },
+								{ title: '萌娘百科 talk:疑似不当文件名数据/已重定向', missing: true },
 							],
 						},
 					},
@@ -132,7 +139,18 @@ test('fetchDeletedWatchedSubpages paginates watchlistraw and unwatch-filters onl
 	assert.equal(infoCalls.length, 1);
 	assert.equal(
 		infoCalls[0].titles,
-		'萌娘百科:受损文件详细信息/图像2|萌娘百科:公告/旧公告|萌娘百科:疑似错误语言标记报告/日语1|萌娘百科:疑似不当文件名数据/已重定向',
+		[
+			'萌娘百科:受损文件详细信息/图像2',
+			'萌娘百科:公告/旧公告',
+			'萌娘百科:公告/讨论页仍在的旧公告',
+			'萌娘百科:疑似错误语言标记报告/日语1',
+			'萌娘百科:疑似不当文件名数据/已重定向',
+			'萌娘百科_talk:受损文件详细信息/图像2',
+			'萌娘百科_talk:公告/旧公告',
+			'萌娘百科_talk:公告/讨论页仍在的旧公告',
+			'萌娘百科_talk:疑似错误语言标记报告/日语1',
+			'萌娘百科_talk:疑似不当文件名数据/已重定向',
+		].join('|'),
 	);
 });
 
@@ -200,7 +218,10 @@ test('syncWatchlist watches current subpages and unwatches deleted subpages plus
 				return Promise.resolve({
 					data: {
 						query: {
-							pages: [{ title: '萌娘百科:受损文件详细信息/图像99', missing: true }],
+							pages: [
+								{ title: '萌娘百科:受损文件详细信息/图像99', missing: true },
+								{ title: '萌娘百科 talk:受损文件详细信息/图像99', missing: true },
+							],
 						},
 					},
 				});
