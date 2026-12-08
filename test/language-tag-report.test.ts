@@ -230,3 +230,51 @@ test('Oversized language parameters do not turn into oversized report findings',
 	assert.deepEqual(findings.map(({ code }) => code), ['en-US']);
 	assert.match(buildLanguageTagReport([{ pageid: 1, title: 'Example', findings }]).volumes[0].text, /&#124;en-US/u);
 });
+
+test('Nested ruby text inherits the visible outer language without scoring it twice', () => {
+	assert.deepEqual(findSuspiciousLanguageTags('{{lj|{{ruby|朴|パク}} {{ruby|性厚|ソンフ}}}}'), []);
+	const hits = findSuspiciousLanguageTags('{{lj|{{ruby|书|しょ}}}}{{lang|ko|{{rubya|漢字_かな}}}}{{lang|en|{{rubyh|文|かな|한국어}}}}');
+	assert.deepEqual(hits.map(({ template, part, language, characters }) => [template, part, language, characters]), [
+		['Ruby', '正文', 'ja', '书'],
+		['Rubya', '第 1 组注音', 'ko', 'か、な'],
+		['Rubyh', '正文', 'en', '文'],
+		['Rubyh', '注音', 'en', 'か、な'],
+	]);
+});
+
+test('Explicit ruby languages override the outer language independently', () => {
+	const hits = findSuspiciousLanguageTags([
+		'{{lj|{{ruby|书|かな||ko}}}}',
+		'{{lj|{{ruby|书|かな|fr}}}}',
+		'{{lj|{{ruby|书|圆||fr}}}}',
+		'{{lj|{{rubya|lang=|书_圆}}}}',
+		'{{lj|{{rubyh|书|圆|提示|ja}}}}',
+	].join(' '));
+	assert.deepEqual(hits.map(({ template, part, language, characters }) => [template, part, language, characters]), [
+		['Ruby', '正文', 'ja', '书'], ['Ruby', '注音', 'ko', 'か、な'],
+		['Ruby', '正文', 'ja', '书'],
+		['Rubyh', '正文', 'ja', '书'], ['Rubyh', '注音', 'ja', '圆'],
+	]);
+});
+
+test('Ruby inheritance follows only displayed language-bearing arguments', () => {
+	const hits = findSuspiciousLanguageTags([
+		'{{lj|{{ruby|{{ruby|书|しょ}}|読み|ja}}}}',
+		'{{lj|{{ruby|本|読み|ja|5={{ruby|车|马|ja}}}}}}',
+		'{{lj|{{rubyh|本|読み|{{ruby|门|圆|ja}}}}}}',
+		'{{lj|{{rubya|本_ほん_{{ruby|电|开|ja}}}}}}',
+		'{{ljr|本|{{ruby|乐|龙|ja}}}}',
+		'{{ljr|本|{{Unknown|{{ruby|书|しょ|ja}}}}}}',
+		'{{lj|[[{{ruby|动|书|ja}}|{{ruby|圆|まる}}]]}}',
+		'{{lj|{{Unknown|{{ruby|电|よみ}}}}}}',
+		'{{lj|{{#if:1|{{ruby|动|よみ}}}}}}',
+		'{{lj|<ref>{{ruby|马|よみ|ja}}</ref><b>{{ruby|车|よみ}}</b>}}',
+		'{{lj|{{lang|fr|{{ruby|车|しょ}}}}}}',
+		'{{lj|{{ruby|马|よみ}}|1=本}}',
+	].join(' '));
+	assert.deepEqual(hits.map(({ template, part, characters }) => [template, part, characters]), [
+		['Ruby', '正文', '书'], ['Ruby', '正文', '圆'], ['Ruby', '正文', '车'],
+	]);
+	const source = '<noinclude>{{Lj|{{Ruby|书|よみ}}}}</noinclude><includeonly>{{Lj|{{Ruby|车|よみ}}}}</includeonly>';
+	assert.deepEqual(findSuspiciousLanguageTags(source, undefined, undefined, true).map(({ characters }) => characters), ['车']);
+});
