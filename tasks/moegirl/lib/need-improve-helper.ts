@@ -30,7 +30,7 @@ interface ParsedReportPage {
 }
 
 /**
- * Load flattened override categories from raw JSON content of data/overrideCategory.json.
+ * Load flattened override categories from raw JSON content of data/moegirl/overrideCategory.json.
  */
 function parseOverrideCategories(raw: string): string[] {
 	const data = JSON.parse(raw) as { page: string[]; temp: string[]; cat: string[] };
@@ -161,7 +161,7 @@ async function runImproveReport({
 	targetPageId,
 }: RunImproveReportOptions): Promise<void> {
 	const api = await createAndLogin('zh', 'abot');
-	const overrideSet = new Set(parseOverrideCategories(await readData('overrideCategory.json')));
+	const overrideSet = new Set(parseOverrideCategories(await readData('moegirl/overrideCategory.json')));
 	const pages = await collectPages(
 		api,
 		{

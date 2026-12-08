@@ -35,7 +35,7 @@ const sysopRestore = (title: string, reason: string): string => `${reason}（[${
 export async function loadCache(): Promise<Record<string, CacheEntry>> {
 	let raw: string;
 	try {
-		raw = await readData('brokenFiles.json');
+		raw = await readData('moegirl/brokenFiles.json');
 	} catch (error) {
 		console.warn(`WARN: 读取本地缓存失败，按空缓存继续：${error instanceof Error ? error.message : String(error)}`);
 		return {};

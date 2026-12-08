@@ -81,8 +81,8 @@ test('override category updater expands every page of direct children, deduplica
 	assert.deepEqual(calls.filter(({ list }) => list === 'categorymembers').map(({ cmtitle, cmtype, cmcontinue }) => [cmtitle, cmtype, cmcontinue]), [
 		['Category:Root', 'subcat', undefined], ['Category:Other', 'subcat', undefined], ['Category:Root', 'subcat', 'next'],
 	]);
-	assert.deepEqual(repo.reads, ['data/overrideCategory.json']);
-	assert.deepEqual(repo.writes, [{ path: 'data/overrideCategory.json', sha: 'current-file-sha', content: JSON.stringify(expected, null, '\t') }]);
+	assert.deepEqual(repo.reads, ['data/moegirl/overrideCategory.json']);
+	assert.deepEqual(repo.writes, [{ path: 'data/moegirl/overrideCategory.json', sha: 'current-file-sha', content: JSON.stringify(expected, null, '\t') }]);
 });
 
 test('override category updater avoids a commit when only ordering, duplicates, or JSON formatting differ', async () => {
