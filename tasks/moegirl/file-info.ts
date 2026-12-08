@@ -263,6 +263,7 @@ const main = () => runTask('File/info', async () => {
 				minor: true,
 				watchlist: 'nochange',
 			}, {
+				required: true,
 				retry: 50,
 			});
 		}

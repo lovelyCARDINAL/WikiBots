@@ -69,6 +69,9 @@ test('NoteTA passes one validated output between each phase, with no outgoing re
 const reportNames = { conversionListPage: 'First report', duplicatedReportPage: 'Second report' };
 
 test('report phase hands off only after both writes were confirmed, and stops on a protected report', async (t) => {
+	const { exitCode } = process;
+	t.after(() => { process.exitCode = exitCode; });
+	process.exitCode = undefined;
 	t.mock.method(console, 'warn', () => {});
 	t.mock.method(console, 'log', () => {});
 	t.mock.method(console, 'info', () => {});
@@ -116,6 +119,8 @@ test('report phase hands off only after both writes were confirmed, and stops on
 		const reports = scenario === 'unchanged' ? [] : Object.values(reportNames);
 		const expected = scenario === 'protected' ? reports : [...reports, 'discover', ...scenario === 'no candidates' ? [] : ['output']];
 		assert.deepEqual(events, expected, scenario);
+		assert.equal(process.exitCode, scenario === 'protected' ? 1 : undefined);
+		process.exitCode = undefined;
 	}
 });
 

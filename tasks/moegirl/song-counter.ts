@@ -125,6 +125,7 @@ await runTask('Report/songCounter', async () => {
 		tags: 'Bot',
 		watchlist: 'nochange',
 	}, {
+		required: true,
 		retry: 50,
 	});
 	

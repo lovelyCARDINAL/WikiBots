@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 import { warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import logger from './logger.ts';
-import { withWikiWriteSummary } from './wikiWriteSummary.ts';
+import { markTaskIncomplete, withWikiWriteSummary } from './wikiWriteSummary.ts';
 
 /**
  * Run a bot entry task with unified colored start/end/fail banners, duration tracking,
@@ -19,7 +19,7 @@ export async function runTask(name: string, fn: () => Promise<void> | void): Pro
 				if (!warnRestrictedPageRead(error, name)) {
 					throw error;
 				}
-				logger.warn('必要页面无法读取，跳过剩余步骤。');
+				markTaskIncomplete(name, '必要页面无法读取，跳过剩余步骤。');
 			}
 		});
 	} catch (error) {

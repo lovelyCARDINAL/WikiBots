@@ -6,7 +6,7 @@ import { postWithTokenOrSkipProtected, safePostWithToken } from '#lib/api/retry.
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { elapsedDays, elapsedMinutes, isUtcSunday } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
+import { markTaskIncomplete, warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 
 const PAGE_MAP: Record<string, { content: string; summary: string }> = {
 	'Draft:沙盒': {
@@ -116,7 +116,7 @@ export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
 					continue;
 				}
 				if (!await pageEdit(api, title, true)) {
-					warnWriteDependency(`恢复 ${title}`, '原沙盒已删除，重建被保护拒绝；请人工恢复。');
+					markTaskIncomplete(`恢复 ${title}`, '原沙盒已删除，重建被保护拒绝；请人工恢复。');
 					skippedTitles.add(title);
 				}
 			}

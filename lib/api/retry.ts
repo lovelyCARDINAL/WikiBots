@@ -1,6 +1,6 @@
 import process from 'node:process';
 import { MediaWikiApiError, WikiSaikouError, type MediaWikiApi, type MwApiParams, type MwTokenName } from 'wiki-saikou';
-import { logProtectedWrite, recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
+import { logProtectedWrite, markTaskIncomplete, recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import { QUERY_VALIDATION_KEY, readRetryDelay } from './mediaWikiApi.ts';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
@@ -157,17 +157,22 @@ async function postWithTokenOrSkipProtected<T = unknown>(
 /**
  * Execute a token-authenticated MediaWiki write action without aborting sibling tasks.
  * Logs the response JSON and checks `edit.result` when applicable.
- * Page protection errors and opted-in edit conflicts are logged as warnings
- * without changing the exit code. Other failures set `process.exitCode = 1` so remaining items still run before exiting.
+ * Page protection and opted-in edit conflicts are warnings. A skipped required
+ * write also marks the task incomplete without aborting sibling operations.
+ * Other failures set `process.exitCode = 1` so remaining items still run before exiting.
  */
 async function safePostWithToken<T = unknown>(
 	api: MediaWikiApi,
 	tokenType: MwTokenName,
 	params: MwApiParams,
-	{ onFailure, ...options }: WikiWriteOptions<T> & { onFailure?: () => void } = {},
+	{ onFailure, required = false, ...options }: WikiWriteOptions<T> & { onFailure?: () => void; required?: boolean } = {},
 ) {
 	try {
-		return await postWithTokenOrSkipProtected<T>(api, tokenType, params, options);
+		const result = await postWithTokenOrSkipProtected<T>(api, tokenType, params, options);
+		if (!result && required) {
+			markTaskIncomplete(writeLabel(tokenType, params), '必要写入已跳过，未确认结果。');
+		}
+		return result;
 	} catch (error) {
 		const label = writeLabel(tokenType, params);
 		const msg = error instanceof Error ? error.message : String(error);

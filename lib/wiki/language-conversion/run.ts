@@ -7,7 +7,7 @@ import paginate from '#lib/api/paginate.ts';
 import { isPageProtectionError, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
-import { recordWriteFailure, warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
+import { recordWriteFailure, markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 import {
 	buildConversionAliases,
 	collectCategoryTree,
@@ -298,7 +298,7 @@ export async function runLanguageConversionInspection(
 			reportOptions,
 		);
 		if (handoff?.mode === 'report' && (!listConfirmed || !duplicateConfirmed)) {
-			warnWriteDependency('修复 NoteTA', '报告被跳过，未确认两份报告均已更新或无需改动。');
+			markTaskIncomplete('发布字词转换报告', '未确认两份报告均已更新或无需改动，跳过 NoteTA 修复。');
 			return;
 		}
 	}

@@ -5,6 +5,7 @@ import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
 type Site = (typeof SITE_LIST)[number];
@@ -50,6 +51,7 @@ async function parseGadgetNames(siteApi: MediaWikiApi): Promise<string[]> {
 			.filter(Boolean);
 	} catch (error) {
 		if (warnRestrictedPageRead(error, 'MediaWiki:Gadgets-definition')) {
+			markTaskIncomplete('同步 Gadget 界面消息', '共享站的 Gadgets-definition 无法读取。');
 			return [];
 		}
 		console.error('读取 MediaWiki:Gadgets-definition 失败，跳过 Gadget 同步:', error);

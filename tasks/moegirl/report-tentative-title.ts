@@ -96,6 +96,7 @@ await runTask('Report/tentativeTitle', async () => {
 		tags: 'Bot',
 		watchlist: 'nochange',
 	}, {
+		required: true,
 		retry: 50,
 	});
 

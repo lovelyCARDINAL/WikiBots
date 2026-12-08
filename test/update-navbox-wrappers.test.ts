@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { planWrapperRegistry, updateNavboxWrappers } from '../tasks/qiuwen/internal/update-navbox-wrappers.ts';
@@ -343,9 +344,13 @@ test('stops when the config is retargeted, even if the revision number has not c
 });
 
 test('protected registry skips publishing the dependent GitHub index', async (t) => {
+	const { exitCode } = process;
+	t.after(() => { process.exitCode = exitCode; });
+	process.exitCode = undefined;
 	const warnings = t.mock.method(console, 'warn', () => {});
 	const mock = mockSync({ protectedConfig: true });
 	await updateNavboxWrappers(mock.api, mock);
+	assert.equal(process.exitCode, 1);
 	assert.ok(warnings.mock.calls.some(({ arguments: args }) => String(args[0]).includes('protectedpage')));
 	assert.deepEqual(mock.githubWrites, []);
 	assert.equal(mock.sourceChecks.length, 1);

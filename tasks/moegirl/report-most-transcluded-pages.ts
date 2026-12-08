@@ -53,6 +53,7 @@ await runTask('Report/mostTranscludedPages', async () => {
 		tags: 'Bot',
 		watchlist: 'nochange',
 	}, {
+		required: true,
 		retry: 50,
 	});
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { test } from 'node:test';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
 import { main } from '#moegirl/homepage-image-protection.ts';
@@ -103,6 +104,9 @@ test('valid text-only cards and direct uploads are ignored, while a missing file
 });
 
 test('a protection refusal leaves the homepage inventory and old protections intact', async (t) => {
+	const { exitCode } = process;
+	t.after(() => { process.exitCode = exitCode; });
+	process.exitCode = undefined;
 	const warnings = t.mock.method(console, 'warn', () => {});
 	t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json({
 		index: [{ pages: [{ imageSrc: 'https://img.moegirl.org.cn/common/a/ab/Protected.png' }] }],
@@ -128,5 +132,6 @@ test('a protection refusal leaves the homepage inventory and old protections int
 		fexiosConfigs: { fetch: fetchWiki },
 	})));
 	assert.deepEqual(actions, ['query', 'protect']);
+	assert.equal(process.exitCode, 1);
 	assert.match(String(warnings.mock.calls[0]?.arguments[0]), /File:Protected\.png.*protectedpage/);
 });
