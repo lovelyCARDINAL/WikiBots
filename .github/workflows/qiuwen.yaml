@@ -80,25 +80,19 @@ concurrency:
 
 jobs:
   nulledit-in-category:
-    concurrency:
-      queue: max
-      group: qiuwen-nulledit-in-category
-      cancel-in-progress: false
     if: |
       github.event.schedule == '35 17 * * *' ||
-      github.event.inputs.task == 'nulledit-in-category'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Setup Bot
-        uses: ./.github/actions/setup-bot
-      - name: Run nulledit-in-category
-        env:
-          NULL_EDIT_CATEGORY_DEPTH: ${{ github.event_name == 'workflow_dispatch' && inputs.nulledit_depth || '0' }}
-        run: npm run bot -- qiuwen:nulledit-in-category
+      inputs.task == 'nulledit-in-category'
+    permissions:
+      contents: read
+      actions: write
+    uses: ./.github/workflows/nulledit-in-category.yaml
+    with:
+      site: qiuwen
+      depth: ${{ inputs.nulledit_depth || '0' }}
+    secrets:
+      QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
+      QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
 
   fix-redirect-category:
     concurrency:
