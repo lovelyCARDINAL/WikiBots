@@ -1216,3 +1216,20 @@ test('NoteTA aborts a batch when delete-rights lookup fails globally, without bl
 	)), { cause: denied, title: 'Talk:Resolved' });
 	assert.deepEqual(writes, []);
 });
+
+test('Conversion-page source reads batch 500 titles without an extra rights query', async () => {
+	const pages = Array.from({ length: 501 }, (_, i) => ({ title: `Module:CGroup/Example${i}`, ns: 828 }));
+	const sizes: number[] = [];
+	const api = {
+		post: (params: MwApiParams) => {
+			assert.notEqual(params.meta, 'userinfo');
+			const titles = String(params.titles).split('|');
+			sizes.push(titles.length);
+			return Promise.resolve({ data: { query: { pages: Object.fromEntries(titles.map((title) => [
+				title, { title, ns: 828, revisions: [{ revid: 1, content: 'return {}' }] },
+			])) } } });
+		},
+	} as unknown as MediaWikiApi;
+	assert.equal(Object.keys((await parseAllConversionPages(api, pages)).rawGroupData).length, 501);
+	assert.deepEqual(sizes, [500, 1]);
+});

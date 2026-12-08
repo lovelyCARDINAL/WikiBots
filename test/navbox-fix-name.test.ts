@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import { resolveTitles } from '#qiuwen/lib/navbox.ts';
 import { fixNavboxNames, planNavboxName } from '../tasks/qiuwen/navbox-fix-name.ts';
 
 const calls = new Map([
@@ -262,4 +263,29 @@ test('Qiuwen keeps candidates already returned when discovery expires on a conti
 	assert.equal(mock.reads.length, 1);
 	assert.deepEqual(mock.writes, []);
 	assert.deepEqual(outputs, ['[5,7]']);
+});
+
+test('Source lookup batches 500 Qiuwen titles and retains redirects and revisions across continuation', async () => {
+	const titles = Array.from({ length: 500 }, (_, i) => `Template:${i}`);
+	const requests: number[] = [];
+	const target = { title: 'Template:Canonical', ns: 10, pageid: 123 };
+	const mock = {
+		post: (params: MwApiParams) => {
+			assert.notEqual(params.meta, 'userinfo');
+			assert.ok(Array.isArray(params.titles));
+			requests.push(params.titles.length);
+			return params.rvcontinue ? { data: { query: { pages: [{
+				...target, revisions: [{ revid: 456, slots: { main: { content: 'source' } } }],
+			}] } } } : {
+				data: {
+					'continue': { 'continue': '||', rvcontinue: 'next' },
+					query: { redirects: [{ from: titles[0], to: target.title }], pages: [target] },
+				},
+			};
+		},
+	};
+	const api = { post: (params: MwApiParams) => Promise.resolve(mock.post(params)) } as unknown as MediaWikiApi;
+	const pages = await resolveTitles(api, titles, 'content');
+	assert.equal(pages.get(titles[0])?.revisions?.[0].slots?.main?.content, 'source');
+	assert.deepEqual(requests, [500, 500]);
 });

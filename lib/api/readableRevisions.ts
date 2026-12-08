@@ -7,7 +7,7 @@ import paginate from './paginate.ts';
 const generatorPrefixes = new Map([
 	['embeddedin', 'gei'], ['categorymembers', 'gcm'], ['allimages', 'gai'], ['transcludedin', 'gti'],
 ]);
-const BATCH_SIZE = 50;
+export const REVISION_CONTENT_BATCH_SIZE = 500;
 type PostOptions = Parameters<MediaWikiApi['post']>[1];
 interface Page {
 	pageid?: number;
@@ -116,8 +116,8 @@ export async function* paginateReadableRevisions<T extends QueryPages>(
 				pending.push(String(pageid));
 			}
 		}
-		for (let i = 0; i < pending.length; i += BATCH_SIZE) {
-			yield* readBatch(properties, 'pageids', pending.slice(i, i + BATCH_SIZE));
+		for (let i = 0; i < pending.length; i += REVISION_CONTENT_BATCH_SIZE) {
+			yield* readBatch(properties, 'pageids', pending.slice(i, i + REVISION_CONTENT_BATCH_SIZE));
 		}
 	}
 }

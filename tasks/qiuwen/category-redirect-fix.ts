@@ -2,7 +2,8 @@ import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import { fetchPaginatedPages } from '#lib/api/paginate.ts';
+import paginate, { fetchPaginatedPages } from '#lib/api/paginate.ts';
+import { REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -187,25 +188,27 @@ if (import.meta.main) {
 
 			const redirects: MwRedirectItem[] = [];
 			const contentByPageId = new Map<number, string>();
-			for (const batch of splitAndJoin(batchPages.map(({ pageid }) => pageid), 50)) {
-				const { data: targetRes } = await api.post<MwQueryResponse<{
+			for (const batch of splitAndJoin(batchPages.map(({ pageid }) => pageid), REVISION_CONTENT_BATCH_SIZE)) {
+				for await (const targetRes of paginate<MwQueryResponse<{
 					redirects?: MwRedirectItem[];
 					pages?: Record<string, { pageid?: number; revisions?: Array<{ content?: string }> }>
 						| Array<{ pageid?: number; revisions?: Array<{ content?: string }> }>;
-				}>>({
+				}>>(api, {
 					prop: 'revisions',
 					rvprop: 'content',
 					redirects: true,
 					pageids: batch,
-				}, { retry: 50 });
-				if (targetRes?.query?.redirects) {
-					redirects.push(...targetRes.query.redirects);
-				}
-				const rawPages = targetRes?.query?.pages;
-				for (const p of Array.isArray(rawPages) ? rawPages : Object.values(rawPages ?? {})) {
-					const content = p.revisions?.[0]?.content;
-					if (typeof p.pageid === 'number' && typeof content === 'string') {
-						contentByPageId.set(p.pageid, content);
+				}, { retry: 50 })) {
+					if (targetRes.warnings) {
+						throw new Error('求闻未返回完整的分类目标修订');
+					}
+					redirects.push(...targetRes.query?.redirects ?? []);
+					const rawPages = targetRes.query?.pages;
+					for (const p of Array.isArray(rawPages) ? rawPages : Object.values(rawPages ?? {})) {
+						const content = p.revisions?.[0]?.content;
+						if (typeof p.pageid === 'number' && typeof content === 'string') {
+							contentByPageId.set(p.pageid, content);
+						}
 					}
 				}
 			}
