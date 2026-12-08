@@ -10,10 +10,11 @@ import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { classifyChineseCandidates } from './lib/language-tag-cjc.ts';
 import {
 	getLanguageTagCutoff,
-	getRetainedLanguageTagRows,
-	isTruncatedLanguageTagReport,
 	languageTagRulesKey,
+	mergeLanguageTagFindings,
 	needsLanguageTagScan,
+	readLanguageTagSnapshot,
+	saveLanguageTagSnapshot,
 	type LanguageTagPage,
 } from './lib/language-tag-incremental.ts';
 import {
@@ -34,8 +35,9 @@ Parser.config = 'moegirl';
 
 await runTask('Report/languageTags', async () => {
 	const api = await createAndLogin('zh', 'ibot');
-	const [timeData, { data }] = await Promise.all([
+	const [timeData, snapshot, { data }] = await Promise.all([
 		getTimeData(undefined, undefined, true),
+		readLanguageTagSnapshot(),
 		api.post<{ curtimestamp?: string; query?: { pages?: LanguageTagPage[] } }>({
 			action: 'query',
 			titles: reportTitle,
@@ -71,7 +73,8 @@ await runTask('Report/languageTags', async () => {
 	}
 	logger.info(`从站内确认 ${rules.size} 个语言模板及重定向。`);
 	const key = languageTagRulesKey(rules);
-	const cutoff = getLanguageTagCutoff(timeData[timeKey], start, baseline?.content ?? '', key);
+	const stored = snapshot.data?.rulesKey === key ? snapshot.data : undefined;
+	const cutoff = getLanguageTagCutoff(timeData[timeKey], start, stored?.rulesKey, key);
 	const current = new Map<number, LanguageTagPage>();
 	for (const titles of splitAndJoin([...rules.keys()], 50)) {
 		for await (const { query } of paginate<{ query?: { pages?: LanguageTagPage[] } }>(api, {
@@ -148,8 +151,8 @@ await runTask('Report/languageTags', async () => {
 			}
 		}
 	}
-	const retained = getRetainedLanguageTagRows(baseline?.content ?? '', current);
-	const text = buildLanguageTagReport(pages, current.size, retained, cutoff === undefined && incomplete ? undefined : key);
+	const findings = mergeLanguageTagFindings(stored, current, pages);
+	const text = buildLanguageTagReport(findings, current.size);
 	if (baseline?.content === text) {
 		logger.info('报告内容未变化，跳过编辑。');
 	} else {
@@ -168,9 +171,10 @@ await runTask('Report/languageTags', async () => {
 			return;
 		}
 	}
-	if (incomplete || isTruncatedLanguageTagReport(text)) {
-		logger.warn('有条目无法读取或报告被截断，本次不推进巡查时间。');
+	if (incomplete) {
+		logger.warn('有条目无法读取，本次不更新巡查数据或推进时间。');
 		return;
 	}
+	await saveLanguageTagSnapshot(snapshot.file, findings, key);
 	await editTimeData(timeKey, start, undefined, undefined, true);
 });

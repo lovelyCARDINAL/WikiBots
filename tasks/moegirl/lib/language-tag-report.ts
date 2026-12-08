@@ -301,50 +301,36 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemp
 
 // Encode active wikitext before inserting page labels and excerpts into table cells.
 function literal(value: string): string {
-	return value.replace(/[^\p{L}\p{M}\p{N} ()、…-]/gu, (character) => `&#${character.codePointAt(0)};`);
+	return value.replace(/[^\p{L}\p{M}\p{N} ()（）、…-]/gu, (character) => `&#${character.codePointAt(0)};`);
 }
 
 export const languageTagReportMarker = '<!-- WikiBots: report-language-tags -->';
 
-export function renderLanguageTagEvidence(findings: Finding[]): string {
+function renderLanguageTagEvidence(findings: Finding[]): string {
 	const unique = [...new Map(findings.map((entry) => [JSON.stringify(entry), entry])).values()];
 	const shown = unique.slice(0, 5);
-	const evidence = shown.map(({ language, template, part, reason, characters, snippet }) => `${languages[language]}（<code>${literal(template)}</code>${part ? ` · ${part}` : ''}）：${reason}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`);
+	const evidence = shown.map(({ language, template, part, reason, characters, snippet }) => `${languages[language]}（<code>${literal(template)}</code>${part ? ` · ${literal(part)}` : ''}）：${literal(reason)}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`);
 	if (unique.length > shown.length) {
 		evidence.push(`另有 ${unique.length - shown.length} 项未列出`);
 	}
 	return evidence.join('<br>');
 }
 
-export function buildLanguageTagReport(
-	pages: LanguageTagReportPage[],
-	total: number,
-	retained: ReadonlyMap<number, { title: string; evidence: string }> = new Map(),
-	key?: string,
-): string {
-	const all = new Map(retained);
-	for (const { pageid, title, findings } of pages) {
-		if (findings.length) {
-			all.set(pageid, { title, evidence: renderLanguageTagEvidence(findings) });
-		} else {
-			all.delete(pageid);
-		}
-	}
+export function buildLanguageTagReport(pages: LanguageTagReportPage[], total: number): string {
 	const lines = [
 		languageTagReportMarker,
-		...key ? [`<!-- WikiBots: language-tag-rules ${key} -->`] : [],
 		'本页由机器人生成，列出主命名空间中疑似使用错误语言标记的条目。命中不代表用错；专名、引文等请结合上下文判断。',
 		'目前检查日语、韩语、越南语和中文。不展开嵌套模板，也不以标点或有无假名来判断文字的语言。泛用 zh 单独列出，请检查是否有必要禁止字词转换。',
 		'显式标记 Hans 或 Hant 时，额外检查有区分度的常用简繁字。',
 		'模型疑似中文是 CJClassifier 对标为日语的纯汉字片段的判断，不证明语言标记错误。',
-		`当前有 ${total} 个候选条目，其中 ${all.size} 个有疑似问题。`,
+		`当前有 ${total} 个候选条目，其中 ${pages.length} 个有疑似问题。`,
 	];
-	if (all.size) {
-		const sorted = [...all].sort(([a], [b]) => a - b);
+	if (pages.length) {
+		const sorted = pages.toSorted((a, b) => a.pageid - b.pageid);
 		const rows: string[] = [];
 		let bytes = 0;
-		for (const [pageid, { title, evidence }] of sorted) {
-			const row = `|-\n| [[Special:Redirect/page/${pageid}|${literal(title)}]] || ${evidence}`;
+		for (const { pageid, title, findings } of sorted) {
+			const row = `|-\n| [[Special:Redirect/page/${pageid}|${literal(title)}]] || ${renderLanguageTagEvidence(findings)}`;
 			bytes += Buffer.byteLength(row) + 1;
 			if (bytes > 750_000) {
 				break;
@@ -352,7 +338,7 @@ export function buildLanguageTagReport(
 			rows.push(row);
 		}
 		if (rows.length < sorted.length) {
-			lines.push('<!-- WikiBots: language-tag-truncated -->', `为避免超过页面大小限制，下表只列出前 ${rows.length} 个条目（按页面 ID 排序）。`);
+			lines.push(`为避免超过页面大小限制，下表只列出前 ${rows.length} 个条目（按页面 ID 排序）。`);
 		}
 		lines.push('{| class="wikitable sortable"', '! 条目 !! 标记、命中原因与片段', ...rows, '|}');
 	}
