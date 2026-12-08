@@ -3,10 +3,12 @@ import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents
 import logger, { c } from './logger.ts';
 import readData from './readData.ts';
 
-const DEFAULT_TIME_PATH = 'data/time-moegirl.json';
+const timeBranch = { branch: 'time' };
 
-function getTimePath(site: 'moegirl' | 'qiuwen' = 'moegirl'): string {
-	return `data/time-${site}.json`;
+export type CheckpointSite = 'moegirl' | 'qiuwen';
+
+function getTimePath(type: string, site: CheckpointSite): string {
+	return `${site}/${type}.${type === 'fix-anchor' ? 'json' : 'txt'}`;
 }
 
 function parseTimeData(raw: string, timePath: string): Record<string, string> {
@@ -22,30 +24,44 @@ function parseTimeData(raw: string, timePath: string): Record<string, string> {
 	return parsed as Record<string, string>;
 }
 
-async function fetchTimeData(timePath: string) {
-	const { content, sha } = await getRepoFile(timePath);
-	const times = parseTimeData(content, timePath);
-	return { times, sha };
-}
-
-async function getLocalTimeData(site: 'moegirl' | 'qiuwen'): Promise<Record<string, string>> {
-	return parseTimeData(await readData(`time-${site}.json`), getTimePath(site));
-}
-
-async function getTimeData(type?: string, timePath = DEFAULT_TIME_PATH, allowMissing = false, throwOnError = false): Promise<Record<string, string>> {
+async function fetchTimeData(type: string, site: CheckpointSite) {
+	const timePath = getTimePath(type, site);
 	try {
-		const { times } = await fetchTimeData(timePath);
-		if (type && !Object.hasOwn(times, type)) {
+		const { content, sha } = await getRepoFile(timePath, timeBranch);
+		if (type === 'fix-anchor') {
+			return { times: parseTimeData(content, timePath), sha };
+		}
+		const timestamp = content.trim();
+		if (!Number.isFinite(Date.parse(timestamp))) {
+			throw new Error(`Invalid timestamp in ${timePath}`);
+		}
+		return { times: { [type]: timestamp }, sha };
+	} catch (error) {
+		if (getHttpStatus(error) !== 404) {
+			throw error;
+		}
+	}
+	// Use the latest legacy checkpoint until the first successful write on time.
+	const legacyPath = `data/time-${site}.json`;
+	const { content } = await getRepoFile(legacyPath, { branch: 'main' });
+	const legacy = parseTimeData(content, legacyPath);
+	const times = Object.fromEntries(Object.entries(legacy).filter(([key]) => key === type || type === 'fix-anchor' && key.startsWith(`${type}:`)));
+	return { times, sha: undefined };
+}
+
+async function getLegacyLanguageTagTime(): Promise<string | undefined> {
+	const path = 'data/time-moegirl.json';
+	return parseTimeData(await readData('time-moegirl.json'), path)['report-language-tags'];
+}
+
+async function getTimeData(type: string, site: CheckpointSite = 'moegirl', allowMissing = false): Promise<Record<string, string>> {
+	try {
+		const { times } = await fetchTimeData(type, site);
+		if (!allowMissing && !Object.hasOwn(times, type)) {
 			throw new Error(`No last time data of ${type}!`);
 		}
 		return times;
 	} catch (err) {
-		if (allowMissing && !type && getHttpStatus(err) === 404) {
-			return {};
-		}
-		if (throwOnError) {
-			throw err;
-		}
 		console.error(err);
 		process.exit(6);
 	}
@@ -54,36 +70,31 @@ async function getTimeData(type?: string, timePath = DEFAULT_TIME_PATH, allowMis
 async function editTimeData(
 	type: string,
 	value: string,
-	timePath = DEFAULT_TIME_PATH,
+	site: CheckpointSite = 'moegirl',
 	updateRelated?: (times: Record<string, string>) => void,
-	allowMissing = false,
-	throwOnError = false,
 ): Promise<void> {
 	const maxRetries = 5;
+	const timePath = getTimePath(type, site);
 	try {
 		const nextTime = Date.parse(value);
 		if (!Number.isFinite(nextTime)) {
 			throw new Error(`Invalid new timestamp for ${type}`);
 		}
 		for (let attempt = 1; attempt <= maxRetries; attempt++) {
-			const { times, sha } = await fetchTimeData(timePath).catch((err: unknown) => {
-				if (allowMissing && getHttpStatus(err) === 404) {
-					return { times: {} as Record<string, string>, sha: undefined };
-				}
-				throw err;
-			});
+			const { times, sha } = await fetchTimeData(type, site);
 			const current = Object.hasOwn(times, type) ? times[type] : undefined;
 			const timestamp = current && Date.parse(current) >= nextTime ? current : value;
 			const obj = { ...times };
 			updateRelated?.(obj);
 			obj[type] = timestamp;
-			if (Object.keys(obj).length === Object.keys(times).length
+			if (sha && Object.keys(obj).length === Object.keys(times).length
 				&& Object.entries(obj).every(([key, val]) => Object.hasOwn(times, key) && times[key] === val)) {
 				return;
 			}
-			const content = `${JSON.stringify(obj, null, '\t')}\n`;
+			const content = type === 'fix-anchor' ? `${JSON.stringify(obj, null, '\t')}\n` : `${timestamp}\n`;
 			try {
 				await putRepoFile(timePath, {
+					...timeBranch,
 					message: `auto: record last run time of ${type}`,
 					content,
 					sha,
@@ -99,9 +110,6 @@ async function editTimeData(
 			}
 		}
 	} catch (err) {
-		if (throwOnError) {
-			throw err;
-		}
 		logger.error(`Failed to update ${timePath}`, err);
 		process.exit(1);
 	}
@@ -110,7 +118,7 @@ async function editTimeData(
 export {
 	getTimePath,
 	getTimeData,
-	getLocalTimeData,
+	getLegacyLanguageTagTime,
 	editTimeData,
 };
 

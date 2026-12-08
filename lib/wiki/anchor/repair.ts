@@ -6,7 +6,7 @@ import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
-import { editTimeData, getTimeData, getTimePath } from '#lib/runtime/lastTime.ts';
+import { editTimeData, getTimeData, getTimePath, type CheckpointSite } from '#lib/runtime/lastTime.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
 import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 import {
@@ -62,7 +62,7 @@ function historyLimitMessage(title: string, sinceIso: string): string {
 }
 
 interface AnchorRepairOptions extends AnchorTaskOptions {
-	checkpointPath?: string;
+	checkpointSite?: CheckpointSite;
 	windowedCheckpoint?: boolean;
 	maxBacklinks?: number;
 	removeNoticeTemplate?: string;
@@ -454,7 +454,7 @@ async function repairAnchorWindows(
 		ignoredPages: Set<string>;
 		resolveVariantRenames: ResolveVariantRenames;
 	},
-	timePath: string,
+	site: CheckpointSite,
 	from: number,
 	to: number,
 ): Promise<void> {
@@ -470,7 +470,7 @@ async function repairAnchorWindows(
 		start: Math.max(from, Math.min(oldest ?? from, to)),
 		end: to,
 		finalSegment: process.env.ANCHOR_FIX_FINAL_SEGMENT === 'true',
-		save: (checkpoint) => editTimeData(TIME_KEY, new Date(checkpoint).toISOString(), timePath),
+		save: (checkpoint) => editTimeData(TIME_KEY, new Date(checkpoint).toISOString(), site),
 		scan: async (since, until, canStart) => {
 			const sinceIso = new Date(since).toISOString();
 			const range = `[${sinceIso}, ${new Date(until).toISOString()})`;
@@ -567,15 +567,15 @@ async function repairAnchors(
 		return;
 	}
 
-	const timePath = options.checkpointPath ?? getTimePath();
-	const timeData = await getTimeData(undefined, timePath);
+	const site = options.checkpointSite ?? 'moegirl';
+	const timeData = await getTimeData(TIME_KEY, site, true);
 	const lastMs = timeData[TIME_KEY] ? Date.parse(timeData[TIME_KEY]) : NaN;
 	// An already-recorded deferred target must finish under the old rules before switching.
 	if (options.windowedCheckpoint && !Object.keys(timeData).some((key) => pendingTarget(key))) {
 		// MediaWiki recent changes are timestamped to the second. Round down to replay
 		// any boundary second from a checkpoint written by the previous implementation.
 		const seconds = (time: number): number => Math.floor(time / 1000) * 1000;
-		await repairAnchorWindows(api, { options, pageRun, ignoredPages, resolveVariantRenames }, timePath, seconds(Number.isFinite(lastMs) ? lastMs : minSinceMs), seconds(nowMs - 2 * 60 * 1000));
+		await repairAnchorWindows(api, { options, pageRun, ignoredPages, resolveVariantRenames }, site, seconds(Number.isFinite(lastMs) ? lastMs : minSinceMs), seconds(nowMs - 2 * 60 * 1000));
 		return;
 	}
 	const sinceIso = new Date(Number.isFinite(lastMs) ? Math.max(lastMs, minSinceMs) : minSinceMs).toISOString();
@@ -645,11 +645,11 @@ async function repairAnchors(
 	logger.step('Sweeping {{Broken anchors}}...');
 	await cleanupResolvedBrokenAnchors(api, options, pageRun);
 	if (!process.exitCode) {
-		logger.step(`Updating ${timePath} (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
+		logger.step(`Updating ${getTimePath(TIME_KEY, site)} (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
 		// One generation per run; a different run can re-defer the same title and timestamp
 		// without having its work removed by our checkpoint update.
 		const generation = pending.size ? randomUUID() : undefined;
-		await editTimeData(TIME_KEY, nowIso, timePath, (times) => {
+		await editTimeData(TIME_KEY, nowIso, site, (times) => {
 			for (const [key, value] of observedEntries) {
 				if (times[key] === value) {
 					delete times[key];

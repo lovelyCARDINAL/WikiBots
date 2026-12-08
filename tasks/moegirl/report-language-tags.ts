@@ -7,7 +7,7 @@ import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
-import { editTimeData, getLocalTimeData } from '#lib/runtime/lastTime.ts';
+import { getLegacyLanguageTagTime } from '#lib/runtime/lastTime.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -39,7 +39,6 @@ import {
 	type LanguageTagReportPage,
 } from './lib/language-tag-report.ts';
 
-const timeKey = 'report-language-tags';
 Parser.config = 'moegirl';
 
 async function readReportTarget(api: MediaWikiApi, title: string, savedPageId?: number): Promise<LanguageTagPage> {
@@ -125,14 +124,10 @@ async function publishReport(api: MediaWikiApi, { index, volumes }: ReturnType<t
 
 await runTask('Report/languageTags', async () => {
 	const api = await createAndLogin('zh', 'abot');
-	const [timeRead, snapshotRead] = await Promise.allSettled([
-		getLocalTimeData('moegirl'),
-		readLanguageTagSnapshot(),
-	]);
-	const snapshot = snapshotRead.status === 'fulfilled' ? snapshotRead.value : undefined;
-	if (timeRead.status === 'rejected' || snapshotRead.status === 'rejected') {
+	const snapshot = await readLanguageTagSnapshot().catch(() => {
 		logger.warn('无法读取本地巡查状态，改为全量检查；不影响站内报告。');
-	}
+		return undefined;
+	});
 	let start: string | undefined;
 	const templates: LanguageTemplatePage[] = [];
 	for await (const { query, curtimestamp } of paginate<{ curtimestamp?: string; query?: { pages?: LanguageTemplatePage[] } }>(api, {
@@ -158,7 +153,11 @@ await runTask('Report/languageTags', async () => {
 	logger.info(`从站内确认 ${rules.size} 个语言模板及重定向。`);
 	const key = languageTagRulesKey(rules);
 	const stored = snapshot?.data?.rulesKey === key ? snapshot.data : undefined;
-	const cutoff = getLanguageTagCutoff(timeRead.status === 'fulfilled' ? timeRead.value[timeKey] : undefined, scanStart, stored?.rulesKey, key);
+	const previous = stored && (stored.scannedAt ?? await getLegacyLanguageTagTime().catch(() => {
+		logger.warn('无法读取旧版巡查检查点，改为全量检查。');
+		return undefined;
+	}));
+	const cutoff = getLanguageTagCutoff(previous, scanStart, stored?.rulesKey, key);
 	const previouslyScanned = new Set(stored?.scannedPageIds);
 	const current = new Map<number, LanguageTagPage>();
 	for (const titles of splitAndJoin([...rules.keys()], 50)) {
@@ -256,9 +255,8 @@ await runTask('Report/languageTags', async () => {
 				throw new Error('无法读取本地巡查快照，未覆盖快照或推进时间。');
 			}
 			// Leave restricted pages eligible for scanning even if their revision does not change.
-			await saveLanguageTagSnapshot(snapshot.file, findings, key, current.keys(), restricted);
+			await saveLanguageTagSnapshot(snapshot.file, findings, key, scanStart, current.keys(), restricted);
 			logger.info('GitHub 巡查快照已保存或无需更新。');
-			await editTimeData(timeKey, scanStart, undefined, undefined, true, true);
 		})(),
 	]);
 	if (wikiWrite.status === 'fulfilled' && !wikiWrite.value) {

@@ -40,7 +40,7 @@ test('Moegirl excludes User talk from scheduled repair while keeping Module as a
 	const newTime = new Date(now - 10 * 60 * 1000).toISOString();
 	let checkpointWrites = 0;
 	t.mock.method(globalThis, 'fetch', (input: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-		assert.ok(input.endsWith('/contents/data/time-moegirl.json'));
+		assert.ok(input.endsWith(init.method === 'GET' ? '/contents/moegirl/fix-anchor.json?ref=time' : '/contents/moegirl/fix-anchor.json'));
 		if (init.method === 'PUT') {
 			checkpointWrites++;
 			const { content } = JSON.parse(String(init.body)) as { content: string };
@@ -540,7 +540,7 @@ for (const unexpected of [false, true]) {
 		let unprotected = false;
 		let overLimit = false;
 		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-			assert.ok(url.endsWith('/contents/data/time-qiuwen.json'));
+			assert.ok(url.endsWith(init.method === 'GET' ? '/contents/qiuwen/fix-anchor.json?ref=time' : '/contents/qiuwen/fix-anchor.json'));
 			if (init.method === 'PUT') {
 				const { content, sha } = JSON.parse(String(init.body)) as { content: string; sha: string };
 				assert.equal(sha, 'test-sha');
@@ -597,7 +597,7 @@ for (const unexpected of [false, true]) {
 		});
 		const run = () => runAnchorRepair(api, undefined, {
 			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
-		}, { deniesEdit: () => false, checkpointPath: 'data/time-qiuwen.json' });
+		}, { deniesEdit: () => false, checkpointSite: 'qiuwen' });
 		await run();
 		assert.ok(writes.includes('LaterLinker'));
 		assert.ok(writes.includes('Talk:LaterTalk'));
@@ -805,7 +805,7 @@ for (const truncated of [false, true]) {
 		let reads = 0;
 		const stored: Array<Record<string, string>> = [];
 		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-			assert.ok(url.endsWith('/contents/data/time-qiuwen.json'));
+			assert.ok(url.endsWith(init.method === 'GET' ? '/contents/qiuwen/fix-anchor.json?ref=time' : '/contents/qiuwen/fix-anchor.json'));
 			if (init.method === 'GET') {
 				const content = ++reads === 1 || truncated ? initial : concurrent;
 				return json({ type: 'file', sha: String(reads), encoding: 'base64', content: Buffer.from(JSON.stringify(content)).toString('base64') });
@@ -837,7 +837,7 @@ for (const truncated of [false, true]) {
 		} as unknown as MediaWikiApi;
 		await runAnchorRepair(api, undefined, {
 			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
-		}, { deniesEdit: () => false, checkpointPath: 'data/time-qiuwen.json' });
+		}, { deniesEdit: () => false, checkpointSite: 'qiuwen' });
 
 		if (truncated) {
 			assert.equal(historyReads, 4);
@@ -862,7 +862,7 @@ for (const scheduled of [true, false]) {
 		const saved: Array<Record<string, string>> = [];
 		const warn = t.mock.method(logger, 'warn', () => {});
 		t.mock.method(globalThis, 'fetch', (url: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-			assert.ok(scheduled && url.endsWith('/contents/data/time-qiuwen.json'));
+			assert.ok(scheduled && url.endsWith(init.method === 'GET' ? '/contents/qiuwen/fix-anchor.json?ref=time' : '/contents/qiuwen/fix-anchor.json'));
 			if (init.method === 'GET') {
 				const content = Buffer.from(JSON.stringify({ 'fix-anchor': start })).toString('base64');
 				return json({ type: 'file', sha: 'test', encoding: 'base64', content });
@@ -913,7 +913,7 @@ for (const scheduled of [true, false]) {
 		} as unknown as MediaWikiApi;
 		await runAnchorRepair(api, scheduled ? undefined : 'Target', {
 			ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
-		}, { deniesEdit: () => false, checkpointPath: 'data/time-qiuwen.json' });
+		}, { deniesEdit: () => false, checkpointSite: 'qiuwen' });
 		assert.deepEqual(writes.map(({ title, baserevid, text }) => [title, baserevid, text]), [
 			['Linker', 777, '[[Target#New_title]] [[Target#new TITLE]]'],
 		]);
