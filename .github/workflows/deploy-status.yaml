@@ -1,0 +1,86 @@
+name: "[status] Build & Deploy Status Page"
+
+on:
+  schedule:
+    # 每 12 小时兜底构建一次（UTC 00:00、12:00，即北京时间 08:00、20:00）
+    - cron: "0 0,12 * * *"
+  workflow_dispatch:
+    inputs:
+      force_full:
+        description: "Force full history rebuild (paginated)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: status-pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    if: github.ref == 'refs/heads/main'
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main (READMEs)
+        uses: actions/checkout@v4
+        with:
+          path: repo-main
+          persist-credentials: false
+
+      - name: Checkout status branch (Go builder & static site)
+        uses: actions/checkout@v4
+        with:
+          ref: status
+          path: repo-status
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Update status.json with Go
+        working-directory: repo-status
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO_ROOT: ../repo-main
+          STATUS_OUTPUT: status.json
+          LOOKBACK_HOURS: "36"
+          FORCE_FULL: ${{ inputs.force_full == true && '1' || '0' }}
+        run: go run build-status.go
+
+      - name: Commit status.json to status branch
+        working-directory: repo-status
+        run: |
+          if [ -n "$(git status --porcelain status.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add status.json
+            git commit -m "chore(status): update status snapshot"
+            git push origin HEAD:refs/heads/status
+          else
+            echo "No changes to status.json"
+          fi
+
+      - name: Stage Pages site
+        run: |
+          mkdir -p _site
+          cp repo-status/index.html repo-status/status.json repo-status/.nojekyll _site/
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
