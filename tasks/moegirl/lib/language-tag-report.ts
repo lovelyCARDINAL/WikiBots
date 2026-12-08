@@ -74,6 +74,29 @@ const scriptRules = new Map([
 	['bopo', { label: 'Bopo', allowed: /\p{Script=Bopomofo}/u }],
 	['cyrl', { label: 'Cyrl', allowed: /\p{Script=Cyrillic}/u }],
 ]);
+// Common contrasting forms. Shared forms such as 后、里、面、干、云 do not by themselves prove a mismatch.
+const chineseVariantPairs = [
+	'这這', '们們', '东東', '车車', '马馬', '书書', '电電', '门門', '间間', '开開', '关關', '说說', '语語',
+	'动動', '圆圓', '艺藝', '术術', '边邊', '专專', '业業', '乐樂', '义義', '乡鄉', '亲親', '认認', '让讓',
+	'请請', '问問', '见見', '觉覺', '欢歡', '读讀', '实實', '经經', '给給', '众眾', '传傳', '进進', '远遠',
+	'过過', '还還', '迟遲', '选選', '连連', '运運', '迁遷', '达達', '铁鐵', '钟鐘', '错錯', '龙龍', '鱼魚',
+	'鸟鳥', '飞飛', '创創', '剑劍', '则則', '战戰', '戏戲', '软軟', '线線', '继繼', '编編', '级級', '总總',
+	'场場', '买買', '卖賣', '图圖', '脑腦', '码碼', '终終', '设設', '详詳', '证證', '谈談', '译譯', '误誤',
+	'记記', '汉漢', '话話', '网網', '简簡', '对對', '国國', '学學', '写寫', '统統',
+];
+const simplifiedOnly = new Set(chineseVariantPairs.map(([form]) => form));
+const traditionalOnly = new Set(chineseVariantPairs.map(([, form]) => form));
+
+function getChineseVariantMismatch(script: string | undefined, character: string): string | undefined {
+	if (script === 'Hant' && simplifiedOnly.has(character)) {
+		return '繁体中文标记中有疑似简体字';
+	}
+	if (script === 'Hans' && traditionalOnly.has(character)) {
+		return '简体中文标记中有疑似繁体字';
+	}
+	return undefined;
+}
+
 const chinesePhrases = [
 	'这是一个', '這是一個', '这是我的', '這是我的', '我们的', '我們的',
 	'你们的', '你們的', '他们的', '他們的', '如果你想', '你可以把', '我不知道',
@@ -251,8 +274,9 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemp
 			}
 			for (const [index, character] of text.entries()) {
 				const mismatch = explicit && letter.test(character) && !neutral.test(character) && !explicit.allowed.test(character);
-				const reason = mismatch ? `书写系统与 ${explicit.label} 不符`
+				const scriptReason = mismatch ? `书写系统与 ${explicit.label} 不符`
 					: explicit && (kana.test(character) || hangul.test(character)) ? undefined : signals(language, character);
+				const reason = scriptReason ?? (language === 'zh' ? getChineseVariantMismatch(explicit?.label, character) : undefined);
 				if (!reason) {
 					continue;
 				}
@@ -282,26 +306,45 @@ function literal(value: string): string {
 
 export const languageTagReportMarker = '<!-- WikiBots: report-language-tags -->';
 
-export function buildLanguageTagReport(pages: LanguageTagReportPage[], scanned: number): string {
+export function renderLanguageTagEvidence(findings: Finding[]): string {
+	const unique = [...new Map(findings.map((entry) => [JSON.stringify(entry), entry])).values()];
+	const shown = unique.slice(0, 5);
+	const evidence = shown.map(({ language, template, part, reason, characters, snippet }) => `${languages[language]}（<code>${literal(template)}</code>${part ? ` · ${part}` : ''}）：${reason}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`);
+	if (unique.length > shown.length) {
+		evidence.push(`另有 ${unique.length - shown.length} 项未列出`);
+	}
+	return evidence.join('<br>');
+}
+
+export function buildLanguageTagReport(
+	pages: LanguageTagReportPage[],
+	total: number,
+	retained: ReadonlyMap<number, { title: string; evidence: string }> = new Map(),
+	key?: string,
+): string {
+	const all = new Map(retained);
+	for (const { pageid, title, findings } of pages) {
+		if (findings.length) {
+			all.set(pageid, { title, evidence: renderLanguageTagEvidence(findings) });
+		} else {
+			all.delete(pageid);
+		}
+	}
 	const lines = [
 		languageTagReportMarker,
+		...key ? [`<!-- WikiBots: language-tag-rules ${key} -->`] : [],
 		'本页由机器人生成，列出主命名空间中疑似使用错误语言标记的条目。命中不代表用错；专名、引文等请结合上下文判断。',
 		'目前检查日语、韩语、越南语和中文。不展开嵌套模板，也不以标点或有无假名来判断文字的语言。泛用 zh 单独列出，请检查是否有必要禁止字词转换。',
+		'显式标记 Hans 或 Hant 时，额外检查有区分度的常用简繁字。',
 		'模型疑似中文是 CJClassifier 对标为日语的纯汉字片段的判断，不证明语言标记错误。',
-		`已检查 ${scanned} 个条目，其中 ${pages.length} 个有疑似问题。`,
+		`当前有 ${total} 个候选条目，其中 ${all.size} 个有疑似问题。`,
 	];
-	if (pages.length) {
-		const sorted = pages.toSorted((a, b) => a.pageid - b.pageid);
+	if (all.size) {
+		const sorted = [...all].sort(([a], [b]) => a - b);
 		const rows: string[] = [];
 		let bytes = 0;
-		for (const { pageid, title, findings } of sorted) {
-			const unique = [...new Map(findings.map((entry) => [JSON.stringify(entry), entry])).values()];
-			const shown = unique.slice(0, 5);
-			const evidence = shown.map(({ language, template, part, reason, characters, snippet }) => `${languages[language]}（<code>${literal(template)}</code>${part ? ` · ${part}` : ''}）：${reason}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`);
-			if (unique.length > shown.length) {
-				evidence.push(`另有 ${unique.length - shown.length} 项未列出`);
-			}
-			const row = `|-\n| [[Special:Redirect/page/${pageid}|${literal(title)}]] || ${evidence.join('<br>')}`;
+		for (const [pageid, { title, evidence }] of sorted) {
+			const row = `|-\n| [[Special:Redirect/page/${pageid}|${literal(title)}]] || ${evidence}`;
 			bytes += Buffer.byteLength(row) + 1;
 			if (bytes > 750_000) {
 				break;
@@ -309,7 +352,7 @@ export function buildLanguageTagReport(pages: LanguageTagReportPage[], scanned: 
 			rows.push(row);
 		}
 		if (rows.length < sorted.length) {
-			lines.push(`为避免超过页面大小限制，下表只列出前 ${rows.length} 个条目（按页面 ID 排序）。`);
+			lines.push('<!-- WikiBots: language-tag-truncated -->', `为避免超过页面大小限制，下表只列出前 ${rows.length} 个条目（按页面 ID 排序）。`);
 		}
 		lines.push('{| class="wikitable sortable"', '! 条目 !! 标记、命中原因与片段', ...rows, '|}');
 	}

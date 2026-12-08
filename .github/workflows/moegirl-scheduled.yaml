@@ -670,8 +670,11 @@ jobs:
       group: moegirl-scheduled-report-language-tags
       cancel-in-progress: false
     if: |
-      github.event.schedule == '15 0 1,16 * *' ||
-      github.event.inputs.task == 'report-language-tags'
+      github.ref == 'refs/heads/main' &&
+      (github.event.schedule == '15 0 1,16 * *' ||
+       github.event.inputs.task == 'report-language-tags')
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

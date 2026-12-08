@@ -109,3 +109,23 @@ test('Chinese phrases and pure-Han model candidates do not depend on one another
 	assert.deepEqual(candidates.map(({ text }) => text), ['国立国会図書館', '今天天氣很好。']);
 	assert.equal(modelFinding(candidates[1], 'zh-Hant').reason, '模型疑似中文（偏繁体）');
 });
+
+test('Chinese script tags report simplified and traditional mixtures, including regional suffixes', () => {
+	const results = findSuspiciousLanguageTags([
+		'{{Lang|ZH-hAnS-CN|这是一本書，學開車 書（かな）}}',
+		'{{Lang|zh-Hant-TW|這是一本书，學开车。}}',
+		'{{Ruby|这本書|zhè běn shū|zh-Hant|zh-Latn}}',
+	].join(' '));
+	assert.deepEqual(results.map(({ reason, characters, part }) => [reason, characters, part]), [
+		['简体中文标记中有疑似繁体字', '書、學、開、車', undefined],
+		['书写系统与 Hans 不符', 'か、な', undefined],
+		['繁体中文标记中有疑似简体字', '书、开、车', undefined],
+		['繁体中文标记中有疑似简体字', '这', '正文'],
+	]);
+	assert.deepEqual(findSuspiciousLanguageTags([
+		'{{Lang|zh-Hans|我们买书看电影，皇后里面晒干云遮月山谷。}}',
+		'{{Lang|zh-Hant|我們買書看電影，皇后里面晒干云遮月山谷。}}',
+		'{{Lang|zh-CN|這是一本書}} {{Lang|zh-TW|这是一本书}} {{Lang|zh-Hani|这本書}}',
+		'{{Lang|zh-Hans|[[這是書|这是书]]}}',
+	].join(' ')), []);
+});

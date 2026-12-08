@@ -1,12 +1,21 @@
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
+import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { classifyChineseCandidates } from './lib/language-tag-cjc.ts';
+import {
+	getLanguageTagCutoff,
+	getRetainedLanguageTagRows,
+	isTruncatedLanguageTagReport,
+	languageTagRulesKey,
+	needsLanguageTagScan,
+	type LanguageTagPage,
+} from './lib/language-tag-incremental.ts';
 import {
 	buildLanguageTagReport,
 	findSuspiciousLanguageTags,
@@ -19,24 +28,32 @@ import {
 	type LanguageTagReportPage,
 } from './lib/language-tag-report.ts';
 
-interface Revision {
-	revid?: number;
-	content?: string;
-}
-
-interface Page {
-	pageid: number;
-	title: string;
-	ns?: number;
-	missing?: boolean;
-	revisions?: Revision[];
-}
-
+const timeKey = 'report-language-tags';
 const reportTitle = '萌娘百科:疑似错误语言标记报告';
 Parser.config = 'moegirl';
 
 await runTask('Report/languageTags', async () => {
 	const api = await createAndLogin('zh', 'ibot');
+	const [timeData, { data }] = await Promise.all([
+		getTimeData(undefined, undefined, true),
+		api.post<{ curtimestamp?: string; query?: { pages?: LanguageTagPage[] } }>({
+			action: 'query',
+			titles: reportTitle,
+			prop: 'revisions',
+			rvprop: 'ids|content',
+			curtimestamp: true,
+			formatversion: 2,
+		}),
+	]);
+	const start = data?.curtimestamp;
+	const report = data?.query?.pages?.[0];
+	const baseline = report?.revisions?.[0];
+	if (!start || !Number.isFinite(Date.parse(start))) {
+		throw new Error('未取得萌百服务器时间，停止生成报告。');
+	}
+	if (!report || !report.missing && (!baseline?.revid || !baseline.content?.startsWith(languageTagReportMarker))) {
+		throw new Error('报告页无法读取或已有其他内容，未覆盖。');
+	}
 	const templates: LanguageTemplatePage[] = [];
 	for await (const { query } of paginate<{ query?: { pages?: LanguageTemplatePage[] } }>(api, {
 		action: 'query',
@@ -53,12 +70,11 @@ await runTask('Report/languageTags', async () => {
 		throw new Error('未读取到任何语言模板，停止生成报告。');
 	}
 	logger.info(`从站内确认 ${rules.size} 个语言模板及重定向。`);
-	const seen = new Set<number>();
-	const pages: LanguageTagReportPage[] = [];
-	const pending = new Map<string, Array<{ page: LanguageTagReportPage; candidate: LanguageTagModelCandidate }>>();
-	let scanned = 0;
+	const key = languageTagRulesKey(rules);
+	const cutoff = getLanguageTagCutoff(timeData[timeKey], start, baseline?.content ?? '', key);
+	const current = new Map<number, LanguageTagPage>();
 	for (const titles of splitAndJoin([...rules.keys()], 50)) {
-		for await (const { query } of paginateReadableRevisions<{ query?: { pages?: Page[] } }>(api, {
+		for await (const { query } of paginate<{ query?: { pages?: LanguageTagPage[] } }>(api, {
 			action: 'query',
 			generator: 'transcludedin',
 			titles,
@@ -66,35 +82,64 @@ await runTask('Report/languageTags', async () => {
 			gtishow: '!redirect',
 			gtilimit: 'max',
 			prop: 'revisions',
-			rvprop: 'content',
+			rvprop: 'timestamp',
 			formatversion: 2,
 		})) {
-			for (const { pageid, title, ns, revisions } of query?.pages ?? []) {
-				const content = revisions?.[0]?.content;
-				if (ns !== 0 || !Number.isSafeInteger(pageid) || pageid <= 0 || seen.has(pageid) || typeof content !== 'string') {
-					continue;
-				}
-				seen.add(pageid);
-				scanned++;
-				const candidates: LanguageTagModelCandidate[] = [];
-				const findings = findSuspiciousLanguageTags(content, rules, candidates);
-				const page = { pageid, title, findings };
-				if (findings.length || candidates.length) {
-					pages.push(page);
-				}
-				for (const candidate of candidates) {
-					const entries = pending.get(candidate.text) ?? [];
-					entries.push({ page, candidate });
-					pending.set(candidate.text, entries);
+			for (const page of query?.pages ?? []) {
+				if (page.ns === 0 && Number.isSafeInteger(page.pageid) && page.pageid > 0 && !page.missing) {
+					const previous = current.get(page.pageid);
+					if (!previous || (page.revisions?.[0]?.timestamp ?? '') > (previous.revisions?.[0]?.timestamp ?? '')) {
+						current.set(page.pageid, page);
+					}
 				}
 			}
 		}
 	}
-	if (!scanned) {
+	if (!current.size) {
 		throw new Error('未读取到任何候选条目，停止生成报告。');
 	}
+	const selected = [...current.values()].filter((page) => needsLanguageTagScan(page, cutoff)).map(({ pageid }) => pageid);
+	logger.info(`候选 ${current.size} 个条目，${cutoff === undefined ? '全量' : '增量'}读取其中 ${selected.length} 个条目的源代码。`);
+	const pages: LanguageTagReportPage[] = [];
+	const processed = new Set<number>();
+	const pending = new Map<string, Array<{ page: LanguageTagReportPage; candidate: LanguageTagModelCandidate }>>();
+	for (const pageids of splitAndJoin(selected, 50)) {
+		const revisions = await fetchReadableRevisionPages<LanguageTagPage>(api, {
+			action: 'query',
+			pageids,
+			prop: 'revisions',
+			rvprop: 'content',
+			formatversion: 2,
+		});
+		for (const { pageid, title, ns, missing, redirect, revisions: latest } of revisions) {
+			if (!current.has(pageid) || processed.has(pageid)) {
+				continue;
+			}
+			if (missing || redirect || typeof ns === 'number' && ns !== 0) {
+				current.delete(pageid);
+				processed.add(pageid);
+				continue;
+			}
+			const content = latest?.[0]?.content;
+			if (typeof content !== 'string') {
+				continue;
+			}
+			processed.add(pageid);
+			const candidates: LanguageTagModelCandidate[] = [];
+			const findings = findSuspiciousLanguageTags(content, rules, candidates);
+			const page = { pageid, title, findings };
+			pages.push(page);
+			for (const candidate of candidates) {
+				const entries = pending.get(candidate.text) ?? [];
+				entries.push({ page, candidate });
+				pending.set(candidate.text, entries);
+			}
+		}
+	}
+	const incomplete = processed.size < selected.length;
+
 	const candidates = [...pending.keys()];
-	logger.info(`检查 ${scanned} 个条目；${candidates.length} 个不同的纯汉字片段交给模型。`);
+	logger.info(`检查 ${pages.length} 个条目；${candidates.length} 个不同的纯汉字片段交给模型。`);
 	const predictions = await classifyChineseCandidates(candidates);
 	for (const [index, prediction] of predictions.entries()) {
 		if (prediction) {
@@ -103,35 +148,29 @@ await runTask('Report/languageTags', async () => {
 			}
 		}
 	}
-	const findings = pages.filter((page) => page.findings.length);
-	logger.info(`${findings.length} 个条目命中。`);
-	const text = buildLanguageTagReport(findings, scanned);
-
-	const { data } = await api.post<{ query?: { pages?: Page[] } }>({
-		action: 'query',
-		titles: reportTitle,
-		prop: 'revisions',
-		rvprop: 'ids|content',
-		formatversion: 2,
-	});
-	const report = data?.query?.pages?.[0];
-	const baseline = report?.revisions?.[0];
-	if (!report || !report.missing && (!baseline?.revid || !baseline.content?.startsWith(languageTagReportMarker))) {
-		throw new Error('报告页无法读取或已有其他内容，未覆盖。');
-	}
+	const retained = getRetainedLanguageTagRows(baseline?.content ?? '', current);
+	const text = buildLanguageTagReport(pages, current.size, retained, cutoff === undefined && incomplete ? undefined : key);
 	if (baseline?.content === text) {
 		logger.info('报告内容未变化，跳过编辑。');
+	} else {
+		const result = await safePostWithToken(api, 'csrf', {
+			action: 'edit',
+			title: reportTitle,
+			...report.missing ? { createonly: true } : { baserevid: baseline?.revid, nocreate: true },
+			text,
+			summary: '更新疑似错误语言标记报告',
+			bot: true,
+			notminor: true,
+			tags: 'Bot',
+			watchlist: 'nochange',
+		});
+		if (!result) {
+			return;
+		}
+	}
+	if (incomplete || isTruncatedLanguageTagReport(text)) {
+		logger.warn('有条目无法读取或报告被截断，本次不推进巡查时间。');
 		return;
 	}
-	await safePostWithToken(api, 'csrf', {
-		action: 'edit',
-		title: reportTitle,
-		...report.missing ? { createonly: true } : { baserevid: baseline?.revid, nocreate: true },
-		text,
-		summary: '更新疑似错误语言标记报告',
-		bot: true,
-		notminor: true,
-		tags: 'Bot',
-		watchlist: 'nochange',
-	});
+	await editTimeData(timeKey, start, undefined, undefined, true);
 });
