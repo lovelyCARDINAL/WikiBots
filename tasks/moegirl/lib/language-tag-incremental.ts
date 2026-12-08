@@ -21,7 +21,7 @@ export interface LanguageTagPage {
 
 interface StoredFindings {
 	rulesKey: string;
-	reportPageId: number;
+	reportPageId?: number;
 	scannedPageIds: number[];
 	findings: Record<string, Finding[]>;
 }
@@ -69,7 +69,7 @@ function isFinding(value: unknown): value is Finding {
 export function parseLanguageTagSnapshot(content: string): StoredFindings {
 	const value: unknown = JSON.parse(content);
 	if (value && typeof value === 'object' && 'rulesKey' in value && typeof value.rulesKey === 'string'
-		&& 'reportPageId' in value && isValidLanguageTagPageId(value.reportPageId)
+		&& (!('reportPageId' in value) || isValidLanguageTagPageId(value.reportPageId))
 		&& 'scannedPageIds' in value && Array.isArray(value.scannedPageIds) && value.scannedPageIds.every(isValidLanguageTagPageId)
 		&& 'findings' in value && value.findings && typeof value.findings === 'object' && !Array.isArray(value.findings)
 		&& Object.entries(value.findings).every(([id, entries]) => /^[1-9]\d*$/u.test(id) && Number.isSafeInteger(Number(id)) && Array.isArray(entries) && entries.every(isFinding))) {
@@ -100,11 +100,12 @@ export function mergeLanguageTagFindings(
 	previous: StoredFindings | undefined,
 	current: ReadonlyMap<number, LanguageTagPage>,
 	scanned: LanguageTagReportPage[],
+	restricted: ReadonlySet<number> = new Set(),
 ): LanguageTagReportPage[] {
 	const rows = new Map<number, LanguageTagReportPage>();
 	for (const [id, findings] of Object.entries(previous?.findings ?? {})) {
 		const page = current.get(Number(id));
-		if (page && findings.length) {
+		if (page && !restricted.has(page.pageid) && findings.length) {
 			rows.set(page.pageid, { pageid: page.pageid, title: page.title, findings });
 		}
 	}
@@ -118,9 +119,15 @@ export function mergeLanguageTagFindings(
 	return [...rows.values()];
 }
 
-export async function saveLanguageTagSnapshot(file: RepoFile | undefined, pages: LanguageTagReportPage[], rulesKey: string, reportPageId: number, scannedPageIds: Iterable<number>): Promise<void> {
+export async function saveLanguageTagSnapshot(
+	file: RepoFile | undefined,
+	pages: LanguageTagReportPage[],
+	rulesKey: string,
+	scannedPageIds: Iterable<number>,
+	restricted: ReadonlySet<number> = new Set(),
+): Promise<void> {
 	const findings = Object.fromEntries(pages.toSorted((a, b) => a.pageid - b.pageid).map(({ pageid, findings }) => [pageid, findings]));
-	const content = `${JSON.stringify({ rulesKey, reportPageId, scannedPageIds: [...scannedPageIds].sort((a, b) => a - b), findings })}\n`;
+	const content = `${JSON.stringify({ rulesKey, scannedPageIds: [...scannedPageIds].filter((pageid) => !restricted.has(pageid)).sort((a, b) => a - b), findings })}\n`;
 	if (content !== file?.content) {
 		await putRepoFile(snapshotPath, {
 			content,
