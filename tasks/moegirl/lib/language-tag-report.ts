@@ -90,7 +90,7 @@ function getExplicitScript(code: string | undefined) {
 	return match && scriptRules.get(match[1].toLowerCase());
 }
 
-const skippedContexts = 'ext#ref, ext#references, ext#syntaxhighlight, ext#source, ext#nowiki, category, file, link-target, ext-link-url';
+const skippedContexts = 'ext#ref, ext#references, ext#syntaxhighlight, ext#source, ext#nowiki, category, file, ext-link-url';
 const inlineContainers = new Set(['parameter-value', 'link-text', 'link-target', 'ext-link-text', 'quote']);
 
 export interface Finding {
@@ -136,6 +136,20 @@ export interface LanguageTagReportPage {
 
 type VisiblePiece = string | TranscludeToken;
 
+function getLinkLabel(node: WikiToken | WikiToken['childNodes'][number]) {
+	return node.childNodes.find(({ type }) => type === 'link-text') ?? node.firstChild;
+}
+
+function isHiddenLinkTarget(template: TranscludeToken): boolean {
+	for (let target = template.closest('link-target'); target; target = target.parentNode?.closest('link-target')) {
+		const link = target.parentNode;
+		if (link && getLinkLabel(link) !== target) {
+			return true;
+		}
+	}
+	return false;
+}
+
 function* visiblePieces(node: WikiToken | WikiToken['childNodes'][number]): Generator<VisiblePiece> {
 	switch (node.type) {
 		case 'text':
@@ -145,7 +159,7 @@ function* visiblePieces(node: WikiToken | WikiToken['childNodes'][number]): Gene
 			yield node as TranscludeToken;
 			break;
 		case 'link': {
-			const display = node.childNodes.find(({ type }) => type === 'link-text') ?? node.firstChild;
+			const display = getLinkLabel(node);
 			if (display) {
 				yield* visiblePieces(display);
 			}
@@ -230,6 +244,18 @@ function collectArgument(template: TranscludeToken, index: number, code: string 
 	return tagged;
 }
 
+function* annotationGroupKeys(template: TranscludeToken, rule: 'rubya' | 'photransa'): Generator<string | number> {
+	if (rule === 'rubya') {
+		// #fornumargs visits existing numbered arguments, even after blank or missing ones.
+		yield* template.getKeys().filter((key) => /^[1-9][0-9]*$/u.test(key));
+		return;
+	}
+	// Photransa uses ipairs over arguments with blanks removed.
+	for (let i = 1; template.getArg(i)?.lastChild?.text().trim(); i++) {
+		yield i;
+	}
+}
+
 function* taggedTexts(template: TranscludeToken, rule: TemplateRule, inherited?: string): Generator<TaggedText> {
 	switch (rule) {
 		case 'lang':
@@ -250,16 +276,17 @@ function* taggedTexts(template: TranscludeToken, rule: TemplateRule, inherited?:
 			break;
 		case 'rubya':
 		case 'photransa': {
-			const code = rule === 'rubya' ? template.getValue('lang') ?? inherited ?? 'ja' : inherited;
+			// Rubya always emits Lang: an omitted lang defaults to ja, an explicit blank resets the language.
+			const code = rule === 'rubya' ? template.getValue('lang') ?? 'ja' : inherited;
 			const separator = rule === 'rubya' ? /[_、]/u : '_';
-			for (let i = 1; ; i++) {
-				const value = template.getArg(i)?.lastChild;
-				if (!value || !value.text().trim()) {
-					break;
+			for (const key of annotationGroupKeys(template, rule)) {
+				const value = template.getArg(key)?.lastChild;
+				if (!value) {
+					continue;
 				}
 				const parts: TaggedText[] = [
-					{ code, part: `第 ${i} 组正文`, text: '', nested: [] },
-					{ code, part: `第 ${i} 组注音`, text: '', nested: [] },
+					{ code, part: `第 ${key} 组正文`, text: '', nested: [] },
+					{ code, part: `第 ${key} 组注音`, text: '', nested: [] },
 				];
 				let field = 0;
 				for (const piece of visiblePieces(value)) {
@@ -306,7 +333,7 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = languageTag
 	for (const template of root.querySelectorAll<TranscludeToken>('template')) {
 		const { name } = template;
 		const rule = rules.get(name);
-		if (!rule || template.closest(skippedContexts)) {
+		if (!rule || template.closest(skippedContexts) || isHiddenLinkTarget(template)) {
 			continue;
 		}
 		if (!contexts.has(template) && hasEnclosingLanguageTemplate(template, rules)) {

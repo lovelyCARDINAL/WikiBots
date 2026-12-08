@@ -22,6 +22,18 @@ test('Only visible link labels are checked, with the target used for an unpiped 
 	assert.equal(findSuspiciousLanguageTags('{{lj|书|1=まどか}}').length, 0);
 });
 
+test('Language templates are checked in unpiped links but not hidden targets', () => {
+	const results = findSuspiciousLanguageTags([
+		'{{lj|[[{{ruby|书|しょ}}]]}}',
+		'[[{{ruby|车|くるま|ja}}]]',
+		'{{lj|[[{{ruby|门|もん}}|別名]]}}',
+		'[[{{ruby|马|うま|ja}}|]]',
+	].join(' '));
+	assert.deepEqual(results.map(({ template, part, characters }) => [template, part, characters]), [
+		['Ruby', '正文', '书'], ['Ruby', '正文', '车'],
+	]);
+});
+
 test('Korean, Vietnamese and Chinese use script evidence without rejecting their ordinary text', () => {
 	const results = findSuspiciousLanguageTags('{{lang-ko|한국어・まどか}} {{lang|vi|Tiếng Việt 한국어}} {{lang|zh-Hant|神奇寶貝 ピカチュウ}}');
 	assert.deepEqual(results.map(({ language, reason }) => [language, reason]), [
@@ -54,7 +66,7 @@ test('Ljr and Ljd inspect Japanese text and not an independent romanization argu
 test('Configured template redirects inherit their target rule and parameters', () => {
 	assert.equal(languageTagRules.get('Template:Furigana'), languageTagRules.get('Template:Ruby'));
 	assert.equal(languageTagRules.get('Template:PT'), languageTagRules.get('Template:Photrans'));
-	const results = findSuspiciousLanguageTags('{{Furigana|书|しょ|ja}} {{PT|车|くるま|ja}} {{Other|书|しょ|ja}}');
+	const results = findSuspiciousLanguageTags('{{Furigana|书|しょ|ja}} {{pT|车|くるま|ja}} {{pt|门|もん|ja}} {{Other|书|しょ|ja}}');
 	assert.deepEqual(results.map(({ template, part, characters }) => [template, part, characters]), [
 		['Furigana', '正文', '书'], ['PT', '正文', '车'],
 	]);
@@ -70,6 +82,18 @@ test('Photrans uses explicit tags, while all three annotation templates can inhe
 	assert.deepEqual(results.map(({ template, language, part, characters }) => [template, language, part, characters]), [
 		['Photrans', 'ja', '正文', '书'], ['PT', 'ja', '正文', '书'], ['Photrans2', 'ja', '正文', '车'],
 		['Photransa', 'ja', '第 1 组正文', '书'], ['Photransa', 'ja', '第 2 组正文', '东'], ['Photransa', 'ja', '第 3 组正文', '马'],
+	]);
+});
+
+test('Rubya scans sparse groups, while Photransa stops at gaps and blanks', () => {
+	const results = findSuspiciousLanguageTags([
+		'{{Rubya|书_しょ||车_くるま|5=门_もん|css=东}}',
+		'{{lj|{{Photransa|书_しょ||车_くるま}}}}',
+		'{{lj|{{Photransa|书_しょ|3=车_くるま}}}}',
+	].join(' '));
+	assert.deepEqual(results.map(({ template, part, characters }) => [template, part, characters]), [
+		['Rubya', '第 1 组正文', '书'], ['Rubya', '第 3 组正文', '车'], ['Rubya', '第 5 组正文', '门'],
+		['Photransa', '第 1 组正文', '书'], ['Photransa', '第 1 组正文', '书'],
 	]);
 });
 
@@ -240,12 +264,12 @@ test('Oversized language parameters do not turn into oversized report findings',
 	assert.match(buildLanguageTagReport([{ pageid: 1, title: 'Example', findings }]).volumes[0].text, /&#124;en-US/u);
 });
 
-test('Nested ruby text inherits the visible outer language without scoring it twice', () => {
+test('Nested ruby text inherits the outer language unless the template emits a language', () => {
 	assert.deepEqual(findSuspiciousLanguageTags('{{lj|{{ruby|朴|パク}} {{ruby|性厚|ソンフ}}}}'), []);
-	const hits = findSuspiciousLanguageTags('{{lj|{{ruby|书|しょ}}}}{{lang|ko|{{rubya|漢字_かな}}}}{{lang|en|{{rubyh|文|かな|한국어}}}}');
+	const hits = findSuspiciousLanguageTags('{{lj|{{ruby|书|しょ}}}}{{lang|ko|{{rubya|书_かな}}}}{{lang|en|{{rubyh|文|かな|한국어}}}}');
 	assert.deepEqual(hits.map(({ template, part, language, characters }) => [template, part, language, characters]), [
 		['Ruby', '正文', 'ja', '书'],
-		['Rubya', '第 1 组注音', 'ko', 'か、な'],
+		['Rubya', '第 1 组正文', 'ja', '书'],
 		['Rubyh', '正文', 'en', '文'],
 		['Rubyh', '注音', 'en', 'か、な'],
 	]);
