@@ -334,26 +334,18 @@
   }
 
   [data-skin="chatgpt"] .toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      "rate rate rate"
-      "language theme theme"
-      "skin token refresh";
-    justify-items: start;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
   }
 
-  [data-skin="chatgpt"] #rateInfo { grid-area: rate; }
+  [data-skin="chatgpt"] #rateInfo { width: 100%; }
   [data-skin="chatgpt"] #rateInfo:empty { display: none; }
-  [data-skin="chatgpt"] #langGroup { grid-area: language; }
-  [data-skin="chatgpt"] #themeGroup { grid-area: theme; justify-self: end; }
-  [data-skin="chatgpt"] .skin-picker { grid-area: skin; }
-  [data-skin="chatgpt"] #tokenToggleBtn { grid-area: token; }
-  [data-skin="chatgpt"] #refreshBtn { grid-area: refresh; }
-
   [data-skin="chatgpt"] .skin-options {
     inset-inline-start: 0;
     inset-inline-end: auto;
+    transform: none;
   }
 
   [data-skin="chatgpt"] .toolbar button {

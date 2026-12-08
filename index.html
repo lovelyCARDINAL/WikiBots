@@ -297,43 +297,92 @@
 
     .skin-options {
       position: absolute;
-      z-index: 2;
+      z-index: 20;
       inset-block-start: calc(100% + 5px);
       inset-inline-end: 0;
       width: max-content;
-      padding: 3px;
+      max-width: calc(100vw - 20px);
+      padding: 6px;
       background: var(--surface);
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-md);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
     }
 
-    .skin-option {
+    .skin-options:not([hidden]) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(108px, max-content));
+      align-items: start;
+    }
+
+    .appearance-col {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+
+    .appearance-col + .appearance-col {
+      border-inline-start: 1px solid var(--border);
+      margin-inline-start: 6px;
+      padding-inline-start: 6px;
+    }
+
+    .appearance-col-title {
+      padding: 2px 6px 4px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+
+    .skin-option,
+    .theme-option {
       display: grid;
       grid-template-columns: 18px 1fr 10px;
-      min-height: 32px;
+      align-items: center;
+      min-height: 30px;
       width: 100%;
       gap: 6px;
       padding: 3px 6px;
       text-align: start;
       border-color: transparent;
+      background: transparent;
       box-shadow: none;
       font-size: 12px;
       font-weight: 600;
+      white-space: nowrap;
     }
 
-    .skin-option[aria-pressed="true"] {
+    .skin-option[aria-pressed="true"],
+    .theme-option[aria-pressed="true"] {
       color: var(--accent);
       background: var(--accent-soft);
     }
 
-    .skin-option[aria-pressed="true"]::after {
+    .skin-option[aria-pressed="true"]::after,
+    .theme-option[aria-pressed="true"]::after {
       content: "";
       width: 5px;
       height: 8px;
       border: solid currentColor;
       border-width: 0 2px 2px 0;
       transform: translateY(-1px) rotate(45deg);
+    }
+
+    .theme-option-mark {
+      display: grid;
+      place-items: center;
+      width: 18px;
+      height: 18px;
+      border-radius: 4px;
+      color: var(--muted);
+      background: var(--surface-subtle);
+    }
+
+    .theme-option[aria-pressed="true"] .theme-option-mark {
+      color: var(--accent);
+      background: transparent;
     }
 
     .skin-option-mark {
@@ -928,6 +977,11 @@
       .seg-btn { padding: 3px 7px; font-size: 11.5px; min-height: 24px; }
       .seg-icon-btn { padding: 3px 6px; }
       .skin-toggle { min-height: 32px; }
+      .skin-options {
+        inset-inline-start: 50%;
+        inset-inline-end: auto;
+        transform: translateX(-50%);
+      }
       button { padding: 5px 10px; font-size: 12px; }
 
       .top-bar { gap: 8px; margin-bottom: 10px; }
@@ -1047,24 +1101,40 @@
           <button class="seg-btn" data-lang="en" type="button" title="English">EN</button>
         </div>
 
-        <!-- 日夜三态图标胶囊 -->
-        <div class="seg-group" id="themeGroup" role="group" aria-label="Theme">
-          <button class="seg-btn seg-icon-btn" data-theme-val="auto" id="themeBtnAuto" type="button" title="自动">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-          </button>
-          <button class="seg-btn seg-icon-btn" data-theme-val="light" id="themeBtnLight" type="button" title="日间">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-          </button>
-          <button class="seg-btn seg-icon-btn" data-theme-val="dark" id="themeBtnDark" type="button" title="夜间">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          </button>
-        </div>
-
+        <!-- 外观（皮肤 + 日夜两列栏） -->
         <div class="skin-picker" id="skinPicker">
           <button class="skin-toggle" id="skinToggle" type="button" aria-expanded="false" aria-controls="skinOptions">
-            <span id="skinLabel">皮肤</span>
+            <span id="skinLabel">外观</span>
           </button>
-          <div class="skin-options" id="skinOptions" role="group" aria-labelledby="skinLabel" hidden></div>
+          <div class="skin-options" id="skinOptions" role="dialog" aria-labelledby="skinLabel" hidden>
+            <div class="appearance-col">
+              <div class="appearance-col-title" id="skinColTitle">皮肤</div>
+              <div id="skinOptionsList" role="group" aria-labelledby="skinColTitle"></div>
+            </div>
+            <div class="appearance-col">
+              <div class="appearance-col-title" id="themeColTitle">模式</div>
+              <div id="themeGroup" role="group" aria-labelledby="themeColTitle">
+                <button class="theme-option" data-theme-val="auto" id="themeBtnAuto" type="button" aria-pressed="false">
+                  <span class="theme-option-mark" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                  </span>
+                  <span id="themeTextAuto">自动</span>
+                </button>
+                <button class="theme-option" data-theme-val="light" id="themeBtnLight" type="button" aria-pressed="false">
+                  <span class="theme-option-mark" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                  </span>
+                  <span id="themeTextLight">日间</span>
+                </button>
+                <button class="theme-option" data-theme-val="dark" id="themeBtnDark" type="button" aria-pressed="false">
+                  <span class="theme-option-mark" aria-hidden="true">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                  </span>
+                  <span id="themeTextDark">夜间</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <button id="tokenToggleBtn" class="seg-btn" style="padding:6px 9px;border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow-sm);" type="button" title="GitHub API Token">🔑</button>
@@ -1212,6 +1282,11 @@
         pageTitle: "WikiBots 任务状态监控",
         subtitlePrefix: "任务名单同步自",
         subtitleTz: "· 时间均为北京时间 (UTC+8)",
+        appearance: "外观",
+        themeCol: "模式",
+        themeAutoShort: "自动",
+        themeLightShort: "日间",
+        themeDarkShort: "夜间",
         themeAuto: "主题：自动跟随系统",
         themeLight: "主题：日间模式",
         themeDark: "主题：夜间模式",
@@ -1302,6 +1377,11 @@
         pageTitle: "WikiBots 任務狀態監控",
         subtitlePrefix: "任務名單同步自",
         subtitleTz: "· 時間均為北京時間 (UTC+8)",
+        appearance: "外觀",
+        themeCol: "模式",
+        themeAutoShort: "自動",
+        themeLightShort: "日間",
+        themeDarkShort: "夜間",
         themeAuto: "主題：自動跟隨系統",
         themeLight: "主題：日間模式",
         themeDark: "主題：夜間模式",
@@ -1392,6 +1472,11 @@
         pageTitle: "WikiBots Task Status",
         subtitlePrefix: "Task list synced from",
         subtitleTz: "· Times in UTC+8 (CST)",
+        appearance: "Appearance",
+        themeCol: "Mode",
+        themeAutoShort: "Auto",
+        themeLightShort: "Light",
+        themeDarkShort: "Dark",
         themeAuto: "Theme: Auto",
         themeLight: "Theme: Light",
         themeDark: "Theme: Dark",
@@ -1668,7 +1753,8 @@ All monthly tasks are scheduled at 22:20.
       const picker = document.getElementById("skinPicker");
       const toggle = document.getElementById("skinToggle");
       const options = document.getElementById("skinOptions");
-      options.innerHTML = SKINS.map(({ id, label }) => `
+      const list = document.getElementById("skinOptionsList");
+      list.innerHTML = SKINS.map(({ id, label }) => `
         <button class="skin-option" type="button" data-skin-option="${id}" aria-pressed="false">
           <span class="skin-option-mark" aria-hidden="true"></span>
           <span>${label}</span>
@@ -1682,15 +1768,19 @@ All monthly tasks are scheduled at 22:20.
 
       toggle.addEventListener("click", () => setExpanded(options.hidden));
       options.addEventListener("click", (event) => {
-        const option = event.target.closest(".skin-option");
-        if (!option) return;
-        if (option.dataset.skinOption !== state.skin) {
-          applySkin(option.dataset.skinOption);
-          state.delayExpanded = null;
-          renderDelayBox();
+        const skinBtn = event.target.closest(".skin-option");
+        if (skinBtn) {
+          if (skinBtn.dataset.skinOption !== state.skin) {
+            applySkin(skinBtn.dataset.skinOption);
+            state.delayExpanded = null;
+            renderDelayBox();
+          }
+          return;
         }
-        setExpanded(false);
-        toggle.focus();
+        const themeBtn = event.target.closest(".theme-option");
+        if (themeBtn) {
+          applyTheme(themeBtn.dataset.themeVal);
+        }
       });
       picker.addEventListener("keydown", (event) => {
         if (event.key !== "Escape" || options.hidden) return;
@@ -1728,8 +1818,8 @@ All monthly tasks are scheduled at 22:20.
       } else {
         document.documentElement.setAttribute("data-theme", theme);
       }
-      document.querySelectorAll("#themeGroup .seg-btn").forEach((b) => {
-        b.classList.toggle("active", b.dataset.themeVal === theme);
+      document.querySelectorAll("#themeGroup .theme-option").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b.dataset.themeVal === theme));
       });
     }
 
@@ -1748,7 +1838,12 @@ All monthly tasks are scheduled at 22:20.
       document.getElementById("themeBtnAuto").title = tr.themeAuto;
       document.getElementById("themeBtnLight").title = tr.themeLight;
       document.getElementById("themeBtnDark").title = tr.themeDark;
-      document.getElementById("skinLabel").textContent = tr.skin;
+      document.getElementById("themeTextAuto").textContent = tr.themeAutoShort;
+      document.getElementById("themeTextLight").textContent = tr.themeLightShort;
+      document.getElementById("themeTextDark").textContent = tr.themeDarkShort;
+      document.getElementById("skinLabel").textContent = tr.appearance;
+      document.getElementById("skinColTitle").textContent = tr.skin;
+      document.getElementById("themeColTitle").textContent = tr.themeCol;
       document.getElementById("saveTokenBtn").textContent = tr.save;
       document.getElementById("clearTokenBtn").textContent = tr.clear;
       document.getElementById("tokenHint").textContent = tr.tokenHint;
@@ -2593,12 +2688,6 @@ All monthly tasks are scheduled at 22:20.
       b.addEventListener("click", () => {
         applyLang(b.dataset.lang, true);
         render();
-      });
-    });
-
-    document.querySelectorAll("#themeGroup .seg-btn").forEach((b) => {
-      b.addEventListener("click", () => {
-        applyTheme(b.dataset.themeVal);
       });
     });
 
