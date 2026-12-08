@@ -5,7 +5,7 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 
 await runTask('Report/shortPages', async () => {
-	const api = await createAndLogin('zh', 'ibot');
+	const api = await createAndLogin('zh', 'abot');
 
 	const pages = await (async () => {
 		const NS_LIST = ['0', '1', '4', '5', '6', '7', '9', '10', '11', '12', '13', '14', '15', '114', '115', '116', '117', '119', '274', '275', '711', '828', '829'];

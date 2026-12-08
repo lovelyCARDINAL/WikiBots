@@ -311,8 +311,7 @@ jobs:
           !cancelled() && steps.setup-bot.outcome == 'success' &&
           (github.event_name == 'schedule' || github.event.inputs.task == 'url-unquote')
         env:
-          ZH_IBOT: ${{ secrets.ZH_IBOT }}
-          CM_IBOT: ${{ secrets.CM_IBOT }}
+          ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- url-unquote
 
   daily-1135:

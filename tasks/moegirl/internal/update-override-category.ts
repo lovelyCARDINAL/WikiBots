@@ -134,7 +134,7 @@ export async function updateOverrideCategory(
 
 if (import.meta.main) {
 	await runTask('Internal/updateOverrideCategory', async () => {
-		const api = await createAndLogin('zh', 'ibot');
+		const api = await createAndLogin('zh', 'abot');
 		console.log(await updateOverrideCategory(api) ? 'SUCCESS!' : '分类过滤名单未变化，跳过提交。');
 	});
 }

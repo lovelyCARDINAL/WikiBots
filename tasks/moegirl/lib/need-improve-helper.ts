@@ -159,7 +159,7 @@ async function runImproveReport({
 	emptyReason,
 	targetPageId,
 }: RunImproveReportOptions): Promise<void> {
-	const api = await createAndLogin('zh', 'ibot');
+	const api = await createAndLogin('zh', 'abot');
 	const overrideSet = new Set(parseOverrideCategories(await readData('overrideCategory.json')));
 	const pages = await collectPages(
 		api,

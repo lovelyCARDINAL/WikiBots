@@ -152,8 +152,8 @@ async function collect(zhapi_: MediaWikiApi, imgData: Record<string, string>, ca
 
 await runTask('Report/brokenFileLinks', async () => {
 	await Promise.all([
-		loginWithBotPassword(zhapi, config.moegirl.sites.zh.ibot.name, config.moegirl.sites.zh.ibot.password),
-		loginWithBotPassword(cmapi, config.moegirl.sites.cm.ibot.name, config.moegirl.sites.cm.ibot.password),
+		loginWithBotPassword(zhapi, config.moegirl.sites.zh.abot.name, config.moegirl.sites.zh.abot.password),
+		loginWithBotPassword(cmapi, config.moegirl.sites.cm.abot.name, config.moegirl.sites.cm.abot.password),
 	]);
 
 	const baseline = await readBrokenFilesBaseline().catch((error: unknown) => {

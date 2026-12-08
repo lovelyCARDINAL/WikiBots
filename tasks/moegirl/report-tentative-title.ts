@@ -31,7 +31,7 @@ function parseTentativeReason(content: string): string {
 }
 
 await runTask('Report/tentativeTitle', async () => {
-	const api = await createAndLogin('zh', 'ibot');
+	const api = await createAndLogin('zh', 'abot');
 
 	const overrideSet = await (async () => {
 		const data = JSON.parse(await readData('overrideCategory.json'));

@@ -3,7 +3,7 @@ import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 await runTask('Report/mostTranscludedPages', async () => {
-	const api = await createAndLogin('zh', 'ibot');
+	const api = await createAndLogin('zh', 'abot');
 
 	const { data: { query: { pages } } } = await api.post<{
 		query: { pages: Array<{ title: string; protection: Array<{ type: string; expiry: string; level: string }> }> };

@@ -5,6 +5,7 @@ import { withReadablePage } from '#lib/api/pageReadProtection.ts';
 import paginate from '#lib/api/paginate.ts';
 import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
+import config from '#lib/config/index.ts';
 import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -53,11 +54,16 @@ async function publishReport(api: MediaWikiApi, text: string, savedPageId?: numb
 		throw new Error('报告页或其修订无法读取，未覆盖。');
 	}
 	if (!report.missing) {
-		const bot = data?.query?.userinfo?.name;
-		if (!reportBelongsToLanguageBot(report, savedPageId, bot)) {
-			// No trusted page ID yet. Check the most recent revision authored by
-			// the bot rather than trusting a public marker added by any editor.
-			const history = bot && (await api.post<{ query?: { pages?: LanguageTagPage[] } }>({
+		// Accept reports published before the migration from the interface bot.
+		const previousBot = config.moegirl.sites.zh.ibot.name.split('@')[0];
+		const bots = [...new Set([data?.query?.userinfo?.name, previousBot].filter((name): name is string => Boolean(name)))];
+		let confirmed = bots.some((bot) => reportBelongsToLanguageBot(report, savedPageId, bot));
+		// A public marker alone does not prove ownership. Check an actual bot revision.
+		for (const bot of bots) {
+			if (confirmed) {
+				break;
+			}
+			const history = (await api.post<{ query?: { pages?: LanguageTagPage[] } }>({
 				action: 'query',
 				pageids: String(report.pageid),
 				prop: 'revisions',
@@ -66,9 +72,10 @@ async function publishReport(api: MediaWikiApi, text: string, savedPageId?: numb
 				rvprop: 'user|content',
 				formatversion: 2,
 			})).data?.query?.pages?.[0];
-			if (!history || history.pageid !== report.pageid || !reportBelongsToLanguageBot(history, undefined, bot)) {
-				throw new Error('无法确认现有报告归机器人管理，未覆盖。');
-			}
+			confirmed = Boolean(history && history.pageid === report.pageid && reportBelongsToLanguageBot(history, undefined, bot));
+		}
+		if (!confirmed) {
+			throw new Error('无法确认现有报告归机器人管理，未覆盖。');
 		}
 	}
 	if (baseline?.content === text) {
@@ -91,7 +98,7 @@ async function publishReport(api: MediaWikiApi, text: string, savedPageId?: numb
 }
 
 await runTask('Report/languageTags', async () => {
-	const api = await createAndLogin('zh', 'ibot');
+	const api = await createAndLogin('zh', 'abot');
 	const [timeRead, snapshotRead] = await Promise.allSettled([
 		getTimeData(undefined, undefined, true, true),
 		readLanguageTagSnapshot(),
