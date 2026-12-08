@@ -42,14 +42,21 @@ test('Merge GitHub findings, removing fixed and departed pages without using wik
 	assert.doesNotMatch(text, /后来修好|后来不再嵌入/);
 });
 
-test('Snapshot rejects invalid rows and unchanged findings do not need a GitHub write', async (t) => {
+test('Snapshot rejects invalid rows and unchanged findings only verify the remote SHA', async (t) => {
 	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: ['bad'] } })), /无效/);
-	const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected network write'); });
+	let remoteSha = 'source';
+	const fetch = t.mock.method(globalThis, 'fetch', (url: string, options: { method?: string }) => {
+		assert.equal(options.method, 'GET');
+		assert.ok(url.endsWith('/contents/data/moegirl-language-tags.json'));
+		return Response.json({ type: 'file', sha: remoteSha });
+	});
 	const data = { rulesKey: key, scannedPageIds: [1], findings: { 1: [finding] } };
-	await saveLanguageTagSnapshot({ sha: 'source', content: `${JSON.stringify(data)}\n` }, [
-		{ pageid: 1, title: '新标题', findings: [finding] },
-	], key, [1]);
-	assert.equal(fetch.mock.callCount(), 0);
+	const file = { sha: 'source', content: `${JSON.stringify(data)}\n` };
+	const pages = [{ pageid: 1, title: '新标题', findings: [finding] }];
+	await saveLanguageTagSnapshot(file, pages, key, [1]);
+	assert.equal(fetch.mock.callCount(), 1);
+	remoteSha = 'newer';
+	await assert.rejects(saveLanguageTagSnapshot(file, pages, key, [1]), /已更新/);
 });
 
 test('First eligibility outside the previous page IDs ignores an older revision timestamp', () => {
@@ -69,12 +76,12 @@ test('A marker added by a human is not proof, but trusted page ID survives a hum
 	assert.equal(reportBelongsToLanguageBot(report, undefined, 'Bot'), true);
 });
 
-test('A malformed cache triggers a full scan while keeping its SHA for replacement', async (t) => {
-	t.mock.method(globalThis, 'fetch', () => Response.json({
-		type: 'file', content: Buffer.from('{ bad JSON').toString('base64'), encoding: 'base64', sha: 'old-sha',
-	}));
-	const result = await readLanguageTagSnapshot();
-	assert.equal(result.file?.sha, 'old-sha');
+test('A malformed cache triggers a full scan while keeping its SHA for replacement', async () => {
+	const result = await readLanguageTagSnapshot((name) => {
+		assert.equal(name, 'moegirl-language-tags.json');
+		return Promise.resolve(Buffer.from('{ bad JSON'));
+	});
+	assert.equal(result.file?.sha, 'dface9f0aa440b1508d4d978756deb495b7c3618');
 	assert.equal(result.data, undefined);
 });
 
