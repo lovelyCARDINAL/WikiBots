@@ -129,11 +129,12 @@ type GHADelay struct {
 }
 
 type StatusFile struct {
-	GeneratedAt   string              `json:"generatedAt"`
-	Mode          string              `json:"mode"`
-	LookbackHours *int                `json:"lookbackHours"`
-	GHADelay      *GHADelay           `json:"ghaDelay,omitempty"`
-	Sites         map[string]SiteData `json:"sites"`
+	GeneratedAt    string              `json:"generatedAt"`
+	Mode           string              `json:"mode"`
+	LookbackHours  *int                `json:"lookbackHours"`
+	GHADelay       *GHADelay           `json:"ghaDelay,omitempty"`
+	GHADelayRecent []GHADelay          `json:"ghaDelayRecent,omitempty"`
+	Sites          map[string]SiteData `json:"sites"`
 }
 
 type WorkflowRun struct {
@@ -649,10 +650,14 @@ func parseTS(s string) int64 {
 	return t.UnixNano()
 }
 
-func computeLatestGHADelay(runsByWorkflow map[string][]WorkflowRun) *GHADelay {
+func computeRecentGHADelays(runsByWorkflow map[string][]WorkflowRun, existing []GHADelay, limit int) []GHADelay {
 	cst := time.FixedZone("Asia/Shanghai", 8*3600)
-	var latestDelay *GHADelay
-	var latestStart time.Time
+	byID := make(map[int64]GHADelay)
+	for _, item := range existing {
+		if item.RunID != 0 {
+			byID[item.RunID] = item
+		}
+	}
 
 	for wf, runs := range runsByWorkflow {
 		for _, r := range runs {
@@ -679,21 +684,29 @@ func computeLatestGHADelay(runsByWorkflow map[string][]WorkflowRun) *GHADelay {
 			if delaySec < 0 {
 				delaySec = 0
 			}
-			if latestDelay == nil || actualStart.After(latestStart) {
-				latestStart = actualStart
-				latestDelay = &GHADelay{
-					RunID:        r.ID,
-					Workflow:     wf,
-					RunName:      r.Name,
-					PlannedAt:    planned.UTC().Format(time.RFC3339),
-					StartedAt:    actualStart.UTC().Format(time.RFC3339),
-					DelaySeconds: delaySec,
-					URL:          r.HTMLURL,
-				}
+			byID[r.ID] = GHADelay{
+				RunID:        r.ID,
+				Workflow:     wf,
+				RunName:      r.Name,
+				PlannedAt:    planned.UTC().Format(time.RFC3339),
+				StartedAt:    actualStart.UTC().Format(time.RFC3339),
+				DelaySeconds: delaySec,
+				URL:          r.HTMLURL,
 			}
 		}
 	}
-	return latestDelay
+
+	list := make([]GHADelay, 0, len(byID))
+	for _, item := range byID {
+		list = append(list, item)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		return parseTS(list[i].StartedAt) > parseTS(list[j].StartedAt)
+	})
+	if len(list) > limit {
+		list = list[:limit]
+	}
+	return list
 }
 
 func loadReadme(client *http.Client, relPath string) (string, error) {
@@ -880,9 +893,18 @@ func main() {
 		}
 	}
 
-	ghaDelay := computeLatestGHADelay(runsByWorkflow)
-	if ghaDelay == nil && existing != nil {
-		ghaDelay = existing.GHADelay
+	var prevRecent []GHADelay
+	if existing != nil {
+		prevRecent = existing.GHADelayRecent
+		if len(prevRecent) == 0 && existing.GHADelay != nil {
+			prevRecent = []GHADelay{*existing.GHADelay}
+		}
+	}
+	ghaDelayRecent := computeRecentGHADelays(runsByWorkflow, prevRecent, 3)
+	var ghaDelay *GHADelay
+	if len(ghaDelayRecent) > 0 {
+		first := ghaDelayRecent[0]
+		ghaDelay = &first
 	}
 
 	var lbPtr *int
@@ -893,11 +915,12 @@ func main() {
 	}
 
 	out := StatusFile{
-		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
-		Mode:          mode,
-		LookbackHours: lbPtr,
-		GHADelay:      ghaDelay,
-		Sites:         sitesOut,
+		GeneratedAt:    time.Now().UTC().Format(time.RFC3339),
+		Mode:           mode,
+		LookbackHours:  lbPtr,
+		GHADelay:       ghaDelay,
+		GHADelayRecent: ghaDelayRecent,
+		Sites:          sitesOut,
 	}
 
 	if dir := filepath.Dir(outputPath); dir != "." && dir != "" {

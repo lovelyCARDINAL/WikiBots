@@ -1,0 +1,77 @@
+/* Skin: Gemini (Default) — Aurora sparkle & clean luminous minimalism */
+:root[data-skin="gemini"] {
+  --bg: #f5f7fc;
+  --bg-glow:
+    radial-gradient(ellipse 68% 300px at 22% -70px, rgba(66, 133, 244, 0.14), transparent 70%),
+    radial-gradient(ellipse 60% 280px at 82% -90px, rgba(139, 92, 246, 0.12), transparent 72%);
+  --surface: rgba(255, 255, 255, 0.94);
+  --surface-subtle: #f3f6fc;
+  --surface-hover: #edf2fb;
+  --border: #dfe6f2;
+  --border-strong: #c6d2e6;
+  --shadow-sm: 0 1px 2px rgba(24, 39, 75, 0.04);
+  --shadow-md: 0 6px 20px rgba(66, 133, 244, 0.09);
+  --text: #141a26;
+  --muted: #5a6578;
+  --accent: #3b6ff5;
+  --accent-soft: rgba(59, 111, 245, 0.12);
+  --brand-gradient: linear-gradient(135deg, #4285f4 0%, #7c3aed 58%, #06b6d4 100%);
+  --brand-shadow: 0 6px 18px rgba(99, 102, 241, 0.3);
+  --radius-sm: 9px;
+  --radius-md: 13px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-skin="gemini"]:not([data-theme="light"]) {
+    --bg: #090d16;
+    --bg-glow:
+      radial-gradient(ellipse 65% 320px at 20% -80px, rgba(66, 133, 244, 0.2), transparent 72%),
+      radial-gradient(ellipse 58% 300px at 84% -90px, rgba(139, 92, 246, 0.18), transparent 74%);
+    --surface: rgba(18, 25, 38, 0.88);
+    --surface-subtle: #161f30;
+    --surface-hover: #1c283d;
+    --border: #25324a;
+    --border-strong: #374a6b;
+    --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+    --text: #eef3fb;
+    --muted: #8f9db3;
+    --accent: #7aa2ff;
+    --accent-soft: rgba(122, 162, 255, 0.16);
+    --brand-gradient: linear-gradient(135deg, #60a5fa 0%, #a78bfa 55%, #22d3ee 100%);
+    --brand-shadow: 0 6px 20px rgba(96, 165, 250, 0.28);
+  }
+}
+
+:root[data-skin="gemini"][data-theme="dark"] {
+  --bg: #090d16;
+  --bg-glow:
+    radial-gradient(ellipse 65% 320px at 20% -80px, rgba(66, 133, 244, 0.2), transparent 72%),
+    radial-gradient(ellipse 58% 300px at 84% -90px, rgba(139, 92, 246, 0.18), transparent 74%);
+  --surface: rgba(18, 25, 38, 0.88);
+  --surface-subtle: #161f30;
+  --surface-hover: #1c283d;
+  --border: #25324a;
+  --border-strong: #374a6b;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --text: #eef3fb;
+  --muted: #8f9db3;
+  --accent: #7aa2ff;
+  --accent-soft: rgba(122, 162, 255, 0.16);
+  --brand-gradient: linear-gradient(135deg, #60a5fa 0%, #a78bfa 55%, #22d3ee 100%);
+  --brand-shadow: 0 6px 20px rgba(96, 165, 250, 0.28);
+}
+
+:root[data-skin="gemini"] .section,
+:root[data-skin="gemini"] .stat-card,
+:root[data-skin="gemini"] .controls,
+:root[data-skin="gemini"] .site-tabs {
+  backdrop-filter: blur(8px);
+}
+
+:root[data-skin="gemini"] button.primary {
+  background: var(--brand-gradient);
+  border-color: transparent;
+  box-shadow: var(--brand-shadow);
+}

@@ -36,6 +36,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+          cache: false
 
       - name: Refresh status.json on manual dispatch
         if: github.event_name == 'workflow_dispatch'
@@ -61,6 +62,7 @@ jobs:
         run: |
           mkdir -p _site
           cp index.html status.json .nojekyll _site/
+          if [ -d skins ]; then cp -r skins _site/; fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -73,5 +75,6 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
 
 
