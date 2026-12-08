@@ -683,7 +683,7 @@ jobs:
       - name: Update language-tag report
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
-        run: npm run bot -- report-language-tags --publish
+        run: npm run bot -- report-language-tags
 
   report-tentative-title:
     concurrency:

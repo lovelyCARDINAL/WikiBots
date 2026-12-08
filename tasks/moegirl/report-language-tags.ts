@@ -1,4 +1,3 @@
-import process from 'node:process';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
@@ -34,10 +33,6 @@ const reportTitle = '萌娘百科:疑似错误语言标记报告';
 Parser.config = 'moegirl';
 
 await runTask('Report/languageTags', async () => {
-	const [mode, ...rest] = process.argv.slice(2);
-	if (rest.length || mode !== undefined && mode !== '--publish') {
-		throw new Error('用法：npm run bot -- report-language-tags [--publish]');
-	}
 	const api = await createAndLogin('zh', 'ibot');
 	const templates: LanguageTemplatePage[] = [];
 	for await (const { query } of paginate<{ query?: { pages?: LanguageTemplatePage[] } }>(api, {
@@ -89,10 +84,6 @@ await runTask('Report/languageTags', async () => {
 		throw new Error('未读取到任何候选条目，停止生成报告。');
 	}
 	const text = buildLanguageTagReport(findings, scanned);
-	if (mode !== '--publish') {
-		console.log(text);
-		return;
-	}
 
 	const { data } = await api.post<{ query?: { pages?: Page[] } }>({
 		action: 'query',
