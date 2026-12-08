@@ -68,16 +68,18 @@ env:
 permissions:
   contents: read
 
-# Reuse the old job group as a workflow lock so existing runs cannot write concurrently.
+# Hold the lane for the entire run, including continuation jobs.
+# Keep the separate nulledit-in-category job lock: manual and scheduled runs use different lanes.
 concurrency:
   queue: max
   group: >-
     ${{
-      (github.ref == 'refs/heads/main' &&
-        (github.event.schedule == '10 12 * * 5' ||
-         (github.event_name == 'workflow_dispatch' && inputs.task == 'language-conversion')) &&
-        'qiuwen-report-language-conversion')
-      || format('qiuwen-scheduled-run-{0}', github.run_id)
+      ((github.event_name == 'schedule' &&
+        (github.event.schedule == '10 0 * * *' || github.event.schedule == '10 12 * * 4')) ||
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.task == 'anchor-fix' || inputs.task == 'anchor-fix-archive' || inputs.task == 'nulledit-in-category')))
+      && 'qiuwen-queue-anchor-manual-category'
+      || 'qiuwen-queue-other'
     }}
   cancel-in-progress: false
 
