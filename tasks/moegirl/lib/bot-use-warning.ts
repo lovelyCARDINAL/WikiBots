@@ -114,28 +114,34 @@ function accountItem(item: string): string | undefined {
 
 type WarningUpdate = { text: string; blocked?: boolean };
 
-/** Edit only whole, unambiguous owned entries. Do not reserialize foreign entries
- * or the rest of the page; annotations and custom markup may belong to someone else. */
-export function updateWarningText(source: string, desired: ReadonlySet<string>, owned: ReadonlySet<string>, add: boolean): WarningUpdate {
+const retiredBot = normalizeBotAccount('cewbot');
+
+/** Only edit the account list of an existing warning. Unrelated accounts and
+ * markup remain untouched, including when the last obsolete account is removed. */
+export function updateWarningText(source: string, desired: ReadonlySet<string>, owned: ReadonlySet<string>): WarningUpdate {
 	const tokens = warningTokens(source);
 	if ([...desired].some((name) => !owned.has(name))) {
 		throw new Error('不能写入不受管理的机器人账号');
 	}
-	if (!tokens.length) {
-		if (!add || !desired.size) {
-			return { text: source };
-		}
-		const lines = source.split('\n');
-		const heading = lines.findIndex((line) => /^\s*==/u.test(line));
-		const lastBanner = lines.findLastIndex((line, index) => (heading === -1 || index < heading)
-			&& /^\s*(?:\{\{\s*(?:Template:|模板:)?(?:High[ _-]risk|Template[ _-]?Styles|Lua)(?=[|}\s])|<templatestyles\b)/iu.test(line));
-		lines.splice(lastBanner + 1, 0, `{{Bot use warning|bots=${[...desired].map(formatAccount).join('、')}}}`);
-		return { text: lines.join('\n') };
+	if (tokens.length !== 1) {
+		return { text: source, blocked: desired.size > 0 };
 	}
 	const [token] = tokens;
 	const args = [...token.getArgs('bot'), ...token.getArgs('bots')];
-	if (tokens.length !== 1 || args.length !== 1) {
-		return { text: source, blocked: Boolean(desired.size || [...owned].some((name) => tokens.some((item) => String(item).includes(name.slice(5))))) };
+	if (args.length > 1) {
+		return { text: source, blocked: true };
+	}
+	if (!args.length) {
+		if (!desired.size) {
+			return { text: source };
+		}
+		const start = token.getAbsoluteIndex();
+		const tokenText = String(token);
+		if (!tokenText.endsWith('}}') || source.slice(start, start + tokenText.length) !== tokenText) {
+			return { text: source, blocked: true };
+		}
+		const insertAt = start + tokenText.length - 2;
+		return { text: `${source.slice(0, insertAt) }|bots=${[...desired].map(formatAccount).join('、')}${ source.slice(insertAt)}` };
 	}
 	const value = args[0].lastChild;
 	const valueText = String(value);
@@ -162,7 +168,7 @@ export function updateWarningText(source: string, desired: ReadonlySet<string>, 
 	for (const end of [...separators, valueText.length]) {
 		const item = valueText.slice(previous + 1, end);
 		const account = accountItem(item);
-		if (account && owned.has(account)) {
+		if (account && (owned.has(account) || account === retiredBot)) {
 			if (desired.has(account) && !seen.has(account)) {
 				seen.add(account);
 				kept.push({ text: item, sep: valueText[previous] ?? '' });
@@ -176,7 +182,7 @@ export function updateWarningText(source: string, desired: ReadonlySet<string>, 
 				...parsed.querySelectorAll<TranscludeToken>('template')
 					.filter((entry) => normalizeDependency(entry.name) === 'Template:User' && entry.getValue(1))
 					.map((entry) => normalizeBotAccount(entry.getValue(1)!)),
-			].filter((name) => owned.has(name));
+			].filter((name) => owned.has(name) || name === retiredBot);
 			if (opaqueOwned.some((name) => !desired.has(name))) {
 				return { text: source, blocked: true };
 			}
@@ -197,10 +203,6 @@ export function updateWarningText(source: string, desired: ReadonlySet<string>, 
 	}
 	if (!changed) {
 		return { text: source };
-	}
-	if (!kept.length && valueText.trim() && token.getAllArgs().length === 1) {
-		const index = token.getAbsoluteIndex();
-		return { text: source.slice(0, index) + source.slice(index + String(token).length) };
 	}
 	const replacement = kept.map(({ sep, text }, i) => (i ? sep || '、' : '') + text).join('');
 	return { text: source.slice(0, start) + replacement + source.slice(start + valueText.length) };
@@ -330,8 +332,8 @@ export async function planWarningEdits(
 		}
 		const inlineWarning = inline && warningTokens(inline.text).length > 0;
 		const standaloneWarning = standalone && warningTokens(standalone.text).length > 0;
-		if (!inlineWarning && !standalone && documentation || inlineWarning && standaloneWarning) {
-			// No safe document to create in, or multiple locations requiring editorial judgment.
+		if (!inlineWarning && !standaloneWarning || inlineWarning && standaloneWarning) {
+			// Missing warnings need a human; multiple locations require editorial judgment.
 			blocked.push({ page, desired });
 			continue;
 		}
@@ -345,7 +347,7 @@ export async function planWarningEdits(
 	}
 	for (const [key, desired] of sourceUsage) {
 		const source = readable.get(key)!;
-		const next = updateWarningText(source.text, desired, owned, true);
+		const next = updateWarningText(source.text, desired, owned);
 		if (next.blocked) {
 			blocked.push({ page: source.page, desired });
 		} else if (next.text !== source.text) {

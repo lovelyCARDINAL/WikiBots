@@ -59,7 +59,7 @@ const owned = new Set(getWarningBotAccounts().values());
 const admin = 'User:星海-adminbot';
 const ordinary = 'User:机娘星海酱';
 const iface = 'User:星海-interfacebot';
-const foreign = '[[User:cewbot|其他，名字]]';
+const foreign = '[[User:OtherBot|其他，名字]]';
 const ruby = { pageid: 10, ns: 10, title: 'Template:Ruby', contentmodel: 'wikitext' };
 const rubyDoc = { ...ruby, pageid: 11, title: `${ruby.title}/doc` };
 const warning = (names: string) => `{{Bot use warning|bots=${names}}}`;
@@ -79,32 +79,41 @@ test('Repository scan attributes direct dependencies and shared helpers to the r
 
 test('Warning sync adds missing owned accounts and drops stale ones without changing other accounts or parameters', () => {
 	const source = `{{Bot use warning |bot=${foreign}、{{User|星海-interfacebot}}、星海-adminbot|text=保留}}\n正文`;
-	const result = updateWarningText(source, new Set([admin, ordinary]), owned, true);
+	const result = updateWarningText(source, new Set([admin, ordinary]), owned);
 	assert.equal(result.text, `{{Bot use warning |bot=${foreign}、星海-adminbot、[[User:机娘星海酱|机娘星海酱]]|text=保留}}\n正文`);
-	assert.deepEqual(updateWarningText(result.text, new Set([admin, ordinary]), owned, true), result);
+	assert.deepEqual(updateWarningText(result.text, new Set([admin, ordinary]), owned), result);
 	const noOwned = warning(foreign);
-	assert.deepEqual(updateWarningText(noOwned, new Set(), owned, true), { text: noOwned });
-	assert.deepEqual(updateWarningText(warning('[[User:星海-interfacebot]]'), new Set(), owned, true), { text: '' });
+	assert.deepEqual(updateWarningText(noOwned, new Set(), owned), { text: noOwned });
+	assert.deepEqual(updateWarningText(warning('[[User:星海-interfacebot]]'), new Set(), owned), { text: warning('') });
 });
 
 test('Warning sync does not reinterpret display names, annotations, duplicate parameters, or third-party markup', () => {
-	const misleading = warning('[[User:cewbot|星海-adminbot]]');
-	assert.equal(updateWarningText(misleading, new Set([admin]), owned, true).text,
-		warning('[[User:cewbot|星海-adminbot]]、[[User:星海-adminbot|星海-adminbot]]'));
+	const misleading = warning('[[User:OtherBot|星海-adminbot]]');
+	assert.equal(updateWarningText(misleading, new Set([admin]), owned).text,
+		warning('[[User:OtherBot|星海-adminbot]]、[[User:星海-adminbot|星海-adminbot]]'));
 	for (const source of [
 		warning('[[User:星海-adminbot]]。请先通知操作者。'),
 		'{{Bot use warning|bot=cewbot|bots=星海-adminbot}}',
 		`${warning('星海-adminbot')}\n${warning('cewbot')}`,
 	]) {
-		assert.deepEqual(updateWarningText(source, new Set([iface]), owned, true), { text: source, blocked: true });
+		assert.deepEqual(updateWarningText(source, new Set([iface]), owned), { text: source, blocked: true });
 	}
-	assert.throws(() => updateWarningText('', new Set(['User:cewbot']), owned, true), /不受管理/u);
+	assert.throws(() => updateWarningText('', new Set(['User:OtherBot']), owned), /不受管理/u);
 });
 
-test('A new warning goes after existing page banners and leaves their order intact', () => {
+test('A missing warning is only reported; an existing warning may receive its first account list', () => {
 	const source = '{{High-risk|55000+}}\n{{TemplateStyles|example.css}}\n{{Lua|Ruby}}\n== 用法 ==';
-	const result = updateWarningText(source, new Set([admin]), owned, true).text;
-	assert.equal(result, source.replace('== 用法 ==', `${warning('[[User:星海-adminbot|星海-adminbot]]')}\n== 用法 ==`));
+	assert.deepEqual(updateWarningText(source, new Set([admin]), owned), { text: source, blocked: true });
+	assert.equal(updateWarningText('{{Bot use warning|text=保留}}', new Set([admin]), owned).text,
+		'{{Bot use warning|text=保留|bots=[[User:星海-adminbot|星海-adminbot]]}}');
+});
+
+test('Only the exact cewbot account is removed, and the warning itself stays in place', () => {
+	const source = warning(`[[User:Cewbot|旧机器人]]、[[User:Cewbot2|cewbot]]、${foreign}`);
+	assert.equal(updateWarningText(source, new Set([admin]), owned).text,
+		warning(`[[User:Cewbot2|cewbot]]、${foreign}、[[User:星海-adminbot|星海-adminbot]]`));
+	assert.equal(updateWarningText(warning('{{User|cewbot}}'), new Set(), owned).text, warning(''));
+	assert.equal(updateWarningText(warning('cewbot'), new Set([admin]), owned).text, warning('[[User:星海-adminbot|星海-adminbot]]'));
 });
 
 function mockApi(respond: (params: MwApiParams) => unknown, edit?: (params: MwApiParams) => unknown): MediaWikiApi {
@@ -137,7 +146,8 @@ test('The plan unions bot roles across title redirects and IDs, honors exclusion
 });
 
 test('Writes are revision guarded; only unresolved pages are reported and unresolved pages are reported again on the next run', async () => {
-	const blocked = { ...ruby, pageid: 20, title: 'Template:No doc' };
+	const blocked = { ...ruby, pageid: 20, title: 'Template:No warning' };
+	const blockedDoc = { ...blocked, pageid: 21, title: `${blocked.title}/doc` };
 	const edited: MwApiParams[] = [];
 	let docText = warning(foreign);
 	let talkText = '';
@@ -147,7 +157,7 @@ test('Writes are revision guarded; only unresolved pages are reported and unreso
 		}
 		return { query: { pages: p.prop === 'info'
 			? [ruby, blocked]
-			: [revision(ruby, '<noinclude>{{doc}}</noinclude>'), revision(rubyDoc, docText), revision(blocked, '未挂载文档')] } };
+			: [revision(ruby, '<noinclude>{{doc}}</noinclude>'), revision(rubyDoc, docText), revision(blocked, '<noinclude>{{doc}}</noinclude>'), revision(blockedDoc, '文档未挂提示')] } };
 	}, (p) => {
 		edited.push(p);
 		if (p.title === rubyDoc.title) {
@@ -164,7 +174,7 @@ test('Writes are revision guarded; only unresolved pages are reported and unreso
 		[rubyDoc.title, true, 123], ['User talk:星海子', true, 123], ['User talk:星海子', true, 123],
 	]);
 	assert.equal(edited[1]?.section, 'new');
-	assert.match(talkText, /\[\[:Template:No doc\]\]：\[\[User:机娘星海酱\|机娘星海酱\]\]/u);
+	assert.match(talkText, /\[\[:Template:No warning\]\]：\[\[User:机娘星海酱\|机娘星海酱\]\]/u);
 	assert.ok(!talkText.includes(ruby.title));
 	assert.match(talkText, /~~~~$/u);
 	const report = [{ page: ruby, desired: new Set([admin]) }, { page: blocked, desired: new Set([ordinary]) }];
