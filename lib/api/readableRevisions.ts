@@ -1,19 +1,42 @@
 import type { MediaWikiApi, MwApiParams, MwApiResponse } from 'wiki-saikou';
 import { logProtectedRead } from '#lib/runtime/wikiWriteSummary.ts';
-import { BotMediaWikiApi } from './mediaWikiApi.ts';
+import { BotMediaWikiApi, READ_MAX_ATTEMPTS } from './mediaWikiApi.ts';
 import { isRevisionContentQuery, isSinglePageAccessDenial } from './pageReadProtection.ts';
 import paginate from './paginate.ts';
 
 const generatorPrefixes = new Map([
 	['embeddedin', 'gei'], ['categorymembers', 'gcm'], ['allimages', 'gai'], ['transcludedin', 'gti'],
 ]);
-const BATCH_SIZE = 50;
+const STANDARD_BATCH_SIZE = 50;
+const HIGH_BATCH_SIZE = 500;
+const revisionBatchSizes = new WeakMap<MediaWikiApi, Promise<number>>();
 type PostOptions = Parameters<MediaWikiApi['post']>[1];
 interface Page {
 	pageid?: number;
 	title?: string;
 }
 type QueryPages = { query?: { pages?: Record<string, Page> | Page[] } };
+
+/** Use the high title/page ID limit only when the authenticated API session grants it. */
+export function getRevisionContentBatchSize(api: MediaWikiApi, targetCount: number): Promise<number> {
+	if (targetCount <= STANDARD_BATCH_SIZE) {
+		return Promise.resolve(STANDARD_BATCH_SIZE);
+	}
+	let size = revisionBatchSizes.get(api);
+	if (!size) {
+		size = api.post<{ query?: { userinfo?: { rights?: string[] } } }>({
+			action: 'query', meta: 'userinfo', uiprop: 'rights',
+		}, { retry: READ_MAX_ATTEMPTS }).then(({ data }) => {
+			const rights = data?.query?.userinfo?.rights;
+			return Array.isArray(rights) && rights.includes('apihighlimits') ? HIGH_BATCH_SIZE : STANDARD_BATCH_SIZE;
+		}).catch((error: unknown) => {
+			revisionBatchSizes.delete(api);
+			throw error;
+		});
+		revisionBatchSizes.set(api, size);
+	}
+	return size;
+}
 
 function ids(value: MwApiParams[string]): string[] {
 	return (Array.isArray(value) ? value : String(value ?? '').split('|')).filter(Boolean);
@@ -116,8 +139,9 @@ export async function* paginateReadableRevisions<T extends QueryPages>(
 				pending.push(String(pageid));
 			}
 		}
-		for (let i = 0; i < pending.length; i += BATCH_SIZE) {
-			yield* readBatch(properties, 'pageids', pending.slice(i, i + BATCH_SIZE));
+		const batchSize = await getRevisionContentBatchSize(api, pending.length);
+		for (let i = 0; i < pending.length; i += batchSize) {
+			yield* readBatch(properties, 'pageids', pending.slice(i, i + batchSize));
 		}
 	}
 }

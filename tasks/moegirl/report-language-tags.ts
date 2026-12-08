@@ -3,7 +3,7 @@ import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { withReadablePage } from '#lib/api/pageReadProtection.ts';
 import paginate from '#lib/api/paginate.ts';
-import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
+import { fetchReadableRevisionPages, getRevisionContentBatchSize } from '#lib/api/readableRevisions.ts';
 import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
@@ -193,7 +193,8 @@ await runTask('Report/languageTags', async () => {
 	const processed = new Set<number>();
 	const restricted = new Set<number>();
 	const pending = new Map<string, Array<{ page: LanguageTagReportPage; candidate: LanguageTagModelCandidate }>>();
-	for (const pageids of splitAndJoin(selected, 50)) {
+	const batchSize = await getRevisionContentBatchSize(api, selected.length);
+	for (const pageids of splitAndJoin(selected, batchSize)) {
 		const revisions = await fetchReadableRevisionPages<LanguageTagPage>(api, {
 			action: 'query',
 			pageids,

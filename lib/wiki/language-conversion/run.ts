@@ -221,6 +221,7 @@ export interface RunLanguageConversionOptions {
 	conversionListPage: string;
 	duplicatedReportPage: string;
 	unregisteredTemplate?: string;
+	useHighRevisionReadLimit?: boolean;
 	reportOptions?: UpdateReportOptions;
 	handoff?: NoteTAJobHandoff;
 	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate' | 'validateGroupSnapshot' | 'signal'>;
@@ -237,6 +238,7 @@ export async function runLanguageConversionInspection(
 		conversionListPage,
 		duplicatedReportPage,
 		unregisteredTemplate = DEFAULT_UNREGISTERED_TEMPLATE,
+		useHighRevisionReadLimit,
 		reportOptions,
 		noteTAOptions,
 		handoff,
@@ -275,6 +277,7 @@ export async function runLanguageConversionInspection(
 		api,
 		allConversionPages,
 		activeCategoryTitles,
+		useHighRevisionReadLimit,
 	);
 
 	if (!pendingFromJob) {

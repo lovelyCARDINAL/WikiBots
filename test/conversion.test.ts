@@ -1216,3 +1216,27 @@ test('NoteTA aborts a batch when delete-rights lookup fails globally, without bl
 	)), { cause: denied, title: 'Talk:Resolved' });
 	assert.deepEqual(writes, []);
 });
+
+test('Conversion-page source reads opt into the higher API batch size without changing the shared default', async () => {
+	const pages = Array.from({ length: 51 }, (_, i) => ({ title: `Module:CGroup/Example${i}`, ns: 828 }));
+	const sizes: number[] = [];
+	let rightsQueries = 0;
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.meta === 'userinfo') {
+				rightsQueries++;
+				return Promise.resolve({ data: { query: { userinfo: { rights: ['apihighlimits'] } } } });
+			}
+			const titles = String(params.titles).split('|');
+			sizes.push(titles.length);
+			return Promise.resolve({ data: { query: { pages: Object.fromEntries(titles.map((title) => [
+				title, { title, ns: 828, revisions: [{ revid: 1, content: 'return {}' }] },
+			])) } } });
+		},
+	} as unknown as MediaWikiApi;
+	assert.equal(Object.keys((await parseAllConversionPages(api, pages)).rawGroupData).length, 51);
+	assert.equal(rightsQueries, 0);
+	assert.equal(Object.keys((await parseAllConversionPages(api, pages, undefined, true)).rawGroupData).length, 51);
+	assert.equal(rightsQueries, 1);
+	assert.deepEqual(sizes, [50, 1, 51]);
+});
