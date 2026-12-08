@@ -5,6 +5,7 @@ import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
+import { deleteObsoleteBrokenFileVolumes } from './lib/broken-file-links-cleanup.ts';
 import {
 	cmapi,
 	loadCache,
@@ -129,6 +130,9 @@ async function collect(zhapi_: MediaWikiApi, imgData: Record<string, string>, ca
 			...cont,
 		}, { label: `categorymembers#${round}` });
 
+		if (data.warnings !== undefined) {
+			throw new Error('受损文件候选页查询有警告，未更新报告或清理分卷。');
+		}
 		const nextCont = data.continue ?? null;
 		const pages = Object.values(data.query?.pages ?? {});
 		seenPages += pages.length;
@@ -202,7 +206,7 @@ await runTask('Report/brokenFileLinks', async () => {
 			continue;
 		}
 		const volumes = packVolumes(rows.map(renderBlock), capacity);
-		const titles = volumes.map((_, i) => volumeTitle(type, i + 1, volumes.length));
+		const titles = volumes.map((_, i) => volumeTitle(type, i + 1));
 		volumes.forEach((vol, i) => plan.push({
 			title: titles[i],
 			type,
@@ -246,6 +250,9 @@ await runTask('Report/brokenFileLinks', async () => {
 			markTaskIncomplete('发布受损文件报告索引', '索引页受保护。');
 		} else if (!ok) {
 			failures++;
+		} else {
+			const { abot, ibot } = config.moegirl.sites.zh;
+			await deleteObsoleteBrokenFileVolumes(zhapi, new Set(plan.map(({ title }) => title)), abot.name, ibot.name);
 		}
 	}
 
