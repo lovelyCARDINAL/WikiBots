@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import excludedPages from '../data/moegirl/bot-use-warning-exclude.json' with { type: 'json' };
-import { scanBotDependencySource, scanMoegirlDependencies, scanMoegirlDependencyRoles, type WarningRole } from '../tasks/moegirl/lib/bot-use-warning-scan.ts';
+import { scanBotDependencySource, scanMoegirlDependencyRoles, type WarningRole } from '../tasks/moegirl/lib/bot-use-warning-scan.ts';
 import { buildWarningNotice, dependencyExclusion, dependencyQueries, getWarningBotAccounts, planWarningEdits, updateWarningText } from '../tasks/moegirl/lib/bot-use-warning.ts';
 import { syncBotUseWarning } from '../tasks/moegirl/report-bot-use-warning.ts';
 
@@ -34,15 +34,6 @@ test('Automatic dependency scan reads source references but leaves page exclusio
 	].sort());
 });
 
-test('Repository scan finds actual dependencies, including shared helpers, without a maintained input list', () => {
-	const references = scanMoegirlDependencies(process.cwd(), excludedPages.sourcePaths);
-	for (const item of ['420215', 'Template:Furigana', 'Template:MultiAnchor', 'Template:Navbox with columns', 'Module:Nav']) {
-		assert.ok(references.includes(item), item);
-	}
-	assert.ok(!references.includes('Template:Bot use warning'));
-	assert.ok(!references.includes('Template:信息栏2.0'));
-});
-
 test('Exclusion prefixes cover a whole namespace or one user’s subpages', () => {
 	const excluded = dependencyExclusion({
 		pages: ['420215', 'MediaWiki:Gadgets-definition'],
@@ -71,10 +62,13 @@ test('Repository scan attributes direct dependencies and shared helpers to the r
 		['Template:Ruby', ['abot'] ], ['Template:Navbox with columns', ['ibot'] ],
 		['Template:Bots', ['abot', 'bot'] ], ['Template:NoteTA', ['abot'] ],
 		['Template:欢迎编辑/有填写改进方向', ['abot'] ],
+		['420215', ['abot'] ], ['Template:Furigana', ['abot'] ], ['Template:MultiAnchor', ['abot'] ],
+		['Module:Nav', ['ibot'] ], ['Template:GHIACode', ['ibot'] ], ['Template:GHIAGadgetsDefinition', ['ibot'] ],
 	] as const) {
 		assert.deepEqual([...roles.get(name) ?? []].sort(), expected, name);
 	}
 	assert.ok(!roles.has('Template:Bot use warning'));
+	assert.ok(!roles.has('Template:信息栏2.0'));
 	assert.deepEqual([...roles.get('Template:萌点') ?? []], ['bot']);
 	for (const title of ['Template:作品', 'Template:作品相关文件', 'Template:作品相關文件', 'Template:虚拟角色/作']) {
 		assert.ok(!roles.has(title), title);
@@ -98,11 +92,27 @@ test('Warning sync does not reinterpret display names, annotations, duplicate pa
 	for (const source of [
 		warning('[[User:星海-adminbot]]。请先通知操作者。'),
 		'{{Bot use warning|bot=cewbot|bots=星海-adminbot}}',
+		'{{Bot use warning|[[User:星海-adminbot]]}}',
+		'{{Bot use warning|1=|bot=星海-adminbot}}',
 		`${warning('星海-adminbot')}\n${warning('cewbot')}`,
 	]) {
 		assert.deepEqual(updateWarningText(source, new Set([iface]), owned), { text: source, blocked: true });
 	}
 	assert.throws(() => updateWarningText('', new Set(['User:OtherBot']), owned), /不受管理/u);
+});
+
+test('Warning sync preserves account parameter margins and adds accounts in a stable order', () => {
+	const source = '{{Bot use warning\n|bots=\n  星海-interfacebot  \n|text=保留\n}}';
+	const accountList = '[[User:星海-adminbot|星海-adminbot]]、[[User:机娘星海酱|机娘星海酱]]';
+	for (const desired of [new Set([ordinary, admin]), new Set([admin, ordinary])]) {
+		assert.equal(updateWarningText(source, desired, owned).text,
+			`{{Bot use warning\n|bots=\n  ${accountList}  \n|text=保留\n}}`);
+		assert.equal(updateWarningText('{{Bot use warning\n|bots=\n|text=保留\n}}', desired, owned).text,
+			`{{Bot use warning\n|bots=${accountList}\n|text=保留\n}}`);
+		assert.equal(updateWarningText('{{Bot use warning}}', desired, owned).text, warning(accountList));
+	}
+	assert.equal(updateWarningText('{{Bot use warning\n|bots=星海-interfacebot\n|text=保留\n}}', new Set(), owned).text,
+		'{{Bot use warning\n|bots=\n|text=保留\n}}');
 });
 
 test('A missing warning is only reported; an existing warning may receive its first account list', () => {
@@ -120,17 +130,26 @@ test('Only the exact cewbot account is removed, and the warning itself stays in 
 	assert.equal(updateWarningText(warning('cewbot'), new Set([admin]), owned).text, warning('[[User:星海-adminbot|星海-adminbot]]'));
 });
 
-function mockApi(respond: (params: MwApiParams) => unknown, edit?: (params: MwApiParams) => unknown): MediaWikiApi {
+function mockApi(
+	respond: (params: MwApiParams) => unknown,
+	edit?: (params: MwApiParams, options?: Parameters<MediaWikiApi['postWithToken']>[2]) => unknown,
+): MediaWikiApi {
 	return {
 		post: (params: MwApiParams) => Promise.resolve({ data: respond(params) }),
-		postWithToken: (_token: string, params: MwApiParams) => Promise.resolve({ data: edit?.(params) ?? { edit: { result: 'Success' } } }),
+		postWithToken: (_token: string, params: MwApiParams, options?: Parameters<MediaWikiApi['postWithToken']>[2]) => Promise.resolve({ data: edit?.(params, options) ?? { edit: { result: 'Success' } } }),
 	} as unknown as MediaWikiApi;
 }
 
 test('The plan unions bot roles across title redirects and IDs, honors exclusions, and targets existing docs', async () => {
+	const missingIds = Array.from({ length: 500 }, (_, i) => String(i + 1000));
+	const batches: unknown[] = [];
 	const api = mockApi((p) => {
 		if (p.pageids) {
 			assert.equal(p.redirects, false);
+			batches.push(p.pageids);
+			if (batches.length === 1) {
+				return { query: { pages: missingIds.map((id) => ({ pageid: Number(id), missing: true })) } };
+			}
 			return { query: { pages: [{ ...ruby, pageid: 99, title: 'Template:Old' }] } };
 		}
 		if (p.prop === 'info') {
@@ -141,9 +160,14 @@ test('The plan unions bot roles across title redirects and IDs, honors exclusion
 		return { query: { pages: [revision(ruby, '<noinclude>{{doc}}</noinclude>'), revision(rubyDoc, warning(`${foreign}、星海-interfacebot`))] } };
 	});
 	const references = new Map<string, Set<WarningRole>>([
-		['Template:Furigana', new Set(['abot'])], ['99', new Set(['bot'])], ['Template:Nobots', new Set(['sbot'])],
+		['Template:Furigana', new Set(['abot'])], ['Template:Nobots', new Set(['sbot'])],
 	]);
+	for (const id of missingIds) {
+		references.set(id, new Set(['abot']));
+	}
+	references.set('99', new Set(['bot']));
 	const { edits, blocked } = await planWarningEdits(api, references, excludedPages);
+	assert.deepEqual(batches, [missingIds, ['99'] ]);
 	assert.deepEqual(blocked, []);
 	assert.equal(edits[0]?.page.title, rubyDoc.title);
 	assert.equal(edits[0]?.text, warning(`${foreign}、[[User:星海-adminbot|星海-adminbot]]、[[User:机娘星海酱|机娘星海酱]]`));
@@ -182,7 +206,8 @@ test('Writes are revision guarded; only unresolved pages are reported and unreso
 		return { query: { pages: p.prop === 'info'
 			? [ruby, blocked]
 			: [revision(ruby, '<noinclude>{{doc}}</noinclude>'), revision(rubyDoc, docText), revision(blocked, '<noinclude>{{doc}}</noinclude>'), revision(blockedDoc, '文档未挂提示')] } };
-	}, (p) => {
+	}, (p, options) => {
+		assert.equal(options?.retry, undefined);
 		edited.push(p);
 		if (p.title === rubyDoc.title) {
 			docText = String(p.text);

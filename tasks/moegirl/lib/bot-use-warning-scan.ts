@@ -136,50 +136,6 @@ export function scanBotDependencySource(source: ts.SourceFile, site?: 'zh' | 'cm
 	return [...results];
 }
 
-export function scanMoegirlDependencies(root: string, sourcePaths: readonly string[] = []): string[] {
-	const excluded = (path: string) => {
-		const repoPath = relative(root, path).split(sep).join('/');
-		return sourcePaths.some((entry) => entry.endsWith('/') ? `${repoPath}/`.startsWith(entry) : repoPath === entry);
-	};
-	const tasks = join(root, 'tasks', 'moegirl');
-	const shared = join(root, 'lib', 'wiki') + sep;
-	const seen = new Set<string>();
-	const result = new Set<string>();
-	const scanFile = (path: string) => {
-		if (seen.has(path) || !path.endsWith('.ts') || excluded(path)) {
-			return;
-		}
-		seen.add(path);
-		const source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
-		for (const dependency of scanBotDependencySource(source)) {
-			result.add(dependency);
-		}
-		for (const statement of source.statements) {
-			if ((ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly || ts.isExportDeclaration(statement) && !statement.isTypeOnly)
-				&& statement.moduleSpecifier && ts.isStringLiteralLike(statement.moduleSpecifier)) {
-				const { text } = statement.moduleSpecifier;
-				const target = text.startsWith('#lib/') ? join(root, 'lib', text.slice(5))
-					: text.startsWith('.') ? resolve(dirname(path), text) : '';
-				if (target.startsWith(shared)) {
-					scanFile(target);
-				}
-			}
-		}
-	};
-	const scanDirectory = (directory: string) => {
-		for (const entry of readdirSync(directory, { withFileTypes: true })) {
-			const path = join(directory, entry.name);
-			if (entry.isDirectory() && !excluded(path)) {
-				scanDirectory(path);
-			} else if (entry.isFile()) {
-				scanFile(path);
-			}
-		}
-	};
-	scanDirectory(tasks);
-	return [...result].sort();
-}
-
 export const warningRoles = ['bot', 'abot', 'ibot', 'sbot'] as const;
 export type WarningRole = typeof warningRoles[number];
 
@@ -216,6 +172,7 @@ function taskLoginRoles(source: ts.SourceFile): WarningRole[] {
 export function scanMoegirlDependencyRoles(root: string, sourcePaths: readonly string[] = []): Map<string, Set<WarningRole>> {
 	const tasks = join(root, 'tasks', 'moegirl');
 	const shared = join(root, 'lib', 'wiki') + sep;
+	const helpers = join(tasks, 'lib') + sep;
 	const excluded = (path: string) => sourcePaths.some((entry) => {
 		const repoPath = relative(root, path).split(sep).join('/');
 		return entry.endsWith('/') ? repoPath.startsWith(entry) : repoPath === entry;
@@ -256,9 +213,10 @@ export function scanMoegirlDependencyRoles(root: string, sourcePaths: readonly s
 						|| ts.isExportDeclaration(statement) && !statement.isTypeOnly)
 						&& statement.moduleSpecifier && ts.isStringLiteralLike(statement.moduleSpecifier)) {
 						const specifier = statement.moduleSpecifier.text;
-						const target = specifier.startsWith('#lib/') ? join(root, 'lib', specifier.slice(5))
-							: specifier.startsWith('.') ? resolve(dirname(file), specifier) : '';
-						if (target.endsWith('.ts') && (target.startsWith(shared) || target.startsWith(join(tasks, 'lib') + sep))) {
+						const target = specifier.startsWith('#lib/') ? join(root, 'lib', specifier.slice('#lib/'.length))
+							: specifier.startsWith('#moegirl/') ? join(tasks, specifier.slice('#moegirl/'.length))
+								: specifier.startsWith('.') ? resolve(dirname(file), specifier) : '';
+						if (target.endsWith('.ts') && (target.startsWith(shared) || target.startsWith(helpers))) {
 							visit(target);
 						}
 					}

@@ -121,7 +121,8 @@ const retiredBot = normalizeBotAccount('cewbot');
  * markup remain untouched, including when the last obsolete account is removed. */
 export function updateWarningText(source: string, desired: ReadonlySet<string>, owned: ReadonlySet<string>): WarningUpdate {
 	const tokens = warningTokens(source);
-	if ([...desired].some((name) => !owned.has(name))) {
+	const desiredAccounts = [...desired].sort();
+	if (desiredAccounts.some((name) => !owned.has(name))) {
 		throw new Error('不能写入不受管理的机器人账号');
 	}
 	if (tokens.length !== 1) {
@@ -129,7 +130,7 @@ export function updateWarningText(source: string, desired: ReadonlySet<string>, 
 	}
 	const [token] = tokens;
 	const args = [...token.getArgs('bot'), ...token.getArgs('bots')];
-	if (args.length > 1) {
+	if (args.length > 1 || token.getArg('1')) {
 		return { text: source, blocked: true };
 	}
 	if (!args.length) {
@@ -142,18 +143,24 @@ export function updateWarningText(source: string, desired: ReadonlySet<string>, 
 			return { text: source, blocked: true };
 		}
 		const insertAt = start + tokenText.length - 2;
-		return { text: `${source.slice(0, insertAt) }|bots=${[...desired].map(formatAccount).join('、')}${ source.slice(insertAt)}` };
+		return { text: `${source.slice(0, insertAt) }|bots=${desiredAccounts.map(formatAccount).join('、')}${ source.slice(insertAt)}` };
 	}
 	const value = args[0].lastChild;
 	const valueText = String(value);
 	const start = value.getAbsoluteIndex();
+	// Leave the surrounding whitespace in place, including an empty list's closing newline.
+	const contentStart = Math.max(0, valueText.search(/\S/u));
+	const contentEnd = valueText.trimEnd().length;
 	let position = 0;
 	const separators: number[] = [];
 	for (const node of value.childNodes) {
 		const text = String(node);
 		if (node.type === 'text') {
 			for (const match of text.matchAll(/[、，,；;\n]/gu)) {
-				separators.push(position + match.index);
+				const index = position + match.index;
+				if (index >= contentStart && index < contentEnd) {
+					separators.push(index);
+				}
 			}
 		}
 		position += text.length;
@@ -164,9 +171,9 @@ export function updateWarningText(source: string, desired: ReadonlySet<string>, 
 	}
 	const seen = new Set<string>();
 	const kept: Array<{ text: string; sep: string }> = [];
-	let previous = -1;
+	let previous = contentStart - 1;
 	let changed = false;
-	for (const end of [...separators, valueText.length]) {
+	for (const end of [...separators, contentEnd]) {
 		const item = valueText.slice(previous + 1, end);
 		const account = accountItem(item);
 		if (account && (owned.has(account) || account === retiredBot)) {
@@ -196,7 +203,7 @@ export function updateWarningText(source: string, desired: ReadonlySet<string>, 
 		}
 		previous = end;
 	}
-	for (const account of desired) {
+	for (const account of desiredAccounts) {
 		if (!seen.has(account)) {
 			changed = true;
 			kept.push({ text: formatAccount(account), sep: '、' });
@@ -206,7 +213,7 @@ export function updateWarningText(source: string, desired: ReadonlySet<string>, 
 		return { text: source };
 	}
 	const replacement = kept.map(({ sep, text }, i) => (i ? sep || '、' : '') + text).join('');
-	return { text: source.slice(0, start) + replacement + source.slice(start + valueText.length) };
+	return { text: source.slice(0, start + contentStart) + replacement + source.slice(start + contentEnd) };
 }
 
 interface RevisionPage extends WarningDependencyPage {
@@ -224,6 +231,7 @@ interface EditPlan extends WarningReportEntry {
 }
 
 type TitleMapping = { from: string; to: string };
+type InfoPage = WarningDependencyPage | { pageid: number; missing: true };
 
 /** Resolve attribution through the same title redirects as the wiki; IDs are
  * first converted to their source titles so redirect roles are not lost. */
@@ -247,12 +255,13 @@ export async function planWarningEdits(
 	async function readInfo(selector: { titles: string[] } | { pageids: string[] }, redirects: boolean) {
 		const { data } = await api.post<{
 			warnings?: unknown;
-			query?: { pages?: WarningDependencyPage[]; normalized?: TitleMapping[]; converted?: TitleMapping[]; redirects?: TitleMapping[] };
+			query?: { pages?: InfoPage[]; normalized?: TitleMapping[]; converted?: TitleMapping[]; redirects?: TitleMapping[] };
 		}>({ ...selector, prop: 'info', redirects, formatversion: 2 });
 		if (data.warnings || !Array.isArray(data.query?.pages)) {
 			throw new Error('萌百未返回完整的依赖页信息');
 		}
-		return { ...data.query, pages: data.query.pages };
+		const pages = data.query.pages.filter((page): page is WarningDependencyPage => !page.missing && 'title' in page && typeof page.title === 'string');
+		return { ...data.query, pages };
 	}
 	for (const query of queries) {
 		if (query.titles) {
@@ -260,10 +269,13 @@ export async function planWarningEdits(
 				addRoles(normalizeDependency(title), references.get(title)!);
 			}
 		} else {
-			for (const page of (await readInfo(query, false)).pages) {
-				const id = String(page.pageid);
-				if (!skip(page.title) && references.has(id)) {
-					addRoles(normalizeDependency(page.title), references.get(id)!);
+			for (let i = 0; i < query.pageids.length; i += REVISION_CONTENT_BATCH_SIZE) {
+				const pageids = query.pageids.slice(i, i + REVISION_CONTENT_BATCH_SIZE);
+				for (const page of (await readInfo({ pageids }, false)).pages) {
+					const roles = references.get(String(page.pageid));
+					if (roles && !page.invalid && !skip(page.title)) {
+						addRoles(normalizeDependency(page.title), roles);
+					}
 				}
 			}
 		}

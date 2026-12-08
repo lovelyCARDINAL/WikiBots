@@ -27,7 +27,7 @@ export async function syncBotUseWarning(
 			bot: true,
 			tags: 'Bot',
 			watchlist: 'nochange',
-		}, { retry: 1, skipEditConflict: true });
+		}, { skipEditConflict: true });
 		if (result) {
 			updated++;
 		} else {
@@ -59,7 +59,7 @@ export async function syncBotUseWarning(
 		bot: true,
 		tags: 'Bot',
 		watchlist: 'nochange',
-	}, { retry: 1, required: true, skipEditConflict: true });
+	}, { required: true, skipEditConflict: true });
 }
 
 if (import.meta.main) {
