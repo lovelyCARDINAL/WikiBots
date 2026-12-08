@@ -11,7 +11,7 @@ const languages = {
 } as const;
 type Language = keyof typeof languages;
 
-type TemplateRule = Language | 'lang' | 'ruby' | 'rubya' | 'rubyh';
+type TemplateRule = Language | 'lang' | 'ruby' | 'rubya' | 'rubyh' | 'photrans' | 'photrans2' | 'photransa';
 
 const languageTemplates = {
 	'Template:Lang': 'lang',
@@ -25,35 +25,15 @@ const languageTemplates = {
 	'Template:Ruby': 'ruby',
 	'Template:Rubya': 'rubya',
 	'Template:Rubyh': 'rubyh',
+	'Template:Photrans': 'photrans',
+	'Template:Photrans2': 'photrans2',
+	'Template:Photransa': 'photransa',
+	// Keep known template redirects here so discovery and parsing use the same titles.
+	'Template:Furigana': 'ruby',
+	'Template:PT': 'photrans',
 } as const satisfies Record<string, TemplateRule>;
 
-const defaultTemplateRules: ReadonlyMap<string, TemplateRule> = new Map(Object.entries(languageTemplates));
-export const languageTagTemplates = [...defaultTemplateRules.keys()];
-
-export interface LanguageTemplatePage {
-	title: string;
-	missing?: boolean;
-	redirects?: Array<{ title: string }>;
-}
-
-export function resolveLanguageTemplateRules(pages: LanguageTemplatePage[]): Map<string, TemplateRule> {
-	const rules = new Map<string, TemplateRule>();
-	for (const { title, missing, redirects } of pages) {
-		const key = Parser.normalizeTitle(title).title;
-		const rule = defaultTemplateRules.get(key);
-		if (!rule || missing) {
-			continue;
-		}
-		rules.set(key, rule);
-		for (const { title: redirect } of redirects ?? []) {
-			const alias = Parser.normalizeTitle(redirect).title;
-			if (!defaultTemplateRules.has(alias)) {
-				rules.set(alias, rule);
-			}
-		}
-	}
-	return rules;
-}
+export const languageTagRules: ReadonlyMap<string, TemplateRule> = new Map(Object.entries(languageTemplates));
 
 // Reviewed subset of GB2312 minus CP932, not a test for what constitutes Japanese.
 const simplified = new Set('这们为东车马书电门间开关说语动圆艺术协边专业乐么义乡亲认让请问见觉欢读实经给众传进远过还迟选连运迁适达铁钟错龙鱼鸟飞创剑别则战戏软线继编级总亿场买卖图脑码终设详证谈译误记');
@@ -110,7 +90,7 @@ function getExplicitScript(code: string | undefined) {
 	return match && scriptRules.get(match[1].toLowerCase());
 }
 
-const skippedContexts = 'ext#ref, ext#references, ext#syntaxhighlight, ext#source, ext#nowiki, category, file';
+const skippedContexts = 'ext#ref, ext#references, ext#syntaxhighlight, ext#source, ext#nowiki, category, file, ext-link-url';
 const inlineContainers = new Set(['parameter-value', 'link-text', 'link-target', 'ext-link-text', 'quote']);
 
 export interface Finding {
@@ -154,23 +134,58 @@ export interface LanguageTagReportPage {
 	findings: Finding[];
 }
 
-function visibleText(node: WikiToken | WikiToken['childNodes'][number]): string {
+type VisiblePiece = string | TranscludeToken;
+
+function getLinkLabel(node: WikiToken | WikiToken['childNodes'][number]) {
+	return node.childNodes.find(({ type }) => type === 'link-text') ?? node.firstChild;
+}
+
+function isHiddenLinkTarget(template: TranscludeToken): boolean {
+	for (let target = template.closest('link-target'); target; target = target.parentNode?.closest('link-target')) {
+		const link = target.parentNode;
+		if (link && getLinkLabel(link) !== target) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function* visiblePieces(node: WikiToken | WikiToken['childNodes'][number]): Generator<VisiblePiece> {
 	switch (node.type) {
 		case 'text':
-			return node.data;
+			yield node.data;
+			break;
+		case 'template':
+			yield node as TranscludeToken;
+			break;
 		case 'link': {
-			const display = node.childNodes.find(({ type }) => type === 'link-text');
-			return display ? visibleText(display) : node.firstChild ? visibleText(node.firstChild) : '';
+			const display = getLinkLabel(node);
+			if (display) {
+				yield* visiblePieces(display);
+			}
+			break;
 		}
 		case 'ext-link':
-			return node.childNodes.filter(({ type }) => type === 'ext-link-text').map(visibleText).join('');
+			for (const child of node.childNodes.filter(({ type }) => type === 'ext-link-text')) {
+				yield* visiblePieces(child);
+			}
+			break;
 		case 'ext':
-			return node.name === 'nowiki' ? (node as ExtToken).innerText ?? '' : '';
+			if (node.name === 'nowiki') {
+				yield (node as ExtToken).innerText ?? '';
+			}
+			break;
 		case 'comment':
 		case 'html':
-			return '';
+			break;
 		default:
-			return inlineContainers.has(node.type) ? node.childNodes.map(visibleText).join('') : ' ';
+			if (inlineContainers.has(node.type)) {
+				for (const child of node.childNodes) {
+					yield* visiblePieces(child);
+				}
+			} else {
+				yield ' ';
+			}
 	}
 }
 
@@ -205,54 +220,121 @@ interface TaggedText {
 	code?: string;
 	text: string;
 	part?: string;
+	nested: TranscludeToken[];
 }
 
-function visibleArgument(template: TranscludeToken, index: number): string {
+function appendVisiblePiece(tagged: TaggedText, piece: VisiblePiece): void {
+	if (typeof piece === 'string') {
+		tagged.text += piece;
+	} else {
+		// The nested template is scored separately. Do not concatenate its neighbors.
+		tagged.text += ' ';
+		tagged.nested.push(piece);
+	}
+}
+
+function collectArgument(template: TranscludeToken, index: number, code: string | undefined, part?: string): TaggedText {
+	const tagged: TaggedText = { code, part, text: '', nested: [] };
 	const value = template.getArg(index)?.lastChild;
-	return value ? visibleText(value) : '';
+	if (value) {
+		for (const piece of visiblePieces(value)) {
+			appendVisiblePiece(tagged, piece);
+		}
+	}
+	return tagged;
 }
 
-function* taggedTexts(template: TranscludeToken, rule: TemplateRule): Generator<TaggedText> {
+function* taggedTexts(template: TranscludeToken, rule: TemplateRule, inherited?: string): Generator<TaggedText> {
 	switch (rule) {
 		case 'lang':
-			yield { code: template.getValue(1), text: visibleArgument(template, 2) };
+			yield collectArgument(template, 2, template.getValue(1));
 			break;
 		case 'ruby':
+		case 'photrans':
 		case 'rubyh': {
-			const baseCode = template.getValue(rule === 'ruby' ? 3 : 4)?.trim();
-			const readingCode = rule === 'ruby' ? template.getValue(4)?.trim() || baseCode : baseCode;
-			yield { code: baseCode, text: visibleArgument(template, 1), part: '正文' };
-			yield { code: readingCode, text: visibleArgument(template, 2), part: '注音' };
+			const baseCode = template.getValue(rule === 'rubyh' ? 4 : 3)?.trim() || inherited;
+			const readingCode = rule === 'rubyh' ? baseCode : template.getValue(4)?.trim() || baseCode;
+			yield collectArgument(template, 1, baseCode, '正文');
+			yield collectArgument(template, 2, readingCode, '注音');
 			break;
 		}
-		case 'rubya': {
-			const code = template.getValue('lang') ?? 'ja';
-			for (let i = 1; ; i++) {
-				const value = template.getArg(i)?.lastChild;
+		case 'photrans2':
+			yield collectArgument(template, 1, inherited, '正文');
+			yield collectArgument(template, 2, inherited, '注音');
+			break;
+		case 'rubya':
+		case 'photransa': {
+			// On Moegirl, omitted Rubya lang defaults to ja; an explicit blank leaves the text untagged.
+			const lang = rule === 'rubya' ? template.getValue('lang') ?? 'ja' : undefined;
+			const code = lang?.trim() || inherited;
+			const separator = rule === 'rubya' ? /[_、]/u : '_';
+			// Both Lua modules use ipairs with blank arguments removed.
+			for (let key = 1; ; key++) {
+				const value = template.getArg(key)?.lastChild;
 				if (!value || !value.text().trim()) {
 					break;
 				}
-				const [base, reading] = visibleText(value).split(/[_、]/u, 2);
-				yield { code, text: base, part: `第 ${i} 组正文` };
-				yield { code, text: reading ?? '', part: `第 ${i} 组注音` };
+				const parts: TaggedText[] = [
+					{ code, part: `第 ${key} 组正文`, text: '', nested: [] },
+					{ code, part: `第 ${key} 组注音`, text: '', nested: [] },
+				];
+				let field = 0;
+				for (const piece of visiblePieces(value)) {
+					if (typeof piece !== 'string') {
+						appendVisiblePiece(parts[field], piece);
+						continue;
+					}
+					const [first, ...rest] = piece.split(separator);
+					appendVisiblePiece(parts[field], first);
+					for (const text of rest) {
+						field++;
+						if (field >= parts.length) {
+							break;
+						}
+						appendVisiblePiece(parts[field], text);
+					}
+					if (field >= parts.length) {
+						break;
+					}
+				}
+				yield* parts;
 			}
 			break;
 		}
 		default:
-			yield { code: rule, text: visibleArgument(template, 1) };
+			yield collectArgument(template, 1, rule);
 	}
 }
 
-export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemplateRules, modelCandidates?: LanguageTagModelCandidate[], transcluded = false): Finding[] {
+function hasEnclosingLanguageTemplate(template: TranscludeToken, rules: ReadonlyMap<string, TemplateRule>): boolean {
+	for (let parent = template.parentNode; parent; parent = parent.parentNode) {
+		if (parent.type === 'template' && rules.has((parent as TranscludeToken).name)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+export function findSuspiciousLanguageTags(wikitext: string, rules = languageTagRules, modelCandidates?: LanguageTagModelCandidate[], transcluded = false): Finding[] {
 	const root = Parser.parse(wikitext, transcluded);
 	const findings: Finding[] = [];
+	// The AST visits parents first. A key identifies active content, even if its language is unsupported.
+	const contexts = new Map<TranscludeToken, string | undefined>();
 	for (const template of root.querySelectorAll<TranscludeToken>('template')) {
 		const { name } = template;
 		const rule = rules.get(name);
-		if (!rule || template.closest(skippedContexts)) {
+		if (!rule || template.closest(skippedContexts) || isHiddenLinkTarget(template)) {
 			continue;
 		}
-		for (const { code, text: visible, part } of taggedTexts(template, rule)) {
+		if (!contexts.has(template) && hasEnclosingLanguageTemplate(template, rules)) {
+			continue;
+		}
+		for (const { code, text: visible, part, nested } of taggedTexts(template, rule, contexts.get(template))) {
+			for (const child of nested) {
+				if (rules.has(child.name)) {
+					contexts.set(child, code);
+				}
+			}
 			const language = getLanguageKey(code);
 			if (!language) {
 				continue;
