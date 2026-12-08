@@ -45,8 +45,9 @@ test('Merge GitHub findings, removing fixed and departed pages without using wik
 test('Snapshot rejects invalid rows and unchanged findings only verify the remote SHA', async (t) => {
 	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: ['bad'] } })), /无效/);
 	let remoteSha = 'source';
-	const fetch = t.mock.method(globalThis, 'fetch', (_url: string, options: { method?: string }) => {
+	const fetch = t.mock.method(globalThis, 'fetch', (url: string, options: { method?: string }) => {
 		assert.equal(options.method, 'GET');
+		assert.ok(url.endsWith('/contents/data/moegirl-language-tags.json'));
 		return Response.json({ type: 'file', sha: remoteSha });
 	});
 	const data = { rulesKey: key, scannedPageIds: [1], findings: { 1: [finding] } };
