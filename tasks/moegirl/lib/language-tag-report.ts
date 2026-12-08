@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import Parser from 'wikiparser-node';
+import { formatCST } from '#lib/runtime/date.ts';
 import type { ExtToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 const languages = {
@@ -411,12 +412,27 @@ export const languageTagReportTitle = '萌娘百科:疑似错误语言标记报�
 export const languageTagReportVolumeLimit = 500_000;
 const maxVolumeRows = 1_000;
 const tableHeading = '{| class="wikitable sortable"\n! 条目 !! 标记、命中原因与片段';
-const backToIndex = `返回[[${languageTagReportTitle}|报告总览]]。`;
-const volumePrefix = `${languageTagVolumeMarker}
-${backToIndex}
+const volumeSuffix = '\n|}';
+const reviewInstruction = '请结合原条目的上下文核对，确认误标后请在原条目中修正。';
+
+function renderVolumePrefix(language: Language, index: number, total: number): string {
+	const label = languages[language];
+	const groupTitle = `${languageTagReportTitle}/${label}`;
+	const navigation: string[] = [];
+	if (index > 1) {
+		navigation.push(`[[${groupTitle}${index - 1}|← 上一卷]]`);
+	}
+	navigation.push(`[[${languageTagReportTitle}|报告索引]]`);
+	if (index < total) {
+		navigation.push(`[[${groupTitle}${index + 1}|下一卷 →]]`);
+	}
+	return `${languageTagVolumeMarker}
+* 本页为机器人生成的疑似错误语言标记明细（'''${label}'''，第 ${index}/${total} 卷）。${reviewInstruction}
+* ${navigation.join(' ｜ ')}
+
 ${tableHeading}
 `;
-const volumeSuffix = '\n|}';
+}
 
 export function isLanguageTagVolumeTitle(title: string): boolean {
 	const prefix = `${languageTagReportTitle}/`;
@@ -444,18 +460,17 @@ interface ReportVolume {
 	rows: number;
 }
 
-function buildLanguageTagVolumes(pages: LanguageTagReportPage[], groupTitle: string): ReportVolume[] {
-	const volumes: ReportVolume[] = [];
+function buildLanguageTagVolumes(pages: LanguageTagReportPage[], language: Language): ReportVolume[] {
+	const volumeRows: string[][] = [];
 	let rows: string[] = [];
-	const overhead = Buffer.byteLength(volumePrefix + volumeSuffix);
+	// Each volume contains at least one finding. Reserve a header with both navigation links
+	// and enough digits for every possible volume number before packing the table rows.
+	const maxVolumes = pages.reduce((count, { findings }) => count + findings.length, 0);
+	const overhead = Buffer.byteLength(renderVolumePrefix(language, maxVolumes + 1, maxVolumes + 2) + volumeSuffix);
 	let bytes = overhead;
 	const flush = (): void => {
 		if (rows.length) {
-			volumes.push({
-				title: `${groupTitle}${volumes.length + 1}`,
-				text: volumePrefix + rows.join('\n') + volumeSuffix,
-				rows: rows.length,
-			});
+			volumeRows.push(rows);
 		}
 		rows = [];
 		bytes = overhead;
@@ -486,10 +501,14 @@ function buildLanguageTagVolumes(pages: LanguageTagReportPage[], groupTitle: str
 		}
 	}
 	flush();
-	return volumes;
+	return volumeRows.map((rows, i) => ({
+		title: `${languageTagReportTitle}/${languages[language]}${i + 1}`,
+		text: renderVolumePrefix(language, i + 1, volumeRows.length) + rows.join('\n') + volumeSuffix,
+		rows: rows.length,
+	}));
 }
 
-export function buildLanguageTagReport(pages: LanguageTagReportPage[]): { index: string; volumes: ReportVolume[] } {
+export function buildLanguageTagReport(pages: LanguageTagReportPage[], scanStart: string): { index: string; volumes: ReportVolume[] } {
 	const grouped = new Map<Language, LanguageTagReportPage[]>();
 	const pageIds = new Set<number>();
 	for (const { pageid, title, findings } of pages.toSorted((a, b) => a.pageid - b.pageid)) {
@@ -502,25 +521,32 @@ export function buildLanguageTagReport(pages: LanguageTagReportPage[]): { index:
 		}
 	}
 	const volumes: ReportVolume[] = [];
-	const links: string[] = [];
+	const indexRows: string[] = [];
 	for (const language of Object.keys(languages) as Language[]) {
 		const entries = grouped.get(language);
 		if (!entries?.length) {
 			continue;
 		}
 		const label = languages[language];
-		const groupTitle = `${languageTagReportTitle}/${label}`;
-		const group = buildLanguageTagVolumes(entries, groupTitle);
+		const group = buildLanguageTagVolumes(entries, language);
 		volumes.push(...group);
-		const [first, ...rest] = group;
-		const continuation = rest.map(({ title }, i) => `[[${title}|第 ${i + 2} 页]]`);
-		links.push(`* [[${first.title}|${label}]]（${entries.length} 个条目）${continuation.length ? `：${continuation.join('、')}` : ''}`);
+		const links = group.map(({ title }, i) => `[[${title}|${group.length === 1 ? label : i + 1}]]`);
+		indexRows.push('|-', `| ${label} || ${entries.length} || ${group.length} || ${links.join(' · ')}`);
 	}
 	const index = [
 		languageTagReportMarker,
-		'本页列出疑似使用错误语言标记的条目，请结合上下文核对。',
-		pageIds.size ? `共 ${pageIds.size} 个条目：` : '未发现疑似问题。',
-		...links,
+		`* 本页为机器人生成的疑似错误语言标记报告'''索引'''，明细按语言分卷。${reviewInstruction}`,
+		`* 巡查开始时间：${formatCST(scanStart)}`,
+		pageIds.size
+			? `* 共 ${pageIds.size} 个条目（按条目去重，同一条目可列入多种语言）。`
+			: '* 未发现疑似问题。',
+		...indexRows.length ? [
+			'',
+			'{| class="wikitable sortable"',
+			'! 语言 !! 涉及条目数 !! 分卷数 !! 明细子页面',
+			...indexRows,
+			'|}',
+		] : [],
 		'',
 		'[[Category:萌娘百科数据报告]]',
 	].join('\n');
