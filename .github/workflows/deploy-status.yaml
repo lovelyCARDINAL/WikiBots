@@ -2,8 +2,8 @@ name: "[status] Build & Deploy Status Page"
 
 on:
   schedule:
-    # 每 12 小时兜底构建一次（UTC 00:00、12:00，即北京时间 08:00、20:00）
-    - cron: "0 0,12 * * *"
+    # 每 6 小时兜底构建一次（UTC 00:00、06:00、12:00、18:00，即北京时间 08:00、14:00、20:00、02:00）
+    - cron: "0 0,6,12,18 * * *"
   workflow_dispatch:
     inputs:
       force_full:
