@@ -13,6 +13,7 @@ run-name: >-
       || (github.event.schedule == '35 5 * * 1,5' && '13:35 interface-protection')
       || (github.event.schedule == '15 0 1,16 * *' && '08:15 report-language-tags')
       || (github.event.schedule == '35 0 10,25 * *' && '08:35 interface-messages-sync')
+      || (github.event.schedule == '35 7 3 * *' && '15:35 interface-visibility')
       || (github.event.schedule == '35 7 2 * *' && '15:35 update-override-category')
       || (github.event.schedule == '35 7 4 * *' && '15:35 navbox-fix-name')
       || (github.event.schedule == '35 7 5 * *' && '15:35 navbox-in-article')
@@ -44,6 +45,7 @@ on:
     - cron: "35 5 * * 1,5" # interface-protection (Mon, Fri 13:35 CST)
     - cron: "15 0 1,16 * *" # report-language-tags (1st, 16th 08:15 CST)
     - cron: "35 0 10,25 * *" # interface-messages-sync (10th, 25th 08:35 CST)
+    - cron: "35 7 3 * *" # interface-visibility (3rd 15:35 CST)
     - cron: "35 7 2 * *" # update-override-category (2nd 15:35 CST)
     - cron: "35 7 4 * *" # navbox-fix-name (4th 15:35 CST)
     - cron: "35 7 5 * *" # navbox-in-article (5th 15:35 CST)
@@ -77,6 +79,7 @@ on:
           - file-revision-delete
           - interface-messages-sync
           - interface-protection
+          - interface-visibility
           - language-conversion
           - navbox-fix-name
           - navbox-in-article
@@ -322,6 +325,28 @@ jobs:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- interface-protection
+
+  interface-visibility:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-interface-visibility
+      cancel-in-progress: false
+    if: |
+      github.event.schedule == '35 7 3 * *' ||
+      github.event.inputs.task == 'interface-visibility'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run interface-visibility
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- interface-visibility
 
   interface-messages:
     concurrency:
