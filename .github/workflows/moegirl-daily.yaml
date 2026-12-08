@@ -95,7 +95,7 @@ jobs:
   page-deletions:
     concurrency:
       queue: max
-      group: moegirl-daily-deletions
+      group: moegirl-page-deletions
       cancel-in-progress: false
     if: |
       contains(fromJSON('["20 18 * * *","20 23 * * *","20 4 * * *","50 8 * * *","50 13 * * *"]'), github.event.schedule) ||
@@ -174,7 +174,7 @@ jobs:
   file-info:
     concurrency:
       queue: max
-      group: "moegirl:file-info → nulledit-in-category"
+      group: moegirl-file-info-and-nulledit-in-category
       cancel-in-progress: false
     permissions:
       contents: write
@@ -206,7 +206,7 @@ jobs:
       )
     concurrency:
       queue: max
-      group: "moegirl:file-info → nulledit-in-category"
+      group: moegirl-file-info-and-nulledit-in-category
       cancel-in-progress: false
     permissions:
       contents: read
