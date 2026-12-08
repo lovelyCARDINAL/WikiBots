@@ -146,3 +146,29 @@ test('Detailed revision reads identify only denied singleton page IDs', async (t
 	assert.deepEqual(pages.map(({ pageid }) => pageid), [1]);
 	assert.deepEqual(restricted, [2]);
 });
+
+test('Revision content fallback batches 500 pages without an extra rights query', async (t) => {
+	t.mock.method(console, 'warn', () => {});
+	const calls: number[] = [];
+	const candidates = Array.from({ length: 501 }, (_, index) => index + 1);
+	const api = client((params) => {
+		assert.notEqual(params.get('meta'), 'userinfo');
+		if (params.get('generator')) {
+			return params.get('prop') === 'info'
+				? { query: { pages: candidates.map((pageid) => ({ pageid })) } }
+				: { errors: [denied] };
+		}
+		const ids = String(params.get('pageids')).split('|').map(Number);
+		calls.push(ids.length);
+		const next = params.get('rvcontinue');
+		return !next && ids.length > 1 ? {
+			'continue': { 'continue': '||', rvcontinue: 'next' },
+			query: { pages: ids.slice(0, 1).map(page) },
+		} : { query: { pages: (next ? ids.slice(1) : ids).map(page) } };
+	});
+	const pages = await fetchReadableRevisionPages(api, {
+		generator: 'categorymembers', gcmtitle: 'Category:Example', prop: 'revisions', rvprop: 'content',
+	});
+	assert.deepEqual(pages.map(({ pageid }) => pageid), candidates);
+	assert.deepEqual(calls, [500, 500, 1]);
+});

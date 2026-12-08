@@ -1,4 +1,4 @@
-# MoegirlPedia Workflow Schedule
+# MoegirlPedia / 萌娘百科 Workflow Schedule
 
 All times are China Standard Time (UTC+8) and refer to planned trigger times. GitHub Actions may start runs later.
 

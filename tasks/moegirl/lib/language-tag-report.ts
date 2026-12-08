@@ -341,13 +341,19 @@ export function isLanguageTagVolumeTitle(title: string): boolean {
 	if (!title.startsWith(prefix)) {
 		return false;
 	}
-	const [language, part, extra] = title.slice(prefix.length).split('/');
-	return Object.values(languages).some((label) => label === language)
-		&& extra === undefined && (part === undefined || /^(?:[2-9]|[1-9]\d+)$/u.test(part));
+	const suffix = title.slice(prefix.length);
+	return Object.values(languages).some((label) => {
+		if (!suffix.startsWith(label)) {
+			return false;
+		}
+		const part = suffix.slice(label.length);
+		// Also recognize old unnumbered first volumes and nested continuations for cleanup.
+		return /^[1-9]\d*$/u.test(part) || part === '' || /^\/(?:[2-9]|[1-9]\d+)$/u.test(part);
+	});
 }
 
 function renderLanguageTagEvidence({ language, template, code, part, reason, characters, snippet }: Finding): string {
-	return `${languages[language]}（<code>${literal(template)}</code>${code ? `&#124;${literal(code)}` : ''}${part ? ` · ${literal(part)}` : ''}）：${literal(reason)}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`;
+	return `${languages[language]}（<code>${literal(template)}${code ? `&#124;${literal(code)}` : ''}</code>${part ? ` · ${literal(part)}` : ''}）：${literal(reason)}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`;
 }
 
 interface ReportVolume {
@@ -364,7 +370,7 @@ function buildLanguageTagVolumes(pages: LanguageTagReportPage[], groupTitle: str
 	const flush = (): void => {
 		if (rows.length) {
 			volumes.push({
-				title: volumes.length ? `${groupTitle}/${volumes.length + 1}` : groupTitle,
+				title: `${groupTitle}${volumes.length + 1}`,
 				text: volumePrefix + rows.join('\n') + volumeSuffix,
 				rows: rows.length,
 			});
@@ -424,8 +430,9 @@ export function buildLanguageTagReport(pages: LanguageTagReportPage[]): { index:
 		const groupTitle = `${languageTagReportTitle}/${label}`;
 		const group = buildLanguageTagVolumes(entries, groupTitle);
 		volumes.push(...group);
-		const continuation = group.slice(1).map(({ title }, i) => `[[${title}|第 ${i + 2} 页]]`);
-		links.push(`* [[${groupTitle}|${label}]]（${entries.length} 个条目）${continuation.length ? `：${continuation.join('、')}` : ''}`);
+		const [first, ...rest] = group;
+		const continuation = rest.map(({ title }, i) => `[[${title}|第 ${i + 2} 页]]`);
+		links.push(`* [[${first.title}|${label}]]（${entries.length} 个条目）${continuation.length ? `：${continuation.join('、')}` : ''}`);
 	}
 	const index = [
 		languageTagReportMarker,
