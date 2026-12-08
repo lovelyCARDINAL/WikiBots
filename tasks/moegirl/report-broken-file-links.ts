@@ -4,7 +4,7 @@ import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
-import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
+import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 import {
 	cmapi,
 	loadCache,
@@ -234,7 +234,7 @@ await runTask('Report/brokenFileLinks', async () => {
 	}
 
 	if (protectedPages) {
-		warnWriteDependency('发布受损文件报告索引', `${protectedPages} 个报告子页受保护，未写入。`);
+		markTaskIncomplete('发布受损文件报告索引', `${protectedPages} 个报告子页受保护，未写入。`);
 	} else if (!failures) {
 		const ok = await editPage({
 			pageid: REPORT_PAGEID,
@@ -243,6 +243,7 @@ await runTask('Report/brokenFileLinks', async () => {
 		});
 		if (ok === undefined) {
 			protectedPages++;
+			markTaskIncomplete('发布受损文件报告索引', '索引页受保护。');
 		} else if (!ok) {
 			failures++;
 		}

@@ -49,6 +49,7 @@ await runTask('Report/shortPages', async () => {
 		tags: 'Bot',
 		watchlist: 'nochange',
 	}, {
+		required: true,
 		retry: 50,
 	});
 

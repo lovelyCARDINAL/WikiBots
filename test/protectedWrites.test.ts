@@ -72,3 +72,36 @@ test('protected writes use a distinct log marker and appear as plain text in the
 	assert.ok(!summary.includes('ConflictSkipped'));
 	assert.ok(summary.includes('`发布索引` · `有前置页面未写入`'));
 });
+
+test('only a skipped required write fails the task; independent operations still finish', async (t) => {
+	const { exitCode } = process;
+	t.after(() => { process.exitCode = exitCode; });
+	process.exitCode = undefined;
+	const warn = t.mock.method(console, 'warn', () => {});
+	const error = t.mock.method(console, 'error', () => {});
+	let attempts = 0;
+	const protectedApi = {
+		postWithToken: () => {
+			attempts++;
+			return Promise.reject(new MediaWikiApiError([{ code: 'protectedpage', text: 'Protected' }]));
+		},
+	} as unknown as MediaWikiApi;
+	const successApi = {
+		postWithToken: () => Promise.resolve({ data: { edit: { result: 'Success', nochange: true } } }),
+	} as unknown as MediaWikiApi;
+
+	const params = { action: 'edit', title: 'Example' };
+	assert.equal(await safePostWithToken(protectedApi, 'csrf', params), undefined);
+	warnWriteDependency('续跑', '已保存断点。');
+	assert.equal(process.exitCode, undefined);
+	assert.ok(await safePostWithToken(successApi, 'csrf', params, { required: true }));
+	assert.equal(process.exitCode, undefined);
+
+	assert.equal(await safePostWithToken(protectedApi, 'csrf', params, { required: true }), undefined);
+	assert.equal(process.exitCode, 1);
+	assert.ok(await safePostWithToken(successApi, 'csrf', params, { required: true }));
+	assert.equal(process.exitCode, 1);
+	assert.equal(attempts, 2);
+	assert.equal(error.mock.callCount(), 0);
+	assert.match(String(warn.mock.calls.at(-1)?.arguments[0]), /必要写入已跳过/u);
+});
