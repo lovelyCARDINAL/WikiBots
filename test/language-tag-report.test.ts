@@ -62,3 +62,24 @@ test('Template redirects inherit their target rule and parameters', () => {
 		['ja', '圆'], ['ko', 'ま、ど、か'], ['vi', '한、국、어'],
 	]);
 });
+
+test('Ruby checks base and annotation with independent tags and Rubyh ignores the tooltip', () => {
+	const results = findSuspiciousLanguageTags([
+		'{{Ruby|书|まどか|ja|zh-TW}}',
+		'{{Ruby|注|车|ja|}}',
+		'{{Ruby|书|まどか||ja}}',
+		'{{Rubyh|书|车|东（只是鼠标提示）|ja}}',
+		'{{Ruby|电脑|diàn nǎo}}',
+	].join('\n'));
+	assert.deepEqual(results.map(({ part, language, characters }) => [part, language, characters]), [
+		['正文', 'ja', '书'], ['注音', 'zh', 'ま、ど、か'],
+		['注音', 'ja', '车'], ['正文', 'ja', '书'], ['注音', 'ja', '车'],
+	]);
+});
+
+test('Rubya defaults to Japanese, checks both parts of each group, and leaves CSS and untagged text alone', () => {
+	const results = findSuspiciousLanguageTags('{{Rubya|书_ほん_颜色:red|注、车、中文样式}} {{Rubya|lang=|书_shū}} {{Rubya|lang=zh|注_zhù}} {{Rubya|lang=zh-Hans|车_chē}}');
+	assert.deepEqual(results.map(({ part, language, characters }) => [part, language, characters]), [
+		['第 1 组正文', 'ja', '书'], ['第 2 组注音', 'ja', '车'], ['第 1 组正文', 'zh', ''], ['第 1 组注音', 'zh', ''],
+	]);
+});

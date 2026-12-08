@@ -10,6 +10,8 @@ const languages = {
 } as const;
 type Language = keyof typeof languages;
 
+type TemplateRule = Language | 'lang' | 'ruby' | 'rubya' | 'rubyh';
+
 const languageTemplates = {
 	'Template:Lang': 'lang',
 	'Template:Lj': 'ja',
@@ -19,9 +21,11 @@ const languageTemplates = {
 	'Template:Lang-ko': 'ko',
 	'Template:Lang-vi': 'vi',
 	'Template:Lang-zh': 'zh',
-} as const satisfies Record<string, Language | 'lang'>;
+	'Template:Ruby': 'ruby',
+	'Template:Rubya': 'rubya',
+	'Template:Rubyh': 'rubyh',
+} as const satisfies Record<string, TemplateRule>;
 
-type TemplateRule = Language | 'lang';
 const defaultTemplateRules: ReadonlyMap<string, TemplateRule> = new Map(Object.entries(languageTemplates));
 export const languageTagTemplates = [...defaultTemplateRules.keys()];
 
@@ -62,6 +66,7 @@ const inlineContainers = new Set(['parameter-value', 'link-text', 'link-target',
 interface Finding {
 	language: Language;
 	template: string;
+	part?: string;
 	reason: string;
 	characters: string;
 	snippet: string;
@@ -112,46 +117,88 @@ function getLanguageKey(code: string | undefined): Language | undefined {
 	return key && Object.hasOwn(languages, key) ? key as Language : undefined;
 }
 
+interface TaggedText {
+	code?: string;
+	text: string;
+	part?: string;
+}
+
+function visibleArgument(template: TranscludeToken, index: number): string {
+	const value = template.getArg(index)?.lastChild;
+	return value ? visibleText(value) : '';
+}
+
+function* taggedTexts(template: TranscludeToken, rule: TemplateRule): Generator<TaggedText> {
+	switch (rule) {
+		case 'lang':
+			yield { code: template.getValue(1), text: visibleArgument(template, 2) };
+			break;
+		case 'ruby':
+		case 'rubyh': {
+			const baseCode = template.getValue(rule === 'ruby' ? 3 : 4)?.trim();
+			const readingCode = rule === 'ruby' ? template.getValue(4)?.trim() || baseCode : baseCode;
+			yield { code: baseCode, text: visibleArgument(template, 1), part: '正文' };
+			yield { code: readingCode, text: visibleArgument(template, 2), part: '注音' };
+			break;
+		}
+		case 'rubya': {
+			const code = template.getValue('lang') ?? 'ja';
+			for (let i = 1; ; i++) {
+				const value = template.getArg(i)?.lastChild;
+				if (!value || !value.text().trim()) {
+					break;
+				}
+				const [base, reading] = visibleText(value).split(/[_、]/u, 2);
+				yield { code, text: base, part: `第 ${i} 组正文` };
+				yield { code, text: reading ?? '', part: `第 ${i} 组注音` };
+			}
+			break;
+		}
+		default:
+			yield { code: rule, text: visibleArgument(template, 1) };
+	}
+}
+
 export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemplateRules): Finding[] {
 	const root = Parser.parse(wikitext);
 	const findings: Finding[] = [];
 	for (const template of root.querySelectorAll<TranscludeToken>('template')) {
 		const { name } = template;
 		const rule = rules.get(name);
-		const isGeneric = rule === 'lang';
-		const code = isGeneric ? template.getValue(1)?.trim().toLowerCase() : undefined;
-		const language = isGeneric ? getLanguageKey(code) : rule;
-		if (!language || template.closest(skippedContexts)) {
+		if (!rule || template.closest(skippedContexts)) {
 			continue;
 		}
-		const value = template.getArg(isGeneric ? 2 : 1)?.lastChild;
-		if (!value) {
-			continue;
-		}
-		const text = [...visibleText(value).normalize('NFC').replace(/\s+/gu, ' ').trim()];
-		const found = new Map<string, { characters: Set<string>; index: number }>();
-		if (text.length && (code === 'zh' || rule === 'zh')) {
-			found.set('泛用 zh 标记，可能阻止字词转换', { characters: new Set(), index: 0 });
-		}
-		for (const [index, character] of text.entries()) {
-			const reason = signals(language, character);
-			if (!reason) {
+		for (const { code, text: visible, part } of taggedTexts(template, rule)) {
+			const language = getLanguageKey(code);
+			if (!language) {
 				continue;
 			}
-			const match = found.get(reason) ?? { characters: new Set<string>(), index };
-			match.characters.add(character);
-			found.set(reason, match);
-		}
-		for (const [reason, { characters, index }] of found) {
-			const start = Math.max(0, index - 24);
-			const end = Math.min(text.length, start + 80);
-			findings.push({
-				language,
-				template: name.slice('Template:'.length),
-				reason,
-				characters: [...characters].slice(0, 20).join('、'),
-				snippet: (start > 0 ? '…' : '') + text.slice(start, end).join('') + (end < text.length ? '…' : ''),
-			});
+			const text = [...visible.normalize('NFC').replace(/\s+/gu, ' ').trim()];
+			const found = new Map<string, { characters: Set<string>; index: number }>();
+			if (text.length && code?.trim().toLowerCase() === 'zh') {
+				found.set('泛用 zh 标记，可能阻止字词转换', { characters: new Set(), index: 0 });
+			}
+			for (const [index, character] of text.entries()) {
+				const reason = signals(language, character);
+				if (!reason) {
+					continue;
+				}
+				const match = found.get(reason) ?? { characters: new Set<string>(), index };
+				match.characters.add(character);
+				found.set(reason, match);
+			}
+			for (const [reason, { characters, index }] of found) {
+				const start = Math.max(0, index - 24);
+				const end = Math.min(text.length, start + 80);
+				findings.push({
+					language,
+					template: name.slice('Template:'.length),
+					part,
+					reason,
+					characters: [...characters].slice(0, 20).join('、'),
+					snippet: (start > 0 ? '…' : '') + text.slice(start, end).join('') + (end < text.length ? '…' : ''),
+				});
+			}
 		}
 	}
 	return findings;
@@ -178,7 +225,7 @@ export function buildLanguageTagReport(pages: LanguageTagReportPage[], scanned: 
 		for (const { pageid, title, findings } of sorted) {
 			const unique = [...new Map(findings.map((entry) => [JSON.stringify(entry), entry])).values()];
 			const shown = unique.slice(0, 5);
-			const evidence = shown.map(({ language, template, reason, characters, snippet }) => `${languages[language]}（<code>${literal(template)}</code>）：${reason}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`);
+			const evidence = shown.map(({ language, template, part, reason, characters, snippet }) => `${languages[language]}（<code>${literal(template)}</code>${part ? ` · ${part}` : ''}）：${reason}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`);
 			if (unique.length > shown.length) {
 				evidence.push(`另有 ${unique.length - shown.length} 项未列出`);
 			}
