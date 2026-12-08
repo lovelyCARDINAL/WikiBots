@@ -55,7 +55,7 @@ on:
           - "4"
           - "5"
       target_page:
-        description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). Full anchor-fix (blank) runs only on main."
+        description: "Page or archive board to check (for anchor-fix / anchor-fix-archive). All tasks run only on main."
         type: string
         required: false
         default: ""
@@ -68,24 +68,29 @@ env:
 permissions:
   contents: read
 
-# Reuse the old job group as a workflow lock so existing runs cannot write concurrently.
+# Hold the lane for the entire run, including continuation jobs.
+# Keep the separate nulledit-in-category job lock: manual and scheduled runs use different lanes.
 concurrency:
   queue: max
   group: >-
     ${{
-      (github.ref == 'refs/heads/main' &&
-        (github.event.schedule == '10 12 * * 5' ||
-         (github.event_name == 'workflow_dispatch' && inputs.task == 'language-conversion')) &&
-        'qiuwen-report-language-conversion')
-      || format('qiuwen-scheduled-run-{0}', github.run_id)
+      (github.ref != 'refs/heads/main' && format('qiuwen-noop-{0}', github.run_id)) ||
+      ((github.event_name == 'schedule' &&
+        (github.event.schedule == '10 0 * * *' || github.event.schedule == '10 12 * * 4')) ||
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.task == 'anchor-fix' || inputs.task == 'anchor-fix-archive' || inputs.task == 'nulledit-in-category')))
+      && 'qiuwen-queue-1'
+      || 'qiuwen-queue-2'
     }}
   cancel-in-progress: false
 
 jobs:
   nulledit-in-category:
     if: |
-      github.event.schedule == '40 21 * * *' ||
-      inputs.task == 'nulledit-in-category'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '40 21 * * *' ||
+        inputs.task == 'nulledit-in-category'
+      )
     concurrency:
       queue: max
       group: qiuwen-nulledit-in-category
@@ -106,8 +111,10 @@ jobs:
       group: qiuwen-fix-redirect-category
       cancel-in-progress: false
     if: |
-      github.event.schedule == '10 16 * * *' ||
-      github.event.inputs.task == 'category-redirect-fix'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '10 16 * * *' ||
+        github.event.inputs.task == 'category-redirect-fix'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -127,9 +134,10 @@ jobs:
     permissions:
       contents: write
     if: |
-      github.event.schedule == '10 0 * * *' ||
-      (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' &&
-        (github.ref == 'refs/heads/main' || inputs.target_page != ''))
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '10 0 * * *' ||
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix')
+      )
     runs-on: ubuntu-latest
     outputs:
       anchor_continue: ${{ steps.anchor.outputs.anchor_continue }}
@@ -158,8 +166,10 @@ jobs:
       group: qiuwen-nulledit-by-template
       cancel-in-progress: false
     if: |
-      github.event.schedule == '10 12 * * 3' ||
-      github.event.inputs.task == 'nulledit-by-template'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '10 12 * * 3' ||
+        github.event.inputs.task == 'nulledit-by-template'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -177,8 +187,10 @@ jobs:
       group: qiuwen-anchor-fix-archive-${{ inputs.target_page != '' && 'single-page' || 'full' }}
       cancel-in-progress: false
     if: |
-      github.event.schedule == '10 12 * * 4' ||
-      github.event.inputs.task == 'anchor-fix-archive'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '10 12 * * 4' ||
+        github.event.inputs.task == 'anchor-fix-archive'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
