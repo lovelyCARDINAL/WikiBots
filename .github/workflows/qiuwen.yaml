@@ -78,8 +78,8 @@ concurrency:
         (github.event.schedule == '10 0 * * *' || github.event.schedule == '10 12 * * 4')) ||
        (github.event_name == 'workflow_dispatch' &&
         (inputs.task == 'anchor-fix' || inputs.task == 'anchor-fix-archive' || inputs.task == 'nulledit-in-category')))
-      && 'qiuwen-queue-anchor-manual-category'
-      || 'qiuwen-queue-other'
+      && 'qiuwen-quene-1'
+      || 'qiuwen-quene-2'
     }}
   cancel-in-progress: false
 
