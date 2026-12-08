@@ -3,102 +3,14 @@ import { test } from 'node:test';
 import ts from 'typescript';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import excludedPages from '../data/moegirl/bot-use-warning-exclude.json' with { type: 'json' };
-import { scanBotDependencySource, scanMoegirlDependencies } from '../tasks/moegirl/lib/bot-use-warning-scan.ts';
-import { buildWarningNotice, collectMissingWarnings, dependencyExclusion, dependencyQueries, hasOwnedBotWarning } from '../tasks/moegirl/lib/bot-use-warning.ts';
-import { auditBotUseWarning } from '../tasks/moegirl/report-bot-use-warning.ts';
-
-function sourceRevision(pageid: number, content = '{{Bot use warning|bot=[[User:机娘星海酱]]}}') {
-	return { pageid, revisions: [{ slots: { main: { content } } }] };
-}
-
-function mockApi(respond: (params: MwApiParams) => unknown): MediaWikiApi {
-	return { post: (params: MwApiParams) => Promise.resolve({ data: respond(params) }) } as unknown as MediaWikiApi;
-}
+import { scanBotDependencySource, scanMoegirlDependencies, scanMoegirlDependencyRoles, type WarningRole } from '../tasks/moegirl/lib/bot-use-warning-scan.ts';
+import { buildWarningNotice, dependencyExclusion, dependencyQueries, getWarningBotAccounts, planWarningEdits, updateWarningText } from '../tasks/moegirl/lib/bot-use-warning.ts';
+import { syncBotUseWarning } from '../tasks/moegirl/report-bot-use-warning.ts';
 
 test('Dependency references retain titles and numeric IDs and de-duplicate each list', () => {
 	assert.deepEqual(dependencyQueries(['Template:Ruby', '420215', 'Template:Ruby', '420215', 'Category:急需改进']), [
 		{ titles: ['Template:Ruby', 'Category:急需改进'] }, { pageids: ['420215'] },
 	]);
-});
-
-test('Warning scan follows redirects, checks the complete transclusion list, and skips missing and JSON pages', async () => {
-	const requests: MwApiParams[] = [];
-	const api = mockApi((params) => {
-		requests.push(params);
-		if (params.prop === 'revisions') {
-			return { query: { pages: [sourceRevision(10), sourceRevision(21)] } };
-		}
-		if (params.titles) {
-			return { query: { pages: [
-				{ pageid: 10, ns: 10, title: 'Template:Ruby', contentmodel: 'wikitext' },
-				{ pageid: 20, ns: 828, title: 'Module:Nav', contentmodel: 'Scribunto' },
-				{ pageid: 30, ns: 828, title: 'Module:Data/config.json', contentmodel: 'json' },
-				{ ns: 10, title: 'Template:Missing', missing: true },
-			] } };
-		}
-		if (params.pageids) {
-			return { query: { pages: [
-				{ pageid: 10, ns: 10, title: 'Template:Ruby', contentmodel: 'wikitext' },
-				{ pageid: 40, ns: 14, title: 'Category:Resolved', contentmodel: 'wikitext' },
-			] } };
-		}
-		return params.eicontinue
-			? { query: { embeddedin: [{ pageid: 21, title: 'Module:Nav/doc' }] } }
-			: { query: { embeddedin: [{ pageid: 10, title: 'Template:Ruby' }] }, 'continue': { 'continue': '-||', eicontinue: 'test' } };
-	});
-	const missing = await collectMissingWarnings(api, ['Template:Furigana', 'Template:Missing', 'Module:Nav', 'Module:Data/config.json', '10', '40']);
-	assert.deepEqual(missing.map(({ pageid }) => pageid), [40]);
-	assert.equal(requests[0]?.redirects, true);
-	assert.equal(requests[2]?.eititle, 'Template:Bot use warning');
-	assert.equal(requests[3]?.eicontinue, 'test');
-});
-
-test('Incomplete warning lookup is not reported as missing', async () => {
-	const api = mockApi((params) => params.titles
-		? { query: { pages: [{ pageid: 10, ns: 10, title: 'Template:Ruby', contentmodel: 'wikitext' }] } }
-		: { query: { embeddedin: [] }, warnings: { query: 'partial' } });
-	await assert.rejects(() => collectMissingWarnings(api, ['Template:Ruby']), /未返回完整/u);
-});
-
-test('Notice combines the missing pages into one section and ignores ordering for duplicate checks', () => {
-	const template = { pageid: 10, ns: 10, title: 'Template:Ruby' };
-	const category = { pageid: 40, ns: 14, title: 'Category:Resolved' };
-	const notice = buildWarningNotice([template, category]);
-	assert.match(notice.text, /\[\[:Category:Resolved\]\]/u);
-	assert.match(notice.text, /~~~~$/u);
-	assert.equal(notice.marker, buildWarningNotice([category, template]).marker);
-	assert.notEqual(notice.marker, buildWarningNotice([template]).marker);
-});
-
-test('Audit opens one section on the intended talk page only when a new batch is missing', async () => {
-	const page = { pageid: 10, ns: 10, title: 'Template:Ruby', contentmodel: 'wikitext' };
-	const edits: MwApiParams[] = [];
-	let content = '';
-	let missing = true;
-	const api = Object.assign(mockApi((params) => {
-		if (params.list === 'embeddedin') {
-			return { query: { embeddedin: missing ? [] : [{ pageid: 10, title: 'Template:Ruby' }] } };
-		}
-		if (params.titles === 'User talk:星海子') {
-			return { query: { pages: [{ revisions: [{ revid: 123, slots: { main: { content } } }] }] } };
-		}
-		return { query: { pages: [params.prop === 'revisions' ? sourceRevision(10) : page] } };
-	}), {
-		postWithToken: (_token: string, params: MwApiParams) => {
-			edits.push(params);
-			content += String(params.text);
-			return Promise.resolve({ data: { edit: { result: 'Success' } } });
-		},
-	});
-	await auditBotUseWarning(api, ['Template:Ruby']);
-	await auditBotUseWarning(api, ['Template:Ruby']);
-	missing = false;
-	await auditBotUseWarning(api, ['Template:Ruby']);
-	assert.equal(edits.length, 1);
-	assert.equal(edits[0]?.title, 'User talk:星海子');
-	assert.equal(edits[0]?.section, 'new');
-	assert.equal(edits[0]?.baserevid, 123);
-	assert.match(String(edits[0]?.text), /\[\[:Template:Ruby\]\]/u);
 });
 
 test('Automatic dependency scan reads source references but leaves page exclusions to configuration', () => {
@@ -131,19 +43,6 @@ test('Repository scan finds actual dependencies, including shared helpers, witho
 	assert.ok(!references.includes('Template:信息栏2.0'));
 });
 
-test('Repository exclusions apply to the canonical page and ID', async () => {
-	const api = mockApi((params) => params.titles
-		? { query: { pages: [
-			{ pageid: 10, ns: 10, title: 'Template:Ruby', contentmodel: 'wikitext' },
-			{ pageid: 20, ns: 10, title: 'Template:Navbox', contentmodel: 'wikitext' },
-			{ pageid: 30, ns: 10, title: 'Template:NoteTA', contentmodel: 'wikitext' },
-		] } }
-		: { query: { embeddedin: [] } });
-	assert.deepEqual((await collectMissingWarnings(api,
-		['Template:Furigana', 'Template:Navbox', 'Template:NoteTA'],
-		{ pages: ['Template:ruby', '20'], prefixes: [] })).map(({ pageid }) => pageid), [30]);
-});
-
 test('Exclusion prefixes cover a whole namespace or one user’s subpages', () => {
 	const excluded = dependencyExclusion({
 		pages: ['420215', 'MediaWiki:Gadgets-definition'],
@@ -156,97 +55,120 @@ test('Exclusion prefixes cover a whole namespace or one user’s subpages', () =
 	assert.ok(!excluded('User:另一个用户/页面'));
 });
 
-test('A redirect is checked at its final page, including either standalone or redirected documentation', async () => {
-	const requests: MwApiParams[] = [];
-	const api = mockApi((params) => {
-		requests.push(params);
-		if (params.list === 'embeddedin') {
-			return { query: { embeddedin: [
-				{ pageid: 21, title: 'Template:Anchor/doc' },
-				{ pageid: 22, title: 'Template:Shared/doc' },
-			] } };
-		}
-		if (params.prop === 'revisions') {
-			return { query: { pages: [sourceRevision(21), sourceRevision(22)] } };
-		}
-		if (Array.isArray(params.titles) && params.titles.includes('Template:Other/doc')) {
-			return { query: {
-				pages: [{ pageid: 22, ns: 10, title: 'Template:Shared/doc' }],
-				redirects: [{ from: 'Template:Other/doc', to: 'Template:Shared/doc' }],
-			} };
-		}
-		return { query: { pages: [
-			{ pageid: 10, ns: 10, title: 'Template:Anchor', contentmodel: 'wikitext' },
-			{ pageid: 11, ns: 10, title: 'Template:Other', contentmodel: 'wikitext' },
-		], redirects: [{ from: 'Template:锚', to: 'Template:Anchor' }] } };
-	});
-	assert.deepEqual(await collectMissingWarnings(api, ['Template:锚', 'Template:Other']), []);
-	assert.deepEqual(requests[2]?.titles, ['Template:Other/doc']);
-	assert.equal(requests[2]?.redirects, true);
-});
+const owned = new Set(getWarningBotAccounts().values());
+const admin = 'User:星海-adminbot';
+const ordinary = 'User:机娘星海酱';
+const iface = 'User:星海-interfacebot';
+const foreign = '[[User:cewbot|其他，名字]]';
+const ruby = { pageid: 10, ns: 10, title: 'Template:Ruby', contentmodel: 'wikitext' };
+const rubyDoc = { ...ruby, pageid: 11, title: `${ruby.title}/doc` };
+const warning = (names: string) => `{{Bot use warning|bots=${names}}}`;
+const revision = (page: object, content: string) => ({ ...page, revisions: [{ revid: 123, slots: { main: { content } } }] });
 
-test('Repository patterns preserve report and user JSON exclusions before and after redirect resolution', async () => {
-	const report = '萌娘百科:受损文件详细信息/图像1';
-	const userJson = 'User:其他用户/Bot/config.JSON';
-	const skip = dependencyExclusion(excludedPages);
-	assert.ok(skip(report));
-	assert.ok(skip(userJson));
-	assert.ok(skip('Template:FULLPAGENAME'));
-	assert.ok(!skip('Template:Ruby'));
-	const api = mockApi((params) => {
-		assert.deepEqual(params.titles, ['Template:Old title']);
-		return { query: { pages: [{ pageid: 99, title: report, ns: 4, contentmodel: 'wikitext' }] } };
-	});
-	assert.deepEqual(await collectMissingWarnings(api, [report, userJson, 'Template:Old title'], excludedPages), []);
-});
-
-test('Warnings must list one of the four wiki bot accounts in bot or bots, not a display name or comment', () => {
-	const good = [
-		'{{Bot use warning|bot=[[User:机娘星海酱]]}}',
-		'{{Bot use warning|bots=[[User:cewbot]]、[[U:星海-adminbot|显示名]]}}',
-		'{{doc|content=<noinclude>{{Bot use warning|bot={{User|星海-interfacebot}}}}</noinclude>}}',
-		'{{Bot use warning|bots=cewbot、星海-oversightbot}}',
-	];
-	const bad = [
-		'{{Bot use warning|bots=[[User:cewbot|机娘星海酱]]}}',
-		'{{Bot use warning|bot=[[User:星海子]]}}',
-		'{{Bot use warning|bots=[[User:星海-adminbot2]]}}',
-		'{{Bot use warning|bot=cewbot|note=[[User:星海-adminbot]]}}',
-		'{{Bot use warning|bot=|bots=[[User:机娘星海酱]]}}',
-		'<!-- {{Bot use warning|bot=[[User:星海-adminbot]]}} -->',
-	];
-	for (const source of good) {
-		assert.ok(hasOwnedBotWarning(source), source);
+test('Repository scan attributes direct dependencies and shared helpers to the right logins', () => {
+	const roles = scanMoegirlDependencyRoles(process.cwd(), excludedPages.sourcePaths);
+	for (const [name, expected] of [
+		['Template:Ruby', ['abot'] ], ['Template:Navbox with columns', ['ibot'] ],
+		['Template:Bots', ['abot', 'bot'] ], ['Template:NoteTA', ['abot'] ],
+		['Template:欢迎编辑/有填写改进方向', ['abot'] ],
+	] as const) {
+		assert.deepEqual([...roles.get(name) ?? []].sort(), expected, name);
 	}
-	for (const source of bad) {
-		assert.ok(!hasOwnedBotWarning(source), source);
-	}
+	assert.ok(!roles.has('Template:Bot use warning'));
 });
 
-test('Another bot’s warning does not satisfy the audit, while an unreadable warning is not called missing', async () => {
-	const api = mockApi((params) => {
-		if (params.list === 'embeddedin') {
-			return { query: { embeddedin: [
-				{ pageid: 10, title: 'Template:Broken anchors' },
-				{ pageid: 20, title: 'Template:Invalid CGroup' },
-				{ pageid: 40, title: 'Template:萌点/doc' },
-			] } };
+test('Warning sync adds missing owned accounts and drops stale ones without changing other accounts or parameters', () => {
+	const source = `{{Bot use warning |bot=${foreign}、{{User|星海-interfacebot}}、星海-adminbot|text=保留}}\n正文`;
+	const result = updateWarningText(source, new Set([admin, ordinary]), owned, true);
+	assert.equal(result.text, `{{Bot use warning |bot=${foreign}、星海-adminbot、[[User:机娘星海酱|机娘星海酱]]|text=保留}}\n正文`);
+	assert.deepEqual(updateWarningText(result.text, new Set([admin, ordinary]), owned, true), result);
+	const noOwned = warning(foreign);
+	assert.deepEqual(updateWarningText(noOwned, new Set(), owned, true), { text: noOwned });
+	assert.deepEqual(updateWarningText(warning('[[User:星海-interfacebot]]'), new Set(), owned, true), { text: '' });
+});
+
+test('Warning sync does not reinterpret display names, annotations, duplicate parameters, or third-party markup', () => {
+	const misleading = warning('[[User:cewbot|星海-adminbot]]');
+	assert.equal(updateWarningText(misleading, new Set([admin]), owned, true).text,
+		warning('[[User:cewbot|星海-adminbot]]、[[User:星海-adminbot|星海-adminbot]]'));
+	for (const source of [
+		warning('[[User:星海-adminbot]]。请先通知操作者。'),
+		'{{Bot use warning|bot=cewbot|bots=星海-adminbot}}',
+		`${warning('星海-adminbot')}\n${warning('cewbot')}`,
+	]) {
+		assert.deepEqual(updateWarningText(source, new Set([iface]), owned, true), { text: source, blocked: true });
+	}
+	assert.throws(() => updateWarningText('', new Set(['User:cewbot']), owned, true), /不受管理/u);
+});
+
+test('A new warning goes after existing page banners and leaves their order intact', () => {
+	const source = '{{High-risk|55000+}}\n{{TemplateStyles|example.css}}\n{{Lua|Ruby}}\n== 用法 ==';
+	const result = updateWarningText(source, new Set([admin]), owned, true).text;
+	assert.equal(result, source.replace('== 用法 ==', `${warning('[[User:星海-adminbot|星海-adminbot]]')}\n== 用法 ==`));
+});
+
+function mockApi(respond: (params: MwApiParams) => unknown, edit?: (params: MwApiParams) => unknown): MediaWikiApi {
+	return {
+		post: (params: MwApiParams) => Promise.resolve({ data: respond(params) }),
+		postWithToken: (_token: string, params: MwApiParams) => Promise.resolve({ data: edit?.(params) ?? { edit: { result: 'Success' } } }),
+	} as unknown as MediaWikiApi;
+}
+
+test('The plan unions bot roles across title redirects and IDs, honors exclusions, and targets existing docs', async () => {
+	const api = mockApi((p) => {
+		if (p.pageids) {
+			assert.equal(p.redirects, false);
+			return { query: { pages: [{ ...ruby, pageid: 99, title: 'Template:Old' }] } };
 		}
-		if (params.prop === 'revisions') {
-			return { query: { pages: [
-				sourceRevision(10, '{{Documentation|content=<noinclude>{{Bot use warning|bots=[[User:cewbot]]}}</noinclude>}}'),
-				{ pageid: 20 },
-				sourceRevision(40, '{{Bot use warning|bot=[[User:机娘星海酱]]。为此模板添加新功能前请先适配机器人。}}'),
-			] } };
+		if (p.prop === 'info') {
+			assert.deepEqual(p.titles, ['Template:Furigana', 'Template:Old']);
+			return { query: { pages: [ruby], redirects: ['Template:Furigana', 'Template:Old'].map((from) => ({ from, to: ruby.title })) } };
 		}
-		if (Array.isArray(params.titles) && params.titles.includes('Template:Broken anchors/doc')) {
-			return { query: { pages: [] } };
-		}
-		return { query: { pages: [
-			{ pageid: 10, title: 'Template:Broken anchors', ns: 10, contentmodel: 'wikitext' },
-			{ pageid: 20, title: 'Template:Invalid CGroup', ns: 10, contentmodel: 'wikitext' },
-			{ pageid: 30, title: 'Template:萌点', ns: 10, contentmodel: 'wikitext' },
-		] } };
+		assert.equal(p.redirects, undefined);
+		return { query: { pages: [revision(ruby, '<noinclude>{{doc}}</noinclude>'), revision(rubyDoc, warning(`${foreign}、星海-interfacebot`))] } };
 	});
-	assert.deepEqual((await collectMissingWarnings(api, ['Template:Broken anchors', 'Template:Invalid CGroup', 'Template:萌点'])).map((p) => p.title), ['Template:Broken anchors']);
+	const references = new Map<string, Set<WarningRole>>([
+		['Template:Furigana', new Set(['abot'])], ['99', new Set(['bot'])], ['Template:Nobots', new Set(['sbot'])],
+	]);
+	const { edits, blocked } = await planWarningEdits(api, references, excludedPages);
+	assert.deepEqual(blocked, []);
+	assert.equal(edits[0]?.page.title, rubyDoc.title);
+	assert.equal(edits[0]?.text, warning(`${foreign}、[[User:星海-adminbot|星海-adminbot]]、[[User:机娘星海酱|机娘星海酱]]`));
+});
+
+test('Writes are revision guarded; only unresolved pages are reported and unresolved pages are reported again on the next run', async () => {
+	const blocked = { ...ruby, pageid: 20, title: 'Template:No doc' };
+	const edited: MwApiParams[] = [];
+	let docText = warning(foreign);
+	let talkText = '';
+	const api = mockApi((p) => {
+		if (p.titles === 'User talk:星海子') {
+			return { query: { pages: [{ lastrevid: 123 }] } };
+		}
+		return { query: { pages: p.prop === 'info'
+			? [ruby, blocked]
+			: [revision(ruby, '<noinclude>{{doc}}</noinclude>'), revision(rubyDoc, docText), revision(blocked, '未挂载文档')] } };
+	}, (p) => {
+		edited.push(p);
+		if (p.title === rubyDoc.title) {
+			docText = String(p.text);
+		} else {
+			talkText += String(p.text);
+		}
+		return { edit: { result: 'Success' } };
+	});
+	const refs = new Map<string, Set<WarningRole>>([ [ruby.title, new Set(['abot'])], [blocked.title, new Set(['bot'])] ]);
+	await syncBotUseWarning(api, refs);
+	await syncBotUseWarning(api, refs);
+	assert.deepEqual(edited.map(({ title, nocreate, baserevid }) => [title, nocreate, baserevid]), [
+		[rubyDoc.title, true, 123], ['User talk:星海子', true, 123], ['User talk:星海子', true, 123],
+	]);
+	assert.equal(edited[1]?.section, 'new');
+	assert.match(talkText, /\[\[:Template:No doc\]\]：\[\[User:机娘星海酱\|机娘星海酱\]\]/u);
+	assert.ok(!talkText.includes(ruby.title));
+	assert.match(talkText, /~~~~$/u);
+	const report = [{ page: ruby, desired: new Set([admin]) }, { page: blocked, desired: new Set([ordinary]) }];
+	assert.equal(buildWarningNotice(report), buildWarningNotice([...report].reverse()));
+	assert.notEqual(buildWarningNotice(report), buildWarningNotice([{ page: ruby, desired: new Set([ordinary]) }, report[1]]));
+	assert.ok(!talkText.includes('<!--'));
 });

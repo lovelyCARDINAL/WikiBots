@@ -175,3 +175,102 @@ export function scanMoegirlDependencies(root: string, sourcePaths: readonly stri
 	scanDirectory(tasks);
 	return [...result].sort();
 }
+
+export const warningRoles = ['bot', 'abot', 'ibot', 'sbot'] as const;
+export type WarningRole = typeof warningRoles[number];
+
+function taskLoginRoles(source: ts.SourceFile): WarningRole[] {
+	const roles = new Set<WarningRole>();
+	const add = (name: string) => {
+		const role = warningRoles.find((entry) => entry === name);
+		if (role) {
+			roles.add(role);
+		}
+	};
+	const visit = (node: ts.Node): void => {
+		if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
+			const [site, role] = node.arguments;
+			const { text: name } = node.expression;
+			if (['createAndLogin', 'login'].includes(name) && site && role && ts.isStringLiteralLike(role)
+				&& (!ts.isStringLiteralLike(site) || site.text === 'zh')) {
+				add(role.text);
+			} else if (['clientLogin', 'loginWithBotPassword'].includes(name) && role) {
+				const match = /\.sites\.(?:zh|cm)\.(bot|abot|ibot|sbot)\.(?:account|name)$/u.exec(role.getText(source));
+				if (match) {
+					add(match[1]);
+				}
+			}
+		}
+		node.forEachChild(visit);
+	};
+	visit(source);
+	return [...roles];
+}
+
+/** Scan each runnable task and its helpers separately, so shared dependencies
+ * are attributed to each of their callers, not to every Moegirl bot. */
+export function scanMoegirlDependencyRoles(root: string, sourcePaths: readonly string[] = []): Map<string, Set<WarningRole>> {
+	const tasks = join(root, 'tasks', 'moegirl');
+	const shared = join(root, 'lib', 'wiki') + sep;
+	const excluded = (path: string) => sourcePaths.some((entry) => {
+		const repoPath = relative(root, path).split(sep).join('/');
+		return entry.endsWith('/') ? repoPath.startsWith(entry) : repoPath === entry;
+	});
+	const parsed = new Map<string, ts.SourceFile>();
+	const load = (path: string) => {
+		let source = parsed.get(path);
+		if (!source) {
+			source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
+			parsed.set(path, source);
+		}
+		return source;
+	};
+	const result = new Map<string, Set<WarningRole>>();
+	for (const directory of [tasks, join(tasks, 'internal')]) {
+		for (const entry of readdirSync(directory, { withFileTypes: true })) {
+			const path = join(directory, entry.name);
+			if (!entry.isFile() || !path.endsWith('.ts') || excluded(path)) {
+				continue;
+			}
+			const seen = new Set<string>();
+			const references = new Set<string>();
+			const roles = new Set<WarningRole>();
+			const visit = (file: string) => {
+				if (seen.has(file) || excluded(file)) {
+					return;
+				}
+				seen.add(file);
+				const source = load(file);
+				for (const role of taskLoginRoles(source)) {
+					roles.add(role);
+				}
+				for (const reference of scanBotDependencySource(source)) {
+					references.add(reference);
+				}
+				for (const statement of source.statements) {
+					if ((ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly
+						|| ts.isExportDeclaration(statement) && !statement.isTypeOnly)
+						&& statement.moduleSpecifier && ts.isStringLiteralLike(statement.moduleSpecifier)) {
+						const specifier = statement.moduleSpecifier.text;
+						const target = specifier.startsWith('#lib/') ? join(root, 'lib', specifier.slice(5))
+							: specifier.startsWith('.') ? resolve(dirname(file), specifier) : '';
+						if (target.endsWith('.ts') && (target.startsWith(shared) || target.startsWith(join(tasks, 'lib') + sep))) {
+							visit(target);
+						}
+					}
+				}
+			};
+			visit(path);
+			for (const reference of references) {
+				if (roles.size) {
+					const accounts = result.get(reference) ?? new Set<WarningRole>();
+					for (const role of roles) {
+						accounts.add(role);
+					}
+					result.set(reference, accounts);
+				}
+			}
+		}
+	}
+	return result;
+}

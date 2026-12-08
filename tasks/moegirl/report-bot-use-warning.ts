@@ -4,34 +4,47 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import excludedPages from '../../data/moegirl/bot-use-warning-exclude.json' with { type: 'json' };
-import { scanMoegirlDependencies } from './lib/bot-use-warning-scan.ts';
-import { buildWarningNotice, collectMissingWarnings, type WarningExclusions } from './lib/bot-use-warning.ts';
+import { scanMoegirlDependencyRoles, type WarningRole } from './lib/bot-use-warning-scan.ts';
+import { buildWarningNotice, planWarningEdits, type WarningExclusions } from './lib/bot-use-warning.ts';
 
 const talkTitle = 'User talk:星海子';
-const sectionTitle = '机器人依赖页面缺少使用提示';
+const sectionTitle = '机器人使用提示需要人工处理';
 
-export async function auditBotUseWarning(api: MediaWikiApi, references: readonly string[], excluded?: WarningExclusions): Promise<void> {
-	const pages = await collectMissingWarnings(api, references, excluded);
+export async function syncBotUseWarning(
+	api: MediaWikiApi, references: ReadonlyMap<string, ReadonlySet<WarningRole>>, excluded?: WarningExclusions,
+): Promise<void> {
+	const { edits, blocked } = await planWarningEdits(api, references, excluded);
+	const pages = [...blocked];
+	let updated = 0;
+	for (const { page, desired, revid, text } of edits) {
+		const result = await safePostWithToken(api, 'csrf', {
+			action: 'edit',
+			title: page.title,
+			text,
+			summary: '同步 WikiBots 的机器人使用提示',
+			baserevid: revid,
+			nocreate: true,
+			bot: true,
+			tags: 'Bot',
+			watchlist: 'nochange',
+		}, { retry: 1, skipEditConflict: true });
+		if (result) {
+			updated++;
+		} else {
+			pages.push({ page, desired });
+		}
+	}
+	console.log(`同步了 ${updated} 页机器人使用提示，${pages.length} 页需要人工处理。`);
 	if (!pages.length) {
-		console.log('没有缺少机器人使用提示的依赖页。');
 		return;
 	}
-	const { marker, text } = buildWarningNotice(pages);
+	const text = buildWarningNotice(pages);
 	const { data } = await api.post<{
-		query?: { pages?: Array<{
-			redirect?: boolean;
-			revisions?: Array<{ revid: number; slots?: { main?: { content?: string } } }>;
-		}> };
-	}>({ titles: talkTitle, prop: 'info|revisions', rvslots: 'main', rvprop: 'ids|content', formatversion: 2 });
+		query?: { pages?: Array<{ redirect?: boolean; lastrevid?: number }> };
+	}>({ titles: talkTitle, prop: 'info', formatversion: 2 });
 	const talk = data.query?.pages?.[0];
-	const revision = talk?.revisions?.[0];
-	const content = revision?.slots?.main?.content;
-	if (talk?.redirect || !revision?.revid || typeof content !== 'string') {
-		throw new Error(`无法核对 ${talkTitle} 的当前内容，未发送通知`);
-	}
-	if (content.includes(marker)) {
-		console.log('同一批缺标页面已经通知过。');
-		return;
+	if (talk?.redirect || !talk?.lastrevid) {
+		throw new Error(`无法核对 ${talkTitle}，未发送通知`);
 	}
 	await safePostWithToken(api, 'csrf', {
 		action: 'edit',
@@ -40,7 +53,7 @@ export async function auditBotUseWarning(api: MediaWikiApi, references: readonly
 		sectiontitle: sectionTitle,
 		summary: sectionTitle,
 		text,
-		baserevid: revision.revid,
+		baserevid: talk.lastrevid,
 		nocreate: true,
 		notminor: true,
 		bot: true,
@@ -50,9 +63,9 @@ export async function auditBotUseWarning(api: MediaWikiApi, references: readonly
 }
 
 if (import.meta.main) {
-	await runTask('Report/botUseWarning', async () => {
-		const references = scanMoegirlDependencies(resolve(import.meta.dirname, '../..'), excludedPages.sourcePaths);
-		console.log(`从源码扫描到 ${references.length} 个固定引用。`);
-		await auditBotUseWarning(await createAndLogin('zh', 'bot'), references, excludedPages);
+	await runTask('Sync/botUseWarning', async () => {
+		const references = scanMoegirlDependencyRoles(resolve(import.meta.dirname, '../..'), excludedPages.sourcePaths);
+		console.log(`从源码扫描到 ${references.size} 个固定引用。`);
+		await syncBotUseWarning(await createAndLogin('zh', 'bot'), references, excludedPages);
 	});
 }
