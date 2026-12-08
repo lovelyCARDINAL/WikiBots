@@ -12,15 +12,21 @@ interface NullEditOptions {
 	summary?: string;
 	tags?: string;
 	onFailure?: (pageid: number) => void;
+	shouldPause?: () => boolean;
 }
 
 /** Refresh already selected pages without replacing their text or creating pages. */
 export async function nullEditPages(
 	api: MediaWikiApi,
 	pageIds: Iterable<number>,
-	{ concurrency = 1, retry, summary = NULL_EDIT_SUMMARY, tags, onFailure }: NullEditOptions = {},
-): Promise<void> {
+	{ concurrency = 1, retry, summary = NULL_EDIT_SUMMARY, tags, onFailure, shouldPause }: NullEditOptions = {},
+): Promise<number> {
+	let attempted = 0;
 	await mapLimit([...pageIds], concurrency, async (pageid) => {
+		if (shouldPause?.()) {
+			return;
+		}
+		attempted++;
 		await safePostWithToken(api, 'csrf', {
 			action: 'edit',
 			pageid,
@@ -33,6 +39,7 @@ export async function nullEditPages(
 			...tags === undefined ? {} : { tags },
 		}, { retry, ...onFailure && { onFailure: () => onFailure(pageid) } });
 	});
+	return attempted;
 }
 
 export function parseNullEditCategoryDepth(value: string | undefined): number {
@@ -50,70 +57,120 @@ const CATEGORY_PROGRESS_INTERVAL = 25;
 interface CategoryScanOptions {
 	concurrency?: number;
 	log?: (message: string) => void;
+	shouldPause?: () => boolean;
 }
 
-/** Refresh all members of the configured roots, then descend into subcategories up to the requested depth. */
-export async function collectNullEditCategoryPages(
+interface CategoryCursor {
+	category: string | number;
+	continuation?: MwApiParams;
+	done?: boolean;
+}
+
+export interface NullEditCategoryScan {
+	roots: string[];
+	level: number;
+	frontier: CategoryCursor[];
+	next: CategoryCursor[];
+	pageIds: number[];
+	progress: { scanned: number; categories: number; pages: number; files: number };
+}
+
+const categoryProgress = () => ({ scanned: 0, categories: 0, pages: 0, files: 0 });
+
+export function startNullEditCategoryScan(titles: Iterable<string>): NullEditCategoryScan {
+	const roots = [...new Set(Array.from(titles, (title) => Parser.normalizeTitle(title, 14).title))];
+	return { roots, level: 0, frontier: roots.map((category) => ({ category })), next: [], pageIds: [], progress: categoryProgress() };
+}
+
+/** Descend by shortest path, saving the exact API cursor for any category whose scan pauses. */
+export async function resumeNullEditCategoryScan(
 	api: MediaWikiApi,
-	titles: Iterable<string>,
+	scan: NullEditCategoryScan,
 	depth: number,
-	{ concurrency = 1, log }: CategoryScanOptions = {},
-): Promise<number[]> {
+	{ concurrency = 1, log, shouldPause }: CategoryScanOptions = {},
+): Promise<boolean> {
 	interface Member {
 		pageid?: number;
 		title?: string;
 		ns?: number;
 		categoryinfo?: { size?: number };
 	}
-	const roots = new Set(Array.from(titles, (title) => Parser.normalizeTitle(title, 14).title));
-	const visited = new Set<number>();
-	let frontier: MwApiParams[] = [...roots].map((gcmtitle) => ({ gcmtitle }));
-	log?.(`分类零编辑深度 ${depth}，根分类：${[...roots].join('、')}。`);
+	const roots = new Set(scan.roots);
+	const visited = new Set(scan.pageIds);
+	log?.(`分类零编辑深度 ${depth}，根分类：${scan.roots.join('、')}。`);
 
-	for (let level = 0; level <= depth && frontier.length; level++) {
-		const current = frontier;
-		const next: MwApiParams[] = [];
-		frontier = next;
-		let scanned = 0;
-		let categories = 0;
-		let pages = 0;
-		let files = 0;
+	while (scan.frontier.length) {
+		const { level, frontier, next, progress } = scan;
 		const stage = `分类扫描第 ${level + 1} 轮`;
-		log?.(`${stage}开始：待查 ${current.length} 个分类。`);
-		await mapLimit(current, concurrency, async (params) => {
+		const pending = frontier.filter(({ done }) => !done);
+		log?.(`${stage}开始：待查 ${pending.length} 个分类。`);
+		await mapLimit(pending, concurrency, async (entry) => {
+			if (shouldPause?.()) {
+				return;
+			}
+			const { category } = entry;
 			for await (const data of paginate<{ query?: { pages?: Member[] | Record<string, Member> } }>(api, {
 				generator: 'categorymembers',
 				gcmtype: 'page|file|subcat',
 				gcmlimit: 'max',
 				...level < depth && { prop: 'categoryinfo' },
 				formatversion: 2,
-				...params,
-			}, { retry: 15 })) {
+				...typeof category === 'string' ? { gcmtitle: category } : { gcmpageid: category },
+			}, { retry: 15 }, entry.continuation)) {
 				for (const { pageid, title, ns, categoryinfo } of Object.values(data.query?.pages ?? {})) {
 					if (typeof pageid !== 'number' || visited.has(pageid)
 						|| title && ns === 14 && roots.has(Parser.normalizeTitle(title, 14).title)) {
 						continue;
 					}
 					visited.add(pageid);
+					scan.pageIds.push(pageid);
 					if (ns === 14) {
-						categories++;
+						progress.categories++;
 						if (level < depth && categoryinfo?.size !== 0) {
-							next.push({ gcmpageid: pageid });
+							next.push({ category: pageid });
 						}
 					} else if (ns === 6) {
-						files++;
+						progress.files++;
 					} else {
-						pages++;
+						progress.pages++;
+					}
+				}
+				if (data.continue) {
+					entry.continuation = data.continue;
+					if (shouldPause?.()) {
+						return;
 					}
 				}
 			}
-			scanned++;
-			if (scanned < current.length && scanned % CATEGORY_PROGRESS_INTERVAL === 0) {
-				log?.(`${stage}进度：已查 ${scanned}/${current.length}，新发现 ${categories + pages + files} 个成员。`);
+			delete entry.continuation;
+			entry.done = true;
+			progress.scanned++;
+			const { scanned, categories, pages, files } = progress;
+			if (scanned < frontier.length && scanned % CATEGORY_PROGRESS_INTERVAL === 0) {
+				log?.(`${stage}进度：已查 ${scanned}/${frontier.length}，新发现 ${categories + pages + files} 个成员。`);
 			}
 		});
-		log?.(`${stage}完成：已查 ${scanned}/${current.length}，新增分类 ${categories}、页面 ${pages}、文件 ${files}；下一轮 ${next.length} 个分类。`);
+		const { scanned, categories, pages, files } = progress;
+		if (scanned < frontier.length) {
+			log?.(`${stage}暂停：已查 ${scanned}/${frontier.length}，已发现 ${scan.pageIds.length} 个成员。`);
+			return false;
+		}
+		log?.(`${stage}完成：已查 ${scanned}/${frontier.length}，新增分类 ${categories}、页面 ${pages}、文件 ${files}；下一轮 ${next.length} 个分类。`);
+		scan.level++;
+		scan.frontier = next;
+		scan.next = [];
+		scan.progress = categoryProgress();
 	}
+	return true;
+}
 
-	return [...visited];
+export async function collectNullEditCategoryPages(
+	api: MediaWikiApi,
+	titles: Iterable<string>,
+	depth: number,
+	options: Omit<CategoryScanOptions, 'shouldPause'> = {},
+): Promise<number[]> {
+	const scan = startNullEditCategoryScan(titles);
+	await resumeNullEditCategoryScan(api, scan, depth, options);
+	return scan.pageIds;
 }

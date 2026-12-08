@@ -9,9 +9,11 @@ async function* paginate<T = MediaWikiQueryData>(
 	api: MediaWikiApi,
 	params: MwApiParams,
 	options: Parameters<MediaWikiApi['post']>[1] = { retry: READ_MAX_ATTEMPTS },
+	initial: MwApiParams = {},
 ): AsyncGenerator<MwApiResponse<T>> {
-	let cont: MwApiParams | null = {};
-	const seen = new Set<string>();
+	let cont: MwApiParams | null = initial;
+	const key = (params: MwApiParams) => JSON.stringify(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)));
+	const seen = new Set([key(initial)]);
 	while (cont) {
 		const res: FexiosFinalContext<MwApiResponse<T>> = await api.post<T>({ ...params, ...cont }, options);
 		if (!res.data || typeof res.data !== 'object' || Array.isArray(res.data)) {
@@ -19,7 +21,7 @@ async function* paginate<T = MediaWikiQueryData>(
 		}
 		const next = res.data.continue ?? null;
 		if (next) {
-			const token = JSON.stringify(Object.entries(next).sort(([a], [b]) => a.localeCompare(b)));
+			const token = key(next);
 			if (seen.has(token)) {
 				throw new Error(`Repeated continuation for ${String(params.list ?? params.generator ?? params.prop ?? 'query')}`);
 			}

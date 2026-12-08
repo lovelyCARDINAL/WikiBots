@@ -1,0 +1,104 @@
+name: "Category null edit segment"
+
+on:
+  workflow_call:
+    inputs:
+      site:
+        type: string
+        required: true
+      depth:
+        type: string
+        required: true
+      segment:
+        type: number
+        required: true
+      checkpoint:
+        type: string
+      previous-write-failed:
+        type: boolean
+        default: false
+    outputs:
+      checkpoint:
+        value: ${{ jobs.nulledit.outputs.checkpoint }}
+      write-failed:
+        value: ${{ jobs.nulledit.outputs.write-failed }}
+    secrets:
+      ZH_BOT:
+        required: false
+      CM_BOT:
+        required: false
+      QIUWEN_BOT:
+        required: false
+      MOEGIRL_API_USER_AGENT:
+        required: false
+      QIUWEN_API_USER_AGENT:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  nulledit:
+    name: Category null edit (${{ inputs.segment }}/3)
+    runs-on: ubuntu-latest
+    outputs:
+      checkpoint: ${{ steps.checkpoint.outputs.artifact-id != '' && steps.nulledit.outputs.checkpoint || '' }}
+      write-failed: ${{ steps.nulledit.outputs.write-failed }}
+    steps:
+      - name: Restore scan and edit progress
+        if: inputs.checkpoint != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: ${{ inputs.checkpoint }}
+          path: ${{ runner.temp }}/nulledit-previous
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run nulledit-in-category
+        id: nulledit
+        env:
+          SITE_GROUP: ${{ inputs.site }}
+          SEGMENT: ${{ inputs.segment }}
+          PREVIOUS_WRITE_FAILED: ${{ inputs.previous-write-failed }}
+          NULL_EDIT_CATEGORY_DEPTH: ${{ inputs.depth }}
+          NULL_EDIT_CHECKPOINT_INPUT: ${{ inputs.checkpoint != '' && format('{0}/nulledit-previous/nulledit.json', runner.temp) || '' }}
+          NULL_EDIT_CHECKPOINT_OUTPUT: ${{ inputs.segment < 3 && format('{0}/nulledit.json', runner.temp) || '' }}
+          ZH_BOT: ${{ inputs.site == 'moegirl' && secrets.ZH_BOT || '' }}
+          CM_BOT: ${{ inputs.site == 'moegirl' && secrets.CM_BOT || '' }}
+          QIUWEN_BOT: ${{ inputs.site == 'qiuwen' && secrets.QIUWEN_BOT || '' }}
+          MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+        run: |
+          result=0
+          case "$SITE_GROUP" in
+            moegirl) npm run bot -- nulledit-in-category || result=$? ;;
+            qiuwen) npm run bot -- qiuwen:nulledit-in-category || result=$? ;;
+            *) exit 1 ;;
+          esac
+          if [[ -n "$NULL_EDIT_CHECKPOINT_OUTPUT" && -f "$NULL_EDIT_CHECKPOINT_OUTPUT" ]]; then
+            echo "checkpoint=nulledit-$SITE_GROUP-$SEGMENT-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+            if (( result != 0 )) || [[ "$PREVIOUS_WRITE_FAILED" == true ]]; then
+              echo "write-failed=true" >> "$GITHUB_OUTPUT"
+              echo "::warning::Some pages failed. Continuing with remaining work; the final segment will report the failure."
+            fi
+            exit 0
+          fi
+          if [[ "$PREVIOUS_WRITE_FAILED" == true ]]; then
+            echo '::error::One or more pages failed in an earlier segment. See that job for details.'
+            if (( result == 0 )); then
+              result=1
+            fi
+          fi
+          exit "$result"
+      - name: Save remaining progress for the next job
+        if: steps.nulledit.outputs.checkpoint != ''
+        id: checkpoint
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ runner.temp }}/nulledit.json
+          name: ${{ steps.nulledit.outputs.checkpoint }}
+          if-no-files-found: error
+          retention-days: 3

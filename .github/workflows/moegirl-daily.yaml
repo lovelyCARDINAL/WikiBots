@@ -129,7 +129,7 @@ jobs:
       contents: write
     if: |
       contains(fromJSON('["35 18 * * *","35 6 * * *","35 13 * * *"]'), github.event.schedule) ||
-      contains(fromJSON('["file-info","nulledit-in-category"]'), github.event.inputs.task)
+      github.event.inputs.task == 'file-info'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -145,15 +145,28 @@ jobs:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
         run: npm run bot -- file-info
-      - name: Run nulledit-in-category
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'nulledit-in-category')
-        env:
-          NULL_EDIT_CATEGORY_DEPTH: ${{ github.event_name == 'workflow_dispatch' && inputs.nulledit_depth || '0' }}
-          ZH_BOT: ${{ secrets.ZH_BOT }}
-          CM_BOT: ${{ secrets.CM_BOT }}
-        run: npm run bot -- nulledit-in-category
+
+  nulledit-in-category:
+    needs: daily-3x
+    if: |
+      !cancelled() && (
+        contains(fromJSON('["35 18 * * *","35 6 * * *","35 13 * * *"]'), github.event.schedule) ||
+        inputs.task == 'nulledit-in-category'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-daily-3x
+      cancel-in-progress: false
+    permissions:
+      contents: read
+    uses: ./.github/workflows/nulledit-in-category.yaml
+    with:
+      site: moegirl
+      depth: ${{ inputs.nulledit_depth || '0' }}
+    secrets:
+      ZH_BOT: ${{ secrets.ZH_BOT }}
+      CM_BOT: ${{ secrets.CM_BOT }}
+      MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
 
   daily-0035:
     concurrency:
