@@ -172,7 +172,7 @@ test('The index links all volumes and every distinct finding remains visible', (
 	})));
 	assert.equal(report.volumes.length, 2);
 	assert.match(report.index, /共 1001 个条目/u);
-	assert.match(report.index, /报告\/2\|第 2 页/u);
+	assert.match(report.index, /报告\/日语\/2\|第 2 页/u);
 	assert.doesNotMatch(report.index, /CJClassifier|候选|未纳入/u);
 	assert.doesNotMatch(report.volumes[0].text, /未列出/u);
 	assert.match(report.volumes[1].text, /日语（<code>Lang<\/code>&#124;ja）/u);
@@ -199,4 +199,24 @@ test('Very large entries are split between adjacent report pages without droppin
 	const all = volumes.map(({ text }) => text).join('\n');
 	assert.deepEqual([...all.matchAll(/编号(\d+)<\/code>/gu)].map(([, id]) => Number(id)), Array.from({ length: 2_000 }, (_, i) => i));
 	assert.deepEqual(buildLanguageTagReport([]).volumes, []);
+});
+
+test('Mixed-language pages appear in the relevant groups without inflating the overall count', () => {
+	const { index, volumes } = buildLanguageTagReport([{
+		pageid: 10,
+		title: '多语条目',
+		findings: findSuspiciousLanguageTags('{{Lang|ja|书}} {{Lang|ko|かな}} {{Lang|en|中文}}'),
+	}]);
+	assert.match(index, /共 1 个条目/u);
+	assert.deepEqual(volumes.map(({ title }) => title.split('/').at(-1)), ['日语', '韩语', '英语']);
+	for (const name of ['日语', '韩语', '英语']) {
+		const volume = volumes.find(({ title }) => title.endsWith(`/${ name}`));
+		assert.ok(volume);
+		assert.match(index, new RegExp(`/${name}\\|${name}\\]\\]（1 个条目）`, 'u'));
+		assert.match(volume.text, /Special:Redirect\/page\/10\|多语条目/u);
+		assert.match(volume.text, new RegExp(`${name}（<code>Lang</code>`, 'u'));
+		for (const other of ['日语', '韩语', '英语'].filter((label) => label !== name)) {
+			assert.doesNotMatch(volume.text, new RegExp(`${other}（<code>Lang</code>`, 'u'));
+		}
+	}
 });

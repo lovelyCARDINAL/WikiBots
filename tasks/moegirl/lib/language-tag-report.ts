@@ -3,11 +3,11 @@ import Parser from 'wikiparser-node';
 import type { ExtToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 const languages = {
-	en: '英语',
 	ja: '日语',
 	ko: '韩语',
 	vi: '越南语',
 	zh: '中文',
+	en: '英语',
 } as const;
 type Language = keyof typeof languages;
 
@@ -340,7 +340,7 @@ interface ReportVolume {
 	rows: number;
 }
 
-export function buildLanguageTagReport(pages: LanguageTagReportPage[]): { index: string; volumes: ReportVolume[] } {
+function buildLanguageTagVolumes(pages: LanguageTagReportPage[], groupTitle: string): ReportVolume[] {
 	const volumes: ReportVolume[] = [];
 	let rows: string[] = [];
 	const overhead = Buffer.byteLength(volumePrefix + volumeSuffix);
@@ -348,7 +348,7 @@ export function buildLanguageTagReport(pages: LanguageTagReportPage[]): { index:
 	const flush = (): void => {
 		if (rows.length) {
 			volumes.push({
-				title: `${languageTagReportTitle}/${volumes.length + 1}`,
+				title: volumes.length ? `${groupTitle}/${volumes.length + 1}` : groupTitle,
 				text: volumePrefix + rows.join('\n') + volumeSuffix,
 				rows: rows.length,
 			});
@@ -356,7 +356,7 @@ export function buildLanguageTagReport(pages: LanguageTagReportPage[]): { index:
 		rows = [];
 		bytes = overhead;
 	};
-	for (const { pageid, title, findings } of pages.toSorted((a, b) => a.pageid - b.pageid)) {
+	for (const { pageid, title, findings } of pages) {
 		const label = `|-
 | [[Special:Redirect/page/${pageid}|${literal(title)}]] || `;
 		const evidence = [...new Set(findings.map(renderLanguageTagEvidence))];
@@ -382,11 +382,40 @@ export function buildLanguageTagReport(pages: LanguageTagReportPage[]): { index:
 		}
 	}
 	flush();
+	return volumes;
+}
+
+export function buildLanguageTagReport(pages: LanguageTagReportPage[]): { index: string; volumes: ReportVolume[] } {
+	const grouped = new Map<Language, LanguageTagReportPage[]>();
+	const pageIds = new Set<number>();
+	for (const { pageid, title, findings } of pages.toSorted((a, b) => a.pageid - b.pageid)) {
+		const byLanguage = Map.groupBy(findings, ({ language }) => language);
+		for (const [language, entries] of byLanguage) {
+			const group = grouped.get(language) ?? [];
+			group.push({ pageid, title, findings: entries });
+			grouped.set(language, group);
+			pageIds.add(pageid);
+		}
+	}
+	const volumes: ReportVolume[] = [];
+	const links: string[] = [];
+	for (const language of Object.keys(languages) as Language[]) {
+		const entries = grouped.get(language);
+		if (!entries?.length) {
+			continue;
+		}
+		const label = languages[language];
+		const groupTitle = `${languageTagReportTitle}/${label}`;
+		const group = buildLanguageTagVolumes(entries, groupTitle);
+		volumes.push(...group);
+		const continuation = group.slice(1).map(({ title }, i) => `[[${title}|第 ${i + 2} 页]]`);
+		links.push(`* [[${groupTitle}|${label}]]（${entries.length} 个条目）${continuation.length ? `：${continuation.join('、')}` : ''}`);
+	}
 	const index = [
 		languageTagReportMarker,
 		'本页列出疑似使用错误语言标记的条目，请结合上下文核对。',
-		volumes.length ? `共 ${pages.length} 个条目：` : '未发现疑似问题。',
-		...volumes.map(({ title, rows: count }, i) => `* [[${title}|第 ${i + 1} 页]]（${count} 条）`),
+		pageIds.size ? `共 ${pageIds.size} 个条目：` : '未发现疑似问题。',
+		...links,
 		'',
 		'[[Category:萌娘百科数据报告]]',
 	].join('\n');
