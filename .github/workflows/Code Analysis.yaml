@@ -9,11 +9,6 @@ on:
     - cron: "59 23 * * *"
   workflow_dispatch:
 
-concurrency:
-  queue: max
-  group: code-analysis-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
