@@ -64,8 +64,8 @@ async function updateData(zhapi: MediaWikiApi, title: string, text: string): Pro
 
 await runTask('Report/badFileName', async () => {
 	const [zhapi, cmapi] = await Promise.all([
-		createAndLogin('zh', 'ibot'),
-		createAndLogin('cm', 'ibot'),
+		createAndLogin('zh', 'abot'),
+		createAndLogin('cm', 'abot'),
 	]);
 
 	const excludeRegex = await (async () => {
