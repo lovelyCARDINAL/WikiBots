@@ -8,9 +8,15 @@
     "MediaWiki:Gadgets-definition",
     "Module:Sandbox",
     "Template:GHIACode",
+    "Template:GHIAGadgetsDefinition",
+    "Template:Hlist",
+    "Template:Tlx",
+    "Template:User",
+    "Template:即将删除",
+    "Template:帮助导航",
     "Template:沙盒",
     "Template:沙盒/styles.css",
-    "Template:Tlx",
+    "Template:沙盒顶部",
     "萌娘百科:长期破坏者"
   ],
   "prefixes": [

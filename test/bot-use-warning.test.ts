@@ -4,8 +4,12 @@ import ts from 'typescript';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import excludedPages from '../data/moegirl/bot-use-warning-exclude.json' with { type: 'json' };
 import { scanBotDependencySource, scanMoegirlDependencies } from '../tasks/moegirl/lib/bot-use-warning-scan.ts';
-import { buildWarningNotice, collectMissingWarnings, dependencyExclusion, dependencyQueries } from '../tasks/moegirl/lib/bot-use-warning.ts';
+import { buildWarningNotice, collectMissingWarnings, dependencyExclusion, dependencyQueries, hasOwnedBotWarning } from '../tasks/moegirl/lib/bot-use-warning.ts';
 import { auditBotUseWarning } from '../tasks/moegirl/report-bot-use-warning.ts';
+
+function sourceRevision(pageid: number, content = '{{Bot use warning|bot=[[User:机娘星海酱]]}}') {
+	return { pageid, revisions: [{ slots: { main: { content } } }] };
+}
 
 function mockApi(respond: (params: MwApiParams) => unknown): MediaWikiApi {
 	return { post: (params: MwApiParams) => Promise.resolve({ data: respond(params) }) } as unknown as MediaWikiApi;
@@ -21,6 +25,9 @@ test('Warning scan follows redirects, checks the complete transclusion list, and
 	const requests: MwApiParams[] = [];
 	const api = mockApi((params) => {
 		requests.push(params);
+		if (params.prop === 'revisions') {
+			return { query: { pages: [sourceRevision(10), sourceRevision(21)] } };
+		}
 		if (params.titles) {
 			return { query: { pages: [
 				{ pageid: 10, ns: 10, title: 'Template:Ruby', contentmodel: 'wikitext' },
@@ -36,7 +43,7 @@ test('Warning scan follows redirects, checks the complete transclusion list, and
 			] } };
 		}
 		return params.eicontinue
-			? { query: { embeddedin: [{ pageid: 20, title: 'Module:Nav' }] } }
+			? { query: { embeddedin: [{ pageid: 21, title: 'Module:Nav/doc' }] } }
 			: { query: { embeddedin: [{ pageid: 10, title: 'Template:Ruby' }] }, 'continue': { 'continue': '-||', eicontinue: 'test' } };
 	});
 	const missing = await collectMissingWarnings(api, ['Template:Furigana', 'Template:Missing', 'Module:Nav', 'Module:Data/config.json', '10', '40']);
@@ -75,7 +82,7 @@ test('Audit opens one section on the intended talk page only when a new batch is
 		if (params.titles === 'User talk:星海子') {
 			return { query: { pages: [{ revisions: [{ revid: 123, slots: { main: { content } } }] }] } };
 		}
-		return { query: { pages: [page] } };
+		return { query: { pages: [params.prop === 'revisions' ? sourceRevision(10) : page] } };
 	}), {
 		postWithToken: (_token: string, params: MwApiParams) => {
 			edits.push(params);
@@ -159,6 +166,9 @@ test('A redirect is checked at its final page, including either standalone or re
 				{ pageid: 22, title: 'Template:Shared/doc' },
 			] } };
 		}
+		if (params.prop === 'revisions') {
+			return { query: { pages: [sourceRevision(21), sourceRevision(22)] } };
+		}
 		if (Array.isArray(params.titles) && params.titles.includes('Template:Other/doc')) {
 			return { query: {
 				pages: [{ pageid: 22, ns: 10, title: 'Template:Shared/doc' }],
@@ -188,4 +198,55 @@ test('Repository patterns preserve report and user JSON exclusions before and af
 		return { query: { pages: [{ pageid: 99, title: report, ns: 4, contentmodel: 'wikitext' }] } };
 	});
 	assert.deepEqual(await collectMissingWarnings(api, [report, userJson, 'Template:Old title'], excludedPages), []);
+});
+
+test('Warnings must list one of the four wiki bot accounts in bot or bots, not a display name or comment', () => {
+	const good = [
+		'{{Bot use warning|bot=[[User:机娘星海酱]]}}',
+		'{{Bot use warning|bots=[[User:cewbot]]、[[U:星海-adminbot|显示名]]}}',
+		'{{doc|content=<noinclude>{{Bot use warning|bot={{User|星海-interfacebot}}}}</noinclude>}}',
+		'{{Bot use warning|bots=cewbot、星海-oversightbot}}',
+	];
+	const bad = [
+		'{{Bot use warning|bots=[[User:cewbot|机娘星海酱]]}}',
+		'{{Bot use warning|bot=[[User:星海子]]}}',
+		'{{Bot use warning|bots=[[User:星海-adminbot2]]}}',
+		'{{Bot use warning|bot=cewbot|note=[[User:星海-adminbot]]}}',
+		'{{Bot use warning|bot=|bots=[[User:机娘星海酱]]}}',
+		'<!-- {{Bot use warning|bot=[[User:星海-adminbot]]}} -->',
+	];
+	for (const source of good) {
+		assert.ok(hasOwnedBotWarning(source), source);
+	}
+	for (const source of bad) {
+		assert.ok(!hasOwnedBotWarning(source), source);
+	}
+});
+
+test('Another bot’s warning does not satisfy the audit, while an unreadable warning is not called missing', async () => {
+	const api = mockApi((params) => {
+		if (params.list === 'embeddedin') {
+			return { query: { embeddedin: [
+				{ pageid: 10, title: 'Template:Broken anchors' },
+				{ pageid: 20, title: 'Template:Invalid CGroup' },
+				{ pageid: 40, title: 'Template:萌点/doc' },
+			] } };
+		}
+		if (params.prop === 'revisions') {
+			return { query: { pages: [
+				sourceRevision(10, '{{Documentation|content=<noinclude>{{Bot use warning|bots=[[User:cewbot]]}}</noinclude>}}'),
+				{ pageid: 20 },
+				sourceRevision(40, '{{Bot use warning|bot=[[User:机娘星海酱]]。为此模板添加新功能前请先适配机器人。}}'),
+			] } };
+		}
+		if (Array.isArray(params.titles) && params.titles.includes('Template:Broken anchors/doc')) {
+			return { query: { pages: [] } };
+		}
+		return { query: { pages: [
+			{ pageid: 10, title: 'Template:Broken anchors', ns: 10, contentmodel: 'wikitext' },
+			{ pageid: 20, title: 'Template:Invalid CGroup', ns: 10, contentmodel: 'wikitext' },
+			{ pageid: 30, title: 'Template:萌点', ns: 10, contentmodel: 'wikitext' },
+		] } };
+	});
+	assert.deepEqual((await collectMissingWarnings(api, ['Template:Broken anchors', 'Template:Invalid CGroup', 'Template:萌点'])).map((p) => p.title), ['Template:Broken anchors']);
 });

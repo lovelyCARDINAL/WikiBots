@@ -1,9 +1,55 @@
 import { createHash } from 'node:crypto';
 import type { MediaWikiApi } from 'wiki-saikou';
+import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
+import { fetchReadableRevisionPages, REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
+import { resolveSiteConfig } from '#lib/config/index.ts';
+import type { LinkToken, TranscludeToken } from '#lib/wiki/parserTypes.ts';
 import { normalizeDependency } from './bot-use-warning-scan.ts';
 
 export const warningTemplate = 'Template:Bot use warning';
+
+const botAccountRoles = ['bot', 'abot', 'ibot', 'sbot'] as const;
+
+function normalizeBotAccount(name: string): string {
+	return normalizeDependency(`User:${name}`);
+}
+
+export function getWarningBotAccounts(): ReadonlySet<string> {
+	const site = resolveSiteConfig('zh');
+	const accounts = new Set<string>();
+	for (const role of botAccountRoles) {
+		const credentials = site[role];
+		const name = credentials?.account || credentials?.name?.split('@', 1)[0];
+		if (name) {
+			accounts.add(normalizeBotAccount(name));
+		}
+	}
+	if (accounts.size !== botAccountRoles.length) {
+		throw new Error('无法识别萌百中文站配置的四个机器人账号');
+	}
+	return accounts;
+}
+
+export function hasOwnedBotWarning(source: string, accounts = getWarningBotAccounts()): boolean {
+	Parser.config = 'moegirl';
+	return Parser.parse(source).querySelectorAll<TranscludeToken>('template').some((template) => {
+		if (normalizeDependency(template.name) !== warningTemplate) {
+			return false;
+		}
+		const value = template.getValue('bot') ?? template.getValue('bots');
+		if (!value) {
+			return false;
+		}
+		const parsed = Parser.parse(value);
+		return parsed.querySelectorAll<LinkToken>('link').some(({ name }) => accounts.has(normalizeDependency(name)))
+			|| parsed.querySelectorAll<TranscludeToken>('template').some((link) => {
+				const name = link.getValue(1);
+				return normalizeDependency(link.name) === 'Template:User' && name !== undefined && accounts.has(normalizeBotAccount(name));
+			})
+			|| value.split(/[、，,；;\n]/u).some((name) => accounts.has(normalizeBotAccount(name)));
+	});
+}
 
 export interface WarningDependencyPage {
 	pageid?: number;
@@ -52,8 +98,8 @@ export function dependencyExclusion({ pages, prefixes, patterns = [] }: WarningE
 
 async function getMarkedDocumentation(
 	api: MediaWikiApi, titles: string[], markedIds: ReadonlySet<number>,
-): Promise<Set<string>> {
-	const result = new Set<string>();
+): Promise<Map<string, number>> {
+	const result = new Map<string, number>();
 	type TitleMapping = { from: string; to: string };
 	for (let i = 0; i < titles.length; i += 500) {
 		const batch = titles.slice(i, i + 500);
@@ -67,7 +113,7 @@ async function getMarkedDocumentation(
 		const mappings = new Map([...data.query.normalized ?? [], ...data.query.redirects ?? []].map(({ from, to }) => [
 			normalizeDependency(from), normalizeDependency(to),
 		]));
-		const markedDocuments = new Set(data.query.pages.flatMap(({ pageid, title }) => pageid && markedIds.has(pageid) ? [normalizeDependency(title)] : []));
+		const markedDocuments = new Map(data.query.pages.flatMap(({ pageid, title }) => pageid && markedIds.has(pageid) ? [[normalizeDependency(title), pageid] as const] : []));
 		for (const title of batch) {
 			let target = normalizeDependency(title);
 			const seen = new Set<string>();
@@ -75,8 +121,9 @@ async function getMarkedDocumentation(
 				seen.add(target);
 				target = mappings.get(target)!;
 			}
-			if (markedDocuments.has(target)) {
-				result.add(title);
+			const pageid = markedDocuments.get(target);
+			if (pageid !== undefined) {
+				result.set(title, pageid);
 			}
 		}
 	}
@@ -108,7 +155,7 @@ export async function collectMissingWarnings(
 	}
 	// The transclusion index covers inline warnings and embedded documentation.
 	const markedIds = new Set<number>();
-	const markedTitles = new Set<string>();
+	const markedTitles = new Map<string, number>();
 	for await (const data of paginate<{ warnings?: unknown; query?: { embeddedin?: Array<{ pageid: number; title: string }> } }>(api, {
 		list: 'embeddedin', eititle: warningTemplate, eilimit: 'max', formatversion: 2,
 	})) {
@@ -117,23 +164,64 @@ export async function collectMissingWarnings(
 		}
 		for (const { pageid, title } of data.query.embeddedin) {
 			markedIds.add(pageid);
-			markedTitles.add(normalizeDependency(title));
+			markedTitles.set(normalizeDependency(title), pageid);
 		}
 	}
 
 	const docs = new Map<string, number>();
+	const sources = new Map<number, Set<number>>();
+	const addSource = (target: number, source: number) => {
+		const ids = sources.get(target) ?? new Set<number>();
+		ids.add(source);
+		sources.set(target, ids);
+	};
 	for (const [id, page] of pages) {
-		const doc = `${page.title}/doc`;
-		if (markedIds.has(id) || markedTitles.has(normalizeDependency(doc))) {
-			pages.delete(id);
-		} else if ((page.ns === 10 || page.ns === 828) && !page.title.endsWith('/doc')) {
-			docs.set(doc, id);
+		if (page.contentmodel === 'wikitext' && markedIds.has(id)) {
+			addSource(id, id);
+		}
+		if ((page.ns === 10 || page.ns === 828) && !page.title.endsWith('/doc')) {
+			const doc = `${page.title}/doc`;
+			const indexed = markedTitles.get(normalizeDependency(doc));
+			if (indexed === undefined) {
+				docs.set(doc, id);
+			} else {
+				addSource(id, indexed);
+			}
 		}
 	}
-	// Only check remaining /doc titles, in a batch; a standalone document can itself redirect.
-	for (const title of await getMarkedDocumentation(api, [...docs.keys()], markedIds)) {
-		pages.delete(docs.get(title)!);
+	// A standalone document can itself redirect. Resolve all remaining /doc titles in batches.
+	for (const [title, source] of await getMarkedDocumentation(api, [...docs.keys()], markedIds)) {
+		addSource(docs.get(title)!, source);
 	}
+
+	interface WarningSource extends WarningDependencyPage {
+		revisions?: Array<{ content?: string; slots?: { main?: { content?: string } } }>;
+	}
+	const read = new Map<number, boolean>();
+	const sourceIds = [...new Set([...sources.values()].flatMap((set) => [...set]))];
+	const accounts = getWarningBotAccounts();
+	for (let i = 0; i < sourceIds.length; i += REVISION_CONTENT_BATCH_SIZE) {
+		const responses = await fetchReadableRevisionPages<WarningSource>(api, {
+			pageids: sourceIds.slice(i, i + REVISION_CONTENT_BATCH_SIZE).map(String),
+			prop: 'revisions', rvslots: 'main', rvprop: 'content', formatversion: 2,
+		});
+		for (const { pageid, revisions } of responses) {
+			const revision = revisions?.[0];
+			const content = revision?.slots?.main?.content ?? revision?.content;
+			if (pageid && typeof content === 'string') {
+				read.set(pageid, hasOwnedBotWarning(content, accounts));
+			}
+		}
+	}
+	for (const [id, potentialSources] of sources) {
+		if ([...potentialSources].some((source) => read.get(source) === true)) {
+			pages.delete(id);
+		} else if ([...potentialSources].some((source) => !read.has(source))) {
+			console.warn(`无法核对 ${pages.get(id)?.title} 上提示列出的机器人，跳过该页。`);
+			pages.delete(id);
+		}
+	}
+
 	return [...pages.values()].sort((a, b) => a.title.localeCompare(b.title, 'zh'));
 }
 
@@ -142,7 +230,7 @@ export function buildWarningNotice(pages: readonly WarningDependencyPage[]) {
 	const marker = `<!-- wikibots-bot-use-warning:${createHash('sha256').update(JSON.stringify(ids)).digest('hex')} -->`;
 	const text = [
 		marker,
-		`以下 ${pages.length} 个 WikiBots 依赖页面未嵌入 {{tl|Bot use warning}}，请检查是否需要补上：`,
+		`以下 ${pages.length} 个 WikiBots 依赖页面没有在 {{tl|Bot use warning}} 中列出本项目的机器人，请检查是否需要补上：`,
 		...pages.map(({ title }) => `* [[:${title}]]`),
 		'',
 		'~~~~',
