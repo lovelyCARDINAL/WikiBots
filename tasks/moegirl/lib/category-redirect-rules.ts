@@ -51,12 +51,11 @@ function updatePositionalCategories(
 	template: TranscludeToken,
 	target: string,
 	variants: ReadonlySet<string>,
-	first = 1,
 	suffix = '',
 ): void {
 	for (const name of template.getKeys()) {
 		const arg = template.getArg(name);
-		if (arg && POSITIONAL_PARAMETER_RE.test(name) && Number(name) >= first) {
+		if (arg && POSITIONAL_PARAMETER_RE.test(name)) {
 			updateCategoryParameter(arg, target, variants, suffix);
 		}
 	}
@@ -78,17 +77,13 @@ export function updateZhTemplates(wikitext: WikiToken, target: string, variants:
 			}
 		}
 	}
-
-	for (const temp of wikitext.querySelectorAll<TranscludeToken>('template#Template:Cate')) {
-		updatePositionalCategories(temp, target, variants, 2);
-	}
 }
 
 export function updateCmTemplates(wikitext: WikiToken, target: string, variants: ReadonlySet<string>): void {
 	if (target.endsWith('角色')) {
 		const work = target.slice(0, -'角色'.length);
 		for (const temp of wikitext.querySelectorAll<TranscludeToken>('template:regex(name, /^Template:[虚虛][拟擬]角色\\/作$/)')) {
-			updatePositionalCategories(temp, work, variants, 1, '角色');
+			updatePositionalCategories(temp, work, variants, '角色');
 		}
 	}
 

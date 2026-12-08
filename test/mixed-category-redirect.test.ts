@@ -58,7 +58,8 @@ test('Moegirl zh and Commons use local title results without changing their temp
 	const convertedVariant = '测试旧分类';
 	const target = '测试新分类';
 	const variants = new Set([source, '测试旧分类']);
-	const template = { zh: '{{Cate|标签|测试旧分类}}', cm: '{{作品|测试旧分类}}' };
+	const template = { zh: '{{萌点|测试旧分类}}', cm: '{{作品|测试旧分类}}' };
+	const rewritten = { zh: `{{萌点|${target},测试旧分类}}`, cm: `{{作品|${target}}}` };
 	const content = (site: keyof typeof template) => `${template[site]}\n[[Category:${mixed}|A]]`;
 	const member = (site: keyof typeof template) => [{ pageid: 1, revisions: [{ revid: 2, content: content(site) }] }];
 	const calls = { zh: 0, cm: 0 };
@@ -85,7 +86,7 @@ test('Moegirl zh and Commons use local title results without changing their temp
 		assert.deepEqual(unrelated, new Set());
 		const edit: Record<number, CategoryRedirectEdit> = {};
 		assert.ok(queueCategoryRedirectEdit(edit, member(site)[0], createMoegirlCategoryRedirectRewrite(site, `Category:${source}`, target, variants, aliases)));
-		assert.equal(edit[1].content, `${template[site].replace('测试旧分类', target)}\n[[Category:${target}|A]]`);
+		assert.equal(edit[1].content, `${rewritten[site]}\n[[Category:${target}|A]]`);
 	}
 	assert.deepEqual(calls, { zh: 1, cm: 1 });
 });
