@@ -47,7 +47,7 @@ test('Snapshot rejects invalid rows and timestamps, and an identical snapshot ve
 	let remoteSha = 'source';
 	const fetch = t.mock.method(globalThis, 'fetch', (url: string, options: { method?: string }) => {
 		assert.equal(options.method, 'GET');
-		assert.ok(url.endsWith('/contents/data/moegirl-language-tags.json'));
+		assert.ok(url.endsWith('/contents/data/moegirl/language-tags.json'));
 		return Response.json({ type: 'file', sha: remoteSha });
 	});
 	const data = { rulesKey: key, scannedAt: start, scannedPageIds: [1], findings: { 1: [finding] } };
@@ -79,7 +79,7 @@ test('A marker added by a human is not proof, but trusted page ID survives a hum
 
 test('A malformed cache triggers a full scan while keeping its SHA for replacement', async () => {
 	const result = await readLanguageTagSnapshot((name) => {
-		assert.equal(name, 'moegirl-language-tags.json');
+		assert.equal(name, 'moegirl/language-tags.json');
 		return Promise.resolve(Buffer.from('{ bad JSON'));
 	});
 	assert.equal(result.file?.sha, 'dface9f0aa440b1508d4d978756deb495b7c3618');

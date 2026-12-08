@@ -7,7 +7,7 @@ import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 
 const configTitle = 'User:星海子/BotData/overrideCategory.json';
-const outputPath = 'data/overrideCategory.json';
+const outputPath = 'data/moegirl/overrideCategory.json';
 const repository = { owner: 'lovelyCARDINAL', repo: 'WikiBots' };
 const outputLists = ['page', 'temp', 'cat', 'vtuber'];
 

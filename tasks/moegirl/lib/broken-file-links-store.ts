@@ -8,7 +8,7 @@ import { REPORT_PAGEID, safePost, SIZE_LIMIT, zhapi, type CacheEntry } from './b
 
 const GH_OWNER = 'lovelyCARDINAL';
 const GH_REPO = 'WikiBots';
-const GH_PATH = 'data/brokenFiles.json';
+const GH_PATH = 'data/moegirl/brokenFiles.json';
 
 export const bytes = (s: string): number => Buffer.byteLength(s, 'utf8');
 

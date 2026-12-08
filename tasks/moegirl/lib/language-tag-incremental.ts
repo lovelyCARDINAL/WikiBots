@@ -45,7 +45,7 @@ export function reportBelongsToLanguageBot(page: LanguageTagPage, savedPageId: n
 		|| Boolean(bot && revision?.user === bot && revision?.content?.startsWith(languageTagReportMarker)));
 }
 
-const snapshotName = 'moegirl-language-tags.json';
+const snapshotName = 'moegirl/language-tags.json';
 const snapshotPath = `data/${snapshotName}`;
 // Change this when detection behavior changes. Template/alias changes are detected separately.
 const rulesVersion = '3-cjc-1.0.5';

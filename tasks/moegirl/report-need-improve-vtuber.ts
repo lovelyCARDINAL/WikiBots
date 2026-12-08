@@ -47,7 +47,7 @@ await runTask('Report/needImproveVtuber', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const overrideSet = await (async () => {
-		const data = JSON.parse(await readData('overrideCategory.json'));
+		const data = JSON.parse(await readData('moegirl/overrideCategory.json'));
 		return new Set<string>([...data.page, ...data.temp, ...data.cat, ...data.vtuber]);
 	})();
 
