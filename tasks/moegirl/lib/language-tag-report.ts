@@ -244,18 +244,6 @@ function collectArgument(template: TranscludeToken, index: number, code: string 
 	return tagged;
 }
 
-function* annotationGroupKeys(template: TranscludeToken, rule: 'rubya' | 'photransa'): Generator<string | number> {
-	if (rule === 'rubya') {
-		// #fornumargs visits existing numbered arguments, even after blank or missing ones.
-		yield* template.getKeys().filter((key) => /^[1-9][0-9]*$/u.test(key));
-		return;
-	}
-	// Photransa uses ipairs over arguments with blanks removed.
-	for (let i = 1; template.getArg(i)?.lastChild?.text().trim(); i++) {
-		yield i;
-	}
-}
-
 function* taggedTexts(template: TranscludeToken, rule: TemplateRule, inherited?: string): Generator<TaggedText> {
 	switch (rule) {
 		case 'lang':
@@ -276,13 +264,15 @@ function* taggedTexts(template: TranscludeToken, rule: TemplateRule, inherited?:
 			break;
 		case 'rubya':
 		case 'photransa': {
-			// Rubya always emits Lang: an omitted lang defaults to ja, an explicit blank resets the language.
-			const code = rule === 'rubya' ? template.getValue('lang') ?? 'ja' : inherited;
+			// On Moegirl, omitted Rubya lang defaults to ja; an explicit blank leaves the text untagged.
+			const lang = rule === 'rubya' ? template.getValue('lang') ?? 'ja' : undefined;
+			const code = lang?.trim() || inherited;
 			const separator = rule === 'rubya' ? /[_、]/u : '_';
-			for (const key of annotationGroupKeys(template, rule)) {
+			// Both Lua modules use ipairs with blank arguments removed.
+			for (let key = 1; ; key++) {
 				const value = template.getArg(key)?.lastChild;
-				if (!value) {
-					continue;
+				if (!value || !value.text().trim()) {
+					break;
 				}
 				const parts: TaggedText[] = [
 					{ code, part: `第 ${key} 组正文`, text: '', nested: [] },

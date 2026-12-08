@@ -85,14 +85,15 @@ test('Photrans uses explicit tags, while all three annotation templates can inhe
 	]);
 });
 
-test('Rubya scans sparse groups, while Photransa stops at gaps and blanks', () => {
+test('Rubya and Photransa stop at gaps and blanks like the live Lua templates', () => {
 	const results = findSuspiciousLanguageTags([
-		'{{Rubya|书_しょ||车_くるま|5=门_もん|css=东}}',
+		'{{Rubya|书_しょ||车_くるま}}',
+		'{{Rubya|书_しょ|3=门_もん}}',
 		'{{lj|{{Photransa|书_しょ||车_くるま}}}}',
 		'{{lj|{{Photransa|书_しょ|3=车_くるま}}}}',
 	].join(' '));
 	assert.deepEqual(results.map(({ template, part, characters }) => [template, part, characters]), [
-		['Rubya', '第 1 组正文', '书'], ['Rubya', '第 3 组正文', '车'], ['Rubya', '第 5 组正文', '门'],
+		['Rubya', '第 1 组正文', '书'], ['Rubya', '第 1 组正文', '书'],
 		['Photransa', '第 1 组正文', '书'], ['Photransa', '第 1 组正文', '书'],
 	]);
 });
@@ -286,6 +287,7 @@ test('Explicit ruby languages override the outer language independently', () => 
 	assert.deepEqual(hits.map(({ template, part, language, characters }) => [template, part, language, characters]), [
 		['Ruby', '正文', 'ja', '书'], ['Ruby', '注音', 'ko', 'か、な'],
 		['Ruby', '正文', 'ja', '书'],
+		['Rubya', '第 1 组正文', 'ja', '书'], ['Rubya', '第 1 组注音', 'ja', '圆'],
 		['Rubyh', '正文', 'ja', '书'], ['Rubyh', '注音', 'ja', '圆'],
 	]);
 });
