@@ -53,10 +53,12 @@ it('rewrites only voice actor categories whose targets retain the suffix', () =>
 it('updates Commons series and character templates including their first positional argument', () => {
 	const root = Parser.parse(`{{作品|模板:旧系列|旧_系列|more=旧 系列}}
 {{作品相关文件|1=旧 系列|2=分类:旧系列}} {{作品|旧 系列}}
+{{作品|1=旧 系列|1=实际系列}} {{作品|1=模板:旧系列|1=旧 系列}}
 {{虚拟角色/作|旧作品|more=旧作品}} {{虛擬角色/作|旧<!--对象-->作品|其他作品}}`);
 	updateCmTemplates(root, '新=系列', variants('模板:旧系列', '旧 系列'));
 	updateCmTemplates(root, '甲=乙角色', variants('旧作品角色'));
 	assert.equal(root.toString(), `{{作品|新{{=}}系列|新{{=}}系列|more=旧 系列}}
 {{作品相关文件|1=新=系列|2=分类:旧系列}} {{作品|新{{=}}系列}}
+{{作品|1=旧 系列|1=实际系列}} {{作品|1=模板:旧系列|1=新=系列}}
 {{虚拟角色/作|甲{{=}}乙|more=旧作品}} {{虛擬角色/作|甲<!--对象-->{{=}}乙|其他作品}}`);
 });
