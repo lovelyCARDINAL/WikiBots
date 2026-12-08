@@ -91,6 +91,7 @@ on:
           - news-subscriber
           - report-bad-display-title
           - report-bad-file-name
+          - report-bot-use-warning
           - report-broken-file-links
           - report-language-tags
           - report-most-transcluded-pages
@@ -797,13 +798,15 @@ jobs:
         run: npm run bot -- language-conversion
 
   report-bot-use-warning:
-    if: |
-      github.ref == 'refs/heads/main' &&
-      github.event.schedule == '20 14 14,29 * *'
     concurrency:
-      group: moegirl-report-bot-use-warning
       queue: max
+      group: moegirl-scheduled-report-bot-use-warning
       cancel-in-progress: false
+    if: |
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 14 14,29 * *' ||
+        inputs.task == 'report-bot-use-warning'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
