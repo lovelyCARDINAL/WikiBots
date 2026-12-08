@@ -29,6 +29,7 @@
 | 05:55 | Sun | [language-conversion](./language-conversion.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
 | 06:55 | - | log-archive | - |
 | 06:55 | - | talk-archive | - |
+| 08:15 | 1st, 16th | [report-language-tags](./report-language-tags.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
 | 08:35 | 10th, 25th | [interface-messages-sync](./interface-messages-sync.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
 | 09:35 | Daily | [song-counter](./song-counter.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
 | 09:35 | Daily | [url-unquote](./url-unquote.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
@@ -74,5 +75,4 @@
 | Continuous | signature | - |
 | Manual | [interface-deploy](./interface-deploy.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
-| Manual | [report-language-tags](./report-language-tags.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
