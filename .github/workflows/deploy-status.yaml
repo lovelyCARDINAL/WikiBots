@@ -73,7 +73,7 @@ jobs:
       - name: Stage Pages site
         run: |
           mkdir -p _site
-          cp repo-status/index.html repo-status/status.json repo-status/.nojekyll _site/
+          cp repo-status/index.html repo-status/status.json _site/
           if [ -d repo-status/skins ]; then cp -r repo-status/skins _site/; fi
 
       - name: Setup Pages
