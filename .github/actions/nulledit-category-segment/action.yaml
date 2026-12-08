@@ -56,9 +56,9 @@ runs:
         NULL_EDIT_CATEGORY_DEPTH: ${{ inputs.depth }}
         NULL_EDIT_CHECKPOINT_INPUT: ${{ inputs.checkpoint != '' && format('{0}/nulledit-previous/nulledit.json', runner.temp) || '' }}
         NULL_EDIT_CHECKPOINT_OUTPUT: ${{ inputs.segment != '3' && format('{0}/nulledit.json', runner.temp) || '' }}
-        ZH_BOT: ${{ inputs.site == 'moegirl' && inputs.zh-bot || '' }}
-        CM_BOT: ${{ inputs.site == 'moegirl' && inputs.cm-bot || '' }}
-        QIUWEN_BOT: ${{ inputs.site == 'qiuwen' && inputs.qiuwen-bot || '' }}
+        ZH_BOT: ${{ inputs.zh-bot }}
+        CM_BOT: ${{ inputs.cm-bot }}
+        QIUWEN_BOT: ${{ inputs.qiuwen-bot }}
         MOEGIRL_API_USER_AGENT: ${{ inputs.moegirl-api-user-agent }}
         QIUWEN_API_USER_AGENT: ${{ inputs.qiuwen-api-user-agent }}
       run: |
