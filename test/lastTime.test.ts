@@ -42,23 +42,15 @@ test('a task reads and writes its own text checkpoint without moving backward', 
 	assert.equal(writes, 2);
 });
 
-test('a missing checkpoint is initialized from the latest legacy file with only its own keys', async (t) => {
-	const updatedTime = '2026-12-01T12:00:00Z';
+test('fix-anchor checkpoints read and update their site-specific JSON file on the time branch', async (t) => {
+	const previousTime = '2026-12-01T12:00:00Z';
+	const updatedTime = '2026-12-02T12:00:00Z';
 	const deferred = 'fix-anchor:pending:Topic';
-	let times: Record<string, string> | undefined;
+	let times: Record<string, string> = { 'fix-anchor': previousTime, [deferred]: previousTime };
+	let writes = 0;
 	t.mock.method(globalThis, 'fetch', (input: string, init: NonNullable<Parameters<typeof fetch>[1]>) => {
-		if (input.endsWith('/contents/data/time-qiuwen.json?ref=main')) {
-			assert.equal(init.method, 'GET');
-			return Response.json({
-				type: 'file', sha: 'legacy-sha', encoding: 'base64',
-				content: Buffer.from(JSON.stringify({ 'fix-anchor': updatedTime, [deferred]: updatedTime, unrelated: updatedTime })).toString('base64'),
-			});
-		}
 		if (init.method === 'GET') {
 			assert.ok(input.endsWith('/contents/qiuwen/fix-anchor.json?ref=time'));
-			if (!times) {
-				return new Response(null, { status: 404 });
-			}
 			return Response.json({
 				type: 'file',
 				sha: 'qw-sha-1',
@@ -68,18 +60,23 @@ test('a missing checkpoint is initialized from the latest legacy file with only 
 		}
 		assert.equal(init.method, 'PUT');
 		assert.ok(input.endsWith('/contents/qiuwen/fix-anchor.json'));
-		const { branch, content, sha } = JSON.parse(String(init.body)) as { branch: string; content: string; sha?: string };
+		const { branch, content, sha } = JSON.parse(String(init.body)) as { branch: string; content: string; sha: string };
 		assert.equal(branch, 'time');
-		assert.equal(sha, undefined);
+		assert.equal(sha, 'qw-sha-1');
+		writes++;
 		times = JSON.parse(Buffer.from(content, 'base64').toString('utf8')) as Record<string, string>;
 		return Response.json({});
 	});
 
 	const { editTimeData, getTimeData, getTimePath } = await import('#lib/runtime/lastTime.ts');
+	assert.equal(getTimePath('file-info', 'moegirl'), 'moegirl/file-info.txt');
 	assert.equal(getTimePath('fix-anchor', 'qiuwen'), 'qiuwen/fix-anchor.json');
-	assert.deepEqual(await getTimeData('fix-anchor', 'qiuwen'), { 'fix-anchor': updatedTime, [deferred]: updatedTime });
+	assert.deepEqual(await getTimeData('fix-anchor', 'qiuwen'), { 'fix-anchor': previousTime, [deferred]: previousTime });
+	await editTimeData('fix-anchor', previousTime, 'qiuwen');
+	assert.equal(writes, 0);
 	await editTimeData('fix-anchor', updatedTime, 'qiuwen');
-	assert.deepEqual(times, { 'fix-anchor': updatedTime, [deferred]: updatedTime });
+	assert.equal(writes, 1);
+	assert.deepEqual(times, { 'fix-anchor': updatedTime, [deferred]: previousTime });
 	assert.deepEqual(await getTimeData('fix-anchor', 'qiuwen'), times);
 });
 

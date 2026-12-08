@@ -42,15 +42,22 @@ test('Merge GitHub findings, removing fixed and departed pages without using wik
 	assert.doesNotMatch(text, /后来修好|后来不再嵌入/);
 });
 
-test('Snapshot rejects invalid rows and timestamps, and an identical snapshot needs no write', async (t) => {
+test('Snapshot rejects invalid rows and timestamps, and an identical snapshot verifies the remote SHA', async (t) => {
 	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: ['bad'] } })), /无效/);
-	const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected network request'); });
+	let remoteSha = 'source';
+	const fetch = t.mock.method(globalThis, 'fetch', (url: string, options: { method?: string }) => {
+		assert.equal(options.method, 'GET');
+		assert.ok(url.endsWith('/contents/data/moegirl-language-tags.json'));
+		return Response.json({ type: 'file', sha: remoteSha });
+	});
 	const data = { rulesKey: key, scannedAt: start, scannedPageIds: [1], findings: { 1: [finding] } };
 	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ ...data, scannedAt: 'invalid' })), /无效/);
 	const file = { sha: 'source', content: `${JSON.stringify(data)}\n` };
 	const pages = [{ pageid: 1, title: '新标题', findings: [finding] }];
 	await saveLanguageTagSnapshot(file, pages, key, start, [1]);
-	assert.equal(fetch.mock.callCount(), 0);
+	assert.equal(fetch.mock.callCount(), 1);
+	remoteSha = 'newer';
+	await assert.rejects(saveLanguageTagSnapshot(file, pages, key, start, [1]), /已更新/);
 });
 
 test('First eligibility outside the previous page IDs ignores an older revision timestamp', () => {

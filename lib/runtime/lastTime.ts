@@ -1,7 +1,6 @@
 import process from 'node:process';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import logger, { c } from './logger.ts';
-import readData from './readData.ts';
 
 const timeBranch = { branch: 'time' };
 
@@ -26,32 +25,15 @@ function parseTimeData(raw: string, timePath: string): Record<string, string> {
 
 async function fetchTimeData(type: string, site: CheckpointSite) {
 	const timePath = getTimePath(type, site);
-	try {
-		const { content, sha } = await getRepoFile(timePath, timeBranch);
-		if (type === 'fix-anchor') {
-			return { times: parseTimeData(content, timePath), sha };
-		}
-		const timestamp = content.trim();
-		if (!Number.isFinite(Date.parse(timestamp))) {
-			throw new Error(`Invalid timestamp in ${timePath}`);
-		}
-		return { times: { [type]: timestamp }, sha };
-	} catch (error) {
-		if (getHttpStatus(error) !== 404) {
-			throw error;
-		}
+	const { content, sha } = await getRepoFile(timePath, timeBranch);
+	if (type === 'fix-anchor') {
+		return { times: parseTimeData(content, timePath), sha };
 	}
-	// Use the latest legacy checkpoint until the first successful write on time.
-	const legacyPath = `data/time-${site}.json`;
-	const { content } = await getRepoFile(legacyPath, { branch: 'main' });
-	const legacy = parseTimeData(content, legacyPath);
-	const times = Object.fromEntries(Object.entries(legacy).filter(([key]) => key === type || type === 'fix-anchor' && key.startsWith(`${type}:`)));
-	return { times, sha: undefined };
-}
-
-async function getLegacyLanguageTagTime(): Promise<string | undefined> {
-	const path = 'data/time-moegirl.json';
-	return parseTimeData(await readData('time-moegirl.json'), path)['report-language-tags'];
+	const timestamp = content.trim();
+	if (!Number.isFinite(Date.parse(timestamp))) {
+		throw new Error(`Invalid timestamp in ${timePath}`);
+	}
+	return { times: { [type]: timestamp }, sha };
 }
 
 async function getTimeData(type: string, site: CheckpointSite = 'moegirl', allowMissing = false): Promise<Record<string, string>> {
@@ -87,7 +69,7 @@ async function editTimeData(
 			const obj = { ...times };
 			updateRelated?.(obj);
 			obj[type] = timestamp;
-			if (sha && Object.keys(obj).length === Object.keys(times).length
+			if (Object.keys(obj).length === Object.keys(times).length
 				&& Object.entries(obj).every(([key, val]) => Object.hasOwn(times, key) && times[key] === val)) {
 				return;
 			}
@@ -102,7 +84,7 @@ async function editTimeData(
 				logger.success(`Updated ${c.cyan(timePath)} (${c.yellowBright(type)} = ${c.greenBright(timestamp)})`);
 				return;
 			} catch (err: unknown) {
-				if ((getHttpStatus(err) === 409 || !sha && getHttpStatus(err) === 422) && attempt < maxRetries) {
+				if (getHttpStatus(err) === 409 && attempt < maxRetries) {
 					logger.warn(`Conflict updating ${timePath} (attempt ${attempt}/${maxRetries}), retrying...`);
 					continue;
 				}
@@ -118,7 +100,6 @@ async function editTimeData(
 export {
 	getTimePath,
 	getTimeData,
-	getLegacyLanguageTagTime,
 	editTimeData,
 };
 

@@ -7,7 +7,6 @@ import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
-import { getLegacyLanguageTagTime } from '#lib/runtime/lastTime.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -153,11 +152,7 @@ await runTask('Report/languageTags', async () => {
 	logger.info(`从站内确认 ${rules.size} 个语言模板及重定向。`);
 	const key = languageTagRulesKey(rules);
 	const stored = snapshot?.data?.rulesKey === key ? snapshot.data : undefined;
-	const previous = stored && (stored.scannedAt ?? await getLegacyLanguageTagTime().catch(() => {
-		logger.warn('无法读取旧版巡查检查点，改为全量检查。');
-		return undefined;
-	}));
-	const cutoff = getLanguageTagCutoff(previous, scanStart, stored?.rulesKey, key);
+	const cutoff = getLanguageTagCutoff(stored?.scannedAt, scanStart, stored?.rulesKey, key);
 	const previouslyScanned = new Set(stored?.scannedPageIds);
 	const current = new Map<number, LanguageTagPage>();
 	for (const titles of splitAndJoin([...rules.keys()], 50)) {
