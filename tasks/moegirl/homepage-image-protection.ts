@@ -6,7 +6,7 @@ import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
-import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
+import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 
 function findImageSrc(data: unknown): string[] {
 	if (!data || typeof data !== 'object' || !('index' in data) || !Array.isArray(data.index)) {
@@ -182,7 +182,7 @@ export async function main(login = createAndLogin): Promise<void> {
 	}
 
 	if (protectionSkipped) {
-		warnWriteDependency('发布首页图片名单及撤销旧保护', '部分首页图片受保护，无法设置所需保护；保留原名单及原保护。');
+		markTaskIncomplete('发布首页图片名单及撤销旧保护', '部分首页图片受保护，无法设置所需保护；保留原名单及原保护。');
 		return;
 	}
 
@@ -201,7 +201,7 @@ export async function main(login = createAndLogin): Promise<void> {
 		console.log('No change!');
 	} else {
 		if (!await pageEdit(zhapi, 'User:星海子/BotData/mainpageImage.json', JSON.stringify(newImgList), '更新首页图片数据')) {
-			warnWriteDependency('撤销旧首页图片保护', '首页图片名单受保护，未发布新名单。');
+			markTaskIncomplete('撤销旧首页图片保护', '首页图片名单受保护，未发布新名单。');
 			return;
 		}
 

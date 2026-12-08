@@ -137,6 +137,7 @@ await runTask('Report/needImproveVtuber', async () => {
 		tags: 'Bot',
 		watchlist: 'nochange',
 	}, {
+		required: true,
 		retry: 50,
 	});
 

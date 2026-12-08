@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { MediaWikiApiError } from 'wiki-saikou';
@@ -51,6 +52,9 @@ test('Sunday cleanup never writes when a required lookup fails', async (t) => {
 
 for (const blockedAction of ['delete', 'edit']) {
 	test(`Sunday sandbox cleanup handles a protected ${blockedAction} without retrying or blocking other pages`, async (t) => {
+		const { exitCode } = process;
+		t.after(() => { process.exitCode = exitCode; });
+		process.exitCode = undefined;
 		t.mock.method(Date, 'now', () => Date.parse('2026-11-29T12:00:00Z'));
 		const warnings = t.mock.method(console, 'warn', () => {});
 		const writes: Array<[string, string]> = [];
@@ -99,6 +103,7 @@ for (const blockedAction of ['delete', 'edit']) {
 			['delete', 'Template:沙盒'], ['edit', 'Template:沙盒'],
 		]);
 		assert.match(String(warnings.mock.calls[0]?.arguments[0]), /Draft:沙盒.*(?:protectedpage|titleprotected)/u);
+		assert.equal(process.exitCode, blockedAction === 'edit' ? 1 : undefined);
 		if (blockedAction === 'edit') {
 			assert.match(String(warnings.mock.calls[1]?.arguments[0]), /原沙盒已删除，重建被保护拒绝；请人工恢复/u);
 		}

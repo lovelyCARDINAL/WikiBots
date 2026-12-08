@@ -57,6 +57,7 @@ async function updateData(zhapi: MediaWikiApi, title: string, text: string): Pro
 		tags: 'Bot',
 		watchlist: 'nochange',
 	}, {
+		required: true,
 		retry: 50,
 	});
 }

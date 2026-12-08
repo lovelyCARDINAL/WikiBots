@@ -42,6 +42,7 @@ async function updateData(zhapi: MediaWikiApi, text: string): Promise<void> {
 		tags: 'Bot',
 		watchlist: 'nochange',
 	}, {
+		required: true,
 		retry: 50,
 	});
 }

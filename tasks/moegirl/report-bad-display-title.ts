@@ -59,6 +59,7 @@ await runTask('Report/badDisplayTitle', async () => {
 		tags: 'Bot',
 		watchlist: 'nochange',
 	}, {
+		required: true,
 		retry: 50,
 	});
 

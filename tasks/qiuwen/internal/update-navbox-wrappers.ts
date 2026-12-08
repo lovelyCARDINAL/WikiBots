@@ -8,7 +8,7 @@ import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import { recordWriteFailure, warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
+import { recordWriteFailure, markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
 import { BATCH_SIZE, batches, checkedQuery, extendsSingleParameter, isNavboxNameParameter, isTemplateTitle, inspectNavboxWrapper, navboxNames, readRedirects, resolveTitles, sameNameParameter, sorted, titleText, type NavboxNameParameter, type NavboxWrapperEvidence, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
 
@@ -273,7 +273,7 @@ export async function updateNavboxWrappers(
 			newRevision = data.edit?.newrevid;
 		} catch (error) {
 			if (warnPageProtection(error, `${CONFIG_TITLE} (pageid=${config.pageid})`)) {
-				warnWriteDependency('发布 GitHub Navbox 索引', '站内配置页受保护，未写入名单。');
+				markTaskIncomplete('发布 GitHub Navbox 索引', '站内配置页受保护，未写入名单。');
 				return;
 			}
 			recordWriteFailure(CONFIG_TITLE, error instanceof Error ? error.message : String(error));

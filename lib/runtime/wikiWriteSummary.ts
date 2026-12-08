@@ -36,6 +36,12 @@ export function warnWriteDependency(step: string, reason: string): void {
 	console.warn(`${step}未执行：${reason}`);
 }
 
+/** The individual refusal remains a warning, but an incomplete task cannot succeed. */
+export function markTaskIncomplete(step: string, reason: string): void {
+	warnWriteDependency(step, reason);
+	process.exitCode ||= 1;
+}
+
 export function logProtectedWrite(target: string, codes: string, reason: string): void {
 	record('protection', target, codes, reason);
 	console.warn(`${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面受保护（${codes}）: ${singleLine(reason)}`);

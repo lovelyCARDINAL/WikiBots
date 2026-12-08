@@ -137,6 +137,7 @@ async function publishReport(api: MediaWikiApi, pageid: string, text: string): P
 		tags: 'Bot',
 		watchlist: 'nochange',
 	}, {
+		required: true,
 		retry: 50,
 	});
 }

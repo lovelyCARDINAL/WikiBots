@@ -9,6 +9,7 @@ import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 import { classifyChineseCandidates } from './lib/language-tag-cjc.ts';
 import {
 	getLanguageTagCutoff,
@@ -194,7 +195,7 @@ await runTask('Report/languageTags', async () => {
 		}
 	}
 	if (selected.some((pageid) => !processed.has(pageid) && !restricted.has(pageid))) {
-		logger.warn('有候选页面无法读取，保留原报告、本地巡查数据与时间。');
+		markTaskIncomplete('发布语言标记报告及保存巡查状态', '有候选页面因不明原因无法读取，保留原报告、巡查数据与时间。');
 		return;
 	}
 
@@ -226,7 +227,7 @@ await runTask('Report/languageTags', async () => {
 		})(),
 	]);
 	if (wikiWrite.status === 'fulfilled' && !wikiWrite.value) {
-		logger.warn('站内报告受保护或访问受限，未发布；不影响 GitHub 巡查数据写入。');
+		markTaskIncomplete('发布站内语言标记报告', '报告页受保护或访问受限；不影响 GitHub 巡查数据写入。');
 	}
 	const errors = [];
 	for (const [destination, result] of [ ['萌娘百科报告', wikiWrite], ['GitHub 巡查数据', githubWrite] ] as const) {

@@ -115,7 +115,7 @@ test('other wikis, global denials, unrelated denials, and mixed API failures are
 	}
 });
 
-test('a restricted prerequisite stops its writes and warns without failing the task', async (t) => {
+test('a restricted prerequisite stops its writes, warns, and fails the task', async (t) => {
 	const warn = t.mock.method(console, 'warn', () => {});
 	const { exitCode } = process;
 	t.after(() => {
@@ -129,7 +129,7 @@ test('a restricted prerequisite stops its writes and warns without failing the t
 		writes++;
 	});
 	assert.equal(writes, 0);
-	assert.equal(process.exitCode, undefined);
+	assert.equal(process.exitCode, 1);
 	assert.match(String(warn.mock.calls[0]?.arguments[0]), /^\[PROTECTED\] Required config/u);
 });
 
