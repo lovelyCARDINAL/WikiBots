@@ -482,10 +482,12 @@
 
     .summary-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
       gap: 12px;
       margin-bottom: 18px;
     }
+
+    .stat-card.hidden { display: none; }
 
     .stat-card {
       position: relative;
@@ -852,13 +854,20 @@
       .delay-row-meta { font-size: 11.5px; }
 
       .summary-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 8px;
+        display: flex;
+        flex-wrap: nowrap;
+        gap: 6px;
         margin-bottom: 12px;
       }
-      .stat-card { padding: 9px 10px; border-radius: 10px; }
-      .stat-label { font-size: 11px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .stat-value { font-size: 20px; }
+      .stat-card {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 8px 6px;
+        border-radius: 10px;
+        text-align: center;
+      }
+      .stat-label { font-size: 10.5px; margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .stat-value { font-size: 18px; }
 
       .controls { padding: 9px 10px; gap: 8px; margin-bottom: 12px; }
       .tabs { gap: 4px; width: 100%; }
@@ -994,7 +1003,7 @@
 
       <div class="delay-wrap">
         <button id="delayPill" class="delay-pill" type="button" aria-expanded="false">
-          <span id="delayMain">⏱️ GHA 延迟检测中...</span>
+          <span id="delayMain">⏱️ GitHub Actions 延迟检测中...</span>
           <span class="delay-chevron" id="delayChevron">▾</span>
         </button>
       </div>
@@ -1016,11 +1025,11 @@
     <div id="alertBanner" class="banner"></div>
 
     <div class="summary-grid" id="summaryGrid">
-      <div class="stat-card" style="--card-accent:var(--accent)"><div class="stat-label" id="lblTotal">总调度任务</div><div class="stat-value" id="statTotal">-</div></div>
-      <div class="stat-card" style="--card-accent:var(--success-fg)"><div class="stat-label" id="lblSuccess">最近成功</div><div class="stat-value" id="statSuccess" style="color:var(--success-fg)">-</div></div>
-      <div class="stat-card" style="--card-accent:var(--error-fg)"><div class="stat-label" id="lblFailure">失败 / 超时</div><div class="stat-value" id="statFailure" style="color:var(--error-fg)">-</div></div>
-      <div class="stat-card" style="--card-accent:var(--info-fg)"><div class="stat-label" id="lblRunning">运行中 / 排队</div><div class="stat-value" id="statRunning" style="color:var(--info-fg)">-</div></div>
-      <div class="stat-card" style="--card-accent:var(--muted)"><div class="stat-label" id="lblUnknown">其他 / 未运行</div><div class="stat-value" id="statUnknown" style="color:var(--muted)">-</div></div>
+      <div class="stat-card" id="cardTotal" style="--card-accent:var(--accent)"><div class="stat-label" id="lblTotal">总调度任务</div><div class="stat-value" id="statTotal">-</div></div>
+      <div class="stat-card" id="cardSuccess" style="--card-accent:var(--success-fg)"><div class="stat-label" id="lblSuccess">最近成功</div><div class="stat-value" id="statSuccess" style="color:var(--success-fg)">-</div></div>
+      <div class="stat-card" id="cardFailure" style="--card-accent:var(--error-fg)"><div class="stat-label" id="lblFailure">失败 / 超时</div><div class="stat-value" id="statFailure" style="color:var(--error-fg)">-</div></div>
+      <div class="stat-card" id="cardRunning" style="--card-accent:var(--info-fg)"><div class="stat-label" id="lblRunning">运行中 / 排队</div><div class="stat-value" id="statRunning" style="color:var(--info-fg)">-</div></div>
+      <div class="stat-card" id="cardUnknown" style="--card-accent:var(--muted)"><div class="stat-label" id="lblUnknown">其他 / 未运行</div><div class="stat-value" id="statUnknown" style="color:var(--muted)">-</div></div>
     </div>
 
     <div class="controls">
@@ -1179,8 +1188,8 @@
         srcLabel: "清单来源",
         snapMeta: (t) => `6h 兜底快照: ${t}（实时仅查最近 24h）`,
         noSnapMeta: "无兜底快照（已回溯历史）",
-        delayNone: "⏱️ 暂无定时样本",
-        delayPill: (dur, level) => `⏱️ GHA 延迟疑似 ${dur} · ${level}`,
+        delayNone: "⏱️ 暂无 GitHub Actions 定时样本",
+        delayPill: (dur, level) => `⏱️ GitHub Actions 延迟疑似 ${dur} · ${level}`,
         delayLevels: { low: "正常", info: "轻度延迟", med: "中度延迟", high: "严重延迟" },
         delayDrawerTitle: "最近 3 次自动定时任务（三项目合并，不含手动触发）",
         delayRowMeta: (planned, actual, dur) => `计划 ${planned} → 启动 ${actual}（延迟 ${dur}）`,
@@ -1269,8 +1278,8 @@
         srcLabel: "清單來源",
         snapMeta: (t) => `6h 兜底快照: ${t}（即時僅查最近 24h）`,
         noSnapMeta: "無兜底快照（已回溯歷史）",
-        delayNone: "⏱️ 暫無定時樣本",
-        delayPill: (dur, level) => `⏱️ GHA 延遲疑似 ${dur} · ${level}`,
+        delayNone: "⏱️ 暫無 GitHub Actions 定時樣本",
+        delayPill: (dur, level) => `⏱️ GitHub Actions 延遲疑似 ${dur} · ${level}`,
         delayLevels: { low: "正常", info: "輕度延遲", med: "中度延遲", high: "嚴重延遲" },
         delayDrawerTitle: "最近 3 次自動定時任務（三專案合併，不含手動觸發）",
         delayRowMeta: (planned, actual, dur) => `計劃 ${planned} → 啟動 ${actual}（延遲 ${dur}）`,
@@ -1359,8 +1368,8 @@
         srcLabel: "Catalog",
         snapMeta: (t) => `6h snapshot: ${t} (live fetches last 24h only)`,
         noSnapMeta: "No snapshot (full history fallback)",
-        delayNone: "⏱️ No scheduled samples",
-        delayPill: (dur, level) => `⏱️ GHA delay ~${dur} · ${level}`,
+        delayNone: "⏱️ No GitHub Actions schedule samples",
+        delayPill: (dur, level) => `⏱️ GitHub Actions delay ~${dur} · ${level}`,
         delayLevels: { low: "Normal", info: "Mild", med: "Moderate", high: "Severe" },
         delayDrawerTitle: "Latest 3 scheduled runs (all 3 projects, excluding manual runs)",
         delayRowMeta: (planned, actual, dur) => `Planned ${planned} → Started ${actual} (delay ${dur})`,
@@ -2190,6 +2199,10 @@ All monthly tasks are scheduled at 22:20.
       document.getElementById("statFailure").textContent = current.fail;
       document.getElementById("statRunning").textContent = current.running;
       document.getElementById("statUnknown").textContent = current.unknown;
+      document.getElementById("cardSuccess").classList.toggle("hidden", current.ok === 0);
+      document.getElementById("cardFailure").classList.toggle("hidden", current.fail === 0);
+      document.getElementById("cardRunning").classList.toggle("hidden", current.running === 0);
+      document.getElementById("cardUnknown").classList.toggle("hidden", current.unknown === 0);
 
       const availableKeys = new Set(current.resolvedSections.map((s) => s.key));
       if (state.activeTab !== "all" && !availableKeys.has(state.activeTab)) {
