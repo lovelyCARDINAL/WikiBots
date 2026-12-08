@@ -6,117 +6,157 @@
   <title>WikiBots · 任务状态监控</title>
   <style>
     :root {
-      --bg: #f6f8fa;
+      --bg: #f4f6f9;
+      --bg-glow: radial-gradient(ellipse 80% 320px at 50% -80px, rgba(9, 105, 218, 0.11), transparent 70%);
       --surface: #ffffff;
-      --surface-subtle: #f0f3f6;
-      --border: #d0d7de;
-      --text: #1f2328;
-      --muted: #656d76;
+      --surface-subtle: #f6f8fb;
+      --surface-hover: #f0f4f9;
+      --border: #e1e6ed;
+      --border-strong: #ccd4df;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.06);
+      --text: #161c24;
+      --muted: #5c6672;
       --accent: #0969da;
-      --success-bg: #dafbe1;
-      --success-fg: #116329;
-      --success-border: #aceebb;
-      --error-bg: #ffebe9;
-      --error-fg: #cf222e;
-      --error-border: #ffcecb;
-      --warn-bg: #fff8c5;
-      --warn-fg: #9a6700;
-      --warn-border: #fae17d;
-      --info-bg: #ddf4ff;
-      --info-fg: #0969da;
-      --info-border: #b6e3ff;
-      --neutral-bg: #eff1f3;
-      --neutral-fg: #57606a;
-      --neutral-border: #d0d7de;
+      --accent-soft: rgba(9, 105, 218, 0.1);
+      --success-bg: #e7f8ed;
+      --success-fg: #116a34;
+      --success-border: #b6e7c7;
+      --error-bg: #fdeceb;
+      --error-fg: #c62828;
+      --error-border: #f8c4c0;
+      --warn-bg: #fef5e0;
+      --warn-fg: #9a5b00;
+      --warn-border: #f6dc9c;
+      --info-bg: #e8f3ff;
+      --info-fg: #0b5ed7;
+      --info-border: #b9d9ff;
+      --neutral-bg: #eef1f5;
+      --neutral-fg: #525d69;
+      --neutral-border: #d5dce4;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
     }
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-theme="light"]) {
-        --bg: #0d1117;
-        --surface: #161b22;
-        --surface-subtle: #1c2128;
-        --border: #30363d;
-        --text: #e6edf3;
-        --muted: #8b949e;
+        --bg: #0b0f16;
+        --bg-glow: radial-gradient(ellipse 80% 340px at 50% -80px, rgba(88, 166, 255, 0.14), transparent 70%);
+        --surface: #131922;
+        --surface-subtle: #18202c;
+        --surface-hover: #1d2634;
+        --border: #253041;
+        --border-strong: #334155;
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+        --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.35);
+        --text: #edf2f7;
+        --muted: #8e9baa;
         --accent: #58a6ff;
-        --success-bg: rgba(46, 160, 67, 0.15);
-        --success-fg: #3fb950;
-        --success-border: rgba(63, 185, 80, 0.4);
-        --error-bg: rgba(248, 81, 73, 0.15);
-        --error-fg: #f85149;
-        --error-border: rgba(248, 81, 73, 0.4);
-        --warn-bg: rgba(187, 128, 9, 0.15);
-        --warn-fg: #d29922;
-        --warn-border: rgba(210, 153, 34, 0.4);
+        --accent-soft: rgba(88, 166, 255, 0.14);
+        --success-bg: rgba(46, 160, 67, 0.14);
+        --success-fg: #4ade80;
+        --success-border: rgba(74, 222, 128, 0.32);
+        --error-bg: rgba(248, 81, 73, 0.14);
+        --error-fg: #f87171;
+        --error-border: rgba(248, 113, 113, 0.35);
+        --warn-bg: rgba(210, 153, 34, 0.15);
+        --warn-fg: #fbbf24;
+        --warn-border: rgba(251, 191, 36, 0.35);
         --info-bg: rgba(56, 139, 253, 0.15);
-        --info-fg: #58a6ff;
-        --info-border: rgba(88, 166, 255, 0.4);
-        --neutral-bg: rgba(110, 118, 129, 0.15);
-        --neutral-fg: #8b949e;
-        --neutral-border: #30363d;
+        --info-fg: #60a5fa;
+        --info-border: rgba(96, 165, 250, 0.35);
+        --neutral-bg: rgba(148, 163, 184, 0.12);
+        --neutral-fg: #94a3b8;
+        --neutral-border: rgba(148, 163, 184, 0.25);
       }
     }
 
     :root[data-theme="dark"] {
-      --bg: #0d1117;
-      --surface: #161b22;
-      --surface-subtle: #1c2128;
-      --border: #30363d;
-      --text: #e6edf3;
-      --muted: #8b949e;
+      --bg: #0b0f16;
+      --bg-glow: radial-gradient(ellipse 80% 340px at 50% -80px, rgba(88, 166, 255, 0.14), transparent 70%);
+      --surface: #131922;
+      --surface-subtle: #18202c;
+      --surface-hover: #1d2634;
+      --border: #253041;
+      --border-strong: #334155;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.35);
+      --text: #edf2f7;
+      --muted: #8e9baa;
       --accent: #58a6ff;
-      --success-bg: rgba(46, 160, 67, 0.15);
-      --success-fg: #3fb950;
-      --success-border: rgba(63, 185, 80, 0.4);
-      --error-bg: rgba(248, 81, 73, 0.15);
-      --error-fg: #f85149;
-      --error-border: rgba(248, 81, 73, 0.4);
-      --warn-bg: rgba(187, 128, 9, 0.15);
-      --warn-fg: #d29922;
-      --warn-border: rgba(210, 153, 34, 0.4);
+      --accent-soft: rgba(88, 166, 255, 0.14);
+      --success-bg: rgba(46, 160, 67, 0.14);
+      --success-fg: #4ade80;
+      --success-border: rgba(74, 222, 128, 0.32);
+      --error-bg: rgba(248, 81, 73, 0.14);
+      --error-fg: #f87171;
+      --error-border: rgba(248, 113, 113, 0.35);
+      --warn-bg: rgba(210, 153, 34, 0.15);
+      --warn-fg: #fbbf24;
+      --warn-border: rgba(251, 191, 36, 0.35);
       --info-bg: rgba(56, 139, 253, 0.15);
-      --info-fg: #58a6ff;
-      --info-border: rgba(88, 166, 255, 0.4);
-      --neutral-bg: rgba(110, 118, 129, 0.15);
-      --neutral-fg: #8b949e;
-      --neutral-border: #30363d;
+      --info-fg: #60a5fa;
+      --info-border: rgba(96, 165, 250, 0.35);
+      --neutral-bg: rgba(148, 163, 184, 0.12);
+      --neutral-fg: #94a3b8;
+      --neutral-border: rgba(148, 163, 184, 0.25);
     }
 
     * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "Noto Sans TC", Helvetica, Arial, sans-serif;
-      background: var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans SC", "Noto Sans TC", Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      background-image: var(--bg-glow);
+      background-repeat: no-repeat;
       color: var(--text);
       line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
     }
 
-    a { color: var(--accent); text-decoration: none; }
+    a { color: var(--accent); text-decoration: none; transition: opacity 0.15s ease; }
     a:hover { text-decoration: underline; }
 
     .container {
-      max-width: 1160px;
+      max-width: 1180px;
       margin: 0 auto;
-      padding: 24px 16px 48px;
+      padding: 28px 18px 56px;
     }
 
     header {
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
-      align-items: flex-start;
+      align-items: center;
       gap: 16px;
-      margin-bottom: 16px;
+      margin-bottom: 22px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      background: linear-gradient(135deg, var(--accent), #6366f1);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 6px 16px rgba(9, 105, 218, 0.26);
+      flex-shrink: 0;
     }
 
     h1 {
-      margin: 0 0 6px;
-      font-size: 22px;
+      margin: 0 0 2px;
+      font-size: 21px;
       font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 10px;
+      letter-spacing: -0.02em;
     }
 
     .subtitle {
@@ -138,8 +178,15 @@
       color: var(--text);
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 6px;
-      padding: 6px 10px;
+      border-radius: var(--radius-sm);
+      padding: 7px 11px;
+      transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+    }
+
+    input:focus, select:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
     button {
@@ -148,40 +195,64 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 12px;
+      padding: 7px 13px;
+      box-shadow: var(--shadow-sm);
     }
 
-    button:hover { background: var(--surface-subtle); }
+    button:hover { background: var(--surface-subtle); border-color: var(--border-strong); }
+    button:active { transform: translateY(0.5px); }
     button:disabled { opacity: 0.55; cursor: not-allowed; }
     button.primary {
       background: var(--accent);
       color: #fff;
       border-color: var(--accent);
+      box-shadow: 0 2px 8px rgba(9, 105, 218, 0.25);
     }
-    button.primary:hover { filter: brightness(1.08); }
+    button.primary:hover { filter: brightness(1.07); }
 
     .site-tabs {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       margin-bottom: 16px;
+      padding: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+      width: fit-content;
+      max-width: 100%;
     }
 
     .site-btn {
-      padding: 8px 14px;
-      border-radius: 8px;
-      font-size: 14px;
+      padding: 7px 14px;
+      border-radius: 9px;
+      font-size: 13.5px;
       font-weight: 600;
-      background: var(--surface);
-      border: 1px solid var(--border);
+      background: transparent;
+      border: 1px solid transparent;
       color: var(--muted);
+      box-shadow: none;
+    }
+
+    .site-btn:hover {
+      background: var(--surface-subtle);
+      color: var(--text);
+      border-color: transparent;
     }
 
     .site-btn.active {
-      background: var(--surface);
+      background: var(--surface-subtle);
       color: var(--text);
-      border-color: var(--accent);
-      box-shadow: 0 0 0 1px var(--accent);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .site-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      flex-shrink: 0;
     }
 
     .pill-count {
@@ -191,6 +262,7 @@
       border-radius: 999px;
       background: var(--neutral-bg);
       color: var(--neutral-fg);
+      font-variant-numeric: tabular-nums;
     }
 
     .pill-count.has-fail {
@@ -203,30 +275,42 @@
       flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
-      padding: 12px 14px;
-      border-radius: 8px;
+      gap: 10px 16px;
+      padding: 13px 16px;
+      border-radius: var(--radius-md);
       border: 1px solid var(--border);
+      border-left: 4px solid var(--border-strong);
       background: var(--surface);
-      margin-bottom: 16px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 18px;
       font-size: 13px;
     }
 
     .delay-box.delay-low {
       background: var(--success-bg);
       border-color: var(--success-border);
+      border-left-color: var(--success-fg);
       color: var(--success-fg);
+    }
+
+    .delay-box.delay-info {
+      background: var(--info-bg);
+      border-color: var(--info-border);
+      border-left-color: var(--info-fg);
+      color: var(--info-fg);
     }
 
     .delay-box.delay-med {
       background: var(--warn-bg);
       border-color: var(--warn-border);
+      border-left-color: var(--warn-fg);
       color: var(--warn-fg);
     }
 
     .delay-box.delay-high {
       background: var(--error-bg);
       border-color: var(--error-border);
+      border-left-color: var(--error-fg);
       color: var(--error-fg);
     }
 
@@ -239,33 +323,53 @@
 
     .delay-detail {
       font-size: 12px;
-      opacity: 0.9;
+      opacity: 0.92;
     }
 
     .summary-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
       gap: 12px;
-      margin-bottom: 16px;
+      margin-bottom: 18px;
     }
 
     .stat-card {
+      position: relative;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      padding: 14px 16px;
+      box-shadow: var(--shadow-sm);
+      overflow: hidden;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+
+    .stat-card:hover {
+      transform: translateY(-1px);
+      box-shadow: var(--shadow-md);
+    }
+
+    .stat-card::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: var(--card-accent, var(--border));
     }
 
     .stat-label {
       font-size: 12px;
       color: var(--muted);
-      margin-bottom: 4px;
+      margin-bottom: 6px;
+      font-weight: 500;
     }
 
     .stat-value {
-      font-size: 22px;
+      font-size: 26px;
       font-weight: 700;
+      letter-spacing: -0.02em;
       font-variant-numeric: tabular-nums;
+      line-height: 1.15;
     }
 
     .controls {
@@ -275,10 +379,11 @@
       align-items: center;
       justify-content: space-between;
       margin-bottom: 18px;
-      padding: 12px 14px;
+      padding: 11px 14px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
     }
 
     .tabs {
@@ -288,12 +393,18 @@
     }
 
     .tab-btn {
-      padding: 5px 11px;
+      padding: 5px 12px;
       border-radius: 999px;
       font-size: 13px;
       background: transparent;
       border: 1px solid transparent;
       color: var(--muted);
+      box-shadow: none;
+    }
+
+    .tab-btn:hover {
+      background: var(--surface-subtle);
+      color: var(--text);
     }
 
     .tab-btn.active {
@@ -307,7 +418,7 @@
     .filter-right {
       display: flex;
       flex-wrap: wrap;
-      gap: 8px;
+      gap: 10px;
       align-items: center;
     }
 
@@ -321,12 +432,20 @@
       user-select: none;
     }
 
+    .toggle-label input {
+      padding: 0;
+      width: 15px;
+      height: 15px;
+      accent-color: var(--accent);
+    }
+
     .section {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-md);
       margin-bottom: 20px;
       overflow: hidden;
+      box-shadow: var(--shadow-sm);
     }
 
     .section-header {
@@ -335,7 +454,7 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      padding: 12px 16px;
+      padding: 13px 16px;
       background: var(--surface-subtle);
       border-bottom: 1px solid var(--border);
     }
@@ -364,19 +483,23 @@
 
     th, td {
       text-align: left;
-      padding: 10px 14px;
+      padding: 11px 16px;
       border-bottom: 1px solid var(--border);
       vertical-align: middle;
     }
 
     tbody tr:last-child td { border-bottom: none; }
-    tbody tr:hover { background: var(--surface-subtle); }
+    tbody tr { transition: background-color 0.12s ease; }
+    tbody tr:hover { background: var(--surface-hover); }
 
     th {
-      font-size: 12px;
+      font-size: 11.5px;
       font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
       color: var(--muted);
       white-space: nowrap;
+      background: var(--surface);
     }
 
     .task-name {
@@ -387,14 +510,32 @@
 
     .role-dot {
       display: inline-block;
-      margin-right: 4px;
+      margin-right: 5px;
+    }
+
+    .sched-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .sched-chip {
+      display: inline-block;
+      font-size: 12px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
 
     .badge {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
-      padding: 2px 9px;
+      gap: 6px;
+      padding: 3px 10px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
@@ -406,7 +547,7 @@
     .badge-failure { background: var(--error-bg); color: var(--error-fg); border-color: var(--error-border); }
     .badge-running { background: var(--info-bg); color: var(--info-fg); border-color: var(--info-border); }
     .badge-skipped { background: var(--warn-bg); color: var(--warn-fg); border-color: var(--warn-border); }
-    .badge-unknown { background: var(--neutral-bg); color: var(--neutral-fg); border-color: var(--neutral-border); }
+    .badge-neutral { background: var(--neutral-bg); color: var(--neutral-fg); border-color: var(--neutral-border); }
 
     .dot {
       width: 7px;
@@ -419,12 +560,13 @@
 
     @keyframes pulse {
       0%, 100% { opacity: 1; transform: scale(1); }
-      50% { opacity: 0.4; transform: scale(0.8); }
+      50% { opacity: 0.35; transform: scale(0.75); }
     }
 
     .mono {
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-variant-numeric: tabular-nums;
+      font-size: 12.5px;
     }
 
     .sub {
@@ -437,17 +579,37 @@
     .precision-tag {
       display: inline-block;
       font-size: 11px;
-      padding: 1px 6px;
-      border-radius: 4px;
+      padding: 2px 7px;
+      border-radius: 5px;
       background: var(--surface-subtle);
       border: 1px solid var(--border);
       color: var(--muted);
       margin-left: 6px;
     }
 
+    .run-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--accent);
+      white-space: nowrap;
+    }
+
+    .run-link:hover {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      text-decoration: none;
+    }
+
     .banner {
-      padding: 10px 14px;
-      border-radius: 8px;
+      padding: 11px 15px;
+      border-radius: var(--radius-md);
       border: 1px solid var(--border);
       background: var(--surface);
       font-size: 13px;
@@ -462,19 +624,22 @@
     .token-box {
       display: none;
       margin-bottom: 16px;
-      padding: 12px 14px;
+      padding: 13px 15px;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
       font-size: 13px;
     }
     .token-box.show { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .token-box input { min-width: 260px; flex: 1; }
+    .token-box input { min-width: 240px; flex: 1; }
 
     footer {
       font-size: 12px;
       color: var(--muted);
-      margin-top: 24px;
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
       justify-content: space-between;
@@ -482,20 +647,31 @@
     }
 
     @media (max-width: 720px) {
-      th:nth-child(2), td:nth-child(2) { min-width: 120px; }
+      .container { padding: 18px 12px 40px; }
+      header { align-items: flex-start; }
+      .site-tabs { width: 100%; }
+      .site-btn { flex: 1; justify-content: center; }
+      th, td { padding: 9px 11px; }
     }
   </style>
 </head>
 <body>
   <div class="container">
     <header>
-      <div>
-        <h1><span id="pageTitle">🤖 WikiBots 任务状态监控</span></h1>
-        <p class="subtitle">
-          <span id="subtitlePrefix">任务名单同步自</span>
-          <a id="readmeLink" href="https://github.com/lovelyCARDINAL/WikiBots/blob/main/tasks/moegirl/README.md" target="_blank" rel="noreferrer">tasks/moegirl/README.md</a>
-          <span id="subtitleTz">· 时间均为北京时间 (UTC+8)</span>
-        </p>
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M22 12h-4l-3 9L9 3l-3 9H2"/>
+          </svg>
+        </div>
+        <div>
+          <h1 id="pageTitle">WikiBots 任务状态监控</h1>
+          <p class="subtitle">
+            <span id="subtitlePrefix">任务名单同步自</span>
+            <a id="readmeLink" href="https://github.com/lovelyCARDINAL/WikiBots/blob/main/tasks/moegirl/README.md" target="_blank" rel="noreferrer">tasks/moegirl/README.md</a>
+            <span id="subtitleTz">· 时间均为北京时间 (UTC+8)</span>
+          </p>
+        </div>
       </div>
       <div class="toolbar">
         <span id="rateInfo" class="sub" style="margin:0 4px 0 0;"></span>
@@ -515,9 +691,21 @@
     </header>
 
     <div class="site-tabs" id="siteTabs">
-      <button class="site-btn active" data-site="moegirl" type="button"><span id="siteLabel-moegirl">萌娘百科 Moegirl</span> <span class="pill-count" id="siteBadge-moegirl">-</span></button>
-      <button class="site-btn" data-site="qiuwen" type="button"><span id="siteLabel-qiuwen">求闻百科 Qiuwen</span> <span class="pill-count" id="siteBadge-qiuwen">-</span></button>
-      <button class="site-btn" data-site="bwiki" type="button"><span id="siteLabel-bwiki">BWIKI</span> <span class="pill-count" id="siteBadge-bwiki">-</span></button>
+      <button class="site-btn active" data-site="moegirl" type="button">
+        <span class="site-dot" style="background:#10b981"></span>
+        <span id="siteLabel-moegirl">萌娘百科 Moegirl</span>
+        <span class="pill-count" id="siteBadge-moegirl">-</span>
+      </button>
+      <button class="site-btn" data-site="qiuwen" type="button">
+        <span class="site-dot" style="background:#6366f1"></span>
+        <span id="siteLabel-qiuwen">求闻百科 Qiuwen</span>
+        <span class="pill-count" id="siteBadge-qiuwen">-</span>
+      </button>
+      <button class="site-btn" data-site="bwiki" type="button">
+        <span class="site-dot" style="background:#0ea5e9"></span>
+        <span id="siteLabel-bwiki">BWIKI</span>
+        <span class="pill-count" id="siteBadge-bwiki">-</span>
+      </button>
     </div>
 
     <div id="tokenBox" class="token-box">
@@ -535,11 +723,11 @@
     </div>
 
     <div class="summary-grid" id="summaryGrid">
-      <div class="stat-card"><div class="stat-label" id="lblTotal">总调度任务</div><div class="stat-value" id="statTotal">-</div></div>
-      <div class="stat-card"><div class="stat-label" id="lblSuccess">最近成功</div><div class="stat-value" id="statSuccess" style="color:var(--success-fg)">-</div></div>
-      <div class="stat-card"><div class="stat-label" id="lblFailure">失败 / 异常</div><div class="stat-value" id="statFailure" style="color:var(--error-fg)">-</div></div>
-      <div class="stat-card"><div class="stat-label" id="lblRunning">运行中 / 排队</div><div class="stat-value" id="statRunning" style="color:var(--info-fg)">-</div></div>
-      <div class="stat-card"><div class="stat-label" id="lblUnknown">近期未运行</div><div class="stat-value" id="statUnknown" style="color:var(--muted)">-</div></div>
+      <div class="stat-card" style="--card-accent:var(--accent)"><div class="stat-label" id="lblTotal">总调度任务</div><div class="stat-value" id="statTotal">-</div></div>
+      <div class="stat-card" style="--card-accent:var(--success-fg)"><div class="stat-label" id="lblSuccess">最近成功</div><div class="stat-value" id="statSuccess" style="color:var(--success-fg)">-</div></div>
+      <div class="stat-card" style="--card-accent:var(--error-fg)"><div class="stat-label" id="lblFailure">失败 / 超时</div><div class="stat-value" id="statFailure" style="color:var(--error-fg)">-</div></div>
+      <div class="stat-card" style="--card-accent:var(--info-fg)"><div class="stat-label" id="lblRunning">运行中 / 排队</div><div class="stat-value" id="statRunning" style="color:var(--info-fg)">-</div></div>
+      <div class="stat-card" style="--card-accent:var(--muted)"><div class="stat-label" id="lblUnknown">其他 / 未运行</div><div class="stat-value" id="statUnknown" style="color:var(--muted)">-</div></div>
     </div>
 
     <div class="controls">
@@ -547,7 +735,7 @@
         <button class="tab-btn active" data-tab="all" id="tabAll" type="button">全部</button>
         <button class="tab-btn" data-tab="daily" id="tabDaily" type="button">每日 (Daily)</button>
         <button class="tab-btn" data-tab="weekly" id="tabWeekly" type="button">每周 (Weekly)</button>
-        <button class="tab-btn" data-tab="monthly" id="tabMonthly" type="button">每月/半月 (Monthly)</button>
+        <button class="tab-btn" data-tab="monthly" id="tabMonthly" type="button">半月 (Semimonthly)</button>
       </div>
       <div class="filter-right">
         <label class="toggle-label" id="lblJobPrecision">
@@ -578,9 +766,11 @@
     const API_BASE = `https://api.github.com/repos/${OWNER}/${REPO}`;
     const STORAGE_TOKEN_KEY = "wikibots_status_gh_token";
     const STORAGE_JOBS_KEY = "wikibots_status_jobs_cache_v1";
+    const STORAGE_TIMEOUT_KEY = "wikibots_status_timeout_cache_v1";
     const STORAGE_LANG_KEY = "wikibots_status_lang";
     const STORAGE_THEME_KEY = "wikibots_status_theme";
     const ONE_DAY_HOURS = 24;
+    const RE_TIMEOUT_MSG = /exceeded the maximum execution time|timed out|timeout/i;
 
     const SITES = {
       moegirl: {
@@ -613,7 +803,7 @@
       "zh-hans": {
         htmlLang: "zh-CN",
         docTitle: "WikiBots · 任务状态监控",
-        pageTitle: "🤖 WikiBots 任务状态监控",
+        pageTitle: "WikiBots 任务状态监控",
         subtitlePrefix: "任务名单同步自",
         subtitleTz: "· 时间均为北京时间 (UTC+8)",
         themeAuto: "主题: 自动",
@@ -627,20 +817,20 @@
         siteLabels: { moegirl: "萌娘百科 Moegirl", qiuwen: "求闻百科 Qiuwen", bwiki: "BWIKI" },
         statTotal: "总调度任务",
         statSuccess: "最近成功",
-        statFailure: "失败 / 异常",
+        statFailure: "失败 / 超时",
         statRunning: "运行中 / 排队",
-        statUnknown: "近期未运行",
+        statUnknown: "其他 / 未运行",
         tabAll: "全部",
         tabDaily: "每日 (Daily)",
         tabWeekly: "每周 (Weekly)",
-        tabMonthly: "每月/半月 (Monthly)",
+        tabMonthly: "半月 (Semimonthly)",
         jobPrecision: "精确解析 Job/Step",
         jobPrecisionTip: "对包含多个任务的 Run 自动拉取 /jobs 拆解每个任务自身的状态和完成时间（已完成的 Run 会缓存到浏览器）",
         abnormalOnly: "仅看异常/未运行",
         searchPlaceholder: "搜索任务名...",
         secDaily: "每日任务 (Daily)",
         secWeekly: "每周任务 (Weekly)",
-        secMonthly: "每月 / 半月任务 (Monthly)",
+        secMonthly: "半月任务 (Semimonthly)",
         colTask: "任务名",
         colSchedule: "计划时间 (UTC+8)",
         colStatus: "上次状态",
@@ -649,14 +839,15 @@
         emptyRows: "当前筛选条件下无任务",
         notFound: "未找到记录",
         notFoundSub: "超出当前 API 查询窗口或本月尚未到触发日",
-        viewRun: "查看运行 ↗",
+        viewRun: "查看日志 ↗",
         status: {
           success: "成功",
           failure: "失败",
+          timed_out: "超时取消",
           in_progress: "运行中",
           queued: "排队中",
           skipped: "已跳过",
-          cancelled: "已取消",
+          cancelled: "手动取消",
           unknown: "近期未运行",
         },
         precision: {
@@ -683,7 +874,7 @@
         delayLoading: "⏱️ 正在计算 GitHub Actions 调度延迟...",
         delayNone: "⏱️ 暂无最近定时任务样本用于估算 GitHub Actions 延迟",
         delayTitle: (dur, level) => `⏱️ 当前 GitHub Actions 调度延迟疑似 ${dur}（${level}）`,
-        delayLevels: { low: "正常", med: "轻微延迟", high: "明显延迟" },
+        delayLevels: { low: "正常", info: "轻度延迟", med: "中度延迟", high: "严重延迟" },
         delayDetail: (runName, planned, actual) => `参考最近定时任务：${runName} · 计划 ${planned} → 实际启动 ${actual}`,
         badgeFail: (f, t) => `${f} 异常 / ${t}`,
         warnRateLimit: "GitHub API 匿名限额即将耗尽，部分多任务 Run 暂时显示 Run 级状态（可点击右上角 Token 提升限额，或等待 12h 构建兜底）。",
@@ -696,7 +887,7 @@
       "zh-hant": {
         htmlLang: "zh-Hant",
         docTitle: "WikiBots · 任務狀態監控",
-        pageTitle: "🤖 WikiBots 任務狀態監控",
+        pageTitle: "WikiBots 任務狀態監控",
         subtitlePrefix: "任務名單同步自",
         subtitleTz: "· 時間均為北京時間 (UTC+8)",
         themeAuto: "主題: 自動",
@@ -710,20 +901,20 @@
         siteLabels: { moegirl: "萌娘百科 Moegirl", qiuwen: "求聞百科 Qiuwen", bwiki: "BWIKI" },
         statTotal: "總排程任務",
         statSuccess: "最近成功",
-        statFailure: "失敗 / 異常",
+        statFailure: "失敗 / 逾時",
         statRunning: "執行中 / 排隊",
-        statUnknown: "近期未執行",
+        statUnknown: "其他 / 未執行",
         tabAll: "全部",
         tabDaily: "每日 (Daily)",
         tabWeekly: "每週 (Weekly)",
-        tabMonthly: "每月/半月 (Monthly)",
+        tabMonthly: "半月 (Semimonthly)",
         jobPrecision: "精確解析 Job/Step",
         jobPrecisionTip: "對包含多個任務的 Run 自動抓取 /jobs 拆解每個任務自身的狀態與完成時間（已完成的 Run 會快取到瀏覽器）",
         abnormalOnly: "僅看異常/未執行",
         searchPlaceholder: "搜尋任務名...",
         secDaily: "每日任務 (Daily)",
         secWeekly: "每週任務 (Weekly)",
-        secMonthly: "每月 / 半月任務 (Monthly)",
+        secMonthly: "半月任務 (Semimonthly)",
         colTask: "任務名",
         colSchedule: "計劃時間 (UTC+8)",
         colStatus: "上次狀態",
@@ -732,14 +923,15 @@
         emptyRows: "目前篩選條件下無任務",
         notFound: "未找到紀錄",
         notFoundSub: "超出目前 API 查詢視窗或本月尚未到觸發日",
-        viewRun: "查看執行 ↗",
+        viewRun: "查看日誌 ↗",
         status: {
           success: "成功",
           failure: "失敗",
+          timed_out: "逾時取消",
           in_progress: "執行中",
           queued: "排隊中",
           skipped: "已略過",
-          cancelled: "已取消",
+          cancelled: "手動取消",
           unknown: "近期未執行",
         },
         precision: {
@@ -766,7 +958,7 @@
         delayLoading: "⏱️ 正在計算 GitHub Actions 排程延遲...",
         delayNone: "⏱️ 暫無最近定時任務樣本用於估算 GitHub Actions 延遲",
         delayTitle: (dur, level) => `⏱️ 目前 GitHub Actions 排程延遲疑似 ${dur}（${level}）`,
-        delayLevels: { low: "正常", med: "輕微延遲", high: "明顯延遲" },
+        delayLevels: { low: "正常", info: "輕度延遲", med: "中度延遲", high: "嚴重延遲" },
         delayDetail: (runName, planned, actual) => `參考最近定時任務：${runName} · 計劃 ${planned} → 實際啟動 ${actual}`,
         badgeFail: (f, t) => `${f} 異常 / ${t}`,
         warnRateLimit: "GitHub API 匿名限額即將耗盡，部分多任務 Run 暫時顯示 Run 級狀態（可點擊右上角 Token 提升限額，或等待 12h 建置兜底）。",
@@ -779,7 +971,7 @@
       en: {
         htmlLang: "en",
         docTitle: "WikiBots · Task Status Monitor",
-        pageTitle: "🤖 WikiBots Task Status",
+        pageTitle: "WikiBots Task Status",
         subtitlePrefix: "Task list synced from",
         subtitleTz: "· Times in UTC+8 (CST)",
         themeAuto: "Theme: Auto",
@@ -793,20 +985,20 @@
         siteLabels: { moegirl: "MoegirlPedia", qiuwen: "Qiuwen Baike", bwiki: "BWIKI" },
         statTotal: "Total Tasks",
         statSuccess: "Succeeded",
-        statFailure: "Failed / Error",
+        statFailure: "Failed / Timed out",
         statRunning: "Running / Queued",
-        statUnknown: "No Recent Run",
+        statUnknown: "Other / No Run",
         tabAll: "All",
         tabDaily: "Daily",
         tabWeekly: "Weekly",
-        tabMonthly: "Monthly",
+        tabMonthly: "Semimonthly",
         jobPrecision: "Exact Job/Step",
         jobPrecisionTip: "Fetch /jobs for multi-task runs to extract per-task status and completion time (completed runs are cached locally)",
         abnormalOnly: "Issues Only",
         searchPlaceholder: "Search tasks...",
         secDaily: "Daily Tasks",
         secWeekly: "Weekly Tasks",
-        secMonthly: "Monthly / Semimonthly Tasks",
+        secMonthly: "Semimonthly Tasks",
         colTask: "Task",
         colSchedule: "Schedule (UTC+8)",
         colStatus: "Last Status",
@@ -815,10 +1007,11 @@
         emptyRows: "No tasks match the current filter",
         notFound: "No record found",
         notFoundSub: "Outside current API window or not triggered this cycle",
-        viewRun: "View run ↗",
+        viewRun: "Logs ↗",
         status: {
           success: "Success",
           failure: "Failed",
+          timed_out: "Timed out",
           in_progress: "Running",
           queued: "Queued",
           skipped: "Skipped",
@@ -849,7 +1042,7 @@
         delayLoading: "⏱️ Estimating GitHub Actions scheduling delay...",
         delayNone: "⏱️ No recent scheduled run available to estimate GitHub Actions delay",
         delayTitle: (dur, level) => `⏱️ Estimated GitHub Actions schedule delay: ${dur} (${level})`,
-        delayLevels: { low: "Normal", med: "Moderate delay", high: "Heavy delay" },
+        delayLevels: { low: "Normal", info: "Mild delay", med: "Moderate delay", high: "Severe delay" },
         delayDetail: (runName, planned, actual) => `Latest scheduled run: ${runName} · Planned ${planned} → Started ${actual}`,
         badgeFail: (f, t) => `${f} issue / ${t}`,
         warnRateLimit: "Anonymous GitHub API rate limit nearly exhausted; some multi-task runs show run-level status (add a read-only Token or wait for the 12h snapshot).",
@@ -989,9 +1182,23 @@ All monthly tasks are scheduled at 22:20.
       return Object.prototype.hasOwnProperty.call(SITES, h) ? h : "moegirl";
     }
 
+    function detectBrowserLang() {
+      const langs = (Array.isArray(navigator.languages) && navigator.languages.length)
+        ? navigator.languages
+        : [navigator.language || ""];
+      for (const raw of langs) {
+        const l = String(raw || "").toLowerCase();
+        if (/^zh\b.*(hant|tw|hk|mo)/.test(l)) return "zh-hant";
+        if (/^zh\b/.test(l)) return "zh-hans";
+        if (/^en\b/.test(l)) return "en";
+      }
+      return "zh-hans";
+    }
+
     function readInitialLang() {
       const saved = localStorage.getItem(STORAGE_LANG_KEY);
-      return Object.prototype.hasOwnProperty.call(I18N, saved) ? saved : "zh-hans";
+      if (Object.prototype.hasOwnProperty.call(I18N, saved)) return saved;
+      return detectBrowserLang();
     }
 
     function readInitialTheme() {
@@ -1034,9 +1241,9 @@ All monthly tasks are scheduled at 22:20.
       document.getElementById("themeSelect").value = theme;
     }
 
-    function applyLang(lang) {
+    function applyLang(lang, persist = false) {
       state.lang = Object.prototype.hasOwnProperty.call(I18N, lang) ? lang : "zh-hans";
-      localStorage.setItem(STORAGE_LANG_KEY, state.lang);
+      if (persist) localStorage.setItem(STORAGE_LANG_KEY, state.lang);
       const tr = t();
       document.documentElement.lang = tr.htmlLang;
       document.title = tr.docTitle;
@@ -1071,18 +1278,18 @@ All monthly tasks are scheduled at 22:20.
       updateRateUI();
     }
 
-    function getJobsCache() {
+    function getCache(key) {
       try {
-        return JSON.parse(localStorage.getItem(STORAGE_JOBS_KEY) || "{}");
+        return JSON.parse(localStorage.getItem(key) || "{}");
       } catch {
         return {};
       }
     }
 
-    function saveJobsCache(cache) {
+    function saveCache(key, cache, maxEntries = 80) {
       try {
-        const entries = Object.entries(cache).slice(-80);
-        localStorage.setItem(STORAGE_JOBS_KEY, JSON.stringify(Object.fromEntries(entries)));
+        const entries = Object.entries(cache).slice(-maxEntries);
+        localStorage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
       } catch {
         // ignore quota errors
       }
@@ -1229,14 +1436,15 @@ All monthly tasks are scheduled at 22:20.
     function aggregateOutcomes(outcomes) {
       if (outcomes.some((o) => o === "in_progress")) return "in_progress";
       if (outcomes.some((o) => o === "queued" || o === "waiting")) return "queued";
-      if (outcomes.some((o) => o === "failure" || o === "timed_out" || o === "action_required")) return "failure";
+      if (outcomes.some((o) => o === "timed_out")) return "timed_out";
+      if (outcomes.some((o) => o === "failure" || o === "action_required")) return "failure";
       if (outcomes.some((o) => o === "cancelled")) return "cancelled";
       if (outcomes.every((o) => o === "skipped")) return "skipped";
       if (outcomes.some((o) => o === "success")) return "success";
       return outcomes[0] || "unknown";
     }
 
-    function resolveFromJobs(jobs, taskId) {
+    function resolveFromJobs(jobs, taskId, timeoutCache) {
       const aliases = getAliases(taskId);
       const stepNames = getStepNames(taskId);
 
@@ -1250,7 +1458,12 @@ All monthly tasks are scheduled at 22:20.
       if (matchedSteps.length > 0) {
         const activeSteps = matchedSteps.filter(({ step }) => step.conclusion !== "skipped");
         const target = activeSteps.length > 0 ? activeSteps : matchedSteps;
-        const status = aggregateOutcomes(target.map(({ step }) => (step.status === "completed" ? step.conclusion : step.status)));
+        const status = aggregateOutcomes(
+          target.map(({ job, step }) => {
+            const o = step.status === "completed" ? step.conclusion : step.status;
+            return o === "cancelled" && timeoutCache[job.id] ? "timed_out" : o;
+          })
+        );
         const times = target.map(({ step, job }) => step.completed_at || step.started_at || job.completed_at).filter(Boolean).sort();
         const starts = target.map(({ step, job }) => step.started_at || job.started_at).filter(Boolean).sort();
         return {
@@ -1267,7 +1480,12 @@ All monthly tasks are scheduled at 22:20.
       if (matchedJobs.length > 0) {
         const nonSkipped = matchedJobs.filter((j) => j.conclusion !== "skipped");
         const target = nonSkipped.length > 0 ? nonSkipped : matchedJobs;
-        const status = aggregateOutcomes(target.map((j) => (j.status === "completed" ? j.conclusion : j.status)));
+        const status = aggregateOutcomes(
+          target.map((j) => {
+            const o = j.status === "completed" ? j.conclusion : j.status;
+            return o === "cancelled" && timeoutCache[j.id] ? "timed_out" : o;
+          })
+        );
         const times = target.map((j) => j.completed_at || j.started_at).filter(Boolean).sort();
         const starts = target.map((j) => j.started_at).filter(Boolean).sort();
         return {
@@ -1283,7 +1501,7 @@ All monthly tasks are scheduled at 22:20.
       return null;
     }
 
-    function resolveTaskStatus(siteKey, task, runs, jobsCache) {
+    function resolveTaskStatus(siteKey, task, runs, jobsCache, timeoutCache) {
       const snap = state.snapshot?.sites?.[siteKey]?.tasks?.[task.id] || null;
       const matchedRuns = runs.filter((r) => runMatchesTask(r, task.id));
 
@@ -1294,7 +1512,7 @@ All monthly tasks are scheduled at 22:20.
         const isMulti = tokens.length > 1 || Boolean(TASK_ALIASES[task.id]);
 
         if (jobsCache[latest.id]) {
-          const jobRes = resolveFromJobs(jobsCache[latest.id], task.id);
+          const jobRes = resolveFromJobs(jobsCache[latest.id], task.id, timeoutCache);
           if (jobRes) live = { ...jobRes, run: latest };
         }
         if (!live) {
@@ -1451,30 +1669,36 @@ All monthly tasks are scheduled at 22:20.
 
     function statusBadge(status) {
       const tr = t();
-      const label = tr.status[status] || tr.status.unknown;
       switch (status) {
         case "success":
-          return `<span class="badge badge-success"><span class="dot"></span>${label}</span>`;
+          return `<span class="badge badge-success"><span class="dot"></span>${tr.status.success}</span>`;
         case "failure":
-        case "timed_out":
           return `<span class="badge badge-failure"><span class="dot"></span>${tr.status.failure}</span>`;
+        case "timed_out":
+          return `<span class="badge badge-failure"><span class="dot"></span>${tr.status.timed_out}</span>`;
         case "in_progress":
         case "queued":
         case "waiting":
           return `<span class="badge badge-running"><span class="dot"></span>${status === "in_progress" ? tr.status.in_progress : tr.status.queued}</span>`;
         case "skipped":
+          return `<span class="badge badge-skipped"><span class="dot"></span>${tr.status.skipped}</span>`;
         case "cancelled":
-          return `<span class="badge badge-skipped"><span class="dot"></span>${status === "skipped" ? tr.status.skipped : tr.status.cancelled}</span>`;
+          return `<span class="badge badge-neutral"><span class="dot"></span>${tr.status.cancelled}</span>`;
         default:
-          return `<span class="badge badge-unknown"><span class="dot"></span>${tr.status.unknown}</span>`;
+          return `<span class="badge badge-neutral"><span class="dot"></span>${tr.status.unknown}</span>`;
       }
     }
 
-    function isAbnormal(status) {
-      return status !== "success";
+    function isFailureStatus(status) {
+      return status === "failure" || status === "timed_out";
     }
 
-    function computeSiteStats(siteKey, jobsCache) {
+    function isAbnormal(status) {
+      // 手动取消 (cancelled) 不算异常；仅失败、超时取消、已跳过、近期未运行计入异常/未运行筛选
+      return status === "failure" || status === "timed_out" || status === "skipped" || status === "unknown";
+    }
+
+    function computeSiteStats(siteKey, jobsCache, timeoutCache) {
       const tr = t();
       const cfg = SITES[siteKey];
       const cat = state.catalogs[siteKey] || { daily: [], weekly: [], monthly: [] };
@@ -1488,10 +1712,10 @@ All monthly tasks are scheduled at 22:20.
       const resolvedSections = sections.map((sec) => {
         const runs = state.runsByWorkflow[sec.workflow] || [];
         const rows = sec.tasks.map((task) => {
-          const info = resolveTaskStatus(siteKey, task, runs, jobsCache);
+          const info = resolveTaskStatus(siteKey, task, runs, jobsCache, timeoutCache);
           total++;
           if (info.status === "success") ok++;
-          else if (info.status === "failure" || info.status === "timed_out" || info.status === "cancelled") fail++;
+          else if (isFailureStatus(info.status)) fail++;
           else if (info.status === "in_progress" || info.status === "queued" || info.status === "waiting") running++;
           else unknown++;
           return { task, info };
@@ -1516,15 +1740,18 @@ All monthly tasks are scheduled at 22:20.
         return;
       }
 
-      const mins = delay.delaySeconds / 60;
+      const hours = delay.delaySeconds / 3600;
       let cls = "delay-low";
       let level = tr.delayLevels.low;
-      if (mins >= 60) {
+      if (hours >= 18) {
         cls = "delay-high";
         level = tr.delayLevels.high;
-      } else if (mins >= 15) {
+      } else if (hours >= 6) {
         cls = "delay-med";
         level = tr.delayLevels.med;
+      } else if (hours >= 1) {
+        cls = "delay-info";
+        level = tr.delayLevels.info;
       }
 
       box.className = `delay-box ${cls}`;
@@ -1536,12 +1763,13 @@ All monthly tasks are scheduled at 22:20.
 
     function render() {
       const tr = t();
-      const jobsCache = getJobsCache();
+      const jobsCache = getCache(STORAGE_JOBS_KEY);
+      const timeoutCache = getCache(STORAGE_TIMEOUT_KEY);
 
       for (const siteKey of Object.keys(SITES)) {
         const btn = document.querySelector(`.site-btn[data-site="${siteKey}"]`);
         if (btn) btn.classList.toggle("active", siteKey === state.activeSite);
-        const s = computeSiteStats(siteKey, jobsCache);
+        const s = computeSiteStats(siteKey, jobsCache, timeoutCache);
         const badge = document.getElementById(`siteBadge-${siteKey}`);
         if (badge) {
           badge.textContent = s.fail > 0 ? tr.badgeFail(s.fail, s.total) : `${s.ok}/${s.total}`;
@@ -1558,7 +1786,7 @@ All monthly tasks are scheduled at 22:20.
       readmeLink.textContent = siteCfg.readmePath;
       document.getElementById("extraNote").textContent = siteKey === "moegirl" ? tr.moegirlNote : "";
 
-      const current = computeSiteStats(siteKey, jobsCache);
+      const current = computeSiteStats(siteKey, jobsCache, timeoutCache);
       document.getElementById("statTotal").textContent = current.total;
       document.getElementById("statSuccess").textContent = current.ok;
       document.getElementById("statFailure").textContent = current.fail;
@@ -1588,15 +1816,15 @@ All monthly tasks are scheduled at 22:20.
         });
 
         const bodyHtml = filtered.length === 0
-          ? `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">${tr.emptyRows}</td></tr>`
+          ? `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:24px;">${tr.emptyRows}</td></tr>`
           : filtered.map(({ task, info }) => {
-              const schedText = task.schedules.map(formatSchedule).join(" · ");
+              const schedChips = task.schedules.map((s) => `<span class="sched-chip">${formatSchedule(s)}</span>`).join("");
               const tsText = info.timestamp ? formatTime(info.timestamp, true) : tr.notFound;
               const relText = info.timestamp
                 ? `${formatRelative(info.timestamp)}${info.startedAt ? tr.durationPrefix + formatDuration(info.startedAt, info.timestamp) : ""}`
                 : tr.notFoundSub;
               const linkHtml = info.url
-                ? `<a href="${info.url}" target="_blank" rel="noreferrer">${tr.viewRun}</a>`
+                ? `<a class="run-link" href="${info.url}" target="_blank" rel="noreferrer">${tr.viewRun}</a>`
                 : `<span style="color:var(--muted)">-</span>`;
               const roleTitle = ROLE_LABELS[task.role] || "";
               const roleHtml = task.role ? `<span class="role-dot" title="${roleTitle}">${task.role}</span>` : "";
@@ -1607,7 +1835,7 @@ All monthly tasks are scheduled at 22:20.
                     ${roleHtml}
                     <span class="task-name">${task.id}</span>
                   </td>
-                  <td>${schedText}</td>
+                  <td><div class="sched-list">${schedChips}</div></td>
                   <td>
                     ${statusBadge(info.status)}
                     <span class="precision-tag" title="${info.detail || ""}">${precLabel}</span>
@@ -1624,7 +1852,7 @@ All monthly tasks are scheduled at 22:20.
         return `
           <section class="section">
             <div class="section-header">
-              <h2 class="section-title">${sec.title} <span class="badge badge-unknown">${filtered.length} / ${sec.rows.length}</span></h2>
+              <h2 class="section-title">${sec.title} <span class="badge badge-neutral">${filtered.length} / ${sec.rows.length}</span></h2>
               <span class="section-meta">Workflow: <a href="https://github.com/${OWNER}/${REPO}/actions/workflows/${sec.workflow}" target="_blank" rel="noreferrer">${sec.workflow}</a></span>
             </div>
             <div class="table-wrap">
@@ -1721,7 +1949,8 @@ All monthly tasks are scheduled at 22:20.
         render();
 
         if (state.jobPrecision) {
-          const jobsCache = getJobsCache();
+          const jobsCache = getCache(STORAGE_JOBS_KEY);
+          const timeoutCache = getCache(STORAGE_TIMEOUT_KEY);
           const needRuns = new Map();
 
           for (const [siteKey, cfg] of Object.entries(SITES)) {
@@ -1751,9 +1980,24 @@ All monthly tasks are scheduled at 22:20.
             }
             const run = toFetch[i];
             const data = await ghFetch(`${API_BASE}/actions/runs/${run.id}/jobs`);
-            if (data.jobs) jobsCache[run.id] = data.jobs;
+            if (data.jobs) {
+              jobsCache[run.id] = data.jobs;
+              // 对 cancelled 的 Job 检查 annotations 区分自动超时取消与手动取消
+              for (const job of data.jobs) {
+                if (job.conclusion === "cancelled" && typeof timeoutCache[job.id] === "undefined") {
+                  if (state.rate && state.rate.remaining <= 2) break;
+                  try {
+                    const anns = await ghFetch(`${API_BASE}/check-runs/${job.id}/annotations`);
+                    timeoutCache[job.id] = Array.isArray(anns) && anns.some((a) => RE_TIMEOUT_MSG.test(a.message || ""));
+                  } catch {
+                    timeoutCache[job.id] = false;
+                  }
+                }
+              }
+            }
           }
-          saveJobsCache(jobsCache);
+          saveCache(STORAGE_JOBS_KEY, jobsCache);
+          saveCache(STORAGE_TIMEOUT_KEY, timeoutCache);
           render();
         }
       } catch (err) {
@@ -1787,7 +2031,7 @@ All monthly tasks are scheduled at 22:20.
 
     // 初始化主题、语言与事件绑定
     applyTheme(state.theme);
-    applyLang(state.lang);
+    applyLang(state.lang, false);
 
     document.querySelectorAll(".site-btn").forEach((b) => {
       b.addEventListener("click", () => selectSite(b.dataset.site, true));
@@ -1808,7 +2052,7 @@ All monthly tasks are scheduled at 22:20.
     });
 
     document.getElementById("langSelect").addEventListener("change", (e) => {
-      applyLang(e.target.value);
+      applyLang(e.target.value, true);
       render();
     });
 

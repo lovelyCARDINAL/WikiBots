@@ -161,6 +161,7 @@ type JobStep struct {
 }
 
 type WorkflowJob struct {
+	ID          int64     `json:"id"`
 	Name        string    `json:"name"`
 	Status      string    `json:"status"`
 	Conclusion  string    `json:"conclusion"`
@@ -168,6 +169,10 @@ type WorkflowJob struct {
 	StartedAt   string    `json:"started_at"`
 	CompletedAt string    `json:"completed_at"`
 	Steps       []JobStep `json:"steps"`
+}
+
+type CheckAnnotation struct {
+	Message string `json:"message"`
 }
 
 type WorkflowJobsResp struct {
@@ -184,6 +189,7 @@ var (
 	reSchedPrefix  = regexp.MustCompile(`(?i)^Scheduled:\s*`)
 	reTimePrefix   = regexp.MustCompile(`^\d{2}:\d{2}\s*`)
 	reRunCronTime  = regexp.MustCompile(`\b(\d{2}):(\d{2})\b`)
+	reTimeoutMsg   = regexp.MustCompile(`(?i)exceeded the maximum execution time|timed out|timeout`)
 )
 
 func extractTasksFromCell(cell string) []TaskDef {
@@ -418,7 +424,12 @@ func aggregateOutcomes(outcomes []string) string {
 		}
 	}
 	for _, o := range outcomes {
-		if o == "failure" || o == "timed_out" || o == "action_required" {
+		if o == "timed_out" {
+			return "timed_out"
+		}
+	}
+	for _, o := range outcomes {
+		if o == "failure" || o == "action_required" {
 			return "failure"
 		}
 	}
@@ -462,7 +473,35 @@ type stepMatch struct {
 	step JobStep
 }
 
-func resolveFromJobs(jobs []WorkflowJob, taskID string, runID int64) *TaskStatus {
+func isJobTimedOut(client *http.Client, jobID int64, token string, cache map[int64]bool) bool {
+	if jobID == 0 {
+		return false
+	}
+	if v, ok := cache[jobID]; ok {
+		return v
+	}
+	b, err := httpGetBytes(client, fmt.Sprintf("%s/check-runs/%d/annotations", apiBase, jobID), token, true)
+	if err != nil {
+		cache[jobID] = false
+		return false
+	}
+	var anns []CheckAnnotation
+	if err := json.Unmarshal(b, &anns); err != nil {
+		cache[jobID] = false
+		return false
+	}
+	timedOut := false
+	for _, a := range anns {
+		if reTimeoutMsg.MatchString(a.Message) {
+			timedOut = true
+			break
+		}
+	}
+	cache[jobID] = timedOut
+	return timedOut
+}
+
+func resolveFromJobs(client *http.Client, jobs []WorkflowJob, taskID string, runID int64, token string, timeoutCache map[int64]bool) *TaskStatus {
 	aliases := getAliases(taskID)
 	stepSet := make(map[string]bool)
 	for _, a := range aliases {
@@ -498,11 +537,14 @@ func resolveFromJobs(jobs []WorkflowJob, taskID string, runID int64) *TaskStatus
 		outcomes := make([]string, 0, len(target))
 		var times, starts []string
 		for _, m := range target {
+			o := m.step.Status
 			if m.step.Status == "completed" {
-				outcomes = append(outcomes, m.step.Conclusion)
-			} else {
-				outcomes = append(outcomes, m.step.Status)
+				o = m.step.Conclusion
 			}
+			if o == "cancelled" && isJobTimedOut(client, m.job.ID, token, timeoutCache) {
+				o = "timed_out"
+			}
+			outcomes = append(outcomes, o)
 			if ts := firstNonEmpty(m.step.CompletedAt, m.step.StartedAt, m.job.CompletedAt); ts != "" {
 				times = append(times, ts)
 			}
@@ -554,11 +596,14 @@ func resolveFromJobs(jobs []WorkflowJob, taskID string, runID int64) *TaskStatus
 		outcomes := make([]string, 0, len(target))
 		var times, starts []string
 		for _, j := range target {
+			o := j.Status
 			if j.Status == "completed" {
-				outcomes = append(outcomes, j.Conclusion)
-			} else {
-				outcomes = append(outcomes, j.Status)
+				o = j.Conclusion
 			}
+			if o == "cancelled" && isJobTimedOut(client, j.ID, token, timeoutCache) {
+				o = "timed_out"
+			}
+			outcomes = append(outcomes, o)
 			if ts := firstNonEmpty(j.CompletedAt, j.StartedAt); ts != "" {
 				times = append(times, ts)
 			}
@@ -805,9 +850,10 @@ func main() {
 		}
 	}
 
+	timeoutCache := make(map[int64]bool)
 	for _, m := range matches {
 		jobs := jobsByRunID[m.latest.ID]
-		res := resolveFromJobs(jobs, m.taskID, m.latest.ID)
+		res := resolveFromJobs(client, jobs, m.taskID, m.latest.ID, token, timeoutCache)
 		if res == nil {
 			st := m.latest.Conclusion
 			if m.latest.Status != "completed" {
