@@ -63,7 +63,7 @@ jobs:
       - name: Stage Pages site
         run: |
           mkdir -p _site
-          cp index.html status.json .nojekyll _site/
+          cp index.html status.json _site/
           if [ -d skins ]; then cp -r skins _site/; fi
 
       - name: Setup Pages
@@ -80,6 +80,7 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: ${{ env.PAGES_ARTIFACT_NAME }}
+
 
 
 
