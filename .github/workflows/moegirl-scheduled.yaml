@@ -1,8 +1,10 @@
 name: "[moegirl] Scheduled"
+# Weekly crons end with a weekday. Semimonthly crons end with wildcards.
 run-name: >-
   ${{
     (inputs.task && format('[moegirl] {0}', inputs.task))
-    || format('[moegirl] {0}',
+    || format('[moegirl:{0}] {1}',
+      (endsWith(github.event.schedule, ' * *') && 'semimonthly') || 'weekly',
       (github.event.schedule == '50 21 * * 0' && '05:50 report-most-transcluded-pages / report-bad-file-name')
       || (github.event.schedule == '50 21 * * 1' && '05:50 report-short-pages / report-broken-file-links')
       || (github.event.schedule == '50 21 * * 2' && '05:50 report-need-improve / report-need-improve-welcome')
