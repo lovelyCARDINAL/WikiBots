@@ -7,6 +7,7 @@ const languages = {
 	ko: '韩语',
 	vi: '越南语',
 	zh: '中文',
+	en: '英语',
 } as const;
 type Language = keyof typeof languages;
 
@@ -59,10 +60,11 @@ const simplified = new Set('这们为东车马书电门间开关说语动圆艺�
 const kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const hangul = /\p{Script=Hangul}/u;
 const letter = /\p{L}/u;
+const latin = /\p{Script=Latin}/u;
 const han = /\p{Script=Han}/u;
 const neutral = /[\p{Script=Common}\p{Script=Inherited}]/u;
 const scriptRules = new Map([
-	['latn', { label: 'Latn', allowed: /\p{Script=Latin}/u }],
+	['latn', { label: 'Latn', allowed: latin }],
 	['hani', { label: 'Hani', allowed: han }],
 	['hans', { label: 'Hans', allowed: han }],
 	['hant', { label: 'Hant', allowed: han }],
@@ -114,6 +116,7 @@ const inlineContainers = new Set(['parameter-value', 'link-text', 'link-target',
 export interface Finding {
 	language: Language;
 	template: string;
+	code?: string;
 	part?: string;
 	reason: string;
 	characters: string;
@@ -123,6 +126,7 @@ export interface Finding {
 export interface LanguageTagModelCandidate {
 	text: string;
 	template: string;
+	code?: string;
 	part?: string;
 }
 
@@ -136,6 +140,7 @@ export function modelFinding(candidate: LanguageTagModelCandidate, prediction: '
 	return {
 		language: 'ja',
 		template: candidate.template,
+		code: candidate.code,
 		part: candidate.part,
 		reason: prediction === 'zh-Hans' ? '模型疑似中文（偏简体）' : '模型疑似中文（偏繁体）',
 		characters: '',
@@ -170,6 +175,9 @@ function visibleText(node: WikiToken | WikiToken['childNodes'][number]): string 
 }
 
 function signals(language: Language, character: string): string | undefined {
+	if (language === 'en' && han.test(character)) {
+		return '英语标记中含汉字，可能阻止字词转换';
+	}
 	if (language === 'ja' && simplified.has(character)) {
 		return '疑似简体字';
 	}
@@ -183,7 +191,12 @@ function signals(language: Language, character: string): string | undefined {
 }
 
 function getLanguageKey(code: string | undefined): Language | undefined {
-	const match = /^([a-z]{2})(?:-[a-z0-9]{2,8})*$/iu.exec(code?.trim() ?? '');
+	const tag = code?.trim() ?? '';
+	// A language parameter is a tag, not arbitrary displayed wikitext.
+	if (tag.length > 255) {
+		return undefined;
+	}
+	const match = /^([a-z]{2})(?:-[a-z0-9]{2,8})*$/iu.exec(tag);
 	const key = match?.[1].toLowerCase();
 	return key && Object.hasOwn(languages, key) ? key as Language : undefined;
 }
@@ -248,10 +261,11 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemp
 			const text = [...normal];
 			const explicit = getExplicitScript(code);
 			const templateLabel = name.slice('Template:'.length);
+			const labelCode = rule === 'lang' ? code?.trim() : undefined;
 			if (language === 'ja') {
 				if (modelCandidates && text.every((character) => !letter.test(character) || han.test(character))
 					&& text.filter((character) => han.test(character)).length >= 4) {
-					modelCandidates.push({ text: normal, template: templateLabel, part });
+					modelCandidates.push({ text: normal, template: templateLabel, code: labelCode, part });
 				}
 				const phrases = chinesePhrases
 					.map((phrase) => ({ phrase, index: normal.indexOf(phrase) }))
@@ -261,6 +275,7 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemp
 					findings.push({
 						language,
 						template: templateLabel,
+						code: labelCode,
 						part,
 						reason: '疑似中文词组',
 						characters: phrases.map(({ phrase }) => phrase).join('、'),
@@ -273,9 +288,11 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemp
 				found.set('泛用 zh 标记，可能阻止字词转换', { characters: new Set(), index: 0 });
 			}
 			for (const [index, character] of text.entries()) {
-				const mismatch = explicit && letter.test(character) && !neutral.test(character) && !explicit.allowed.test(character);
+				// Titles, acronyms and names can include Latin text even alongside a specified CJK script.
+				const latinInline = explicit?.label !== 'Cyrl' && latin.test(character);
+				const mismatch = explicit && letter.test(character) && !neutral.test(character) && !latinInline && !explicit.allowed.test(character);
 				const scriptReason = mismatch ? `书写系统与 ${explicit.label} 不符`
-					: explicit && (kana.test(character) || hangul.test(character)) ? undefined : signals(language, character);
+					: explicit && language !== 'en' && (kana.test(character) || hangul.test(character)) ? undefined : signals(language, character);
 				const reason = scriptReason ?? (language === 'zh' ? getChineseVariantMismatch(explicit?.label, character) : undefined);
 				if (!reason) {
 					continue;
@@ -288,6 +305,7 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemp
 				findings.push({
 					language,
 					template: templateLabel,
+					code: labelCode,
 					part,
 					reason,
 					characters: [...characters].slice(0, 20).join('、'),
@@ -305,43 +323,117 @@ function literal(value: string): string {
 }
 
 export const languageTagReportMarker = '<!-- WikiBots: report-language-tags -->';
+export const languageTagVolumeMarker = `${languageTagReportMarker}\n<!-- WikiBots: language-tag-volume -->`;
 
-function renderLanguageTagEvidence(findings: Finding[]): string {
-	const unique = [...new Map(findings.map((entry) => [JSON.stringify(entry), entry])).values()];
-	const shown = unique.slice(0, 5);
-	const evidence = shown.map(({ language, template, part, reason, characters, snippet }) => `${languages[language]}（<code>${literal(template)}</code>${part ? ` · ${literal(part)}` : ''}）：${literal(reason)}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`);
-	if (unique.length > shown.length) {
-		evidence.push(`另有 ${unique.length - shown.length} 项未列出`);
+export const languageTagReportTitle = '萌娘百科:疑似错误语言标记报告';
+export const languageTagReportVolumeLimit = 500_000;
+const maxVolumeRows = 1_000;
+const tableHeading = '{| class="wikitable sortable"\n! 条目 !! 标记、命中原因与片段';
+const backToIndex = `返回[[${languageTagReportTitle}|报告总览]]。`;
+const volumePrefix = `${languageTagVolumeMarker}
+${backToIndex}
+${tableHeading}
+`;
+const volumeSuffix = '\n|}';
+
+export function isLanguageTagVolumeTitle(title: string): boolean {
+	const prefix = `${languageTagReportTitle}/`;
+	if (!title.startsWith(prefix)) {
+		return false;
 	}
-	return evidence.join('<br>');
+	const [language, part, extra] = title.slice(prefix.length).split('/');
+	return Object.values(languages).some((label) => label === language)
+		&& extra === undefined && (part === undefined || /^(?:[2-9]|[1-9]\d+)$/u.test(part));
 }
 
-export function buildLanguageTagReport(pages: LanguageTagReportPage[], total: number, restricted = 0): string {
-	const lines = [
-		languageTagReportMarker,
-		'本页由机器人生成，列出主空间、模板、创作、文档和草稿空间中疑似使用错误语言标记的页面。命中不代表用错；专名、引文等请结合上下文判断。',
-		'目前检查日语、韩语、越南语和中文。不展开嵌套模板，也不以标点或有无假名来判断文字的语言。泛用 zh 单独列出，请检查是否有必要禁止字词转换。',
-		'显式标记 Hans 或 Hant 时，额外检查有区分度的常用简繁字。',
-		'模型疑似中文是 CJClassifier 对标为日语的纯汉字片段的判断，不证明语言标记错误。',
-		`当前有 ${total} 个候选页面，其中 ${pages.length} 个有疑似问题。`,
-		...restricted ? [`另有 ${restricted} 个候选页面因访问限制未纳入报告。`] : [],
-	];
-	if (pages.length) {
-		const sorted = pages.toSorted((a, b) => a.pageid - b.pageid);
-		const rows: string[] = [];
-		let bytes = 0;
-		for (const { pageid, title, findings } of sorted) {
-			const row = `|-\n| [[Special:Redirect/page/${pageid}|${literal(title)}]] || ${renderLanguageTagEvidence(findings)}`;
+function renderLanguageTagEvidence({ language, template, code, part, reason, characters, snippet }: Finding): string {
+	return `${languages[language]}（<code>${literal(template)}</code>${code ? `&#124;${literal(code)}` : ''}${part ? ` · ${literal(part)}` : ''}）：${literal(reason)}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`;
+}
+
+interface ReportVolume {
+	title: string;
+	text: string;
+	rows: number;
+}
+
+function buildLanguageTagVolumes(pages: LanguageTagReportPage[], groupTitle: string): ReportVolume[] {
+	const volumes: ReportVolume[] = [];
+	let rows: string[] = [];
+	const overhead = Buffer.byteLength(volumePrefix + volumeSuffix);
+	let bytes = overhead;
+	const flush = (): void => {
+		if (rows.length) {
+			volumes.push({
+				title: volumes.length ? `${groupTitle}/${volumes.length + 1}` : groupTitle,
+				text: volumePrefix + rows.join('\n') + volumeSuffix,
+				rows: rows.length,
+			});
+		}
+		rows = [];
+		bytes = overhead;
+	};
+	for (const { pageid, title, findings } of pages) {
+		const label = `|-
+| [[Special:Redirect/page/${pageid}|${literal(title)}]] || `;
+		const evidence = [...new Set(findings.map(renderLanguageTagEvidence))];
+		let startedRow = false;
+		for (const item of evidence) {
+			const toAppend = startedRow ? `<br>${item}` : label + item;
+			if (bytes + Buffer.byteLength(toAppend) + 1 > languageTagReportVolumeLimit || !startedRow && rows.length >= maxVolumeRows) {
+				flush();
+				startedRow = false;
+			}
+			if (startedRow) {
+				rows[rows.length - 1] += toAppend;
+				bytes += Buffer.byteLength(toAppend);
+				continue;
+			}
+			const row = label + item;
 			bytes += Buffer.byteLength(row) + 1;
-			if (bytes > 750_000) {
-				break;
+			if (bytes > languageTagReportVolumeLimit) {
+				throw new Error(`语言标记报告单项超过分页大小上限（pageid=${pageid}）`);
 			}
 			rows.push(row);
+			startedRow = true;
 		}
-		if (rows.length < sorted.length) {
-			lines.push(`为避免超过页面大小限制，下表只列出前 ${rows.length} 个条目（按页面 ID 排序）。`);
-		}
-		lines.push('{| class="wikitable sortable"', '! 条目 !! 标记、命中原因与片段', ...rows, '|}');
 	}
-	return [...lines, '', '[[Category:萌娘百科数据报告]]'].join('\n');
+	flush();
+	return volumes;
+}
+
+export function buildLanguageTagReport(pages: LanguageTagReportPage[]): { index: string; volumes: ReportVolume[] } {
+	const grouped = new Map<Language, LanguageTagReportPage[]>();
+	const pageIds = new Set<number>();
+	for (const { pageid, title, findings } of pages.toSorted((a, b) => a.pageid - b.pageid)) {
+		const byLanguage = Map.groupBy(findings, ({ language }) => language);
+		for (const [language, entries] of byLanguage) {
+			const group = grouped.get(language) ?? [];
+			group.push({ pageid, title, findings: entries });
+			grouped.set(language, group);
+			pageIds.add(pageid);
+		}
+	}
+	const volumes: ReportVolume[] = [];
+	const links: string[] = [];
+	for (const language of Object.keys(languages) as Language[]) {
+		const entries = grouped.get(language);
+		if (!entries?.length) {
+			continue;
+		}
+		const label = languages[language];
+		const groupTitle = `${languageTagReportTitle}/${label}`;
+		const group = buildLanguageTagVolumes(entries, groupTitle);
+		volumes.push(...group);
+		const continuation = group.slice(1).map(({ title }, i) => `[[${title}|第 ${i + 2} 页]]`);
+		links.push(`* [[${groupTitle}|${label}]]（${entries.length} 个条目）${continuation.length ? `：${continuation.join('、')}` : ''}`);
+	}
+	const index = [
+		languageTagReportMarker,
+		'本页列出疑似使用错误语言标记的条目，请结合上下文核对。',
+		pageIds.size ? `共 ${pageIds.size} 个条目：` : '未发现疑似问题。',
+		...links,
+		'',
+		'[[Category:萌娘百科数据报告]]',
+	].join('\n');
+	return { index, volumes };
 }
