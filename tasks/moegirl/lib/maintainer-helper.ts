@@ -140,7 +140,7 @@ export const updateMaintainerPage = async (zhapi: MediaWikiApi, pageid: string, 
 		nocreate: true,
 		tags: 'Bot',
 		watchlist: 'nochange',
-	}, { retry: 50 });
+	}, { required: true, retry: 50 });
 };
 
 const formatContribCount = (contribsCount: number, minCount: number): string => {
