@@ -91,6 +91,18 @@ env:
 permissions:
   contents: read
 
+# Keep file-info and all category null edit segments under the same lock.
+concurrency:
+  queue: max
+  group: >-
+    ${{
+      (contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
+       inputs.task == 'file-info' || inputs.task == 'nulledit-in-category')
+      && 'moegirl-daily-3x'
+      || format('moegirl-daily-{0}', github.run_id)
+    }}
+  cancel-in-progress: false
+
 jobs:
   daily-deletions:
     concurrency:
@@ -172,10 +184,6 @@ jobs:
         run: npm run bot -- sandbox-clean
 
   daily-3x:
-    concurrency:
-      queue: max
-      group: moegirl-daily-3x
-      cancel-in-progress: false
     permissions:
       contents: write
     if: |
@@ -197,27 +205,83 @@ jobs:
           CM_BOT: ${{ secrets.CM_BOT }}
         run: npm run bot -- file-info
 
-  nulledit-in-category:
+  nulledit-in-category-segment-1:
+    name: Category null edit (1/3)
     needs: daily-3x
     if: |
       !cancelled() && (
         contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
         inputs.task == 'nulledit-in-category'
       )
-    concurrency:
-      queue: max
-      group: moegirl-daily-3x
-      cancel-in-progress: false
-    permissions:
-      contents: read
-    uses: ./.github/workflows/nulledit-in-category.yaml
-    with:
-      site: moegirl
-      depth: ${{ inputs.nulledit_depth || '0' }}
-    secrets:
-      ZH_BOT: ${{ secrets.ZH_BOT }}
-      CM_BOT: ${{ secrets.CM_BOT }}
-      MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
+    runs-on: ubuntu-latest
+    outputs:
+      checkpoint: ${{ steps.segment.outputs.checkpoint }}
+      write-failed: ${{ steps.segment.outputs.write-failed }}
+    # Do not pass caller-level credentials to setup or artifact steps.
+    env: &nulledit-env
+      GITHUB_TOKEN: ''
+      MOEGIRL_API_USER_AGENT: ''
+    steps:
+      - &nulledit-checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Run category null edit segment
+        id: segment
+        uses: ./.github/actions/nulledit-category-segment
+        with:
+          site: moegirl
+          depth: ${{ inputs.nulledit_depth || '0' }}
+          segment: '1'
+          zh-bot: ${{ secrets.ZH_BOT }}
+          cm-bot: ${{ secrets.CM_BOT }}
+          moegirl-api-user-agent: ${{ secrets.MOEGIRL_API_USER_AGENT }}
+
+  nulledit-in-category-segment-2:
+    name: Category null edit (2/3)
+    needs: nulledit-in-category-segment-1
+    if: needs.nulledit-in-category-segment-1.outputs.checkpoint != ''
+    runs-on: ubuntu-latest
+    outputs:
+      checkpoint: ${{ steps.segment.outputs.checkpoint }}
+      write-failed: ${{ steps.segment.outputs.write-failed }}
+    env: *nulledit-env
+    steps:
+      - *nulledit-checkout
+      - name: Run category null edit segment
+        id: segment
+        uses: ./.github/actions/nulledit-category-segment
+        with:
+          site: moegirl
+          depth: ${{ inputs.nulledit_depth || '0' }}
+          segment: '2'
+          checkpoint: ${{ needs.nulledit-in-category-segment-1.outputs.checkpoint }}
+          previous-write-failed: ${{ needs.nulledit-in-category-segment-1.outputs.write-failed || 'false' }}
+          zh-bot: ${{ secrets.ZH_BOT }}
+          cm-bot: ${{ secrets.CM_BOT }}
+          moegirl-api-user-agent: ${{ secrets.MOEGIRL_API_USER_AGENT }}
+
+  nulledit-in-category-segment-3:
+    name: Category null edit (3/3)
+    needs: nulledit-in-category-segment-2
+    if: needs.nulledit-in-category-segment-2.outputs.checkpoint != ''
+    runs-on: ubuntu-latest
+    env: *nulledit-env
+    steps:
+      - *nulledit-checkout
+      - name: Run category null edit segment
+        id: segment
+        uses: ./.github/actions/nulledit-category-segment
+        with:
+          site: moegirl
+          depth: ${{ inputs.nulledit_depth || '0' }}
+          segment: '3'
+          checkpoint: ${{ needs.nulledit-in-category-segment-2.outputs.checkpoint }}
+          previous-write-failed: ${{ needs.nulledit-in-category-segment-2.outputs.write-failed || 'false' }}
+          zh-bot: ${{ secrets.ZH_BOT }}
+          cm-bot: ${{ secrets.CM_BOT }}
+          moegirl-api-user-agent: ${{ secrets.MOEGIRL_API_USER_AGENT }}
 
   page-maintenance:
     concurrency:

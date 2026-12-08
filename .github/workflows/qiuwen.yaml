@@ -69,14 +69,15 @@ permissions:
   contents: read
 
 # Hold the lane for the entire run, including continuation jobs.
-# Keep the separate nulledit-in-category job lock: manual and scheduled runs use different lanes.
+# Scheduled and manual category null edits both use lane 1 so their segments cannot overlap.
 concurrency:
   queue: max
   group: >-
     ${{
       (github.ref != 'refs/heads/main' && format('qiuwen-noop-{0}', github.run_id)) ||
       ((github.event_name == 'schedule' &&
-        (github.event.schedule == '10 0 * * *' || github.event.schedule == '10 12 * * 4')) ||
+        (github.event.schedule == '10 0 * * *' || github.event.schedule == '10 12 * * 4' ||
+         github.event.schedule == '40 21 * * *')) ||
        (github.event_name == 'workflow_dispatch' &&
         (inputs.task == 'anchor-fix' || inputs.task == 'anchor-fix-archive' || inputs.task == 'nulledit-in-category')))
       && 'qiuwen-queue-1'
@@ -85,25 +86,80 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  nulledit-in-category:
+  nulledit-in-category-segment-1:
+    name: Category null edit (1/3)
     if: |
       github.ref == 'refs/heads/main' && (
         github.event.schedule == '40 21 * * *' ||
         inputs.task == 'nulledit-in-category'
       )
-    concurrency:
-      queue: max
-      group: qiuwen-nulledit-in-category
-      cancel-in-progress: false
-    permissions:
-      contents: read
-    uses: ./.github/workflows/nulledit-in-category.yaml
-    with:
-      site: qiuwen
-      depth: ${{ inputs.nulledit_depth || '0' }}
-    secrets:
-      QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
-      QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+    runs-on: ubuntu-latest
+    outputs:
+      checkpoint: ${{ steps.segment.outputs.checkpoint }}
+      write-failed: ${{ steps.segment.outputs.write-failed }}
+    # Do not pass caller-level credentials to setup or artifact steps.
+    env: &nulledit-env
+      GITHUB_TOKEN: ''
+      QIUWEN_BOT: ''
+      QIUWEN_API_USER_AGENT: ''
+    steps:
+      - &nulledit-checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Run category null edit segment
+        id: segment
+        uses: ./.github/actions/nulledit-category-segment
+        with:
+          site: qiuwen
+          depth: ${{ inputs.nulledit_depth || '0' }}
+          segment: '1'
+          qiuwen-bot: ${{ secrets.QIUWEN_BOT }}
+          qiuwen-api-user-agent: ${{ secrets.QIUWEN_API_USER_AGENT }}
+
+  nulledit-in-category-segment-2:
+    name: Category null edit (2/3)
+    needs: nulledit-in-category-segment-1
+    if: needs.nulledit-in-category-segment-1.outputs.checkpoint != ''
+    runs-on: ubuntu-latest
+    outputs:
+      checkpoint: ${{ steps.segment.outputs.checkpoint }}
+      write-failed: ${{ steps.segment.outputs.write-failed }}
+    env: *nulledit-env
+    steps:
+      - *nulledit-checkout
+      - name: Run category null edit segment
+        id: segment
+        uses: ./.github/actions/nulledit-category-segment
+        with:
+          site: qiuwen
+          depth: ${{ inputs.nulledit_depth || '0' }}
+          segment: '2'
+          checkpoint: ${{ needs.nulledit-in-category-segment-1.outputs.checkpoint }}
+          previous-write-failed: ${{ needs.nulledit-in-category-segment-1.outputs.write-failed || 'false' }}
+          qiuwen-bot: ${{ secrets.QIUWEN_BOT }}
+          qiuwen-api-user-agent: ${{ secrets.QIUWEN_API_USER_AGENT }}
+
+  nulledit-in-category-segment-3:
+    name: Category null edit (3/3)
+    needs: nulledit-in-category-segment-2
+    if: needs.nulledit-in-category-segment-2.outputs.checkpoint != ''
+    runs-on: ubuntu-latest
+    env: *nulledit-env
+    steps:
+      - *nulledit-checkout
+      - name: Run category null edit segment
+        id: segment
+        uses: ./.github/actions/nulledit-category-segment
+        with:
+          site: qiuwen
+          depth: ${{ inputs.nulledit_depth || '0' }}
+          segment: '3'
+          checkpoint: ${{ needs.nulledit-in-category-segment-2.outputs.checkpoint }}
+          previous-write-failed: ${{ needs.nulledit-in-category-segment-2.outputs.write-failed || 'false' }}
+          qiuwen-bot: ${{ secrets.QIUWEN_BOT }}
+          qiuwen-api-user-agent: ${{ secrets.QIUWEN_API_USER_AGENT }}
 
   category-redirect-fix:
     concurrency:
