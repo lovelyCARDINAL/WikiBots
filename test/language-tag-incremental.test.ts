@@ -45,10 +45,10 @@ test('Merge GitHub findings, removing fixed and departed pages without using wik
 test('Snapshot rejects invalid rows and unchanged findings do not need a GitHub write', async (t) => {
 	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: ['bad'] } })), /无效/);
 	const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected network write'); });
-	const data = { rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: [finding] } };
+	const data = { rulesKey: key, scannedPageIds: [1], findings: { 1: [finding] } };
 	await saveLanguageTagSnapshot({ sha: 'source', content: `${JSON.stringify(data)}\n` }, [
 		{ pageid: 1, title: '新标题', findings: [finding] },
-	], key, 95, [1]);
+	], key, [1]);
 	assert.equal(fetch.mock.callCount(), 0);
 });
 
@@ -76,4 +76,12 @@ test('A malformed cache triggers a full scan while keeping its SHA for replaceme
 	const result = await readLanguageTagSnapshot();
 	assert.equal(result.file?.sha, 'old-sha');
 	assert.equal(result.data, undefined);
+});
+
+test('Restricted pages are dropped from the report and can be scanned after access returns', () => {
+	const page = { pageid: 1, title: '受限页', revisions: [{ timestamp: previous }] };
+	const findings = mergeLanguageTagFindings(snapshot, new Map([ [1, page] ]), [], new Set([1]));
+	assert.deepEqual(findings, []);
+	assert.match(buildLanguageTagReport(findings, 1, 1), /1 个候选页面因访问限制未纳入报告/);
+	assert.equal(needsLanguageTagScan(page, Date.parse(start), new Set()), true);
 });

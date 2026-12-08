@@ -27,7 +27,7 @@ async function fetchTimeData(timePath: string) {
 	return { times, sha };
 }
 
-async function getTimeData(type?: string, timePath = DEFAULT_TIME_PATH, allowMissing = false): Promise<Record<string, string>> {
+async function getTimeData(type?: string, timePath = DEFAULT_TIME_PATH, allowMissing = false, throwOnError = false): Promise<Record<string, string>> {
 	try {
 		const { times } = await fetchTimeData(timePath);
 		if (type && !Object.hasOwn(times, type)) {
@@ -37,6 +37,9 @@ async function getTimeData(type?: string, timePath = DEFAULT_TIME_PATH, allowMis
 	} catch (err) {
 		if (allowMissing && !type && getHttpStatus(err) === 404) {
 			return {};
+		}
+		if (throwOnError) {
+			throw err;
 		}
 		console.error(err);
 		process.exit(6);
@@ -49,6 +52,7 @@ async function editTimeData(
 	timePath = DEFAULT_TIME_PATH,
 	updateRelated?: (times: Record<string, string>) => void,
 	allowMissing = false,
+	throwOnError = false,
 ): Promise<void> {
 	const maxRetries = 5;
 	try {
@@ -90,6 +94,9 @@ async function editTimeData(
 			}
 		}
 	} catch (err) {
+		if (throwOnError) {
+			throw err;
+		}
 		logger.error(`Failed to update ${timePath}`, err);
 		process.exit(1);
 	}

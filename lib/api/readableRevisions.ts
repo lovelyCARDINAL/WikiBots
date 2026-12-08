@@ -27,6 +27,7 @@ export async function* paginateReadableRevisions<T extends QueryPages>(
 	api: MediaWikiApi,
 	params: MwApiParams,
 	options?: PostOptions,
+	onRestrictedPageId?: (pageid: number) => void,
 ): AsyncGenerator<MwApiResponse<T>> {
 	const prefix = generatorPrefixes.get(String(params.generator ?? ''));
 	const key = params.pageids === undefined ? 'titles' : 'pageids';
@@ -65,6 +66,8 @@ export async function* paginateReadableRevisions<T extends QueryPages>(
 				const middle = Math.ceil(batch.length / 2);
 				yield* readBatch(query, selector, batch.slice(0, middle));
 				yield* readBatch(query, selector, batch.slice(middle));
+			} else if (selector === 'pageids') {
+				onRestrictedPageId?.(Number(batch[0]));
 			}
 		}
 	}
@@ -124,9 +127,10 @@ export async function fetchReadableRevisionPages<T extends Page>(
 	api: MediaWikiApi,
 	params: MwApiParams,
 	options?: PostOptions,
+	onRestrictedPageId?: (pageid: number) => void,
 ): Promise<T[]> {
 	const pages: T[] = [];
-	for await (const { query } of paginateReadableRevisions<{ query?: { pages?: Record<string, T> | T[] } }>(api, params, options)) {
+	for await (const { query } of paginateReadableRevisions<{ query?: { pages?: Record<string, T> | T[] } }>(api, params, options, onRestrictedPageId)) {
 		pages.push(...Object.values(query?.pages ?? {}));
 	}
 	return pages;

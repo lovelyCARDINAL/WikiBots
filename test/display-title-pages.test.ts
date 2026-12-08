@@ -132,3 +132,17 @@ test('a restricted prerequisite stops its writes and warns without failing the t
 	assert.equal(process.exitCode, undefined);
 	assert.match(String(warn.mock.calls[0]?.arguments[0]), /^\[PROTECTED\] Required config/u);
 });
+
+test('Detailed revision reads identify only denied singleton page IDs', async (t) => {
+	t.mock.method(console, 'warn', () => {});
+	const api = client((params) => {
+		const ids = String(params.get('pageids')).split('|').map(Number);
+		return ids.includes(2) ? { errors: [denied] } : { query: { pages: ids.filter((id) => id !== 3).map(page) } };
+	});
+	const restricted: number[] = [];
+	const pages = await fetchReadableRevisionPages(api, {
+		pageids: '1|2|3', prop: 'revisions', rvprop: 'content',
+	}, undefined, (id) => restricted.push(id));
+	assert.deepEqual(pages.map(({ pageid }) => pageid), [1]);
+	assert.deepEqual(restricted, [2]);
+});
