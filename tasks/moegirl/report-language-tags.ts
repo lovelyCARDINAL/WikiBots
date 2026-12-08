@@ -7,7 +7,7 @@ import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
-import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
+import { editTimeData, getLocalTimeData } from '#lib/runtime/lastTime.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -126,12 +126,12 @@ async function publishReport(api: MediaWikiApi, { index, volumes }: ReturnType<t
 await runTask('Report/languageTags', async () => {
 	const api = await createAndLogin('zh', 'abot');
 	const [timeRead, snapshotRead] = await Promise.allSettled([
-		getTimeData(undefined, undefined, true, true),
+		getLocalTimeData('moegirl'),
 		readLanguageTagSnapshot(),
 	]);
 	const snapshot = snapshotRead.status === 'fulfilled' ? snapshotRead.value : undefined;
 	if (timeRead.status === 'rejected' || snapshotRead.status === 'rejected') {
-		logger.warn('无法读取 GitHub 巡查状态，改为全量检查；不影响站内报告。');
+		logger.warn('无法读取本地巡查状态，改为全量检查；不影响站内报告。');
 	}
 	let start: string | undefined;
 	const templates: LanguageTemplatePage[] = [];
@@ -253,7 +253,7 @@ await runTask('Report/languageTags', async () => {
 		}),
 		(async () => {
 			if (!snapshot) {
-				throw new Error('无法读取 GitHub 巡查快照，未覆盖快照或推进时间。');
+				throw new Error('无法读取本地巡查快照，未覆盖快照或推进时间。');
 			}
 			// Leave restricted pages eligible for scanning even if their revision does not change.
 			await saveLanguageTagSnapshot(snapshot.file, findings, key, current.keys(), restricted);
