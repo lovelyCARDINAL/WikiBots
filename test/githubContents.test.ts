@@ -18,7 +18,7 @@ test('broken-file cache updates use the SHA even when GitHub omits large file co
 	const payload = { 'File:测试.png': { status: 'missing', time: '2026-11-30T00:00:00Z' } };
 	const methods: string[] = [];
 	t.mock.method(globalThis, 'fetch', (url: string, init: FetchInit) => {
-		assert.equal(url, 'https://api.github.com/repos/lovelyCARDINAL/WikiBots/contents/data/brokenFiles.json');
+		assert.equal(url, 'https://api.github.com/repos/lovelyCARDINAL/WikiBots/contents/data/moegirl/brokenFiles.json');
 		const headers = new Headers(init.headers);
 		assert.equal(headers.get('authorization'), `Bearer ${token}`);
 		assert.equal(headers.get('user-agent'), 'lovelyCARDINAL/WikiBots');
