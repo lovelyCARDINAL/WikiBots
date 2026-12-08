@@ -2,7 +2,9 @@ import { SIZE_LIMIT } from './broken-file-links-client.ts';
 import { bytes } from './broken-file-links-store.ts';
 
 export const CATEGORY = 'Category:含有受损文件链接的页面';
-const SUBPAGE_PREFIX = '萌娘百科:受损文件详细信息';
+export const brokenFileVolumePrefix = '萌娘百科:受损文件详细信息/';
+export const brokenFileVolumeMarker = '<!-- WikiBots: broken-file-volume -->';
+export const legacyBrokenFileVolumeHeader = `* 本页面为[[U:星海-interfacebot|机器人]]生成的[[:${CATEGORY}|受损文件]]详细信息（`;
 const TIME_LOCAL = '{{subst:#time:Y年n月j日 (D) H:i (T)}}';
 const TIME_UTC = '{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}';
 
@@ -36,9 +38,15 @@ export interface VolumeStat {
 	volumes: string[];
 }
 
-export const volumeTitle = (type: string, index: number, total: number): string => total > 1
-	? `${SUBPAGE_PREFIX}/${type} ${index}`
-	: `${SUBPAGE_PREFIX}/${type}`;
+export const volumeTitle = (type: string, index: number): string => `${brokenFileVolumePrefix}${type}${index}`;
+
+export function isBrokenFileVolumeTitle(title: string): boolean {
+	if (!title.startsWith(brokenFileVolumePrefix)) {
+		return false;
+	}
+	const suffix = title.slice(brokenFileVolumePrefix.length);
+	return TYPE_ORDER.some((type) => suffix.startsWith(type) && /^(?: ?[1-9]\d*)?$/u.test(suffix.slice(type.length)));
+}
 
 function typeOf(fileTitle: string): string {
 	const name = String(fileTitle).replace(/^(?:File|Image|Media|文件|图像|媒体)\s*:\s*/i, '');
@@ -105,14 +113,15 @@ export function packVolumes(blocks: string[], capacity: number): string[][] {
 export function volumeText({ type, index, total, blocks, indexTitle }: { type: string; index: number; total: number; blocks: string[]; indexTitle: string }): string {
 	const nav: string[] = [];
 	if (index > 1) {
-		nav.push(`[[${volumeTitle(type, index - 1, total)}|← 上一卷]]`);
+		nav.push(`[[${volumeTitle(type, index - 1)}|← 上一卷]]`);
 	}
 	nav.push(`[[${indexTitle}|报告索引]]`);
 	if (index < total) {
-		nav.push(`[[${volumeTitle(type, index + 1, total)}|下一卷 →]]`);
+		nav.push(`[[${volumeTitle(type, index + 1)}|下一卷 →]]`);
 	}
 
-	return `* 本页面为[[U:星海-interfacebot|机器人]]生成的[[:${CATEGORY}|受损文件]]详细信息（'''${type}'''${total > 1 ? `，第 ${index}/${total} 卷` : ''}），完成修复的<b>任何用户</b>都可以<b class="plainlinks">[{{fullurl:{{FULLPAGENAME}}|action=edit}} 编辑下方表格]</b>。
+	return `${brokenFileVolumeMarker}
+${legacyBrokenFileVolumeHeader}'''${type}'''${total > 1 ? `，第 ${index}/${total} 卷` : ''}），完成修复的<b>任何用户</b>都可以<b class="plainlinks">[{{fullurl:{{FULLPAGENAME}}|action=edit}} 编辑下方表格]</b>。
 * 生成时间：${TIME_LOCAL}｜${TIME_UTC}
 * ${nav.join(' ｜ ')}
 
