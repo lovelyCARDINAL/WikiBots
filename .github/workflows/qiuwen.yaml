@@ -121,7 +121,7 @@ jobs:
   nulledit-in-category-2:
     name: Category null edit (2/3)
     needs: nulledit-in-category-1
-    if: needs.nulledit-in-category-1.outputs.checkpoint != ''
+    if: github.ref == 'refs/heads/main' && needs.nulledit-in-category-1.outputs.checkpoint != ''
     runs-on: ubuntu-latest
     outputs:
       checkpoint: ${{ steps.segment.outputs.checkpoint }}
@@ -144,7 +144,7 @@ jobs:
   nulledit-in-category-3:
     name: Category null edit (3/3)
     needs: nulledit-in-category-2
-    if: needs.nulledit-in-category-2.outputs.checkpoint != ''
+    if: github.ref == 'refs/heads/main' && needs.nulledit-in-category-2.outputs.checkpoint != ''
     runs-on: ubuntu-latest
     env: *nulledit-env
     steps:

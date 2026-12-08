@@ -134,8 +134,10 @@ jobs:
       group: moegirl-scheduled-abuse-filter-update
       cancel-in-progress: false
     if: |
-      github.event.schedule == '50 4 * * 2,6' ||
-      github.event.inputs.task == 'abuse-filter-update'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 4 * * 2,6' ||
+        github.event.inputs.task == 'abuse-filter-update'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -155,8 +157,10 @@ jobs:
       group: moegirl-scheduled-abuse-filter-global
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 12,27 * *' ||
-      github.event.inputs.task == 'abuse-filter-sync'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 12,27 * *' ||
+        github.event.inputs.task == 'abuse-filter-sync'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -172,8 +176,10 @@ jobs:
 
   activity-group-leader:
     if: |
-      github.event.schedule == '50 21 * * 3' ||
-      inputs.task == 'activity-group-leader'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 21 * * 3' ||
+        inputs.task == 'activity-group-leader'
+      )
     concurrency:
       queue: max
       group: moegirl-anchor-fix-archive-full
@@ -198,7 +204,7 @@ jobs:
   anchor-fix-archive:
     needs: activity-group-leader
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.activity-group-leader.outputs.setup_outcome == 'success') ||
         inputs.task == 'anchor-fix-archive'
       )
@@ -232,8 +238,10 @@ jobs:
       group: moegirl-scheduled-activity-group-member
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 11,26 * *' ||
-      github.event.inputs.task == 'activity-group-member'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 11,26 * *' ||
+        github.event.inputs.task == 'activity-group-member'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -249,8 +257,10 @@ jobs:
 
   blocked-mark-abuser-status:
     if: |
-      github.event.schedule == '50 4 * * 3' ||
-      inputs.task == 'blocked-mark-abuser-status'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 4 * * 3' ||
+        inputs.task == 'blocked-mark-abuser-status'
+      )
     concurrency:
       queue: max
       group: moegirl-scheduled-blocked-users
@@ -274,7 +284,7 @@ jobs:
   blocked-remove-userrights:
     needs: blocked-mark-abuser-status
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.blocked-mark-abuser-status.outputs.setup_outcome == 'success') ||
         inputs.task == 'blocked-remove-userrights'
       )
@@ -301,8 +311,10 @@ jobs:
       group: moegirl-scheduled-category-redirect-template
       cancel-in-progress: false
     if: |
-      github.event.schedule == '50 21 * * 5' ||
-      github.event.inputs.task == 'category-redirect-add-template'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 21 * * 5' ||
+        github.event.inputs.task == 'category-redirect-add-template'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -325,8 +337,10 @@ jobs:
     permissions:
       contents: write
     if: |
-      github.event.schedule == '50 4 * * 4' ||
-      github.event.inputs.task == 'file-revision-delete'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 4 * * 4' ||
+        github.event.inputs.task == 'file-revision-delete'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -346,8 +360,10 @@ jobs:
       group: moegirl-scheduled-interface-protect
       cancel-in-progress: false
     if: |
-      github.event.schedule == '50 4 * * 1,5' ||
-      github.event.inputs.task == 'interface-protection'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 4 * * 1,5' ||
+        github.event.inputs.task == 'interface-protection'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -368,8 +384,10 @@ jobs:
       group: moegirl-scheduled-interface-visibility
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 3,18 * *' ||
-      github.event.inputs.task == 'interface-visibility'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 3,18 * *' ||
+        github.event.inputs.task == 'interface-visibility'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -390,8 +408,10 @@ jobs:
       group: moegirl-scheduled-interface-messages
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 10,25 * *' ||
-      github.event.inputs.task == 'interface-messages-sync'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 10,25 * *' ||
+        github.event.inputs.task == 'interface-messages-sync'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -414,8 +434,10 @@ jobs:
     permissions:
       contents: write
     if: |
-      github.event.schedule == '20 7 2,17 * *' ||
-      github.event.inputs.task == 'update-override-category'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 2,17 * *' ||
+        github.event.inputs.task == 'update-override-category'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -486,8 +508,10 @@ jobs:
       group: moegirl-scheduled-navbox-article
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 5,20 * *' ||
-      (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-in-article')
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 5,20 * *' ||
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-in-article')
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -507,8 +531,10 @@ jobs:
       group: moegirl-scheduled-news-protection
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 8,23 * *' ||
-      github.event.inputs.task == 'news-protection'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 8,23 * *' ||
+        github.event.inputs.task == 'news-protection'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -528,8 +554,10 @@ jobs:
       group: moegirl-scheduled-news-subscriber
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 1,16 * *' ||
-      github.event.inputs.task == 'news-subscriber'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 1,16 * *' ||
+        github.event.inputs.task == 'news-subscriber'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -545,8 +573,10 @@ jobs:
 
   report-most-transcluded-pages:
     if: |
-      github.event.schedule == '50 21 * * 0' ||
-      inputs.task == 'report-most-transcluded-pages'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 21 * * 0' ||
+        inputs.task == 'report-most-transcluded-pages'
+      )
     concurrency:
       queue: max
       group: moegirl-scheduled-transclusions-and-file-names
@@ -570,7 +600,7 @@ jobs:
   report-bad-file-name:
     needs: report-most-transcluded-pages
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.report-most-transcluded-pages.outputs.setup_outcome == 'success') ||
         inputs.task == 'report-bad-file-name'
       )
@@ -594,8 +624,10 @@ jobs:
 
   report-short-pages:
     if: |
-      github.event.schedule == '50 21 * * 1' ||
-      inputs.task == 'report-short-pages'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 21 * * 1' ||
+        inputs.task == 'report-short-pages'
+      )
     concurrency:
       queue: max
       group: moegirl-scheduled-short-pages-and-file-links
@@ -621,7 +653,7 @@ jobs:
   report-broken-file-links:
     needs: report-short-pages
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.report-short-pages.outputs.setup_outcome == 'success') ||
         inputs.task == 'report-broken-file-links'
       )
@@ -647,8 +679,10 @@ jobs:
 
   report-need-improve:
     if: |
-      github.event.schedule == '50 21 * * 2' ||
-      inputs.task == 'report-need-improve'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '50 21 * * 2' ||
+        inputs.task == 'report-need-improve'
+      )
     concurrency:
       queue: max
       group: moegirl-scheduled-improvement-reports
@@ -672,7 +706,7 @@ jobs:
   report-need-improve-welcome:
     needs: report-need-improve
     if: |
-      !cancelled() && (
+      github.ref == 'refs/heads/main' && !cancelled() && (
         (github.event_name == 'schedule' && needs.report-need-improve.outputs.setup_outcome == 'success') ||
         inputs.task == 'report-need-improve-welcome'
       )
@@ -766,8 +800,10 @@ jobs:
       group: moegirl-scheduled-report-bad-display-title
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 6,21 * *' ||
-      github.event.inputs.task == 'report-bad-display-title'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 6,21 * *' ||
+        github.event.inputs.task == 'report-bad-display-title'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -818,8 +854,10 @@ jobs:
       group: moegirl-scheduled-report-tentative-title
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 7,22 * *' ||
-      github.event.inputs.task == 'report-tentative-title'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 7,22 * *' ||
+        github.event.inputs.task == 'report-tentative-title'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -839,8 +877,10 @@ jobs:
       group: moegirl-scheduled-report-need-improve-vtuber
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 7 13,28 * *' ||
-      github.event.inputs.task == 'report-need-improve-vtuber'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 7 13,28 * *' ||
+        github.event.inputs.task == 'report-need-improve-vtuber'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -862,8 +902,10 @@ jobs:
     permissions:
       contents: write
     if: |
-      github.event.schedule == '20 9 * * 1,5' ||
-      github.event.inputs.task == 'suppress-page-log'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 9 * * 1,5' ||
+        github.event.inputs.task == 'suppress-page-log'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -883,8 +925,10 @@ jobs:
       group: moegirl-scheduled-suppress-revoke-user
       cancel-in-progress: false
     if: |
-      github.event.schedule == '20 9 * * 2,6' ||
-      github.event.inputs.task == 'suppress-revoke-user'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 9 * * 2,6' ||
+        github.event.inputs.task == 'suppress-revoke-user'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -906,8 +950,10 @@ jobs:
     permissions:
       contents: write
     if: |
-      github.event.schedule == '20 9 * * 3,0' ||
-      github.event.inputs.task == 'suppress-user-log'
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 9 * * 3,0' ||
+        github.event.inputs.task == 'suppress-user-log'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
