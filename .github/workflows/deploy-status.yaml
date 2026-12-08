@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  checks: read
   pages: write
   id-token: write
 
