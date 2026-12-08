@@ -801,7 +801,7 @@
       font-size: 13px;
     }
     .token-box.show { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .token-box input { min-width: 240px; flex: 1; }
+    .token-box input { min-width: 0; width: 240px; flex: 1 1 180px; }
 
     footer {
       font-size: 12px;
@@ -813,20 +813,109 @@
       flex-wrap: wrap;
       justify-content: space-between;
       gap: 8px;
+      overflow-wrap: anywhere;
     }
 
     @media (max-width: 820px) {
       .top-bar { align-items: stretch; }
       .site-tabs { width: 100%; }
-      .site-btn { flex: 1; justify-content: center; }
+      .site-btn { flex: 1 1 auto; justify-content: center; }
       .delay-wrap { align-items: stretch; width: 100%; }
-      .delay-pill { justify-content: space-between; }
+      .delay-pill { justify-content: space-between; width: 100%; }
     }
 
     @media (max-width: 720px) {
-      .container { padding: 18px 12px 40px; }
-      header { align-items: flex-start; }
-      th, td { padding: 9px 11px; }
+      .container { padding: 14px 10px 36px; }
+      header { gap: 10px; margin-bottom: 12px; align-items: flex-start; }
+      .brand { gap: 9px; }
+      .brand-icon { width: 32px; height: 32px; border-radius: 9px; }
+      .brand-icon svg { width: 18px; height: 18px; }
+      h1 { font-size: 17px; }
+      .subtitle { font-size: 12px; overflow-wrap: anywhere; }
+      .toolbar { width: 100%; gap: 6px; }
+      .toolbar #rateInfo { width: 100%; margin: 0 0 2px !important; font-size: 11.5px; }
+      .seg-btn { padding: 3px 7px; font-size: 11.5px; min-height: 24px; }
+      .seg-icon-btn { padding: 3px 6px; }
+      .skin-picker { height: 30px; padding: 0 6px 0 7px; }
+      .skin-picker select { font-size: 12px; }
+      button { padding: 5px 10px; font-size: 12px; }
+
+      .top-bar { gap: 8px; margin-bottom: 10px; }
+      .site-tabs { padding: 3px; gap: 4px; }
+      .site-btn { padding: 6px 8px; font-size: 12.5px; gap: 5px; min-width: 0; }
+      .pill-count { font-size: 10.5px; padding: 1px 6px; }
+
+      .delay-pill { padding: 6px 10px; font-size: 12px; white-space: normal; text-align: left; }
+      .delay-drawer { padding: 10px; margin-bottom: 12px; }
+      .delay-row { padding: 7px 8px; gap: 5px; }
+      .delay-row-name { overflow-wrap: anywhere; word-break: break-word; font-size: 11.5px; }
+      .delay-row-meta { font-size: 11.5px; }
+
+      .summary-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .stat-card { padding: 9px 10px; border-radius: 10px; }
+      .stat-label { font-size: 11px; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .stat-value { font-size: 20px; }
+
+      .controls { padding: 9px 10px; gap: 8px; margin-bottom: 12px; }
+      .tabs { gap: 4px; width: 100%; }
+      .tab-btn { padding: 4px 9px; font-size: 12px; }
+      .filter-right { width: 100%; gap: 8px; }
+      .filter-right #searchInput { flex: 1 1 140px; min-width: 0; padding: 5px 9px; font-size: 12.5px; }
+
+      .section { margin-bottom: 14px; border-radius: 10px; }
+      .section-header { padding: 10px 12px; gap: 4px; }
+      .section-title { font-size: 14px; }
+      .section-meta { font-size: 11.5px; overflow-wrap: anywhere; }
+
+      /* 窄屏下将表格转为紧凑卡片，彻底消除横向滚动条 */
+      .table-wrap { overflow-x: visible; }
+      table, tbody { display: block; width: 100%; }
+      thead { display: none; }
+      tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+          "task status"
+          "sched sched"
+          "time link";
+        gap: 6px 8px;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      tbody tr:last-child { border-bottom: none; }
+      tbody td {
+        display: block;
+        padding: 0;
+        border: none;
+        min-width: 0;
+      }
+      tbody td[colspan] {
+        grid-column: 1 / -1;
+        padding: 16px 0 !important;
+      }
+      td.col-task { grid-area: task; align-self: center; }
+      td.col-status { grid-area: status; text-align: right; align-self: center; }
+      td.col-sched { grid-area: sched; }
+      td.col-time { grid-area: time; align-self: center; }
+      td.col-link { grid-area: link; align-self: end; justify-self: end; }
+
+      .task-name { font-size: 12.5px; overflow-wrap: anywhere; word-break: break-word; }
+      .sched-list { gap: 4px; }
+      .sched-chip { font-size: 11px; padding: 1px 6px; }
+      .badge { font-size: 11px; padding: 2px 8px; }
+      .precision-tag { display: none; }
+      .mono { font-size: 11.5px; }
+      .sub { font-size: 11px; }
+      .overdue-tag { font-size: 10.5px; padding: 1px 5px; margin-left: 4px; }
+      .run-link { padding: 3px 8px; font-size: 11.5px; }
+
+      .token-box { padding: 10px; gap: 6px; font-size: 12px; }
+      .token-box input { width: 100%; flex: 1 1 100%; }
+      footer { margin-top: 18px; padding-top: 12px; font-size: 11.5px; }
     }
   </style>
   <link id="skinStylesheet" rel="stylesheet" href="./skins/gemini.css" />
@@ -2141,20 +2230,20 @@ All monthly tasks are scheduled at 22:20.
               const precLabel = tr.precision[info.precision] || info.precision;
               return `
                 <tr>
-                  <td>
+                  <td class="col-task">
                     ${roleHtml}
                     <span class="task-name">${task.id}</span>
                   </td>
-                  <td><div class="sched-list">${schedChips}</div></td>
-                  <td>
+                  <td class="col-sched"><div class="sched-list">${schedChips}</div></td>
+                  <td class="col-status">
                     ${statusBadge(info.status)}
                     <span class="precision-tag" title="${info.detail || ""}">${precLabel}</span>
                   </td>
-                  <td>
+                  <td class="col-time">
                     <span class="mono">${tsText}</span>
                     <span class="sub">${relText}${overdueHtml}</span>
                   </td>
-                  <td>${linkHtml}</td>
+                  <td class="col-link">${linkHtml}</td>
                 </tr>
               `;
             }).join("");
