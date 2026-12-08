@@ -78,10 +78,27 @@ test('A malformed cache triggers a full scan while keeping its SHA for replaceme
 	assert.equal(result.data, undefined);
 });
 
-test('Restricted pages are dropped from the report and can be scanned after access returns', () => {
+test('Restricted pages are omitted from the published findings and written snapshot, and can be scanned later', async (t) => {
 	const page = { pageid: 1, title: '受限页', revisions: [{ timestamp: previous }] };
-	const findings = mergeLanguageTagFindings(snapshot, new Map([ [1, page] ]), [], new Set([1]));
-	assert.deepEqual(findings, []);
-	assert.match(buildLanguageTagReport(findings, 1, 1), /1 个候选页面因访问限制未纳入报告/);
-	assert.equal(needsLanguageTagScan(page, Date.parse(start), new Set()), true);
+	const readable = { pageid: 2, title: '可读页', revisions: [{ timestamp: previous }] };
+	const current = new Map([ [1, page], [2, readable] ]);
+	const restricted = new Set([1]);
+	const findings = mergeLanguageTagFindings(snapshot, current, [], restricted);
+	assert.deepEqual(findings.map(({ pageid }) => pageid), [2]);
+	assert.match(buildLanguageTagReport(findings, 2, 1), /1 个候选页面因访问限制未纳入报告/);
+	const fetch = t.mock.method(globalThis, 'fetch', (_url: string, options: { method?: string; body?: unknown }) => {
+		assert.equal(options.method, 'PUT');
+		return Response.json({ content: { sha: 'stored' } });
+	});
+	await saveLanguageTagSnapshot(undefined, findings, key, current.keys(), restricted);
+	assert.equal(fetch.mock.callCount(), 1);
+	const [, options] = fetch.mock.calls[0].arguments;
+	assert(options);
+	const { content } = JSON.parse(String(options.body)) as { content: string };
+	const written = parseLanguageTagSnapshot(Buffer.from(content, 'base64').toString());
+	assert.deepEqual(written.scannedPageIds, [2]);
+	assert.deepEqual(Object.keys(written.findings), ['2']);
+	const scanned = new Set(written.scannedPageIds);
+	assert.equal(needsLanguageTagScan(page, Date.parse(start), scanned), true);
+	assert.equal(needsLanguageTagScan(readable, Date.parse(start), scanned), false);
 });

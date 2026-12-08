@@ -4,7 +4,7 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import { withReadablePage } from '#lib/api/pageReadProtection.ts';
 import paginate from '#lib/api/paginate.ts';
 import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
-import { safePostWithToken } from '#lib/api/retry.ts';
+import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
 import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -38,7 +38,7 @@ const timeKey = 'report-language-tags';
 const reportTitle = '萌娘百科:疑似错误语言标记报告';
 Parser.config = 'moegirl';
 
-async function publishReport(api: MediaWikiApi, text: string, savedPageId?: number): Promise<void> {
+async function publishReport(api: MediaWikiApi, text: string, savedPageId?: number): Promise<boolean> {
 	const { data } = await api.post<{ query?: { pages?: LanguageTagPage[]; userinfo?: { name?: string } } }>({
 		action: 'query',
 		titles: reportTitle,
@@ -73,10 +73,10 @@ async function publishReport(api: MediaWikiApi, text: string, savedPageId?: numb
 	}
 	if (baseline?.content === text) {
 		logger.info('报告内容未变化，跳过编辑。');
-		return;
+		return true;
 	}
 
-	await safePostWithToken<{ edit?: { pageid?: number } }>(api, 'csrf', {
+	const result = await postWithTokenOrSkipProtected(api, 'csrf', {
 		action: 'edit',
 		title: reportTitle,
 		...report.missing ? { createonly: true } : { baserevid: baseline?.revid, nocreate: true },
@@ -87,6 +87,7 @@ async function publishReport(api: MediaWikiApi, text: string, savedPageId?: numb
 		tags: 'Bot',
 		watchlist: 'nochange',
 	});
+	return result !== undefined;
 }
 
 await runTask('Report/languageTags', async () => {
@@ -219,12 +220,14 @@ await runTask('Report/languageTags', async () => {
 				throw new Error('无法读取 GitHub 巡查快照，未覆盖快照或推进时间。');
 			}
 			// Leave restricted pages eligible for scanning even if their revision does not change.
-			const scanned = [...current.keys()].filter((pageid) => !restricted.has(pageid));
-			await saveLanguageTagSnapshot(snapshot.file, findings, key, scanned);
+			await saveLanguageTagSnapshot(snapshot.file, findings, key, current.keys(), restricted);
 			logger.info('GitHub 巡查快照已保存或无需更新。');
 			await editTimeData(timeKey, scanStart, undefined, undefined, true, true);
 		})(),
 	]);
+	if (wikiWrite.status === 'fulfilled' && !wikiWrite.value) {
+		logger.warn('站内报告受保护或访问受限，未发布；不影响 GitHub 巡查数据写入。');
+	}
 	const errors = [];
 	for (const [destination, result] of [ ['萌娘百科报告', wikiWrite], ['GitHub 巡查数据', githubWrite] ] as const) {
 		if (result.status === 'rejected') {
