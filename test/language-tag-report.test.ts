@@ -220,3 +220,11 @@ test('Mixed-language pages appear in the relevant groups without inflating the o
 		}
 	}
 });
+
+test('Oversized language parameters do not turn into oversized report findings', () => {
+	const invalidTag = `en${'-abcde'.repeat(250)}`;
+	const structure = `{{Lang|${invalidTag}|中文}} {{Lang|en-US|日本語}}`;
+	const findings = findSuspiciousLanguageTags(structure);
+	assert.deepEqual(findings.map(({ code }) => code), ['en-US']);
+	assert.match(buildLanguageTagReport([{ pageid: 1, title: 'Example', findings }]).volumes[0].text, /&#124;en-US/u);
+});

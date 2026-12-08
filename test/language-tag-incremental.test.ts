@@ -85,7 +85,9 @@ test('Restricted pages are omitted from the published findings and written snaps
 	const restricted = new Set([1]);
 	const findings = mergeLanguageTagFindings(snapshot, current, [], restricted);
 	assert.deepEqual(findings.map(({ pageid }) => pageid), [2]);
-	assert.doesNotMatch(buildLanguageTagReport(findings).volumes.map(({ text }) => text).join(''), /Special:Redirect\/page\/1\|/u);
+	const rendered = buildLanguageTagReport(findings).volumes.map(({ text }) => text).join('');
+	assert.doesNotMatch(rendered, /Special:Redirect\/page\/1\|/u);
+	assert.match(rendered, /Special:Redirect\/page\/2\|可读页/u);
 	const fetch = t.mock.method(globalThis, 'fetch', (_url: string, options: { method?: string; body?: unknown }) => {
 		assert.equal(options.method, 'PUT');
 		return Response.json({ content: { sha: 'stored' } });

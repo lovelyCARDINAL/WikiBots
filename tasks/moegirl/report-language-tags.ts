@@ -6,6 +6,7 @@ import paginate from '#lib/api/paginate.ts';
 import { fetchReadableRevisionPages } from '#lib/api/readableRevisions.ts';
 import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -106,10 +107,8 @@ async function writeReportPage(api: MediaWikiApi, title: string, text: string, r
 
 async function publishReport(api: MediaWikiApi, { index, volumes }: ReturnType<typeof buildLanguageTagReport>, savedPageId?: number): Promise<boolean> {
 	// Check ownership before creating or replacing any page. Only the index may use a saved page ID.
-	const [root, ...targets] = await Promise.all([
-		readReportTarget(api, reportTitle, savedPageId),
-		...volumes.map(({ title }) => readReportTarget(api, title)),
-	]);
+	const root = await readReportTarget(api, reportTitle, savedPageId);
+	const targets = await mapLimit(volumes, 3, ({ title }) => readReportTarget(api, title));
 	let complete = true;
 	for (const [i, { title, text }] of volumes.entries()) {
 		if (!await writeReportPage(api, title, text, targets[i])) {
@@ -246,10 +245,12 @@ await runTask('Report/languageTags', async () => {
 		}
 	}
 	const findings = mergeLanguageTagFindings(stored, current, pages, restricted);
-	const report = buildLanguageTagReport(findings);
-	logger.info(`报告包含 ${findings.length} 个条目，分为 ${report.volumes.length} 页。`);
 	const [wikiWrite, githubWrite] = await Promise.allSettled([
-		withReadablePage(reportTitle, () => publishReport(api, report, snapshot?.data?.reportPageId)),
+		withReadablePage(reportTitle, () => {
+			const report = buildLanguageTagReport(findings);
+			logger.info(`报告包含 ${findings.length} 个条目，分为 ${report.volumes.length} 页。`);
+			return publishReport(api, report, snapshot?.data?.reportPageId);
+		}),
 		(async () => {
 			if (!snapshot) {
 				throw new Error('无法读取 GitHub 巡查快照，未覆盖快照或推进时间。');

@@ -191,7 +191,12 @@ function signals(language: Language, character: string): string | undefined {
 }
 
 function getLanguageKey(code: string | undefined): Language | undefined {
-	const match = /^([a-z]{2})(?:-[a-z0-9]{2,8})*$/iu.exec(code?.trim() ?? '');
+	const tag = code?.trim() ?? '';
+	// A language parameter is a tag, not arbitrary displayed wikitext.
+	if (tag.length > 255) {
+		return undefined;
+	}
+	const match = /^([a-z]{2})(?:-[a-z0-9]{2,8})*$/iu.exec(tag);
 	const key = match?.[1].toLowerCase();
 	return key && Object.hasOwn(languages, key) ? key as Language : undefined;
 }
