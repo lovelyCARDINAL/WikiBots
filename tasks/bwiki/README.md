@@ -1,10 +1,16 @@
-# BWIKI Workflow Schedule (CST)
+# BWIKI Workflow Schedule
 
-## Scheduled
+All times are China Standard Time (UTC+8) and refer to planned trigger times. GitHub Actions may start runs later.
 
-| Time | Frequency / Day | Job | Config |
-| --- | --- | --- | --- |
-| 03:35 | Daily (4x) | [valorant-userpage-delete](./valorant/userpage-delete.ts) | [bwiki](../../.github/workflows/bwiki.yaml) |
-| 10:35 | Daily (4x) | [valorant-userpage-delete](./valorant/userpage-delete.ts) | [bwiki](../../.github/workflows/bwiki.yaml) |
-| 17:35 | Daily (4x) | [valorant-userpage-delete](./valorant/userpage-delete.ts) | [bwiki](../../.github/workflows/bwiki.yaml) |
-| 22:35 | Daily (4x) | [valorant-userpage-delete](./valorant/userpage-delete.ts) | [bwiki](../../.github/workflows/bwiki.yaml) |
+[Workflow configuration](../../.github/workflows/bwiki.yaml)
+
+## Daily Schedule
+
+| Time | Tasks |
+| --- | --- |
+| 03:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
+| 09:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
+| 15:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
+| 21:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
+
+[valorant-userpage-delete](./valorant/userpage-delete.ts) can also be run manually.

@@ -2,21 +2,21 @@ name: "[bwiki] Scheduled"
 run-name: >-
   ${{
     (inputs.task && '[bwiki:valorant] userpage-delete')
-    || format('[bwiki:valorant] {0}',
-      (github.event.schedule == '35 19 * * *' && '03:35 userpage-delete')
-      || (github.event.schedule == '35 2 * * *' && '10:35 userpage-delete')
-      || (github.event.schedule == '35 9 * * *' && '17:35 userpage-delete')
-      || (github.event.schedule == '35 14 * * *' && '22:35 userpage-delete')
+    || format('[bwiki:valorant:daily] {0}',
+      (github.event.schedule == '40 19 * * *' && '03:40 userpage-delete')
+      || (github.event.schedule == '40 1 * * *' && '09:40 userpage-delete')
+      || (github.event.schedule == '40 7 * * *' && '15:40 userpage-delete')
+      || (github.event.schedule == '40 13 * * *' && '21:40 userpage-delete')
       || 'userpage-delete'
     )
   }}
 
 on:
   schedule:
-    - cron: "35 19 * * *" # 03:35 CST
-    - cron: "35 2 * * *" # 10:35 CST
-    - cron: "35 9 * * *" # 17:35 CST
-    - cron: "35 14 * * *" # 22:35 CST
+    - cron: "40 19 * * *" # Daily 03:40 UTC+8
+    - cron: "40 1 * * *" # Daily 09:40 UTC+8
+    - cron: "40 7 * * *" # Daily 15:40 UTC+8
+    - cron: "40 13 * * *" # Daily 21:40 UTC+8
   workflow_dispatch:
     inputs:
       task:
@@ -30,7 +30,7 @@ permissions:
   contents: read
 
 jobs:
-  valorant-userpage-deletion:
+  valorant-userpage-delete:
     concurrency:
       queue: max
       group: bwiki-valorant-userpage-deletion
