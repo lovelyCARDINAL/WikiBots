@@ -51,7 +51,7 @@ export async function auditBotUseWarning(api: MediaWikiApi, references: readonly
 
 if (import.meta.main) {
 	await runTask('Report/botUseWarning', async () => {
-		const references = scanMoegirlDependencies(resolve(import.meta.dirname, '../..'));
+		const references = scanMoegirlDependencies(resolve(import.meta.dirname, '../..'), excludedPages.sourcePaths);
 		console.log(`从源码扫描到 ${references.length} 个固定引用。`);
 		await auditBotUseWarning(await createAndLogin('zh', 'bot'), references, excludedPages);
 	});

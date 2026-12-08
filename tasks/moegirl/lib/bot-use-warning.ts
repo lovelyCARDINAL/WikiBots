@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { MediaWikiApi } from 'wiki-saikou';
 import paginate from '#lib/api/paginate.ts';
-import { isExcludedDependencyType, normalizeDependency } from './bot-use-warning-scan.ts';
+import { normalizeDependency } from './bot-use-warning-scan.ts';
 
 export const warningTemplate = 'Template:Bot use warning';
 
@@ -30,21 +30,23 @@ export function dependencyQueries(dependencies: readonly string[]) {
 export function needsWarningCheck(page: WarningDependencyPage): page is WarningDependencyPage & { pageid: number } {
 	return !page.missing && !page.invalid && typeof page.pageid === 'number' && page.pageid > 0
 		// A warning cannot be transcluded into JSON or an interface resource.
-		&& ['wikitext', 'Scribunto'].includes(page.contentmodel ?? '')
-		&& !isExcludedDependencyType(normalizeDependency(page.title));
+		&& ['wikitext', 'Scribunto'].includes(page.contentmodel ?? '');
 }
 
 export interface WarningExclusions {
 	pages: readonly string[];
 	prefixes: readonly string[];
+	patterns?: readonly string[];
 }
 
-export function dependencyExclusion({ pages, prefixes }: WarningExclusions) {
+export function dependencyExclusion({ pages, prefixes, patterns = [] }: WarningExclusions) {
 	const exact = new Set(pages.map(normalizeDependency));
 	const starts = prefixes.map(normalizeDependency);
+	const regexes = patterns.map((pattern) => new RegExp(pattern, 'iu'));
 	return (reference: string) => {
 		const normalized = normalizeDependency(reference);
-		return exact.has(normalized) || starts.some((prefix) => normalized.startsWith(prefix));
+		return exact.has(normalized) || starts.some((prefix) => normalized.startsWith(prefix))
+			|| regexes.some((pattern) => pattern.test(normalized));
 	};
 }
 

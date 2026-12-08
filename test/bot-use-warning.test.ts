@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import excludedPages from '../data/moegirl-bot-use-warning-exclude.json' with { type: 'json' };
 import { scanBotDependencySource, scanMoegirlDependencies } from '../tasks/moegirl/lib/bot-use-warning-scan.ts';
 import { buildWarningNotice, collectMissingWarnings, dependencyExclusion, dependencyQueries } from '../tasks/moegirl/lib/bot-use-warning.ts';
 import { auditBotUseWarning } from '../tasks/moegirl/report-bot-use-warning.ts';
@@ -93,7 +94,7 @@ test('Audit opens one section on the intended talk page only when a new batch is
 	assert.match(String(edits[0]?.text), /\[\[:Template:Ruby\]\]/u);
 });
 
-test('Automatic dependency scan reads source references and ignores comments, reports and user JSON', () => {
+test('Automatic dependency scan reads source references but leaves page exclusions to configuration', () => {
 	const source = ts.createSourceFile('sample.ts', [
 		'// Template:Comment only',
 		'const pageids = { template: ["420215", 582333] };',
@@ -110,11 +111,12 @@ test('Automatic dependency scan reads source references and ignores comments, re
 		'420215', '582333', 'Category:急需改进', 'Module:Nav', 'Module:UserGroup', 'Template:Hlist',
 		'Template:Navbox', 'Template:Navbox with columns', 'Template:Warn navbox',
 		'Template:欢迎编辑', 'Template:欢迎編辑', 'User:星海子/月报',
+		'User:星海子/BotConfig/task.json', '萌娘百科:受损文件详细信息',
 	].sort());
 });
 
 test('Repository scan finds actual dependencies, including shared helpers, without a maintained input list', () => {
-	const references = scanMoegirlDependencies(process.cwd());
+	const references = scanMoegirlDependencies(process.cwd(), excludedPages.sourcePaths);
 	for (const item of ['420215', 'Template:Furigana', 'Template:MultiAnchor', 'Template:Navbox with columns', 'Module:Nav']) {
 		assert.ok(references.includes(item), item);
 	}
@@ -171,4 +173,19 @@ test('A redirect is checked at its final page, including either standalone or re
 	assert.deepEqual(await collectMissingWarnings(api, ['Template:锚', 'Template:Other']), []);
 	assert.deepEqual(requests[2]?.titles, ['Template:Other/doc']);
 	assert.equal(requests[2]?.redirects, true);
+});
+
+test('Repository patterns preserve report and user JSON exclusions before and after redirect resolution', async () => {
+	const report = '萌娘百科:受损文件详细信息/图像1';
+	const userJson = 'User:其他用户/Bot/config.JSON';
+	const skip = dependencyExclusion(excludedPages);
+	assert.ok(skip(report));
+	assert.ok(skip(userJson));
+	assert.ok(skip('Template:FULLPAGENAME'));
+	assert.ok(!skip('Template:Ruby'));
+	const api = mockApi((params) => {
+		assert.deepEqual(params.titles, ['Template:Old title']);
+		return { query: { pages: [{ pageid: 99, title: report, ns: 4, contentmodel: 'wikitext' }] } };
+	});
+	assert.deepEqual(await collectMissingWarnings(api, [report, userJson, 'Template:Old title'], excludedPages), []);
 });

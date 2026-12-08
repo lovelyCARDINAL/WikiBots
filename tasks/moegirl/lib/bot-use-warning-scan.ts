@@ -1,11 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 
 const namedDependency = /^(?:Template|Module|Category):/u;
 const otherNamespace = /^(?:MediaWiki|User(?: talk)?|Project|萌娘百科):/u;
 const readTitleKeys = new Set(['titles', 'eititle', 'geititle', 'cmtitle', 'gcmtitle', 'bltitle', 'gbltitle']);
-const scanFiles = new Set(['bot-use-warning.ts', 'bot-use-warning-scan.ts', 'report-bot-use-warning.ts']);
 
 export function normalizeDependency(reference: string): string {
 	return reference.replaceAll('_', ' ').trim()
@@ -16,11 +15,6 @@ export function normalizeDependency(reference: string): string {
 		.replace(/^User:\s*/iu, 'User:')
 		.replace(/^User talk:\s*/iu, 'User talk:')
 		.replace(/(^|:)([a-z])/u, (_, prefix: string, initial: string) => prefix + initial.toUpperCase());
-}
-
-export function isExcludedDependencyType(reference: string): boolean {
-	return /^(?:User(?: talk)?):.+\/.+\.json$/iu.test(reference)
-		|| /^(?:萌娘百科|Project):.*(?:报告|数据统计|疑似不当文件名数据|受损文件详细信息|可能存在语法错误的条目)/u.test(reference);
 }
 
 function literalValues(node: ts.Expression, accept: (value: string) => void): void {
@@ -84,7 +78,7 @@ export function scanBotDependencySource(source: ts.SourceFile): string[] {
 	const results = new Set<string>();
 	const add = (value: string, allowOther = false) => {
 		const title = normalizeDependency(value);
-		if (!isExcludedDependencyType(title) && !/[|{}[\]<>#\\\n\r]/u.test(title)
+		if (!/[|{}[\]<>#\\\n\r]/u.test(title)
 			&& ((namedDependency.test(title) || allowOther && otherNamespace.test(title)) && !title.endsWith(':')
 				|| allowOther && /^[1-9]\d*$/u.test(title))) {
 			results.add(title);
@@ -104,9 +98,7 @@ export function scanBotDependencySource(source: ts.SourceFile): string[] {
 			add(`Module:${module}`);
 		}
 		for (const [, name] of value.matchAll(/\{\{\s*(?:subst:)?([^|{}#<>\n]+?)\s*(?=[|}])/giu)) {
-			if (name !== '=' && name !== 'FULLPAGENAME') {
-				add(name.includes(':') ? name : `Template:${name}`, true);
-			}
+			add(name.includes(':') ? name : `Template:${name}`, true);
 		}
 	};
 
@@ -140,13 +132,17 @@ export function scanBotDependencySource(source: ts.SourceFile): string[] {
 	return [...results];
 }
 
-export function scanMoegirlDependencies(root: string): string[] {
+export function scanMoegirlDependencies(root: string, sourcePaths: readonly string[] = []): string[] {
+	const excluded = (path: string) => {
+		const repoPath = relative(root, path).split(sep).join('/');
+		return sourcePaths.some((entry) => entry.endsWith('/') ? `${repoPath}/`.startsWith(entry) : repoPath === entry);
+	};
 	const tasks = join(root, 'tasks', 'moegirl');
 	const shared = join(root, 'lib', 'wiki') + sep;
 	const seen = new Set<string>();
 	const result = new Set<string>();
 	const scanFile = (path: string) => {
-		if (seen.has(path) || !path.endsWith('.ts')) {
+		if (seen.has(path) || !path.endsWith('.ts') || excluded(path)) {
 			return;
 		}
 		seen.add(path);
@@ -169,9 +165,9 @@ export function scanMoegirlDependencies(root: string): string[] {
 	const scanDirectory = (directory: string) => {
 		for (const entry of readdirSync(directory, { withFileTypes: true })) {
 			const path = join(directory, entry.name);
-			if (entry.isDirectory() && entry.name !== 'draft') {
+			if (entry.isDirectory() && !excluded(path)) {
 				scanDirectory(path);
-			} else if (entry.isFile() && !scanFiles.has(entry.name)) {
+			} else if (entry.isFile()) {
 				scanFile(path);
 			}
 		}
