@@ -3,7 +3,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import excludedPages from '../../data/moegirl-bot-use-warning-exclude.json' with { type: 'json' };
+import excludedPages from '../../data/moegirl/bot-use-warning-exclude.json' with { type: 'json' };
 import { scanMoegirlDependencies } from './lib/bot-use-warning-scan.ts';
 import { buildWarningNotice, collectMissingWarnings, type WarningExclusions } from './lib/bot-use-warning.ts';
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import excludedPages from '../data/moegirl-bot-use-warning-exclude.json' with { type: 'json' };
+import excludedPages from '../data/moegirl/bot-use-warning-exclude.json' with { type: 'json' };
 import { scanBotDependencySource, scanMoegirlDependencies } from '../tasks/moegirl/lib/bot-use-warning-scan.ts';
 import { buildWarningNotice, collectMissingWarnings, dependencyExclusion, dependencyQueries } from '../tasks/moegirl/lib/bot-use-warning.ts';
 import { auditBotUseWarning } from '../tasks/moegirl/report-bot-use-warning.ts';
