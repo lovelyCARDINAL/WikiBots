@@ -50,7 +50,7 @@ export function getNoteTAJobHandoff(): NoteTAJobHandoff | undefined {
 	if (!mode) {
 		return;
 	}
-	const deadline = performance.now() + BUDGET_MS;
+	const deadline = mode === 'repair' ? performance.now() + BUDGET_MS : Infinity;
 	const canStart = (): boolean => performance.now() < deadline;
 	if (mode === 'resume') {
 		return { mode, pending: decodeNoteTAHandoff(process.env.NOTE_TA_PENDING ?? ''), canStart };

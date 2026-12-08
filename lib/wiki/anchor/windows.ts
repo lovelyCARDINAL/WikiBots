@@ -88,16 +88,17 @@ interface AnchorWindowResult {
 }
 
 async function runAnchorWindows({
-	start, end, scan, save,
+	start, end, scan, save, finalSegment = false,
 	clock = () => performance.now(),
 }: {
 	start: number;
 	end: number;
 	scan: ScanWindow;
 	save: (checkpoint: number) => Promise<void>;
+	finalSegment?: boolean;
 	clock?: () => number;
 }): Promise<AnchorWindowResult> {
-	const deadline = clock() + WORK_BUDGET_MS;
+	const deadline = finalSegment ? Infinity : clock() + WORK_BUDGET_MS;
 	let completed = start;
 	let queued = start;
 	let writes = Promise.resolve();

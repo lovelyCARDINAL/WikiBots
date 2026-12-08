@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 import { test } from 'node:test';
-import { parseNavboxNamePending, processNavboxNameBatches } from '#lib/wiki/navbox-name-continuation.ts';
+import { getNavboxNameContinuation, parseNavboxNamePending, processNavboxNameBatches } from '#lib/wiki/navbox-name-continuation.ts';
 
 test('Navbox passes only unprocessed IDs as a job output and resumes without searching again', async () => {
 	const outputs: string[] = [];
@@ -73,4 +74,23 @@ test('Navbox job outputs reject malformed, duplicate and unordered page IDs', ()
 	for (const raw of ['[]', '[2,1]', '[1,1]', '[0]', '["1"]']) {
 		assert.throws(() => parseNavboxNamePending(raw), /Invalid page IDs/u);
 	}
+});
+
+test('only the initial Navbox segment stops starting work at 320 minutes', (t) => {
+	const previous = process.env;
+	const env = { ...previous, GITHUB_OUTPUT: 'unused', NAVBOX_NAME_MODE: 'initial', NAVBOX_NAME_PENDING: '[1]' };
+	process.env = env;
+	t.after(() => {
+		process.env = previous;
+	});
+	let now = 0;
+	t.mock.method(performance, 'now', () => now);
+	const initial = getNavboxNameContinuation();
+	env.NAVBOX_NAME_MODE = 'resume';
+	const resume = getNavboxNameContinuation();
+	now = 321 * 60_000;
+	assert.equal(initial?.canStart(), false);
+	assert.equal(resume?.canStart(), true);
+	assert.deepEqual(resume.pending, [1]);
+	assert.equal(resume.emit, undefined);
 });
