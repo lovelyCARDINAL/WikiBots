@@ -46,7 +46,7 @@ permissions:
 
 jobs:
   interface-deploy-lock:
-    if: inputs.task == 'interface-deploy' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.task == 'interface-deploy'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -66,7 +66,7 @@ jobs:
         run: bash scripts/interface-deploy-lock.sh acquire
 
   interface-deploy-plan:
-    if: needs.interface-deploy-lock.outputs.attempt == github.run_attempt
+    if: github.ref == 'refs/heads/main' && needs.interface-deploy-lock.outputs.attempt == github.run_attempt
     needs: interface-deploy-lock
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -129,7 +129,7 @@ jobs:
           retention-days: 1
 
   interface-deploy-apply:
-    if: needs.interface-deploy-lock.outputs.attempt == github.run_attempt
+    if: github.ref == 'refs/heads/main' && needs.interface-deploy-lock.outputs.attempt == github.run_attempt
     needs: [interface-deploy-lock, interface-deploy-plan]
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -155,6 +155,7 @@ jobs:
 
   interface-deploy-unlock:
     if: >-
+      github.ref == 'refs/heads/main' &&
       always() && needs.interface-deploy-lock.outputs.sha != '' &&
       needs.interface-deploy-lock.outputs.attempt == github.run_attempt
     needs: [interface-deploy-lock, interface-deploy-plan, interface-deploy-apply]
@@ -174,7 +175,7 @@ jobs:
         run: bash scripts/interface-deploy-lock.sh release "$DEPLOYMENT_LOCK_SHA"
 
   news-sender-lock:
-    if: inputs.task == 'news-sender'
+    if: github.ref == 'refs/heads/main' && inputs.task == 'news-sender'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -195,7 +196,7 @@ jobs:
         run: bash scripts/interface-deploy-lock.sh acquire
 
   news-sender:
-    if: needs.news-sender-lock.outputs.attempt == github.run_attempt
+    if: github.ref == 'refs/heads/main' && needs.news-sender-lock.outputs.attempt == github.run_attempt
     needs: news-sender-lock
     runs-on: ubuntu-latest
     steps:
@@ -213,6 +214,7 @@ jobs:
 
   news-sender-unlock:
     if: >-
+      github.ref == 'refs/heads/main' &&
       always() && needs.news-sender-lock.outputs.sha != '' &&
       needs.news-sender-lock.outputs.attempt == github.run_attempt
     needs: [news-sender-lock, news-sender]
@@ -237,7 +239,7 @@ jobs:
       queue: max
       group: moegirl-manual-test
       cancel-in-progress: false
-    if: github.event.inputs.task == 'test'
+    if: github.ref == 'refs/heads/main' && github.event.inputs.task == 'test'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

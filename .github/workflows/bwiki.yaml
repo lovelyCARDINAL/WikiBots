@@ -36,8 +36,10 @@ jobs:
       group: bwiki-valorant-userpage-deletion
       cancel-in-progress: false
     if: |
-      github.event_name == 'schedule' ||
-      github.event.inputs.task == 'valorant-userpage-delete'
+      github.ref == 'refs/heads/main' && (
+        github.event_name == 'schedule' ||
+        github.event.inputs.task == 'valorant-userpage-delete'
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
