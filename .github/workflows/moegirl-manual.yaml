@@ -13,7 +13,6 @@ on:
         options:
           - interface-deploy
           - news-sender
-          - report-bot-use-warning
           - test
       number:
         description: "Select a number for news-sender"
@@ -234,25 +233,6 @@ jobs:
           MOEGIRL_EXCLUSIVE_TASK: news-sender
           NEWS_LOCK_SHA: ${{ needs.news-sender-lock.outputs.sha }}
         run: bash scripts/interface-deploy-lock.sh release "$NEWS_LOCK_SHA"
-
-  report-bot-use-warning:
-    if: inputs.task == 'report-bot-use-warning' && github.ref == 'refs/heads/main'
-    concurrency:
-      group: moegirl-report-bot-use-warning
-      queue: max
-      cancel-in-progress: false
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Setup Bot
-        uses: ./.github/actions/setup-bot
-      - name: Run report-bot-use-warning
-        env:
-          ZH_BOT: ${{ secrets.ZH_BOT }}
-        run: npm run bot -- report-bot-use-warning
 
   test:
     concurrency:

@@ -4,20 +4,19 @@ run-name: >-
     (inputs.task && format('[moegirl] {0}', inputs.task))
     || format('[moegirl:daily] {0}',
       (github.event.schedule == '50 16 * * *' && '00:50 invisible-character-cm / watch / delete-draft')
+      || (github.event.schedule == '20 17 * * *' && '01:20 delete-broken-redirect / activity-maintainer')
       || (github.event.schedule == '20 18 * * *' && '02:20 delete-userpage / delete-redirect')
       || (github.event.schedule == '20 19 * * *' && '03:20 file-info / nulledit-in-category')
-      || (github.event.schedule == '20 20 * * *' && '04:20 invisible-character')
-      || (github.event.schedule == '50 20 * * *' && '04:50 sandbox-clean')
-      || (github.event.schedule == '20 21 * * *' && '05:20 delete-broken-redirect / activity-maintainer')
+      || (github.event.schedule == '20 20 * * *' && '04:20 invisible-character / sandbox-clean')
       || (github.event.schedule == '20 23 * * *' && '07:20 delete-userpage / delete-redirect')
       || (github.event.schedule == '50 23 * * *' && '07:50 category-redirect-fix')
       || (github.event.schedule == '20 1 * * *' && '09:20 song-counter / url-unquote')
       || (github.event.schedule == '20 3 * * *' && '11:20 file-info / nulledit-in-category')
       || (github.event.schedule == '20 4 * * *' && '12:20 delete-userpage / delete-redirect / invisible-character')
-      || (github.event.schedule == '20 6 * * *' && '14:20 anchor-fix')
-      || (github.event.schedule == '50 8 * * *' && '16:50 delete-userpage / delete-redirect / sandbox-clean')
-      || (github.event.schedule == '20 11 * * *' && '19:20 file-info / nulledit-in-category')
-      || (github.event.schedule == '50 11 * * *' && '19:50 purge / homepage-image-protection / category-redirect-fix')
+      || (github.event.schedule == '20 5 * * *' && '13:20 anchor-fix')
+      || (github.event.schedule == '20 7 * * *' && '15:20 delete-userpage / delete-redirect / sandbox-clean')
+      || (github.event.schedule == '20 10 * * *' && '18:20 file-info / nulledit-in-category')
+      || (github.event.schedule == '50 10 * * *' && '18:50 purge / homepage-image-protection / category-redirect-fix')
       || (github.event.schedule == '20 12 * * *' && '20:20 invisible-character')
       || (github.event.schedule == '50 13 * * *' && '21:50 delete-userpage / delete-redirect')
       || github.event_name
@@ -27,20 +26,19 @@ run-name: >-
 on:
   schedule:
     - cron: "50 16 * * *" # 00:50 UTC+8
+    - cron: "20 17 * * *" # 01:20 UTC+8
     - cron: "20 18 * * *" # 02:20 UTC+8
     - cron: "20 19 * * *" # 03:20 UTC+8
     - cron: "20 20 * * *" # 04:20 UTC+8
-    - cron: "50 20 * * *" # 04:50 UTC+8
-    - cron: "20 21 * * *" # 05:20 UTC+8
     - cron: "20 23 * * *" # 07:20 UTC+8
     - cron: "50 23 * * *" # 07:50 UTC+8
     - cron: "20 1 * * *" # 09:20 UTC+8
     - cron: "20 3 * * *" # 11:20 UTC+8
     - cron: "20 4 * * *" # 12:20 UTC+8
-    - cron: "20 6 * * *" # 14:20 UTC+8
-    - cron: "50 8 * * *" # 16:50 UTC+8
-    - cron: "20 11 * * *" # 19:20 UTC+8
-    - cron: "50 11 * * *" # 19:50 UTC+8
+    - cron: "20 5 * * *" # 13:20 UTC+8
+    - cron: "20 7 * * *" # 15:20 UTC+8
+    - cron: "20 10 * * *" # 18:20 UTC+8
+    - cron: "50 10 * * *" # 18:50 UTC+8
     - cron: "20 12 * * *" # 20:20 UTC+8
     - cron: "50 13 * * *" # 21:50 UTC+8
   workflow_dispatch:
@@ -97,7 +95,7 @@ concurrency:
   group: >-
     ${{
       (github.ref == 'refs/heads/main' &&
-        (contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
+        (contains(fromJSON('["20 19 * * *","20 3 * * *","20 10 * * *"]'), github.event.schedule) ||
          inputs.task == 'file-info' || inputs.task == 'nulledit-in-category') &&
         'moegirl-file-info-and-nulledit-in-category')
       || format('moegirl-daily-{0}', github.run_id)
@@ -112,7 +110,7 @@ jobs:
       cancel-in-progress: false
     if: |
       github.ref == 'refs/heads/main' && (
-        contains(fromJSON('["20 18 * * *","20 23 * * *","20 4 * * *","50 8 * * *","50 13 * * *"]'), github.event.schedule) ||
+        contains(fromJSON('["20 18 * * *","20 23 * * *","20 4 * * *","20 7 * * *","50 13 * * *"]'), github.event.schedule) ||
         inputs.task == 'delete-userpage'
       )
     runs-on: ubuntu-latest
@@ -184,7 +182,7 @@ jobs:
     needs: delete-redirect
     if: |
       github.ref == 'refs/heads/main' && !cancelled() && (
-        contains(fromJSON('["50 20 * * *","50 8 * * *"]'), github.event.schedule) ||
+        contains(fromJSON('["20 20 * * *","20 7 * * *"]'), github.event.schedule) ||
         inputs.task == 'sandbox-clean'
       )
     concurrency:
@@ -209,7 +207,7 @@ jobs:
       contents: write
     if: |
       github.ref == 'refs/heads/main' && (
-        contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
+        contains(fromJSON('["20 19 * * *","20 3 * * *","20 10 * * *"]'), github.event.schedule) ||
         github.event.inputs.task == 'file-info'
       )
     runs-on: ubuntu-latest
@@ -233,7 +231,7 @@ jobs:
     needs: file-info
     if: |
       github.ref == 'refs/heads/main' && !cancelled() && (
-        contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
+        contains(fromJSON('["20 19 * * *","20 3 * * *","20 10 * * *"]'), github.event.schedule) ||
         inputs.task == 'nulledit-in-category'
       )
     runs-on: ubuntu-latest
@@ -309,7 +307,7 @@ jobs:
   purge:
     if: |
       github.ref == 'refs/heads/main' && (
-        github.event.schedule == '50 11 * * *' ||
+        github.event.schedule == '50 10 * * *' ||
         inputs.task == 'purge'
       )
     concurrency:
@@ -461,7 +459,7 @@ jobs:
   delete-broken-redirect:
     if: |
       github.ref == 'refs/heads/main' && (
-        github.event.schedule == '20 21 * * *' ||
+        github.event.schedule == '20 17 * * *' ||
         inputs.task == 'delete-broken-redirect'
       )
     concurrency:
@@ -569,7 +567,7 @@ jobs:
       contents: write
     if: |
       github.ref == 'refs/heads/main' && (
-        github.event.schedule == '20 6 * * *' ||
+        github.event.schedule == '20 5 * * *' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix')
       )
     runs-on: ubuntu-latest
