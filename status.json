@@ -1,0 +1,1066 @@
+{
+  "generatedAt": "2026-12-08T19:26:22.753Z",
+  "mode": "incremental",
+  "lookbackHours": 36,
+  "sites": {
+    "moegirl": {
+      "catalog": {
+        "daily": [
+          {
+            "role": "🟢",
+            "id": "invisible-character-cm",
+            "script": "./invisible-character.ts",
+            "freq": "daily",
+            "schedules": [
+              "00:50"
+            ]
+          },
+          {
+            "role": "⚪",
+            "id": "watch",
+            "script": "./watch.ts",
+            "freq": "daily",
+            "schedules": [
+              "00:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "delete-draft",
+            "script": "./delete-draft.ts",
+            "freq": "daily",
+            "schedules": [
+              "00:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "delete-userpage",
+            "script": "./delete-userpage.ts",
+            "freq": "daily",
+            "schedules": [
+              "02:20",
+              "07:20",
+              "12:20",
+              "16:50",
+              "21:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "delete-redirect",
+            "script": "./delete-redirect.ts",
+            "freq": "daily",
+            "schedules": [
+              "02:20",
+              "07:20",
+              "12:20",
+              "16:50",
+              "21:50"
+            ]
+          },
+          {
+            "role": "🟢",
+            "id": "file-info",
+            "script": "./file-info.ts",
+            "freq": "daily",
+            "schedules": [
+              "03:20",
+              "11:20",
+              "19:20"
+            ]
+          },
+          {
+            "role": "🟢",
+            "id": "nulledit-in-category",
+            "script": "./nulledit-in-category.ts",
+            "freq": "daily",
+            "schedules": [
+              "03:20",
+              "11:20",
+              "19:20"
+            ]
+          },
+          {
+            "role": "🟢",
+            "id": "invisible-character",
+            "script": "./invisible-character.ts",
+            "freq": "daily",
+            "schedules": [
+              "04:20",
+              "12:20",
+              "20:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "sandbox-clean",
+            "script": "./sandbox-clean.ts",
+            "freq": "daily",
+            "schedules": [
+              "04:50",
+              "16:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "delete-broken-redirect",
+            "script": "./delete-broken-redirect.ts",
+            "freq": "daily",
+            "schedules": [
+              "05:20"
+            ]
+          },
+          {
+            "role": "🔵",
+            "id": "activity-maintainer",
+            "script": "./activity-maintainer.ts",
+            "freq": "daily",
+            "schedules": [
+              "05:20"
+            ]
+          },
+          {
+            "role": "",
+            "id": "weekly schedule",
+            "script": "#weekly-schedule",
+            "freq": "daily",
+            "schedules": [
+              "05:50",
+              "12:50",
+              "17:20"
+            ]
+          },
+          {
+            "role": "🟢",
+            "id": "category-redirect-fix",
+            "script": "./category-redirect-fix.ts",
+            "freq": "daily",
+            "schedules": [
+              "07:50",
+              "19:50"
+            ]
+          },
+          {
+            "role": "🔵",
+            "id": "song-counter",
+            "script": "./song-counter.ts",
+            "freq": "daily",
+            "schedules": [
+              "09:20"
+            ]
+          },
+          {
+            "role": "🟢",
+            "id": "url-unquote",
+            "script": "./url-unquote.ts",
+            "freq": "daily",
+            "schedules": [
+              "09:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "anchor-fix",
+            "script": "./anchor-fix.ts",
+            "freq": "daily",
+            "schedules": [
+              "14:20"
+            ]
+          },
+          {
+            "role": "",
+            "id": "monthly schedule",
+            "script": "#monthly-schedule",
+            "freq": "daily",
+            "schedules": [
+              "15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "purge",
+            "script": "./purge.ts",
+            "freq": "daily",
+            "schedules": [
+              "19:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "homepage-image-protection",
+            "script": "./homepage-image-protection.ts",
+            "freq": "daily",
+            "schedules": [
+              "19:50"
+            ]
+          }
+        ],
+        "weekly": [
+          {
+            "role": "🔴",
+            "id": "report-most-transcluded-pages",
+            "script": "./report-most-transcluded-pages.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周一 05:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-bad-file-name",
+            "script": "./report-bad-file-name.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周一 05:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "interface-protection",
+            "script": "./interface-protection.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周一 12:50",
+              "周五 12:50"
+            ]
+          },
+          {
+            "role": "🟣",
+            "id": "suppress-page-log",
+            "script": "./suppress-page-log.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周一 17:20",
+              "周五 17:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-short-pages",
+            "script": "./report-short-pages.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周二 05:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-broken-file-links",
+            "script": "./report-broken-file-links.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周二 05:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "abuse-filter-update",
+            "script": "./abuse-filter-update.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周二 12:50",
+              "周六 12:50"
+            ]
+          },
+          {
+            "role": "🟣",
+            "id": "suppress-revoke-user",
+            "script": "./suppress-revoke-user.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周二 17:20",
+              "周六 17:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-need-improve",
+            "script": "./report-need-improve.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周三 05:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-need-improve-welcome",
+            "script": "./report-need-improve-welcome.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周三 05:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "blocked-mark-abuser-status",
+            "script": "./blocked-mark-abuser-status.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周三 12:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "blocked-remove-userrights",
+            "script": "./blocked-remove-userrights.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周三 12:50"
+            ]
+          },
+          {
+            "role": "🟣",
+            "id": "suppress-user-log",
+            "script": "./suppress-user-log.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周三 17:20",
+              "周日 17:20"
+            ]
+          },
+          {
+            "role": "🔵",
+            "id": "activity-group-leader",
+            "script": "./activity-group-leader.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周四 05:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "anchor-fix-archive",
+            "script": "./anchor-fix-archive.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周四 05:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "file-revision-delete",
+            "script": "./file-revision-delete.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周四 12:50"
+            ]
+          },
+          {
+            "role": "🟢",
+            "id": "category-redirect-add-template",
+            "script": "./category-redirect-add-template.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周六 05:50"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "language-conversion",
+            "script": "./language-conversion.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周日 05:50"
+            ]
+          }
+        ],
+        "monthly": [
+          {
+            "role": "🟢",
+            "id": "news-subscriber",
+            "script": "./news-subscriber.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 1、16 日 15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "update-override-category",
+            "script": "./internal/update-override-category.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 2、17 日 15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "interface-visibility",
+            "script": "./interface-visibility.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 3、18 日 15:20"
+            ]
+          },
+          {
+            "role": "🔵",
+            "id": "navbox-fix-name",
+            "script": "./navbox-fix-name.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 4、19 日 15:20"
+            ]
+          },
+          {
+            "role": "🔵",
+            "id": "navbox-in-article",
+            "script": "./navbox-in-article.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 5、20 日 15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-bad-display-title",
+            "script": "./report-bad-display-title.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 6、21 日 15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-tentative-title",
+            "script": "./report-tentative-title.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 7、22 日 15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "news-protection",
+            "script": "./news-protection.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 8、23 日 15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-language-tags",
+            "script": "./report-language-tags.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 9、24 日 15:20"
+            ]
+          },
+          {
+            "role": "🔵",
+            "id": "interface-messages-sync",
+            "script": "./interface-messages-sync.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 10、25 日 15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "activity-group-member",
+            "script": "./activity-group-member.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 11、26 日 15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "abuse-filter-sync",
+            "script": "./abuse-filter-sync.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 12、27 日 15:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-need-improve-vtuber",
+            "script": "./report-need-improve-vtuber.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 13、28 日 15:20"
+            ]
+          }
+        ]
+      },
+      "tasks": {
+        "invisible-character-cm": {
+          "status": "success",
+          "timestamp": "2026-12-08T05:47:01Z",
+          "startedAt": "2026-12-08T05:46:56Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47996904675/job/147242387554",
+          "precision": "Step 精确",
+          "detail": "daily-0135 → Run invisible-character-cm",
+          "runId": 47996904675
+        },
+        "watch": {
+          "status": "success",
+          "timestamp": "2026-12-08T05:47:04Z",
+          "startedAt": "2026-12-08T05:47:01Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47996904675/job/147242387554",
+          "precision": "Step 精确",
+          "detail": "daily-0135 → Run watch",
+          "runId": 47996904675
+        },
+        "delete-draft": {
+          "status": "success",
+          "timestamp": "2026-12-08T05:47:06Z",
+          "startedAt": "2026-12-08T05:47:04Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47996904675/job/147242387554",
+          "precision": "Step 精确",
+          "detail": "daily-0135 → Run delete-draft",
+          "runId": 47996904675
+        },
+        "delete-userpage": {
+          "status": "success",
+          "timestamp": "2026-12-08T13:37:50Z",
+          "startedAt": "2026-12-08T13:37:48Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48072203214/job/147497704185",
+          "precision": "Step 精确",
+          "detail": "daily-4x → Run delete-userpage",
+          "runId": 48072203214
+        },
+        "delete-redirect": {
+          "status": "success",
+          "timestamp": "2026-12-08T13:37:52Z",
+          "startedAt": "2026-12-08T13:37:50Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48072203214/job/147497704185",
+          "precision": "Step 精确",
+          "detail": "daily-4x → Run delete-redirect",
+          "runId": 48072203214
+        },
+        "file-info": {
+          "status": "success",
+          "timestamp": "2026-12-08T16:24:23Z",
+          "startedAt": "2026-12-08T16:24:03Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48105400742/job/147615663558",
+          "precision": "Step 精确",
+          "detail": "daily-3x → Run file-info",
+          "runId": 48105400742
+        },
+        "nulledit-in-category": {
+          "status": "success",
+          "timestamp": "2026-12-08T06:14:49Z",
+          "startedAt": "2026-12-08T06:14:42Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48000546840/job/147254463399",
+          "precision": "Step 精确",
+          "detail": "nulledit-in-category / segment-1 / Category null edit (1/3) → Run nulledit-in-category",
+          "runId": 48000546840
+        },
+        "invisible-character": {
+          "status": "success",
+          "timestamp": "2026-12-08T16:19:40Z",
+          "startedAt": "2026-12-08T16:19:32Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48104441536/job/147612258199",
+          "precision": "Step 精确",
+          "detail": "invisible-character → Run invisible-character",
+          "runId": 48104441536
+        },
+        "sandbox-clean": {
+          "status": "success",
+          "timestamp": "2026-12-08T06:55:31Z",
+          "startedAt": "2026-12-08T06:55:29Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48006217911/job/147272959329",
+          "precision": "Step 精确",
+          "detail": "daily-0450 → Run sandbox-clean",
+          "runId": 48006217911
+        },
+        "delete-broken-redirect": {
+          "status": "success",
+          "timestamp": "2026-12-08T06:55:32Z",
+          "startedAt": "2026-12-08T06:55:31Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48006217911/job/147272959329",
+          "precision": "Step 精确",
+          "detail": "daily-0450 → Run delete-broken-redirect",
+          "runId": 48006217911
+        },
+        "activity-maintainer": {
+          "status": "success",
+          "timestamp": "2026-12-08T06:55:39Z",
+          "startedAt": "2026-12-08T06:55:32Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48006217911/job/147272959329",
+          "precision": "Step 精确",
+          "detail": "daily-0450 → Run activity-maintainer",
+          "runId": 48006217911
+        },
+        "category-redirect-fix": {
+          "status": "success",
+          "timestamp": "2026-12-08T05:22:35Z",
+          "startedAt": "2026-12-08T05:22:28Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47993720884/job/147231869864",
+          "precision": "Step 精确",
+          "detail": "daily-0035 → Run category-redirect-fix",
+          "runId": 47993720884
+        },
+        "song-counter": {
+          "status": "success",
+          "timestamp": "2026-12-08T12:10:41Z",
+          "startedAt": "2026-12-08T12:10:19Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48056866053/job/147444525504",
+          "precision": "Step 精确",
+          "detail": "daily-0935 → Run song-counter",
+          "runId": 48056866053
+        },
+        "url-unquote": {
+          "status": "success",
+          "timestamp": "2026-12-08T12:10:43Z",
+          "startedAt": "2026-12-08T12:10:41Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48056866053/job/147444525504",
+          "precision": "Step 精确",
+          "detail": "daily-0935 → Run url-unquote",
+          "runId": 48056866053
+        },
+        "anchor-fix": {
+          "status": "success",
+          "timestamp": "2026-12-07T14:42:01Z",
+          "startedAt": "2026-12-07T14:06:02Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47837830989/job/146693321170",
+          "precision": "Step 精确",
+          "detail": "daily-1135 → Run anchor-fix",
+          "runId": 47837830989
+        },
+        "purge": {
+          "status": "success",
+          "timestamp": "2026-12-08T05:22:23Z",
+          "startedAt": "2026-12-08T05:22:21Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47993720884/job/147231869864",
+          "precision": "Step 精确",
+          "detail": "daily-0035 → Run purge",
+          "runId": 47993720884
+        },
+        "homepage-image-protection": {
+          "status": "success",
+          "timestamp": "2026-12-08T05:22:28Z",
+          "startedAt": "2026-12-08T05:22:23Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47993720884/job/147231869864",
+          "precision": "Step 精确",
+          "detail": "daily-0035 → Run homepage-image-protection",
+          "runId": 47993720884
+        },
+        "report-most-transcluded-pages": {
+          "status": "success",
+          "timestamp": "2026-12-07T02:55:05Z",
+          "startedAt": "2026-12-07T02:55:00Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47738743161/job/146364802042",
+          "precision": "Step 精确",
+          "detail": "mon-0555 → Run report-most-transcluded-pages",
+          "runId": 47738743161
+        },
+        "report-bad-file-name": {
+          "status": "success",
+          "timestamp": "2026-12-07T02:55:26Z",
+          "startedAt": "2026-12-07T02:55:05Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47738743161/job/146364802042",
+          "precision": "Step 精确",
+          "detail": "mon-0555 → Run report-bad-file-name",
+          "runId": 47738743161
+        },
+        "interface-protection": {
+          "status": "success",
+          "timestamp": "2026-12-07T17:26:04Z",
+          "startedAt": "2026-12-07T17:26:00Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47878640308/job/146837031495",
+          "precision": "Step 精确",
+          "detail": "interface-protect → Run interface-protection",
+          "runId": 47878640308
+        },
+        "suppress-page-log": {
+          "status": "success",
+          "timestamp": "2026-12-07T22:05:41Z",
+          "startedAt": "2026-12-07T22:05:37Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47930190049/job/147016232395",
+          "precision": "Step 精确",
+          "detail": "suppress-page-log → Run suppress-page-log",
+          "runId": 47930190049
+        },
+        "report-short-pages": {
+          "status": "success",
+          "timestamp": "2026-12-08T07:18:55Z",
+          "startedAt": "2026-12-08T07:18:50Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48009521679/job/147283787491",
+          "precision": "Step 精确",
+          "detail": "tue-0555 → Run report-short-pages",
+          "runId": 48009521679
+        },
+        "report-broken-file-links": {
+          "status": "success",
+          "timestamp": "2026-12-08T07:48:43Z",
+          "startedAt": "2026-12-08T07:18:55Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48009521679/job/147283787491",
+          "precision": "Step 精确",
+          "detail": "tue-0555 → Run report-broken-file-links",
+          "runId": 48009521679
+        },
+        "abuse-filter-update": {
+          "status": "success",
+          "timestamp": "2026-12-05T20:48:54Z",
+          "startedAt": "2026-12-05T20:48:53Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47567570544/job/145822712984",
+          "precision": "Step 精确",
+          "detail": "abuse-filter-update → Run abuse-filter-update",
+          "runId": 47567570544
+        },
+        "suppress-revoke-user": {
+          "status": "success",
+          "timestamp": "2026-12-05T17:24:38Z",
+          "startedAt": "2026-12-05T17:24:33Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47547644646/job/145759803828",
+          "precision": "Step 精确",
+          "detail": "suppress-revoke-user → Run suppress-revoke-user",
+          "runId": 47547644646
+        },
+        "report-need-improve": {
+          "status": "success",
+          "timestamp": "2026-12-02T17:05:10Z",
+          "startedAt": "2026-12-02T17:04:54Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/46931299500/job/143640365198",
+          "precision": "Step 精确",
+          "detail": "wed-0555 → Run report-need-improve",
+          "runId": 46931299500
+        },
+        "report-need-improve-welcome": {
+          "status": "success",
+          "timestamp": "2026-12-02T17:05:13Z",
+          "startedAt": "2026-12-02T17:05:10Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/46931299500/job/143640365198",
+          "precision": "Step 精确",
+          "detail": "wed-0555 → Run report-need-improve-welcome",
+          "runId": 46931299500
+        },
+        "blocked-mark-abuser-status": {
+          "status": "success",
+          "timestamp": "2026-12-07T15:59:57Z",
+          "startedAt": "2026-12-07T15:59:42Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47860806045/job/146774096584",
+          "precision": "Step 精确",
+          "detail": "mon-1235 → Run blocked-mark-abuser-status",
+          "runId": 47860806045
+        },
+        "blocked-remove-userrights": {
+          "status": "success",
+          "timestamp": "2026-12-07T15:59:58Z",
+          "startedAt": "2026-12-07T15:59:57Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47860806045/job/146774096584",
+          "precision": "Step 精确",
+          "detail": "mon-1235 → Run blocked-remove-userrights",
+          "runId": 47860806045
+        },
+        "suppress-user-log": {
+          "status": "success",
+          "timestamp": "2026-12-06T17:26:58Z",
+          "startedAt": "2026-12-06T17:26:54Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47679138509/job/146175827850",
+          "precision": "Step 精确",
+          "detail": "suppress-user-log → Run suppress-user-log",
+          "runId": 47679138509
+        },
+        "activity-group-leader": {
+          "status": "success",
+          "timestamp": "2026-12-03T21:16:54Z",
+          "startedAt": "2026-12-03T21:16:47Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47204878666/job/144606174978",
+          "precision": "Step 精确",
+          "detail": "thu-0555 → Run activity-group-leader",
+          "runId": 47204878666
+        },
+        "anchor-fix-archive": {
+          "status": "success",
+          "timestamp": "2026-12-03T21:17:53Z",
+          "startedAt": "2026-12-03T21:16:54Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47204878666/job/144606174978",
+          "precision": "Step 精确",
+          "detail": "thu-0555 → Run fix-archive-anchor",
+          "runId": 47204878666
+        },
+        "file-revision-delete": {
+          "status": "success",
+          "timestamp": "2026-12-04T05:28:26Z",
+          "startedAt": "2026-12-04T05:28:16Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47274070739/job/144843445804",
+          "precision": "Step 精确",
+          "detail": "file-revision-deletion → Run file-revision-deletion",
+          "runId": 47274070739
+        },
+        "category-redirect-add-template": {
+          "status": "success",
+          "timestamp": "2026-12-05T13:40:38Z",
+          "startedAt": "2026-12-05T13:40:34Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47526272633/job/145693406212",
+          "precision": "Step 精确",
+          "detail": "category-redirect-template → Run category-redirect-add-template",
+          "runId": 47526272633
+        },
+        "language-conversion": {
+          "status": "success",
+          "timestamp": "2026-12-06T02:59:39Z",
+          "startedAt": "2026-12-06T02:49:55Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47600192700/job/145926397975",
+          "precision": "Step 精确",
+          "detail": "sun-0555 → Run language-conversion",
+          "runId": 47600192700
+        },
+        "update-override-category": {
+          "status": "success",
+          "timestamp": "2026-12-03T09:21:54Z",
+          "startedAt": "2026-12-03T09:21:40Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47075201897/job/144144507126",
+          "precision": "Step 精确",
+          "detail": "internal-override-category → Run internal-override-category",
+          "runId": 47075201897
+        },
+        "navbox-fix-name": {
+          "status": "success",
+          "timestamp": "2026-12-04T16:22:16Z",
+          "startedAt": "2026-12-04T16:21:36Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47375012685/job/145187684429",
+          "precision": "Step 精确",
+          "detail": "navbox-fix-name → Run navbox-fix-name",
+          "runId": 47375012685
+        },
+        "navbox-in-article": {
+          "status": "success",
+          "timestamp": "2026-12-05T16:32:39Z",
+          "startedAt": "2026-12-05T16:32:31Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47542607305/job/145744032328",
+          "precision": "Step 精确",
+          "detail": "navbox-article → Run navbox-in-article",
+          "runId": 47542607305
+        },
+        "report-bad-display-title": {
+          "status": "success",
+          "timestamp": "2026-12-07T01:21:28Z",
+          "startedAt": "2026-12-07T01:19:15Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47728200844/job/146331279761",
+          "precision": "Step 精确",
+          "detail": "report-bad-display-title → Run report-bad-display-title",
+          "runId": 47728200844
+        },
+        "report-tentative-title": {
+          "status": "success",
+          "timestamp": "2026-12-07T20:57:47Z",
+          "startedAt": "2026-12-07T20:57:35Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47917300465/job/146970580049",
+          "precision": "Step 精确",
+          "detail": "report-tentative-title → Run report-tentative-title",
+          "runId": 47917300465
+        },
+        "report-language-tags": {
+          "status": "success",
+          "timestamp": "2026-12-08T15:57:55Z",
+          "startedAt": "2026-12-08T15:51:36Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48098659368/job/147591642056",
+          "precision": "Step 精确",
+          "detail": "report-language-tags → Update language-tag report",
+          "runId": 48098659368
+        }
+      }
+    },
+    "bwiki": {
+      "catalog": {
+        "daily": [
+          {
+            "role": "",
+            "id": "valorant-userpage-delete",
+            "script": "./valorant/userpage-delete.ts",
+            "freq": "daily",
+            "schedules": [
+              "03:40",
+              "09:40",
+              "15:40",
+              "21:40"
+            ]
+          }
+        ],
+        "weekly": [],
+        "monthly": []
+      },
+      "tasks": {
+        "valorant-userpage-delete": {
+          "status": "success",
+          "timestamp": "2026-12-08T13:36:48Z",
+          "startedAt": "2026-12-08T13:36:45Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48071995931/job/147496969154",
+          "precision": "Step 精确",
+          "detail": "valorant-userpage-deletion → Run valorant-userpage-delete",
+          "runId": 48071995931
+        }
+      }
+    },
+    "qiuwen": {
+      "catalog": {
+        "daily": [
+          {
+            "role": "",
+            "id": "category-redirect-fix",
+            "script": "./category-redirect-fix.ts",
+            "freq": "daily",
+            "schedules": [
+              "00:10"
+            ]
+          },
+          {
+            "role": "",
+            "id": "nulledit-in-category",
+            "script": "./nulledit-in-category.ts",
+            "freq": "daily",
+            "schedules": [
+              "05:40"
+            ]
+          },
+          {
+            "role": "",
+            "id": "anchor-fix",
+            "script": "./anchor-fix.ts",
+            "freq": "daily",
+            "schedules": [
+              "08:10"
+            ]
+          },
+          {
+            "role": "",
+            "id": "weekly schedule",
+            "script": "#weekly-schedule",
+            "freq": "daily",
+            "schedules": [
+              "20:10"
+            ]
+          },
+          {
+            "role": "",
+            "id": "monthly schedule",
+            "script": "#monthly-schedule",
+            "freq": "daily",
+            "schedules": [
+              "22:40"
+            ]
+          }
+        ],
+        "weekly": [
+          {
+            "role": "",
+            "id": "navbox-fix-name",
+            "script": "./navbox-fix-name.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周二 20:10"
+            ]
+          },
+          {
+            "role": "",
+            "id": "nulledit-by-template",
+            "script": "./nulledit-by-template.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周三 20:10"
+            ]
+          },
+          {
+            "role": "",
+            "id": "anchor-fix-archive",
+            "script": "./anchor-fix-archive.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周四 20:10"
+            ]
+          },
+          {
+            "role": "",
+            "id": "language-conversion",
+            "script": "./language-conversion.ts",
+            "freq": "weekly",
+            "schedules": [
+              "周五 20:10"
+            ]
+          }
+        ],
+        "monthly": [
+          {
+            "role": "",
+            "id": "update-navbox-wrappers",
+            "script": "./internal/update-navbox-wrappers.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 2、17 日 22:40"
+            ]
+          }
+        ]
+      },
+      "tasks": {
+        "category-redirect-fix": {
+          "status": "success",
+          "timestamp": "2026-12-08T05:59:16Z",
+          "startedAt": "2026-12-08T05:19:59Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47993392286/job/147230799825",
+          "precision": "Step 精确",
+          "detail": "fix-redirect-category → Run category-redirect-fix",
+          "runId": 47993392286
+        },
+        "nulledit-in-category": {
+          "status": "success",
+          "timestamp": "2026-12-08T06:28:31Z",
+          "startedAt": "2026-12-08T05:47:18Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47996957567/job/147242560584",
+          "precision": "Step 精确",
+          "detail": "nulledit-in-category / segment-1 / Category null edit (1/3) → Run nulledit-in-category",
+          "runId": 47996957567
+        },
+        "anchor-fix": {
+          "status": "cancelled",
+          "timestamp": "2026-12-08T16:11:24Z",
+          "startedAt": "2026-12-08T06:12:55Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48000342944/job/147424111618",
+          "precision": "Step 精确",
+          "detail": "2 个 Step",
+          "runId": 48000342944
+        },
+        "navbox-fix-name": {
+          "status": "success",
+          "timestamp": "2026-12-05T21:22:57Z",
+          "startedAt": "2026-12-05T17:18:05Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47547006584/job/145757779348",
+          "precision": "Step 精确",
+          "detail": "navbox-fix-name → Run navbox-fix-name",
+          "runId": 47547006584
+        },
+        "nulledit-by-template": {
+          "status": "success",
+          "timestamp": "2026-12-04T07:11:19Z",
+          "startedAt": "2026-12-04T07:11:11Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47287128554/job/144886411882",
+          "precision": "Step 精确",
+          "detail": "nulledit-by-template → Run nulledit-by-template",
+          "runId": 47287128554
+        },
+        "anchor-fix-archive": {
+          "status": "success",
+          "timestamp": "2026-12-03T21:50:02Z",
+          "startedAt": "2026-12-03T20:20:32Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47194837050/job/144569942904",
+          "precision": "Step 精确",
+          "detail": "fix-archive-anchor → Run fix-archive-anchor",
+          "runId": 47194837050
+        },
+        "language-conversion": {
+          "status": "success",
+          "timestamp": "2026-12-04T12:17:39Z",
+          "startedAt": "2026-12-04T10:02:37Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47312118597/job/144969820630",
+          "precision": "Step 精确",
+          "detail": "report-language-conversion → Run language-conversion",
+          "runId": 47312118597
+        },
+        "update-navbox-wrappers": {
+          "status": "success",
+          "timestamp": "2026-12-05T16:54:03Z",
+          "startedAt": "2026-12-05T16:48:11Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47544100092/job/145748710474",
+          "precision": "Step 精确",
+          "detail": "update-navbox-wrappers → Update Navbox wrapper registry and index",
+          "runId": 47544100092
+        }
+      }
+    }
+  }
+}

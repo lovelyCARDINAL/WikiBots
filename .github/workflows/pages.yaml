@@ -1,0 +1,74 @@
+﻿name: "[status] Deploy GitHub Pages"
+
+on:
+  push:
+    branches:
+      - status
+  workflow_dispatch:
+    inputs:
+      force_full:
+        description: "Force full history rebuild (paginated)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: status-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout status
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Refresh status.json on manual dispatch
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STATUS_OUTPUT: status.json
+          LOOKBACK_HOURS: "36"
+          FORCE_FULL: ${{ inputs.force_full == true && '1' || '0' }}
+        run: go run build-status.go
+
+      - name: Commit status.json if updated
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ -n "$(git status --porcelain status.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add status.json
+            git commit -m "chore(status): update status snapshot"
+            git push origin status
+          fi
+
+      - name: Stage Pages site
+        run: |
+          mkdir -p _site
+          cp index.html status.json .nojekyll _site/
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
