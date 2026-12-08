@@ -879,8 +879,8 @@
           <select id="skinSelect" aria-label="Skin"></select>
         </label>
 
-        <button id="tokenToggleBtn" type="button">🔑 Token</button>
-        <button id="refreshBtn" class="primary" type="button">↻ 刷新状态</button>
+        <button id="tokenToggleBtn" class="seg-btn" style="padding:6px 9px;border:1px solid var(--border);background:var(--surface);box-shadow:var(--shadow-sm);" type="button" title="GitHub API Token">🔑</button>
+        <button id="refreshBtn" class="primary" type="button">↻ 刷新</button>
       </div>
     </header>
 
@@ -918,7 +918,8 @@
 
     <div id="tokenBox" class="token-box">
       <span id="tokenHint"></span>
-      <input id="tokenInput" type="password" placeholder="ghp_... / github_pat_..." />
+      <a id="createTokenLink" class="run-link" href="https://github.com/settings/personal-access-tokens/new?name=WikiBots-Status&description=Read-only+public+API+quota+for+WikiBots+Status" target="_blank" rel="noreferrer">一键生成只读 Token ↗</a>
+      <input id="tokenInput" type="password" placeholder="github_pat_... / ghp_..." />
       <button id="saveTokenBtn" type="button">保存</button>
       <button id="clearTokenBtn" type="button">清除</button>
     </div>
@@ -941,10 +942,6 @@
         <button class="tab-btn" data-tab="monthly" id="tabMonthly" type="button">半月 (Semimonthly)</button>
       </div>
       <div class="filter-right">
-        <label class="toggle-label" id="lblJobPrecision">
-          <input id="jobPrecisionToggle" type="checkbox" checked />
-          <span id="txtJobPrecision">精确解析 Job/Step</span>
-        </label>
         <label class="toggle-label">
           <input id="abnormalOnlyToggle" type="checkbox" />
           <span id="txtAbnormalOnly">仅看异常/未运行</span>
@@ -1030,7 +1027,10 @@
         loading: "加载中...",
         save: "保存",
         clear: "清除",
-        tokenHint: "可选 GitHub PAT（仅存于当前浏览器 localStorage，可将 API 限额从 60/h 提升至 5000/h）：",
+        tokenHint: "可选 GitHub Token（仅存本地浏览器，选默认 Public 只读零权限即可将限额从 60/h 升至 5000/h）：",
+        createToken: "一键生成只读 Token ↗",
+        tokenTip: "配置可选 GitHub Token（提升 API 限额）",
+        tokenTipActive: "已配置 GitHub Token（点击管理）",
         siteLabels: { moegirl: "萌娘百科 Moegirl", qiuwen: "求闻百科 Qiuwen", bwiki: "BWIKI" },
         statTotal: "总调度任务",
         statSuccess: "最近成功",
@@ -1088,7 +1088,7 @@
         srcSnap: "status.json 快照",
         srcFallback: "内置备份",
         srcLabel: "清单来源",
-        snapMeta: (t) => `12h 兜底快照: ${t}（实时仅查最近 24h）`,
+        snapMeta: (t) => `6h 兜底快照: ${t}（实时仅查最近 24h）`,
         noSnapMeta: "无兜底快照（已回溯历史）",
         delayNone: "⏱️ 暂无定时样本",
         delayPill: (dur, level) => `⏱️ GHA 延迟疑似 ${dur} · ${level}`,
@@ -1096,8 +1096,8 @@
         delayDrawerTitle: "最近 3 次自动定时任务（三项目合并，不含手动触发）",
         delayRowMeta: (planned, actual, dur) => `计划 ${planned} → 启动 ${actual}（延迟 ${dur}）`,
         badgeFail: (f, t) => `${f} 异常 / ${t}`,
-        warnRateLimit: "GitHub API 匿名限额即将耗尽，部分多任务 Run 暂时显示 Run 级状态（可点击右上角 Token 提升限额，或等待 12h 构建兜底）。",
-        warnSnapFallback: (msg, t) => `实时增量刷新受限（${msg}），当前展示 ${t} 的 12h 兜底快照。`,
+        warnRateLimit: "GitHub API 匿名限额即将耗尽，部分多任务 Run 暂时显示 Run 级状态（可点击右上角 🔑 配置只读 Token，或等待 6h 构建兜底）。",
+        warnSnapFallback: (msg, t) => `实时增量刷新受限（${msg}），当前展示 ${t} 的 6h 兜底快照。`,
         errLoad: (msg) => `加载失败：${msg}`,
         weekdaysNarrow: ["日", "一", "二", "三", "四", "五", "六"],
         weekdaysShort: { "周一": "周一", "周二": "周二", "周三": "周三", "周四": "周四", "周五": "周五", "周六": "周六", "周日": "周日" },
@@ -1117,7 +1117,10 @@
         loading: "載入中...",
         save: "儲存",
         clear: "清除",
-        tokenHint: "選填 GitHub PAT（僅存於目前瀏覽器 localStorage，可將 API 限額從 60/h 提升至 5000/h）：",
+        tokenHint: "選填 GitHub Token（僅存本地瀏覽器，選預設 Public 唯讀零權限即可將限額從 60/h 升至 5000/h）：",
+        createToken: "一鍵產生唯讀 Token ↗",
+        tokenTip: "設定選填 GitHub Token（提升 API 限額）",
+        tokenTipActive: "已設定 GitHub Token（點擊管理）",
         siteLabels: { moegirl: "萌娘百科 Moegirl", qiuwen: "求聞百科 Qiuwen", bwiki: "BWIKI" },
         statTotal: "總排程任務",
         statSuccess: "最近成功",
@@ -1175,7 +1178,7 @@
         srcSnap: "status.json 快照",
         srcFallback: "內建備份",
         srcLabel: "清單來源",
-        snapMeta: (t) => `12h 兜底快照: ${t}（即時僅查最近 24h）`,
+        snapMeta: (t) => `6h 兜底快照: ${t}（即時僅查最近 24h）`,
         noSnapMeta: "無兜底快照（已回溯歷史）",
         delayNone: "⏱️ 暫無定時樣本",
         delayPill: (dur, level) => `⏱️ GHA 延遲疑似 ${dur} · ${level}`,
@@ -1183,8 +1186,8 @@
         delayDrawerTitle: "最近 3 次自動定時任務（三專案合併，不含手動觸發）",
         delayRowMeta: (planned, actual, dur) => `計劃 ${planned} → 啟動 ${actual}（延遲 ${dur}）`,
         badgeFail: (f, t) => `${f} 異常 / ${t}`,
-        warnRateLimit: "GitHub API 匿名限額即將耗盡，部分多任務 Run 暫時顯示 Run 級狀態（可點擊右上角 Token 提升限額，或等待 12h 建置兜底）。",
-        warnSnapFallback: (msg, t) => `即時增量重新整理受限（${msg}），目前顯示 ${t} 的 12h 兜底快照。`,
+        warnRateLimit: "GitHub API 匿名限額即將耗盡，部分多任務 Run 暫時顯示 Run 級狀態（可點擊右上角 🔑 設定唯讀 Token，或等待 6h 建置兜底）。",
+        warnSnapFallback: (msg, t) => `即時增量重新整理受限（${msg}），目前顯示 ${t} 的 6h 兜底快照。`,
         errLoad: (msg) => `載入失敗：${msg}`,
         weekdaysNarrow: ["日", "一", "二", "三", "四", "五", "六"],
         weekdaysShort: { "周一": "週一", "周二": "週二", "周三": "週三", "周四": "週四", "周五": "週五", "周六": "週六", "周日": "週日" },
@@ -1204,7 +1207,10 @@
         loading: "Loading...",
         save: "Save",
         clear: "Clear",
-        tokenHint: "Optional GitHub PAT (stored only in browser localStorage; raises API limit from 60/h to 5000/h):",
+        tokenHint: "Optional GitHub Token (stored locally only; default Public read-only raises limit from 60/h to 5000/h):",
+        createToken: "Create read-only Token ↗",
+        tokenTip: "Configure optional GitHub Token (raises API limit)",
+        tokenTipActive: "GitHub Token saved (click to manage)",
         siteLabels: { moegirl: "MoegirlPedia", qiuwen: "Qiuwen Baike", bwiki: "BWIKI" },
         statTotal: "Total Tasks",
         statSuccess: "Succeeded",
@@ -1262,7 +1268,7 @@
         srcSnap: "status.json snapshot",
         srcFallback: "Built-in fallback",
         srcLabel: "Catalog",
-        snapMeta: (t) => `12h snapshot: ${t} (live fetches last 24h only)`,
+        snapMeta: (t) => `6h snapshot: ${t} (live fetches last 24h only)`,
         noSnapMeta: "No snapshot (full history fallback)",
         delayNone: "⏱️ No scheduled samples",
         delayPill: (dur, level) => `⏱️ GHA delay ~${dur} · ${level}`,
@@ -1270,8 +1276,8 @@
         delayDrawerTitle: "Latest 3 scheduled runs (all 3 projects, excluding manual runs)",
         delayRowMeta: (planned, actual, dur) => `Planned ${planned} → Started ${actual} (delay ${dur})`,
         badgeFail: (f, t) => `${f} issue / ${t}`,
-        warnRateLimit: "Anonymous GitHub API rate limit nearly exhausted; some multi-task runs show run-level status (add a read-only Token or wait for the 12h snapshot).",
-        warnSnapFallback: (msg, t) => `Live incremental refresh limited (${msg}); showing 12h snapshot from ${t}.`,
+        warnRateLimit: "Anonymous GitHub API rate limit nearly exhausted; some multi-task runs show run-level status (click 🔑 to add a read-only Token or wait for the 6h snapshot).",
+        warnSnapFallback: (msg, t) => `Live incremental refresh limited (${msg}); showing 6h snapshot from ${t}.`,
         errLoad: (msg) => `Load failed: ${msg}`,
         weekdaysNarrow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
         weekdaysShort: { "周一": "Mon", "周二": "Tue", "周三": "Wed", "周四": "Thu", "周五": "Fri", "周六": "Sat", "周日": "Sun" },
@@ -1516,6 +1522,8 @@ All monthly tasks are scheduled at 22:20.
       document.getElementById("saveTokenBtn").textContent = tr.save;
       document.getElementById("clearTokenBtn").textContent = tr.clear;
       document.getElementById("tokenHint").textContent = tr.tokenHint;
+      document.getElementById("createTokenLink").textContent = tr.createToken;
+      updateTokenBtnUI();
       document.getElementById("lblTotal").textContent = tr.statTotal;
       document.getElementById("lblSuccess").textContent = tr.statSuccess;
       document.getElementById("lblFailure").textContent = tr.statFailure;
@@ -1525,8 +1533,6 @@ All monthly tasks are scheduled at 22:20.
       document.getElementById("tabDaily").textContent = tr.tabDaily;
       document.getElementById("tabWeekly").textContent = tr.tabWeekly;
       document.getElementById("tabMonthly").textContent = tr.tabMonthly;
-      document.getElementById("txtJobPrecision").textContent = tr.jobPrecision;
-      document.getElementById("lblJobPrecision").title = tr.jobPrecisionTip;
       document.getElementById("txtAbnormalOnly").textContent = tr.abnormalOnly;
       document.getElementById("searchInput").placeholder = tr.searchPlaceholder;
       for (const k of Object.keys(SITES)) {
@@ -1656,6 +1662,15 @@ All monthly tasks are scheduled at 22:20.
         throw new Error(`GitHub API ${res.status}: ${msg.slice(0, 160)}`);
       }
       return res.json();
+    }
+
+    function updateTokenBtnUI() {
+      const btn = document.getElementById("tokenToggleBtn");
+      if (!btn) return;
+      const hasToken = Boolean((localStorage.getItem(STORAGE_TOKEN_KEY) || "").trim());
+      const tr = t();
+      btn.title = hasToken ? tr.tokenTipActive : tr.tokenTip;
+      btn.classList.toggle("active", hasToken);
     }
 
     function updateRateUI() {
@@ -2379,12 +2394,6 @@ All monthly tasks are scheduled at 22:20.
       render();
     });
 
-    document.getElementById("jobPrecisionToggle").addEventListener("change", (e) => {
-      state.jobPrecision = e.target.checked;
-      if (state.jobPrecision) loadAll();
-      else render();
-    });
-
     document.getElementById("refreshBtn").addEventListener("click", loadAll);
 
     document.getElementById("tokenToggleBtn").addEventListener("click", () => {
@@ -2395,6 +2404,7 @@ All monthly tasks are scheduled at 22:20.
     document.getElementById("saveTokenBtn").addEventListener("click", () => {
       localStorage.setItem(STORAGE_TOKEN_KEY, document.getElementById("tokenInput").value.trim());
       document.getElementById("tokenBox").classList.remove("show");
+      updateTokenBtnUI();
       loadAll();
     });
 
@@ -2402,6 +2412,7 @@ All monthly tasks are scheduled at 22:20.
       localStorage.removeItem(STORAGE_TOKEN_KEY);
       document.getElementById("tokenInput").value = "";
       document.getElementById("tokenBox").classList.remove("show");
+      updateTokenBtnUI();
       loadAll();
     });
 
