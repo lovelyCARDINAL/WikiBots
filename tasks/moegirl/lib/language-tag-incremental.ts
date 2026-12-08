@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { getHttpStatus, getRepoFile, putRepoFile, type RepoFile } from '#lib/api/githubContents.ts';
+import { getRepoFileSha, putRepoFile, type RepoFile } from '#lib/api/githubContents.ts';
 import logger from '#lib/runtime/logger.ts';
+import { readDataBytes } from '#lib/runtime/readData.ts';
 import { languageTagReportMarker, type Finding, type LanguageTagReportPage } from './language-tag-report.ts';
 
 interface LanguageTagRevision {
@@ -43,7 +44,8 @@ export function reportBelongsToLanguageBot(page: LanguageTagPage, savedPageId: n
 		|| Boolean(bot && revision?.user === bot && revision?.content?.startsWith(languageTagReportMarker)));
 }
 
-const snapshotPath = 'data/moegirl-language-tags.json';
+const snapshotName = 'moegirl-language-tags.json';
+const snapshotPath = `data/${snapshotName}`;
 // Change this when detection behavior changes. Template/alias changes are detected separately.
 const rulesVersion = '2-cjc-1.0.5';
 
@@ -79,16 +81,20 @@ export function parseLanguageTagSnapshot(content: string): StoredFindings {
 	throw new Error(`无效的语言标记巡查数据：${snapshotPath}`);
 }
 
-export async function readLanguageTagSnapshot(): Promise<{ file?: RepoFile; data?: StoredFindings }> {
-	let file: RepoFile;
+export async function readLanguageTagSnapshot(read = readDataBytes): Promise<{ file?: RepoFile; data?: StoredFindings }> {
+	let bytes: Buffer;
 	try {
-		file = await getRepoFile(snapshotPath);
+		bytes = await read(snapshotName);
 	} catch (error) {
-		if (getHttpStatus(error) === 404) {
+		if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
 			return {};
 		}
 		throw error;
 	}
+	const file = {
+		content: bytes.toString('utf8'),
+		sha: createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'),
+	};
 	try {
 		return { file, data: parseLanguageTagSnapshot(file.content) };
 	} catch {
@@ -135,6 +141,9 @@ export async function saveLanguageTagSnapshot(
 			sha: file?.sha,
 			message: 'auto: update Moegirl language tag findings',
 		});
+	} else if (await getRepoFileSha(snapshotPath) !== file.sha) {
+		// The checkpoint must not advance on a stale checkout when no PUT checks the SHA.
+		throw new Error(`巡查快照 ${snapshotPath} 已更新，请同步 main 后重试。`);
 	}
 }
 
