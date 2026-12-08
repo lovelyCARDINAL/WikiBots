@@ -126,7 +126,7 @@ jobs:
       - name: Run category-redirect-fix
         run: npm run bot -- qiuwen:category-redirect-fix
 
-  anchor-fix-segment-1:
+  anchor-fix-1:
     concurrency:
       queue: max
       group: qiuwen-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
@@ -346,13 +346,13 @@ jobs:
           NAVBOX_NAME_PENDING: ${{ needs.navbox-fix-name.outputs.pending }}
         run: npm run bot -- qiuwen:navbox-fix-name
 
-  anchor-fix-segment-2:
-    needs: anchor-fix-segment-1
+  anchor-fix-2:
+    needs: anchor-fix-1
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' && inputs.target_page == '')) &&
-      needs.anchor-fix-segment-1.result == 'success' && needs.anchor-fix-segment-1.outputs.anchor_continue == 'true'
+      needs.anchor-fix-1.result == 'success' && needs.anchor-fix-1.outputs.anchor_continue == 'true'
     concurrency:
       queue: max
       group: qiuwen-anchor-fix-incremental
