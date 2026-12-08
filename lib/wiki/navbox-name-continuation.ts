@@ -29,7 +29,7 @@ export function getNavboxNameContinuation(): NavboxNameContinuation | undefined 
 	if (!mode) {
 		return;
 	}
-	const deadline = performance.now() + BUDGET_MS;
+	const deadline = mode === 'resume' ? Infinity : performance.now() + BUDGET_MS;
 	const canStart = () => performance.now() < deadline;
 	if (mode === 'resume') {
 		const pending = parseNavboxNamePending(process.env.NAVBOX_NAME_PENDING ?? '');

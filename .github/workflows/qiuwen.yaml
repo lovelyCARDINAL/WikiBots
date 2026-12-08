@@ -128,7 +128,6 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' &&
         (github.ref == 'refs/heads/main' || inputs.target_page != ''))
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.target_page != '' && 360 || 345 }}
     outputs:
       anchor_continue: ${{ steps.anchor.outputs.anchor_continue }}
     steps:
@@ -204,7 +203,6 @@ jobs:
         (github.event_name == 'workflow_dispatch' && github.event.inputs.task == 'language-conversion')
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 345
     outputs:
       pending: ${{ steps.language-conversion.outputs.pending }}
     steps:
@@ -226,7 +224,6 @@ jobs:
       github.ref == 'refs/heads/main' &&
       needs.report-language-conversion.outputs.pending != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 345
     outputs:
       pending: ${{ steps.language-conversion.outputs.pending }}
     steps:
@@ -249,7 +246,6 @@ jobs:
       github.ref == 'refs/heads/main' &&
       needs.repair-language-conversion.outputs.pending != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 345
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -297,7 +293,6 @@ jobs:
       group: qiuwen-navbox-fix-name
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 345
     outputs:
       pending: ${{ steps.navbox.outputs.navbox_name_pending }}
     steps:
@@ -323,7 +318,6 @@ jobs:
       group: qiuwen-navbox-fix-name
       cancel-in-progress: false
     runs-on: ubuntu-latest
-    timeout-minutes: 345
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -351,7 +345,6 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-latest
-    timeout-minutes: 345
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -360,4 +353,6 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Continue incremental anchor-fix from the saved checkpoint
+        env:
+          ANCHOR_FIX_FINAL_SEGMENT: "true"
         run: npm run bot -- qiuwen:anchor-fix
