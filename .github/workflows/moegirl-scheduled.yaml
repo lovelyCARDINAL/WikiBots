@@ -170,17 +170,17 @@ jobs:
           MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
         run: npm run bot -- abuse-filter-sync
 
-  group-leader-activity-and-archive-anchors:
-    concurrency:
-      queue: max
-      # The scheduled job also runs activity-group-leader; manual runs of that task
-      # must share the same group rather than overlapping the scheduled job.
-      group: moegirl-anchor-fix-archive-${{ inputs.task == 'anchor-fix-archive' && inputs.target_page != '' && 'single-page' || 'full' }}
-      cancel-in-progress: false
+  activity-group-leader:
     if: |
       github.event.schedule == '50 21 * * 3' ||
-      contains(fromJSON('["activity-group-leader","anchor-fix-archive"]'), github.event.inputs.task)
+      inputs.task == 'activity-group-leader'
+    concurrency:
+      queue: max
+      group: moegirl-anchor-fix-archive-full
+      cancel-in-progress: false
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -190,15 +190,31 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run activity-group-leader
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'activity-group-leader'
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- activity-group-leader
+
+  anchor-fix-archive:
+    needs: activity-group-leader
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.activity-group-leader.outputs.setup_outcome == 'success') ||
+        inputs.task == 'anchor-fix-archive'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-anchor-fix-archive-${{ inputs.task == 'anchor-fix-archive' && inputs.target_page != '' && 'single-page' || 'full' }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run anchor-fix-archive
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'anchor-fix-archive')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           TARGET_PAGE: ${{ inputs.target_page }}
@@ -231,15 +247,17 @@ jobs:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- activity-group-member
 
-  blocked-users:
+  blocked-mark-abuser-status:
+    if: |
+      github.event.schedule == '50 4 * * 3' ||
+      inputs.task == 'blocked-mark-abuser-status'
     concurrency:
       queue: max
       group: moegirl-scheduled-blocked-users
       cancel-in-progress: false
-    if: |
-      github.event.schedule == '50 4 * * 3' ||
-      contains(fromJSON('["blocked-mark-abuser-status","blocked-remove-userrights"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -249,14 +267,30 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run blocked-mark-abuser-status
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'blocked-mark-abuser-status'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- blocked-mark-abuser-status
+
+  blocked-remove-userrights:
+    needs: blocked-mark-abuser-status
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.blocked-mark-abuser-status.outputs.setup_outcome == 'success') ||
+        inputs.task == 'blocked-remove-userrights'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-blocked-users
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run blocked-remove-userrights
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'blocked-remove-userrights')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- blocked-remove-userrights
@@ -509,15 +543,17 @@ jobs:
           ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- news-subscriber
 
-  report-transclusions-and-file-names:
+  report-most-transcluded-pages:
+    if: |
+      github.event.schedule == '50 21 * * 0' ||
+      inputs.task == 'report-most-transcluded-pages'
     concurrency:
       queue: max
       group: moegirl-scheduled-transclusions-and-file-names
       cancel-in-progress: false
-    if: |
-      github.event.schedule == '50 21 * * 0' ||
-      contains(fromJSON('["report-most-transcluded-pages","report-bad-file-name"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -527,30 +563,48 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run report-most-transcluded-pages
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'report-most-transcluded-pages'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-most-transcluded-pages
+
+  report-bad-file-name:
+    needs: report-most-transcluded-pages
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.report-most-transcluded-pages.outputs.setup_outcome == 'success') ||
+        inputs.task == 'report-bad-file-name'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-transclusions-and-file-names
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run report-bad-file-name
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'report-bad-file-name')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- report-bad-file-name
 
-  report-short-pages-and-file-links:
+  report-short-pages:
+    if: |
+      github.event.schedule == '50 21 * * 1' ||
+      inputs.task == 'report-short-pages'
     concurrency:
       queue: max
       group: moegirl-scheduled-short-pages-and-file-links
       cancel-in-progress: false
     permissions:
       contents: write
-    if: |
-      github.event.schedule == '50 21 * * 1' ||
-      contains(fromJSON('["report-short-pages","report-broken-file-links"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -560,28 +614,48 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run report-short-pages
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'report-short-pages'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-short-pages
+
+  report-broken-file-links:
+    needs: report-short-pages
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.report-short-pages.outputs.setup_outcome == 'success') ||
+        inputs.task == 'report-broken-file-links'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-short-pages-and-file-links
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run report-broken-file-links
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'report-broken-file-links')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- report-broken-file-links
 
-  report-article-improvements:
+  report-need-improve:
+    if: |
+      github.event.schedule == '50 21 * * 2' ||
+      inputs.task == 'report-need-improve'
     concurrency:
       queue: max
       group: moegirl-scheduled-improvement-reports
       cancel-in-progress: false
-    if: |
-      github.event.schedule == '50 21 * * 2' ||
-      contains(fromJSON('["report-need-improve","report-need-improve-welcome"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -591,14 +665,30 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run report-need-improve
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'report-need-improve'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-need-improve
+
+  report-need-improve-welcome:
+    needs: report-need-improve
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.report-need-improve.outputs.setup_outcome == 'success') ||
+        inputs.task == 'report-need-improve-welcome'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-improvement-reports
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run report-need-improve-welcome
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'report-need-improve-welcome')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- report-need-improve-welcome
