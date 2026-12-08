@@ -1,6 +1,6 @@
 import type { MediaWikiApi, MwApiParams, MwApiResponse } from 'wiki-saikou';
 import { logProtectedRead } from '#lib/runtime/wikiWriteSummary.ts';
-import { BotMediaWikiApi, READ_MAX_ATTEMPTS } from './mediaWikiApi.ts';
+import { BotMediaWikiApi, READ_MAX_ATTEMPTS, isRetryableReadError } from './mediaWikiApi.ts';
 import { isRevisionContentQuery, isSinglePageAccessDenial } from './pageReadProtection.ts';
 import paginate from './paginate.ts';
 
@@ -31,6 +31,10 @@ export function getRevisionContentBatchSize(api: MediaWikiApi, targetCount: numb
 			return Array.isArray(rights) && rights.includes('apihighlimits') ? HIGH_BATCH_SIZE : STANDARD_BATCH_SIZE;
 		}).catch((error: unknown) => {
 			revisionBatchSizes.delete(api);
+			if (isRetryableReadError(error)) {
+				console.warn('Unable to confirm elevated revision read limits; using the standard batch size for this read.');
+				return STANDARD_BATCH_SIZE;
+			}
 			throw error;
 		});
 		revisionBatchSizes.set(api, size);

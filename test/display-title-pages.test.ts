@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import { test } from 'node:test';
+import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
 import { fetchReadableRevisionPages, getRevisionContentBatchSize, paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -192,4 +193,29 @@ test('Revision content keeps the standard API limit without elevated permissions
 	assert.equal(await getRevisionContentBatchSize(api, 501), 50);
 	assert.equal(await getRevisionContentBatchSize(api, 501), 50);
 	assert.equal(rightsQueries, 1);
+});
+
+test('Temporary rights lookup failures fall back without hiding denied access or caching a lower limit', async (t) => {
+	const warn = t.mock.method(console, 'warn', () => {});
+	const transient = new MediaWikiApiError([{ code: 'maxlag', text: 'Busy server' }]);
+	const forbidden = new MediaWikiApiError([{ code: 'assertuserfailed', text: 'Session lost' }]);
+	let attempts = 0;
+	const api = {
+		post: () => {
+			attempts++;
+			if (attempts === 1) {
+				return Promise.reject(transient);
+			}
+			if (attempts === 2) {
+				return Promise.reject(forbidden);
+			}
+			return Promise.resolve({ data: { query: { userinfo: { rights: ['apihighlimits'] } } } });
+		},
+	} as unknown as MediaWikiApi;
+	assert.equal(await getRevisionContentBatchSize(api, 501), 50);
+	await assert.rejects(getRevisionContentBatchSize(api, 501), forbidden);
+	assert.equal(await getRevisionContentBatchSize(api, 501), 500);
+	assert.equal(await getRevisionContentBatchSize(api, 501), 500);
+	assert.equal(attempts, 3);
+	assert.equal(warn.mock.callCount(), 1);
 });

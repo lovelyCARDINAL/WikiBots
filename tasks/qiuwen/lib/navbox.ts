@@ -1,6 +1,7 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
+import { getRevisionContentBatchSize } from '#lib/api/readableRevisions.ts';
 import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
@@ -123,9 +124,9 @@ export interface Query {
 	search?: Array<{ title: string }>;
 }
 
-export function* batches<T>(list: T[]) {
-	for (let i = 0; i < list.length; i += BATCH_SIZE) {
-		yield list.slice(i, i + BATCH_SIZE);
+export function* batches<T>(list: T[], batchSize = BATCH_SIZE) {
+	for (let i = 0; i < list.length; i += batchSize) {
+		yield list.slice(i, i + batchSize);
 	}
 }
 
@@ -145,7 +146,9 @@ export async function resolveTitles(
 	revision: 'content' | 'ids' | undefined = undefined,
 ): Promise<Map<string, WikiPage>> {
 	const result = new Map<string, WikiPage>();
-	for (const batch of batches(sorted(titles))) {
+	const uniqueTitles = sorted(titles);
+	const batchSize = revision === 'content' ? await getRevisionContentBatchSize(api, uniqueTitles.length) : BATCH_SIZE;
+	for (const batch of batches(uniqueTitles, batchSize)) {
 		const params: MwApiParams = {
 			titles: batch,
 			converttitles: true,
@@ -154,14 +157,24 @@ export async function resolveTitles(
 			formatversion: 2,
 			...revision && { rvprop: revision === 'content' ? 'ids|content' : 'ids', rvslots: 'main' },
 		};
-		const { data } = await api.post<{ query?: Query }>(params);
-		const query = checkedQuery(data);
-		if (!Array.isArray(query.pages) || data.continue) {
-			throw new Error('读取模板时返回不完整的页面列表');
+		const links = new Map<string, string | undefined>();
+		const pages = new Map<string, WikiPage>();
+		for await (const data of paginate<{ query?: Query }>(api, params)) {
+			const query = checkedQuery(data);
+			if (!Array.isArray(query.pages) || revision !== 'content' && data.continue) {
+				throw new Error('读取模板时返回不完整的页面列表');
+			}
+			for (const { from, to, tofragment } of [...query.normalized ?? [], ...query.converted ?? [], ...query.redirects ?? []]) {
+				links.set(titleText(from), tofragment ? undefined : titleText(to));
+			}
+			for (const page of query.pages) {
+				const key = titleText(page.title);
+				// A metadata-only portion must not overwrite a revision already read.
+				if (page.revisions?.length || !pages.has(key)) {
+					pages.set(key, page);
+				}
+			}
 		}
-		const links = new Map([...query.normalized ?? [], ...query.converted ?? [], ...query.redirects ?? []]
-			.map(({ from, to, tofragment }) => [titleText(from), tofragment ? undefined : titleText(to)]));
-		const pages = new Map(query.pages.map((page) => [titleText(page.title), page]));
 		for (const title of batch) {
 			const visited = new Set<string>();
 			let key: string | undefined = title;
