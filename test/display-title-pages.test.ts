@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import process from 'node:process';
 import { test } from 'node:test';
-import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { BotMediaWikiApi } from '#lib/api/mediaWikiApi.ts';
-import { fetchReadableRevisionPages, getRevisionContentBatchSize, paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
+import { fetchReadableRevisionPages, paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { fetchDisplayTitlePages } from '#moegirl/lib/display-title-pages.ts';
 
@@ -148,17 +147,12 @@ test('Detailed revision reads identify only denied singleton page IDs', async (t
 	assert.deepEqual(restricted, [2]);
 });
 
-test('Revision content uses up to 500 explicitly selected pages with high limits', async (t) => {
+test('Revision content fallback batches 500 pages without an extra rights query', async (t) => {
 	t.mock.method(console, 'warn', () => {});
 	const calls: number[] = [];
-	let rightsQueries = 0;
 	const candidates = Array.from({ length: 501 }, (_, index) => index + 1);
 	const api = client((params) => {
-		if (params.get('meta') === 'userinfo') {
-			assert.equal(params.get('uiprop'), 'rights');
-			rightsQueries++;
-			return { query: { userinfo: { rights: ['apihighlimits'] } } };
-		}
+		assert.notEqual(params.get('meta'), 'userinfo');
 		if (params.get('generator')) {
 			return params.get('prop') === 'info'
 				? { query: { pages: candidates.map((pageid) => ({ pageid })) } }
@@ -172,50 +166,9 @@ test('Revision content uses up to 500 explicitly selected pages with high limits
 			query: { pages: ids.slice(0, 1).map(page) },
 		} : { query: { pages: (next ? ids.slice(1) : ids).map(page) } };
 	});
-	assert.equal(await getRevisionContentBatchSize(api, 50), 50);
-	assert.equal(rightsQueries, 0);
 	const pages = await fetchReadableRevisionPages(api, {
 		generator: 'categorymembers', gcmtitle: 'Category:Example', prop: 'revisions', rvprop: 'content',
 	});
 	assert.deepEqual(pages.map(({ pageid }) => pageid), candidates);
 	assert.deepEqual(calls, [500, 500, 1]);
-	assert.equal(await getRevisionContentBatchSize(api, 501), 500);
-	assert.equal(rightsQueries, 1);
-});
-
-test('Revision content keeps the standard API limit without elevated permissions', async () => {
-	let rightsQueries = 0;
-	const api = client((params) => {
-		assert.equal(params.get('meta'), 'userinfo');
-		rightsQueries++;
-		return { query: { userinfo: { rights: ['read'] } } };
-	});
-	assert.equal(await getRevisionContentBatchSize(api, 501), 50);
-	assert.equal(await getRevisionContentBatchSize(api, 501), 50);
-	assert.equal(rightsQueries, 1);
-});
-
-test('Temporary rights lookup failures fall back without hiding denied access or caching a lower limit', async (t) => {
-	const warn = t.mock.method(console, 'warn', () => {});
-	const transient = new MediaWikiApiError([{ code: 'maxlag', text: 'Busy server' }]);
-	const forbidden = new MediaWikiApiError([{ code: 'assertuserfailed', text: 'Session lost' }]);
-	let attempts = 0;
-	const api = {
-		post: () => {
-			attempts++;
-			if (attempts === 1) {
-				return Promise.reject(transient);
-			}
-			if (attempts === 2) {
-				return Promise.reject(forbidden);
-			}
-			return Promise.resolve({ data: { query: { userinfo: { rights: ['apihighlimits'] } } } });
-		},
-	} as unknown as MediaWikiApi;
-	assert.equal(await getRevisionContentBatchSize(api, 501), 50);
-	await assert.rejects(getRevisionContentBatchSize(api, 501), forbidden);
-	assert.equal(await getRevisionContentBatchSize(api, 501), 500);
-	assert.equal(await getRevisionContentBatchSize(api, 501), 500);
-	assert.equal(attempts, 3);
-	assert.equal(warn.mock.callCount(), 1);
 });

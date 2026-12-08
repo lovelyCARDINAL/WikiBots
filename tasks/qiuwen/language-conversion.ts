@@ -13,7 +13,6 @@ if (import.meta.main) {
 
 		await runLanguageConversionInspection(api, {
 			handoff: getNoteTAJobHandoff(),
-			useHighRevisionReadLimit: true,
 			conversionListPage: 'User:星海/Bot/字词转换处理报告/各页面包含字词',
 			duplicatedReportPage: 'User:星海/Bot/字词转换处理报告/重复字词报告',
 			unregisteredTemplate: 'Template:Unregistered CGroup',

@@ -12,7 +12,6 @@ await runTask('Report/checkLanguageConversion', async () => {
 
 	await runLanguageConversionInspection(api, {
 		handoff: getNoteTAJobHandoff(),
-		useHighRevisionReadLimit: true,
 		conversionListPage: '萌娘百科:字词转换处理报告/各页面包含字词',
 		duplicatedReportPage: '萌娘百科:字词转换处理报告/重复字词报告',
 		reportOptions: {

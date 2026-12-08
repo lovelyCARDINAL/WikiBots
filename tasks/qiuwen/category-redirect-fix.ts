@@ -3,7 +3,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate, { fetchPaginatedPages } from '#lib/api/paginate.ts';
-import { getRevisionContentBatchSize } from '#lib/api/readableRevisions.ts';
+import { REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -180,7 +180,6 @@ if (import.meta.main) {
 			return;
 		}
 
-		const revisionBatchSize = await getRevisionContentBatchSize(api, pages.length);
 		const totalBatches = Math.ceil(pages.length / CATEGORY_BATCH_SIZE);
 		for (let i = 0; i < pages.length; i += CATEGORY_BATCH_SIZE) {
 			const batchIndex = i / CATEGORY_BATCH_SIZE + 1;
@@ -189,7 +188,7 @@ if (import.meta.main) {
 
 			const redirects: MwRedirectItem[] = [];
 			const contentByPageId = new Map<number, string>();
-			for (const batch of splitAndJoin(batchPages.map(({ pageid }) => pageid), revisionBatchSize)) {
+			for (const batch of splitAndJoin(batchPages.map(({ pageid }) => pageid), REVISION_CONTENT_BATCH_SIZE)) {
 				for await (const targetRes of paginate<MwQueryResponse<{
 					redirects?: MwRedirectItem[];
 					pages?: Record<string, { pageid?: number; revisions?: Array<{ content?: string }> }>

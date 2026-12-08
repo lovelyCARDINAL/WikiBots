@@ -3,7 +3,7 @@ import Parser from 'wikiparser-node';
 import { isGlobalReadDenied } from '#lib/api/mediaWikiApi.ts';
 import { warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import paginate from '#lib/api/paginate.ts';
-import { getRevisionContentBatchSize } from '#lib/api/readableRevisions.ts';
+import { REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { queryTemplateTransclusions } from '#lib/wiki/transcludedIn.ts';
@@ -387,7 +387,6 @@ export async function parseAllConversionPages(
 	api: MediaWikiApi,
 	allConversionPages: ConversionPageMeta[],
 	activeCategoryTitles?: Set<string>,
-	useHighRevisionReadLimit = false,
 ): Promise<{
 	conversionOfPage: Record<string, ConversionEntry>;
 	rawGroupData: Record<string, RawGroupEntry>;
@@ -398,8 +397,7 @@ export async function parseAllConversionPages(
 	const vocabOwners = new Map<string, Set<string>>();
 	const pageMetaByTitle = new Map(allConversionPages.map((p) => [Parser.normalizeTitle(p.title).title, p]));
 
-	const batchSize = useHighRevisionReadLimit ? await getRevisionContentBatchSize(api, allConversionPages.length) : 50;
-	const convTitleBatches = splitAndJoin(allConversionPages.map((p) => p.title), batchSize);
+	const convTitleBatches = splitAndJoin(allConversionPages.map((p) => p.title), REVISION_CONTENT_BATCH_SIZE);
 	await mapLimit(convTitleBatches, 2, async (titlesBatch) => {
 		const pages = new Map<string, QueryPage>();
 		for await (const data of paginate<ConversionQueryResult>(api, {

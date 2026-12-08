@@ -1217,16 +1217,12 @@ test('NoteTA aborts a batch when delete-rights lookup fails globally, without bl
 	assert.deepEqual(writes, []);
 });
 
-test('Conversion-page source reads opt into the higher API batch size without changing the shared default', async () => {
-	const pages = Array.from({ length: 51 }, (_, i) => ({ title: `Module:CGroup/Example${i}`, ns: 828 }));
+test('Conversion-page source reads batch 500 titles without an extra rights query', async () => {
+	const pages = Array.from({ length: 501 }, (_, i) => ({ title: `Module:CGroup/Example${i}`, ns: 828 }));
 	const sizes: number[] = [];
-	let rightsQueries = 0;
 	const api = {
 		post: (params: MwApiParams) => {
-			if (params.meta === 'userinfo') {
-				rightsQueries++;
-				return Promise.resolve({ data: { query: { userinfo: { rights: ['apihighlimits'] } } } });
-			}
+			assert.notEqual(params.meta, 'userinfo');
 			const titles = String(params.titles).split('|');
 			sizes.push(titles.length);
 			return Promise.resolve({ data: { query: { pages: Object.fromEntries(titles.map((title) => [
@@ -1234,9 +1230,6 @@ test('Conversion-page source reads opt into the higher API batch size without ch
 			])) } } });
 		},
 	} as unknown as MediaWikiApi;
-	assert.equal(Object.keys((await parseAllConversionPages(api, pages)).rawGroupData).length, 51);
-	assert.equal(rightsQueries, 0);
-	assert.equal(Object.keys((await parseAllConversionPages(api, pages, undefined, true)).rawGroupData).length, 51);
-	assert.equal(rightsQueries, 1);
-	assert.deepEqual(sizes, [50, 1, 51]);
+	assert.equal(Object.keys((await parseAllConversionPages(api, pages)).rawGroupData).length, 501);
+	assert.deepEqual(sizes, [500, 1]);
 });

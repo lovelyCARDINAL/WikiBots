@@ -105,9 +105,6 @@ function mockNavboxApi(generator: (params: MwApiParams) => unknown) {
 	]);
 	const api = {
 		post: (params: MwApiParams) => {
-			if (params.meta === 'userinfo') {
-				return Promise.resolve({ data: { query: { userinfo: { rights: ['apihighlimits'] } } } });
-			}
 			if (params.generator === 'transcludedin') {
 				reads.push(params);
 				return { data: generator(params) };
@@ -270,14 +267,11 @@ test('Qiuwen keeps candidates already returned when discovery expires on a conti
 
 test('Source lookup batches 500 Qiuwen titles and retains redirects and revisions across continuation', async () => {
 	const titles = Array.from({ length: 500 }, (_, i) => `Template:${i}`);
-	const requests: Array<number | string> = [];
+	const requests: number[] = [];
 	const target = { title: 'Template:Canonical', ns: 10, pageid: 123 };
 	const mock = {
 		post: (params: MwApiParams) => {
-			if (params.meta === 'userinfo') {
-				requests.push('rights');
-				return { data: { query: { userinfo: { rights: ['apihighlimits'] } } } };
-			}
+			assert.notEqual(params.meta, 'userinfo');
 			assert.ok(Array.isArray(params.titles));
 			requests.push(params.titles.length);
 			return params.rvcontinue ? { data: { query: { pages: [{
@@ -293,5 +287,5 @@ test('Source lookup batches 500 Qiuwen titles and retains redirects and revision
 	const api = { post: (params: MwApiParams) => Promise.resolve(mock.post(params)) } as unknown as MediaWikiApi;
 	const pages = await resolveTitles(api, titles, 'content');
 	assert.equal(pages.get(titles[0])?.revisions?.[0].slots?.main?.content, 'source');
-	assert.deepEqual(requests, ['rights', 500, 500]);
+	assert.deepEqual(requests, [500, 500]);
 });

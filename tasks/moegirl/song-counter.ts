@@ -1,6 +1,6 @@
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import { fetchReadableRevisionPages, getRevisionContentBatchSize } from '#lib/api/readableRevisions.ts';
+import { fetchReadableRevisionPages, REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -72,8 +72,7 @@ await runTask('Report/songCounter', async () => {
 		return Object.keys(setData[page]).map((subpage) => `${page}/${subpage}`);
 	}))];
 
-	const batchSize = await getRevisionContentBatchSize(api, titles.length);
-	for (const chunk of splitAndJoin(titles, batchSize)) {
+	for (const chunk of splitAndJoin(titles, REVISION_CONTENT_BATCH_SIZE)) {
 		const pages = await fetchReadableRevisionPages<{ title: string; revisions?: Array<{ content?: string }> }>(api, {
 			prop: 'revisions',
 			titles: chunk,

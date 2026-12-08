@@ -1,7 +1,7 @@
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
-import { getRevisionContentBatchSize } from '#lib/api/readableRevisions.ts';
+import { REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
 import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
@@ -147,7 +147,7 @@ export async function resolveTitles(
 ): Promise<Map<string, WikiPage>> {
 	const result = new Map<string, WikiPage>();
 	const uniqueTitles = sorted(titles);
-	const batchSize = revision === 'content' ? await getRevisionContentBatchSize(api, uniqueTitles.length) : BATCH_SIZE;
+	const batchSize = revision === 'content' ? REVISION_CONTENT_BATCH_SIZE : BATCH_SIZE;
 	for (const batch of batches(uniqueTitles, batchSize)) {
 		const params: MwApiParams = {
 			titles: batch,
