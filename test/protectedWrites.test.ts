@@ -86,20 +86,21 @@ test('only a skipped required write fails the task; independent operations still
 			return Promise.reject(new MediaWikiApiError([{ code: 'protectedpage', text: 'Protected' }]));
 		},
 	} as unknown as MediaWikiApi;
-	const successApi = {
-		postWithToken: () => Promise.resolve({ data: { edit: { result: 'Success', nochange: true } } }),
-	} as unknown as MediaWikiApi;
+	const postSuccessfulEdit = t.mock.fn(() => Promise.resolve({ data: { edit: { result: 'Success', nochange: true } } }));
+	const successApi = { postWithToken: postSuccessfulEdit } as unknown as MediaWikiApi;
 
 	const params = { action: 'edit', title: 'Example' };
 	assert.equal(await safePostWithToken(protectedApi, 'csrf', params), undefined);
 	warnWriteDependency('续跑', '已保存断点。');
 	assert.equal(process.exitCode, undefined);
 	assert.ok(await safePostWithToken(successApi, 'csrf', params, { required: true }));
+	assert.equal(postSuccessfulEdit.mock.callCount(), 1);
 	assert.equal(process.exitCode, undefined);
 
 	assert.equal(await safePostWithToken(protectedApi, 'csrf', params, { required: true }), undefined);
 	assert.equal(process.exitCode, 1);
 	assert.ok(await safePostWithToken(successApi, 'csrf', params, { required: true }));
+	assert.equal(postSuccessfulEdit.mock.callCount(), 2);
 	assert.equal(process.exitCode, 1);
 	assert.equal(attempts, 2);
 	assert.equal(error.mock.callCount(), 0);
