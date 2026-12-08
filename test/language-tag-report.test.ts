@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import Parser from 'wikiparser-node';
 import { buildLanguageTagReport, findSuspiciousLanguageTags, languageTagReportVolumeLimit, languageTagRules, modelFinding, type Finding, type LanguageTagModelCandidate } from '#moegirl/lib/language-tag-report.ts';
 
+const scanStart = '2026-12-08T16:20:00Z';
+
 Parser.config = 'moegirl';
 
 test('Japanese labels flag curated simplified characters even in text with kana', () => {
@@ -52,7 +54,7 @@ test('Unqualified zh is reported independently of script mismatch, while explici
 test('Report renders snippets and labels as inert text', () => {
 	const findings = findSuspiciousLanguageTags('{{lj|<nowiki>书</code>[[Category:伪分类]]__NOTOC__</nowiki>}}');
 	assert.equal(findings.length, 1);
-	const { volumes: [{ text: report }] } = buildLanguageTagReport([{ pageid: 15, title: '测试|}}', findings }]);
+	const { volumes: [{ text: report }] } = buildLanguageTagReport([{ pageid: 15, title: '测试|}}', findings }], scanStart);
 	assert.match(report, /Special:Redirect\/page\/15\|测试&#124;&#125;&#125;/u);
 	assert.match(report, /书&#60;&#47;code&#62;/u);
 	assert.doesNotMatch(report, /\[\[Category:伪分类\]\]|__NOTOC__/u);
@@ -190,7 +192,7 @@ test('English tags report Han, kana or Hangul without guessing the language of H
 		['en', 'en', '含日文假名'],
 		['en', 'en', '含韩文字母'],
 	]);
-	const { volumes: [{ text }] } = buildLanguageTagReport([{ pageid: 2, title: 'English', findings: hits }]);
+	const { volumes: [{ text }] } = buildLanguageTagReport([{ pageid: 2, title: 'English', findings: hits }], scanStart);
 	assert.match(text, /英语（<code>Lang&#124;en-US<\/code>）/u);
 	const model: LanguageTagModelCandidate[] = [];
 	findSuspiciousLanguageTags('{{Lang|ja-JP|今天天氣很好}}', undefined, model);
@@ -201,22 +203,29 @@ test('The index links all volumes and every distinct finding remains visible', (
 	const findings: Finding[] = Array.from({ length: 9 }, (_, i) => ({
 		language: 'ja', template: 'Lang', code: 'ja', reason: '疑似简体字', characters: '书', snippet: `命中编号 ${i}`,
 	}));
-	const report = buildLanguageTagReport(Array.from({ length: 1_001 }, (_, i) => ({
-		pageid: 1_001 - i, title: `页面 ${1_001 - i}`, findings: i ? findings.slice(0, 1) : findings,
-	})));
-	assert.equal(report.volumes.length, 2);
-	assert.match(report.index, /共 1001 个条目/u);
-	assert.deepEqual(report.volumes.map(({ title }) => title.split('/').at(-1)), ['日语1', '日语2']);
-	assert.match(report.index, /报告\/日语1\|日语/u);
-	assert.match(report.index, /报告\/日语2\|第 2 页/u);
+	const report = buildLanguageTagReport(Array.from({ length: 2_001 }, (_, i) => ({
+		pageid: 2_001 - i, title: `页面 ${2_001 - i}`, findings: i ? findings.slice(0, 1) : findings,
+	})), scanStart);
+	assert.equal(report.volumes.length, 3);
+	assert.match(report.index, /共 2001 个条目/u);
+	assert.match(report.index, /巡查开始时间：2026-12-09 00:20 \(CST\)/u);
+	assert.deepEqual(report.volumes.map(({ title }) => title.split('/').at(-1)), ['日语1', '日语2', '日语3']);
+	assert.match(report.index, /\{\| class="wikitable sortable"\n! 语言 !! 涉及条目数 !! 分卷数 !! 明细子页面/u);
+	const indexLinks = report.volumes.map(({ title }, i) => `[[${title}|${i + 1}]]`).join(' · ');
+	assert.ok(report.index.includes(`| 日语 || 2001 || 3 || ${indexLinks}`));
+	assert.match(report.volumes[0].text, /第 1\/3 卷.*在原条目中修正。\n\* \[\[[^\n]+\|报告索引\]\] ｜ \[\[[^\n]+\/日语2\|下一卷 →\]\]/u);
+	assert.doesNotMatch(report.volumes[0].text, /上一卷/u);
+	assert.match(report.volumes[1].text, /第 2\/3 卷[^\n]*\n\* \[\[[^\n]+\/日语1\|← 上一卷\]\] ｜ \[\[[^\n]+\|报告索引\]\] ｜ \[\[[^\n]+\/日语3\|下一卷 →\]\]/u);
+	assert.match(report.volumes[2].text, /第 3\/3 卷[^\n]*\n\* \[\[[^\n]+\/日语2\|← 上一卷\]\] ｜ \[\[[^\n]+\|报告索引\]\]/u);
+	assert.doesNotMatch(report.volumes[2].text, /下一卷/u);
 	assert.doesNotMatch(report.index, /CJClassifier|候选|未纳入/u);
 	assert.doesNotMatch(report.volumes[0].text, /未列出/u);
-	assert.match(report.volumes[1].text, /日语（<code>Lang&#124;ja<\/code>）/u);
+	assert.match(report.volumes[2].text, /日语（<code>Lang&#124;ja<\/code>）/u);
 	for (let i = 0; i < 9; i++) {
-		assert.match(report.volumes[1].text, new RegExp(`命中编号 ${i}<`, 'u'));
+		assert.match(report.volumes[2].text, new RegExp(`命中编号 ${i}<`, 'u'));
 	}
 	const rows = report.volumes.flatMap(({ text }) => [...text.matchAll(/Special:Redirect\/page\/(\d+)\|/gu)].map(([, id]) => Number(id)));
-	assert.deepEqual(rows, Array.from({ length: 1_001 }, (_, i) => i + 1));
+	assert.deepEqual(rows, Array.from({ length: 2_001 }, (_, i) => i + 1));
 	for (const volume of report.volumes) {
 		assert.ok(Buffer.byteLength(volume.text) <= languageTagReportVolumeLimit);
 	}
@@ -226,7 +235,7 @@ test('Very large entries are split between adjacent report pages without droppin
 	const findings: Finding[] = Array.from({ length: 2_000 }, (_, i) => ({
 		language: 'ja', template: 'Lang', code: 'ja', reason: '疑似简体字', characters: '书', snippet: `${'文'.repeat(79)}编号${i}`,
 	}));
-	const { volumes } = buildLanguageTagReport([{ pageid: 1, title: '大条目', findings }]);
+	const { volumes } = buildLanguageTagReport([{ pageid: 1, title: '大条目', findings }], scanStart);
 	assert.ok(volumes.length > 1);
 	for (const { text } of volumes) {
 		assert.ok(Buffer.byteLength(text) <= languageTagReportVolumeLimit);
@@ -234,7 +243,10 @@ test('Very large entries are split between adjacent report pages without droppin
 	}
 	const all = volumes.map(({ text }) => text).join('\n');
 	assert.deepEqual([...all.matchAll(/编号(\d+)<\/code>/gu)].map(([, id]) => Number(id)), Array.from({ length: 2_000 }, (_, i) => i));
-	assert.deepEqual(buildLanguageTagReport([]).volumes, []);
+	const empty = buildLanguageTagReport([], scanStart);
+	assert.deepEqual(empty.volumes, []);
+	assert.match(empty.index, /未发现疑似问题/u);
+	assert.doesNotMatch(empty.index, /wikitable/u);
 });
 
 test('Mixed-language pages appear in the relevant groups without inflating the overall count', () => {
@@ -242,13 +254,15 @@ test('Mixed-language pages appear in the relevant groups without inflating the o
 		pageid: 10,
 		title: '多语条目',
 		findings: findSuspiciousLanguageTags('{{Lang|ja|书}} {{Lang|ko|かな}} {{Lang|en|中文}}'),
-	}]);
+	}], scanStart);
 	assert.match(index, /共 1 个条目/u);
 	assert.deepEqual(volumes.map(({ title }) => title.split('/').at(-1)), ['日语1', '韩语1', '英语1']);
 	for (const name of ['日语', '韩语', '英语']) {
 		const volume = volumes.find(({ title }) => title.endsWith(`/${name}1`));
 		assert.ok(volume);
-		assert.match(index, new RegExp(`/${name}1\\|${name}\\]\\]（1 个条目）`, 'u'));
+		assert.ok(index.includes(`| ${name} || 1 || 1 || [[萌娘百科:疑似错误语言标记报告/${name}1|${name}]]`));
+		assert.match(volume.text, /第 1\/1 卷/u);
+		assert.doesNotMatch(volume.text, /上一卷|下一卷/u);
 		assert.match(volume.text, /Special:Redirect\/page\/10\|多语条目/u);
 		assert.match(volume.text, new RegExp(`${name}（<code>Lang&#124;[^<]+</code>`, 'u'));
 		for (const other of ['日语', '韩语', '英语'].filter((label) => label !== name)) {
@@ -262,7 +276,7 @@ test('Oversized language parameters do not turn into oversized report findings',
 	const structure = `{{Lang|${invalidTag}|中文}} {{Lang|en-US|日本語}}`;
 	const findings = findSuspiciousLanguageTags(structure);
 	assert.deepEqual(findings.map(({ code }) => code), ['en-US']);
-	assert.match(buildLanguageTagReport([{ pageid: 1, title: 'Example', findings }]).volumes[0].text, /&#124;en-US/u);
+	assert.match(buildLanguageTagReport([{ pageid: 1, title: 'Example', findings }], scanStart).volumes[0].text, /&#124;en-US/u);
 });
 
 test('Nested ruby text inherits the outer language unless the template emits a language', () => {
