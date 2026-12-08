@@ -7,7 +7,6 @@ import { fetchReadableRevisionPages, REVISION_CONTENT_BATCH_SIZE } from '#lib/ap
 import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
-import { editTimeData, getLocalTimeData } from '#lib/runtime/lastTime.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
@@ -39,7 +38,6 @@ import {
 	type LanguageTagReportPage,
 } from './lib/language-tag-report.ts';
 
-const timeKey = 'report-language-tags';
 Parser.config = 'moegirl';
 
 async function readReportTarget(api: MediaWikiApi, title: string, savedPageId?: number): Promise<LanguageTagPage> {
@@ -124,10 +122,7 @@ async function publishReport(api: MediaWikiApi, { index, volumes }: ReturnType<t
 }
 
 await runTask('Report/languageTags', async () => {
-	const [times, snapshot] = await Promise.all([
-		getLocalTimeData('moegirl'),
-		readLanguageTagSnapshot(),
-	]);
+	const snapshot = await readLanguageTagSnapshot();
 	const api = await createAndLogin('zh', 'abot');
 	let start: string | undefined;
 	const templates: LanguageTemplatePage[] = [];
@@ -154,7 +149,7 @@ await runTask('Report/languageTags', async () => {
 	logger.info(`从站内确认 ${rules.size} 个语言模板及重定向。`);
 	const key = languageTagRulesKey(rules);
 	const stored = snapshot.data?.rulesKey === key ? snapshot.data : undefined;
-	const cutoff = getLanguageTagCutoff(times[timeKey], scanStart, stored?.rulesKey, key);
+	const cutoff = getLanguageTagCutoff(stored?.scannedAt, scanStart, stored?.rulesKey, key);
 	const previouslyScanned = new Set(stored?.scannedPageIds);
 	const current = new Map<number, LanguageTagPage>();
 	for (const titles of splitAndJoin([...rules.keys()], 50)) {
@@ -243,9 +238,8 @@ await runTask('Report/languageTags', async () => {
 	const findings = mergeLanguageTagFindings(stored, current, pages, restricted);
 	const report = buildLanguageTagReport(findings);
 	// Leave restricted pages eligible for scanning even if their revision does not change.
-	await saveLanguageTagSnapshot(snapshot.file, findings, key, current.keys(), restricted);
-	await editTimeData(timeKey, scanStart, undefined, undefined, true, true);
-	logger.info('GitHub 巡查快照和检查点已确认。');
+	await saveLanguageTagSnapshot(snapshot.file, findings, key, scanStart, current.keys(), restricted);
+	logger.info('GitHub 巡查快照已确认。');
 	logger.info(`报告包含 ${findings.length} 个条目，分为 ${report.volumes.length} 页。`);
 	if (!await withReadablePage(reportTitle, () => publishReport(api, report, snapshot.data?.reportPageId))) {
 		markTaskIncomplete('发布站内语言标记报告', '报告页或分卷受保护或访问受限，GitHub 巡查数据已保存。');

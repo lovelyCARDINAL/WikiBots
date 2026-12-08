@@ -707,7 +707,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # Read both state files from the current main after waiting in the job queue.
+          # Read the latest scan state after waiting in the job queue.
           ref: refs/heads/main
           persist-credentials: false
       - name: Setup Bot

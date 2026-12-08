@@ -12,6 +12,7 @@ const DEFAULT_REPO = envRepo || 'WikiBots';
 interface RepoOptions {
 	owner?: string;
 	repo?: string;
+	branch?: string;
 }
 
 export interface RepoFile {
@@ -69,7 +70,7 @@ async function requestContents(method: 'GET' | 'PUT', path: string, options: Rep
 	try {
 		const url = blobSha
 			? `https://api.github.com/repos/${encodeURIComponent(options.owner ?? DEFAULT_OWNER)}/${encodeURIComponent(options.repo ?? DEFAULT_REPO)}/git/blobs/${encodeURIComponent(blobSha)}`
-			: contentsUrl(path, options.owner, options.repo);
+			: contentsUrl(path, options.owner, options.repo) + (method === 'GET' && options.branch ? `?ref=${encodeURIComponent(options.branch)}` : '');
 		response = await fetch(url, {
 			method,
 			body,
@@ -160,6 +161,7 @@ export async function putRepoFile(
 		message: options.message,
 		content: Buffer.from(options.content, 'utf8').toString('base64'),
 		...options.sha && { sha: options.sha },
+		...options.branch && { branch: options.branch },
 	}));
 	await response.body?.cancel().catch(() => undefined);
 }

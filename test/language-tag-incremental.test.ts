@@ -42,7 +42,7 @@ test('Merge GitHub findings, removing fixed and departed pages without using wik
 	assert.doesNotMatch(text, /后来修好|后来不再嵌入/);
 });
 
-test('Snapshot rejects invalid rows and unchanged findings only verify the remote SHA', async (t) => {
+test('Snapshot rejects invalid rows and timestamps, and an identical snapshot verifies the remote SHA', async (t) => {
 	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: ['bad'] } })), /无效/);
 	let remoteSha = 'source';
 	const fetch = t.mock.method(globalThis, 'fetch', (url: string, options: { method?: string }) => {
@@ -50,13 +50,14 @@ test('Snapshot rejects invalid rows and unchanged findings only verify the remot
 		assert.ok(url.endsWith('/contents/data/moegirl-language-tags.json'));
 		return Response.json({ type: 'file', sha: remoteSha });
 	});
-	const data = { rulesKey: key, scannedPageIds: [1], findings: { 1: [finding] } };
+	const data = { rulesKey: key, scannedAt: start, scannedPageIds: [1], findings: { 1: [finding] } };
+	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ ...data, scannedAt: 'invalid' })), /无效/);
 	const file = { sha: 'source', content: `${JSON.stringify(data)}\n` };
 	const pages = [{ pageid: 1, title: '新标题', findings: [finding] }];
-	await saveLanguageTagSnapshot(file, pages, key, [1]);
+	await saveLanguageTagSnapshot(file, pages, key, start, [1]);
 	assert.equal(fetch.mock.callCount(), 1);
 	remoteSha = 'newer';
-	await assert.rejects(saveLanguageTagSnapshot(file, pages, key, [1]), /已更新/);
+	await assert.rejects(saveLanguageTagSnapshot(file, pages, key, start, [1]), /已更新/);
 });
 
 test('First eligibility outside the previous page IDs ignores an older revision timestamp', () => {
@@ -99,12 +100,13 @@ test('Restricted pages are omitted from the published findings and written snaps
 		assert.equal(options.method, 'PUT');
 		return Response.json({ content: { sha: 'stored' } });
 	});
-	await saveLanguageTagSnapshot(undefined, findings, key, current.keys(), restricted);
+	await saveLanguageTagSnapshot(undefined, findings, key, start, current.keys(), restricted);
 	assert.equal(fetch.mock.callCount(), 1);
 	const [, options] = fetch.mock.calls[0].arguments;
 	assert(options);
 	const { content } = JSON.parse(String(options.body)) as { content: string };
 	const written = parseLanguageTagSnapshot(Buffer.from(content, 'base64').toString());
+	assert.equal(written.scannedAt, start);
 	assert.deepEqual(written.scannedPageIds, [2]);
 	assert.deepEqual(Object.keys(written.findings), ['2']);
 	const scanned = new Set(written.scannedPageIds);
