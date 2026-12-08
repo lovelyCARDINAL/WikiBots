@@ -36,7 +36,7 @@ test('Merge GitHub findings, removing fixed and departed pages without using wik
 		[1, { pageid: 1, title: '新标题' }],
 		[2, { pageid: 2, title: '后来修好' }],
 	]), [{ pageid: 2, title: '后来修好', findings: [] }]);
-	const { index, volumes: [{ text }] } = buildLanguageTagReport(merged);
+	const { index, volumes: [{ text }] } = buildLanguageTagReport(merged, start);
 	assert.match(text, /Special:Redirect\/page\/1\|新标题.*疑似简体字/);
 	assert.match(index, /共 1 个条目/);
 	assert.doesNotMatch(text, /后来修好|后来不再嵌入/);
@@ -93,7 +93,7 @@ test('Restricted pages are omitted from the published findings and written snaps
 	const restricted = new Set([1]);
 	const findings = mergeLanguageTagFindings(snapshot, current, [], restricted);
 	assert.deepEqual(findings.map(({ pageid }) => pageid), [2]);
-	const rendered = buildLanguageTagReport(findings).volumes.map(({ text }) => text).join('');
+	const rendered = buildLanguageTagReport(findings, start).volumes.map(({ text }) => text).join('');
 	assert.doesNotMatch(rendered, /Special:Redirect\/page\/1\|/u);
 	assert.match(rendered, /Special:Redirect\/page\/2\|可读页/u);
 	const fetch = t.mock.method(globalThis, 'fetch', (_url: string, options: { method?: string; body?: unknown }) => {
