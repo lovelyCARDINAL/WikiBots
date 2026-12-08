@@ -318,17 +318,28 @@ function literal(value: string): string {
 }
 
 export const languageTagReportMarker = '<!-- WikiBots: report-language-tags -->';
+export const languageTagVolumeMarker = `${languageTagReportMarker}\n<!-- WikiBots: language-tag-volume -->`;
 
 export const languageTagReportTitle = '萌娘百科:疑似错误语言标记报告';
 export const languageTagReportVolumeLimit = 500_000;
 const maxVolumeRows = 1_000;
 const tableHeading = '{| class="wikitable sortable"\n! 条目 !! 标记、命中原因与片段';
 const backToIndex = `返回[[${languageTagReportTitle}|报告总览]]。`;
-const volumePrefix = `${languageTagReportMarker}
+const volumePrefix = `${languageTagVolumeMarker}
 ${backToIndex}
 ${tableHeading}
 `;
 const volumeSuffix = '\n|}';
+
+export function isLanguageTagVolumeTitle(title: string): boolean {
+	const prefix = `${languageTagReportTitle}/`;
+	if (!title.startsWith(prefix)) {
+		return false;
+	}
+	const [language, part, extra] = title.slice(prefix.length).split('/');
+	return Object.values(languages).some((label) => label === language)
+		&& extra === undefined && (part === undefined || /^(?:[2-9]|[1-9]\d+)$/u.test(part));
+}
 
 function renderLanguageTagEvidence({ language, template, code, part, reason, characters, snippet }: Finding): string {
 	return `${languages[language]}（<code>${literal(template)}</code>${code ? `&#124;${literal(code)}` : ''}${part ? ` · ${literal(part)}` : ''}）：${literal(reason)}${characters ? `：${literal(characters)}` : ''}（<code>${literal(snippet)}</code>）`;

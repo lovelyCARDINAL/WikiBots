@@ -12,6 +12,7 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 import { classifyChineseCandidates } from './lib/language-tag-cjc.ts';
+import { deleteObsoleteLanguageTagVolumes } from './lib/language-tag-cleanup.ts';
 import {
 	getLanguageTagCutoff,
 	isLanguageTagNamespace,
@@ -115,8 +116,12 @@ async function publishReport(api: MediaWikiApi, { index, volumes }: ReturnType<t
 			complete = false;
 		}
 	}
-	// Do not publish links to incomplete or missing volumes.
-	return complete && await writeReportPage(api, reportTitle, index, root);
+	// Do not publish links to incomplete or missing volumes, or delete pages an older index still links to.
+	if (!complete || !await writeReportPage(api, reportTitle, index, root)) {
+		return false;
+	}
+	await deleteObsoleteLanguageTagVolumes(api, new Set(volumes.map(({ title }) => title)));
+	return true;
 }
 
 await runTask('Report/languageTags', async () => {
