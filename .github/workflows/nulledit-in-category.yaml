@@ -1,0 +1,58 @@
+name: "Category null edit"
+
+on:
+  workflow_call:
+    inputs:
+      site:
+        type: string
+        required: true
+      depth:
+        type: string
+        required: true
+    secrets:
+      ZH_BOT:
+        required: false
+      CM_BOT:
+        required: false
+      QIUWEN_BOT:
+        required: false
+      MOEGIRL_API_USER_AGENT:
+        required: false
+      QIUWEN_API_USER_AGENT:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  segment-1:
+    uses: ./.github/workflows/nulledit-category-segment.yaml
+    with:
+      site: ${{ inputs.site }}
+      depth: ${{ inputs.depth }}
+      segment: 1
+    secrets: inherit
+
+  segment-2:
+    needs: segment-1
+    if: needs.segment-1.outputs.checkpoint != ''
+    uses: ./.github/workflows/nulledit-category-segment.yaml
+    with:
+      site: ${{ inputs.site }}
+      depth: ${{ inputs.depth }}
+      segment: 2
+      checkpoint: ${{ needs.segment-1.outputs.checkpoint }}
+      previous-write-failed: ${{ needs.segment-1.outputs.write-failed == 'true' }}
+    secrets: inherit
+
+  segment-3:
+    needs: segment-2
+    if: needs.segment-2.outputs.checkpoint != ''
+    uses: ./.github/workflows/nulledit-category-segment.yaml
+    with:
+      site: ${{ inputs.site }}
+      depth: ${{ inputs.depth }}
+      segment: 3
+      checkpoint: ${{ needs.segment-2.outputs.checkpoint }}
+      previous-write-failed: ${{ needs.segment-2.outputs.write-failed == 'true' }}
+    secrets: inherit
