@@ -26,7 +26,7 @@ interface SectionLinkOptions {
 }
 
 const DEFAULT_SINGLE_ANCHOR_RE = /^Template:(?:anchor|锚)$/i;
-const DEFAULT_MULTI_ANCHOR_RE = /^Template:multianchor$/i;
+const DEFAULT_MULTI_ANCHOR_RE = /^Template:MultiAnchor$/i;
 
 /**
  * Safely decode URI-encoded anchor fragments without throwing on malformed %.

@@ -1,0 +1,38 @@
+{
+  "pages": [
+    "420215",
+    "488029",
+    "490849",
+    "525904",
+    "582333",
+    "MediaWiki:Gadgets-definition",
+    "Module:Sandbox",
+    "Template:GHIACode",
+    "Template:GHIAGadgetsDefinition",
+    "Template:Hlist",
+    "Template:Nobots",
+    "Template:Tlx",
+    "Template:User",
+    "Template:即将删除",
+    "Template:帮助导航",
+    "Template:沙盒",
+    "Template:沙盒/styles.css",
+    "Template:沙盒顶部",
+    "萌娘百科:长期破坏者"
+  ],
+  "prefixes": [
+    "Category:",
+    "User:星海子/"
+  ],
+  "patterns": [
+    "^User(?: talk)?:.+/.+\\.json$",
+    "^(?:萌娘百科|Project):.*(?:报告|数据统计|疑似不当文件名数据|受损文件详细信息|可能存在语法错误的条目)",
+    "^Template:(?:=|FULLPAGENAME)$"
+  ],
+  "sourcePaths": [
+    "tasks/moegirl/draft/",
+    "tasks/moegirl/lib/bot-use-warning-scan.ts",
+    "tasks/moegirl/lib/bot-use-warning.ts",
+    "tasks/moegirl/report-bot-use-warning.ts"
+  ]
+}
