@@ -11,32 +11,31 @@ All times are China Standard Time (UTC+8) and refer to planned trigger times. Gi
 | Time | Tasks |
 | --- | --- |
 | 00:50 | 🟢 [invisible-character-cm](./invisible-character.ts) → ⚪ [watch](./watch.ts) → 🔴 [delete-draft](./delete-draft.ts) |
+| 01:20 | 🔴 [delete-broken-redirect](./delete-broken-redirect.ts) → 🔵 [activity-maintainer](./activity-maintainer.ts) |
 | 02:20 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) |
 | 03:20 | 🟢 [file-info](./file-info.ts) → 🟢 [nulledit-in-category](./nulledit-in-category.ts) |
-| 04:20 | 🟢 [invisible-character](./invisible-character.ts) |
-| 04:50 | 🔴 [sandbox-clean](./sandbox-clean.ts) |
-| 05:20 | 🔴 [delete-broken-redirect](./delete-broken-redirect.ts) → 🔵 [activity-maintainer](./activity-maintainer.ts) |
-| 05:50 | See the [weekly schedule](#weekly-schedule) |
+| 04:20 | 🟢 [invisible-character](./invisible-character.ts), 🔴 [sandbox-clean](./sandbox-clean.ts) |
+| 04:50 | See the [weekly schedule](#weekly-schedule) |
 | 07:20 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) |
 | 07:50 | 🟢 [category-redirect-fix](./category-redirect-fix.ts) |
 | 09:20 | 🔵 [song-counter](./song-counter.ts) → 🟢 [url-unquote](./url-unquote.ts) |
+| 10:20 | See the [weekly schedule](#weekly-schedule) |
 | 11:20 | 🟢 [file-info](./file-info.ts) → 🟢 [nulledit-in-category](./nulledit-in-category.ts) |
 | 12:20 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) → 🟢 [invisible-character](./invisible-character.ts) |
-| 12:50 | See the [weekly schedule](#weekly-schedule) |
-| 14:20 | 🔴 [anchor-fix](./anchor-fix.ts) |
-| 15:20 | See the [monthly schedule](#monthly-schedule) |
-| 16:50 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) → 🔴 [sandbox-clean](./sandbox-clean.ts) |
-| 17:20 | See the [weekly schedule](#weekly-schedule) |
-| 19:20 | 🟢 [file-info](./file-info.ts) → 🟢 [nulledit-in-category](./nulledit-in-category.ts) |
-| 19:50 | 🔴 [purge](./purge.ts) → 🔴 [homepage-image-protection](./homepage-image-protection.ts) → 🟢 [category-redirect-fix](./category-redirect-fix.ts) |
+| 13:20 | 🔴 [anchor-fix](./anchor-fix.ts) |
+| 15:20 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) → 🔴 [sandbox-clean](./sandbox-clean.ts) |
+| 15:50 | See the [weekly schedule](#weekly-schedule) |
+| 18:20 | 🟢 [file-info](./file-info.ts) → 🟢 [nulledit-in-category](./nulledit-in-category.ts) |
+| 18:50 | 🔴 [purge](./purge.ts) → 🔴 [homepage-image-protection](./homepage-image-protection.ts) → 🟢 [category-redirect-fix](./category-redirect-fix.ts) |
 | 20:20 | 🟢 [invisible-character](./invisible-character.ts) |
 | 21:50 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) |
+| 22:20 | See the [monthly schedule](#monthly-schedule) |
 
 ## Weekly Schedule
 
 [Scheduled workflow](../../.github/workflows/moegirl-scheduled.yaml)
 
-| Day | 05:50 | 12:50 | 17:20 |
+| Day | 04:50 | 10:20 | 15:50 |
 | --- | --- | --- | --- |
 | Monday | 🔴 [report-most-transcluded-pages](./report-most-transcluded-pages.ts) → 🔴 [report-bad-file-name](./report-bad-file-name.ts) | 🔴 [interface-protection](./interface-protection.ts) | 🟣 [suppress-page-log](./suppress-page-log.ts) |
 | Tuesday | 🔴 [report-short-pages](./report-short-pages.ts) → 🔴 [report-broken-file-links](./report-broken-file-links.ts) | 🔴 [abuse-filter-update](./abuse-filter-update.ts) | 🟣 [suppress-revoke-user](./suppress-revoke-user.ts) |
@@ -48,7 +47,7 @@ All times are China Standard Time (UTC+8) and refer to planned trigger times. Gi
 
 ## Monthly Schedule
 
-All monthly tasks are scheduled at 15:20.
+All monthly tasks are scheduled at 22:20.
 
 | First run (day of month) | Second run (day of month) | Task |
 | --- | --- | --- |
@@ -65,6 +64,9 @@ All monthly tasks are scheduled at 15:20.
 | 11 | 26 | 🔴 [activity-group-member](./activity-group-member.ts) |
 | 12 | 27 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
 | 13 | 28 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
+| 14 | 28 | 🟢 [report-bot-use-warning](./report-bot-use-warning.ts) |
+
+On day 28, the Bot-use warning update runs after the VTuber report.
 
 Archive tasks previously listed at 06:55: 🔴 `log-archive` and 🔴 `talk-archive`. Their scheduling source and frequency are unconfirmed.
 
