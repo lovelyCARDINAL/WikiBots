@@ -64,8 +64,14 @@ All monthly tasks are scheduled at 15:20.
 | 12 | 27 | [abuse-filter-sync](./abuse-filter-sync.ts) |
 | 13 | 28 | [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
 
-## Other Tasks
+Archive tasks previously listed at 06:55: `log-archive` and `talk-archive`. Their scheduling source and frequency are unconfirmed.
 
-- [Manual workflow](../../.github/workflows/moegirl-manual.yaml) for [interface-deploy](./interface-deploy.ts), [news-sender](./news-sender.ts), [test](./test.ts) (the test task is queued).
-- Continuous tasks listed separately from the workflows: `topiclist` and `signature`.
-- Archive tasks previously listed at 06:55: `log-archive` and `talk-archive`. Their scheduling source and frequency are unconfirmed.
+## Continuous & Manual
+
+| Type | Job | Config |
+| --- | --- | --- |
+| Continuous | topiclist | - |
+| Continuous | signature | - |
+| Manual | [interface-deploy](./interface-deploy.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
+| Manual | [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
+| Manual | [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
