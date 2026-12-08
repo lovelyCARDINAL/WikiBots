@@ -24,7 +24,7 @@ export function createAnchorPageRun() {
 		async attempt<T>(
 			title: string,
 			operation: PageOperation<T>,
-			{ retryStaleWrite = true, onProtected }: { retryStaleWrite?: boolean; onProtected?: () => void } = {},
+			{ retryStaleWrite = true }: { retryStaleWrite?: boolean } = {},
 		): Promise<T | undefined> {
 			if (signal.aborted) {
 				return undefined;
@@ -52,9 +52,6 @@ export function createAnchorPageRun() {
 				const protectedPage = isPageProtectionError(error);
 				const restrictedRead = isRestrictedPageRead(error);
 				const skipped = protectedPage || restrictedRead || hasOnlyCodes(error, MISSING_TITLE);
-				if (protectedPage) {
-					onProtected?.();
-				}
 				issues.push({ title, skipped, reason, ...(protectedPage || restrictedRead) && { protection: error } });
 				if (!skipped) {
 					// Keep the previous incremental checkpoint if a temporary or unknown

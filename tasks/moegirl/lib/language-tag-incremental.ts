@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { getHttpStatus, getRepoFile, putRepoFile, type RepoFile } from '#lib/api/githubContents.ts';
+import { getRepoFileSha, putRepoFile, type RepoFile } from '#lib/api/githubContents.ts';
 import logger from '#lib/runtime/logger.ts';
+import { readDataBytes } from '#lib/runtime/readData.ts';
 import { languageTagReportMarker, type Finding, type LanguageTagReportPage } from './language-tag-report.ts';
 
 interface LanguageTagRevision {
@@ -21,6 +22,7 @@ export interface LanguageTagPage {
 
 interface StoredFindings {
 	rulesKey: string;
+	scannedAt?: string;
 	reportPageId?: number;
 	scannedPageIds: number[];
 	findings: Record<string, Finding[]>;
@@ -43,7 +45,8 @@ export function reportBelongsToLanguageBot(page: LanguageTagPage, savedPageId: n
 		|| Boolean(bot && revision?.user === bot && revision?.content?.startsWith(languageTagReportMarker)));
 }
 
-const snapshotPath = 'data/moegirl-language-tags.json';
+const snapshotName = 'moegirl-language-tags.json';
+const snapshotPath = `data/${snapshotName}`;
 // Change this when detection behavior changes. Template/alias changes are detected separately.
 const rulesVersion = '3-cjc-1.0.5';
 
@@ -70,6 +73,7 @@ function isFinding(value: unknown): value is Finding {
 export function parseLanguageTagSnapshot(content: string): StoredFindings {
 	const value: unknown = JSON.parse(content);
 	if (value && typeof value === 'object' && 'rulesKey' in value && typeof value.rulesKey === 'string'
+		&& (!('scannedAt' in value) || typeof value.scannedAt === 'string' && Number.isFinite(Date.parse(value.scannedAt)))
 		&& (!('reportPageId' in value) || isValidLanguageTagPageId(value.reportPageId))
 		&& 'scannedPageIds' in value && Array.isArray(value.scannedPageIds) && value.scannedPageIds.every(isValidLanguageTagPageId)
 		&& 'findings' in value && value.findings && typeof value.findings === 'object' && !Array.isArray(value.findings)
@@ -79,16 +83,20 @@ export function parseLanguageTagSnapshot(content: string): StoredFindings {
 	throw new Error(`无效的语言标记巡查数据：${snapshotPath}`);
 }
 
-export async function readLanguageTagSnapshot(): Promise<{ file?: RepoFile; data?: StoredFindings }> {
-	let file: RepoFile;
+export async function readLanguageTagSnapshot(read = readDataBytes): Promise<{ file?: RepoFile; data?: StoredFindings }> {
+	let bytes: Buffer;
 	try {
-		file = await getRepoFile(snapshotPath);
+		bytes = await read(snapshotName);
 	} catch (error) {
-		if (getHttpStatus(error) === 404) {
+		if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
 			return {};
 		}
 		throw error;
 	}
+	const file = {
+		content: bytes.toString('utf8'),
+		sha: createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex'),
+	};
 	try {
 		return { file, data: parseLanguageTagSnapshot(file.content) };
 	} catch {
@@ -124,17 +132,20 @@ export async function saveLanguageTagSnapshot(
 	file: RepoFile | undefined,
 	pages: LanguageTagReportPage[],
 	rulesKey: string,
+	scannedAt: string,
 	scannedPageIds: Iterable<number>,
 	restricted: ReadonlySet<number> = new Set(),
 ): Promise<void> {
 	const findings = Object.fromEntries(pages.toSorted((a, b) => a.pageid - b.pageid).map(({ pageid, findings }) => [pageid, findings]));
-	const content = `${JSON.stringify({ rulesKey, scannedPageIds: [...scannedPageIds].filter((pageid) => !restricted.has(pageid)).sort((a, b) => a - b), findings })}\n`;
+	const content = `${JSON.stringify({ rulesKey, scannedAt, scannedPageIds: [...scannedPageIds].filter((pageid) => !restricted.has(pageid)).sort((a, b) => a - b), findings })}\n`;
 	if (content !== file?.content) {
 		await putRepoFile(snapshotPath, {
 			content,
 			sha: file?.sha,
 			message: 'auto: update Moegirl language tag findings',
 		});
+	} else if (await getRepoFileSha(snapshotPath) !== file.sha) {
+		throw new Error(`巡查快照 ${snapshotPath} 已更新，请同步 main 后重试。`);
 	}
 }
 
