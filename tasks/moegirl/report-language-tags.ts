@@ -28,6 +28,7 @@ import {
 import {
 	buildLanguageTagReport,
 	findSuspiciousLanguageTags,
+	languageTagReportTitle as reportTitle,
 	languageTagTemplates,
 	modelFinding,
 	resolveLanguageTemplateRules,
@@ -37,13 +38,12 @@ import {
 } from './lib/language-tag-report.ts';
 
 const timeKey = 'report-language-tags';
-const reportTitle = '萌娘百科:疑似错误语言标记报告';
 Parser.config = 'moegirl';
 
-async function publishReport(api: MediaWikiApi, text: string, savedPageId?: number): Promise<boolean> {
+async function readReportTarget(api: MediaWikiApi, title: string, savedPageId?: number): Promise<LanguageTagPage> {
 	const { data } = await api.post<{ query?: { pages?: LanguageTagPage[]; userinfo?: { name?: string } } }>({
 		action: 'query',
-		titles: reportTitle,
+		titles: title,
 		prop: 'revisions',
 		rvprop: 'ids|content|user',
 		meta: 'userinfo',
@@ -52,7 +52,7 @@ async function publishReport(api: MediaWikiApi, text: string, savedPageId?: numb
 	const report = data?.query?.pages?.[0];
 	const baseline = report?.revisions?.[0];
 	if (!report || !report.missing && (!isValidLanguageTagPageId(report.pageid) || !baseline?.revid || typeof baseline.content !== 'string')) {
-		throw new Error('报告页或其修订无法读取，未覆盖。');
+		throw new Error(`${title} 或其修订无法读取，未覆盖。`);
 	}
 	if (!report.missing) {
 		// Accept reports published before the migration from the interface bot.
@@ -76,17 +76,22 @@ async function publishReport(api: MediaWikiApi, text: string, savedPageId?: numb
 			confirmed = Boolean(history && history.pageid === report.pageid && reportBelongsToLanguageBot(history, undefined, bot));
 		}
 		if (!confirmed) {
-			throw new Error('无法确认现有报告归机器人管理，未覆盖。');
+			throw new Error(`无法确认 ${title} 归机器人管理，未覆盖。`);
 		}
 	}
+	return report;
+}
+
+async function writeReportPage(api: MediaWikiApi, title: string, text: string, report: LanguageTagPage): Promise<boolean> {
+	const baseline = report.revisions?.[0];
 	if (baseline?.content === text) {
-		logger.info('报告内容未变化，跳过编辑。');
+		logger.info(`${title} 内容未变化，跳过编辑。`);
 		return true;
 	}
 
 	const result = await postWithTokenOrSkipProtected(api, 'csrf', {
 		action: 'edit',
-		title: reportTitle,
+		title,
 		...report.missing ? { createonly: true } : { baserevid: baseline?.revid, nocreate: true },
 		text,
 		summary: '更新疑似错误语言标记报告',
@@ -96,6 +101,22 @@ async function publishReport(api: MediaWikiApi, text: string, savedPageId?: numb
 		watchlist: 'nochange',
 	});
 	return result !== undefined;
+}
+
+async function publishReport(api: MediaWikiApi, { index, volumes }: ReturnType<typeof buildLanguageTagReport>, savedPageId?: number): Promise<boolean> {
+	// Check ownership before creating or replacing any page. Only the index may use a saved page ID.
+	const [root, ...targets] = await Promise.all([
+		readReportTarget(api, reportTitle, savedPageId),
+		...volumes.map(({ title }) => readReportTarget(api, title)),
+	]);
+	let complete = true;
+	for (const [i, { title, text }] of volumes.entries()) {
+		if (!await writeReportPage(api, title, text, targets[i])) {
+			complete = false;
+		}
+	}
+	// Do not publish links to incomplete or missing volumes.
+	return complete && await writeReportPage(api, reportTitle, index, root);
 }
 
 await runTask('Report/languageTags', async () => {
@@ -220,9 +241,10 @@ await runTask('Report/languageTags', async () => {
 		}
 	}
 	const findings = mergeLanguageTagFindings(stored, current, pages, restricted);
-	const text = buildLanguageTagReport(findings, current.size, restricted.size);
+	const report = buildLanguageTagReport(findings);
+	logger.info(`报告包含 ${findings.length} 个条目，分为 ${report.volumes.length} 页。`);
 	const [wikiWrite, githubWrite] = await Promise.allSettled([
-		withReadablePage(reportTitle, () => publishReport(api, text, snapshot?.data?.reportPageId)),
+		withReadablePage(reportTitle, () => publishReport(api, report, snapshot?.data?.reportPageId)),
 		(async () => {
 			if (!snapshot) {
 				throw new Error('无法读取 GitHub 巡查快照，未覆盖快照或推进时间。');
@@ -234,7 +256,7 @@ await runTask('Report/languageTags', async () => {
 		})(),
 	]);
 	if (wikiWrite.status === 'fulfilled' && !wikiWrite.value) {
-		markTaskIncomplete('发布站内语言标记报告', '报告页受保护或访问受限；不影响 GitHub 巡查数据写入。');
+		markTaskIncomplete('发布站内语言标记报告', '报告页或分卷受保护或访问受限；不影响 GitHub 巡查数据写入。');
 	}
 	const errors = [];
 	for (const [destination, result] of [ ['萌娘百科报告', wikiWrite], ['GitHub 巡查数据', githubWrite] ] as const) {

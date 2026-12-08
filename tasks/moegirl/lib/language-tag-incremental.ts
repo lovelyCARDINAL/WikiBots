@@ -45,7 +45,7 @@ export function reportBelongsToLanguageBot(page: LanguageTagPage, savedPageId: n
 
 const snapshotPath = 'data/moegirl-language-tags.json';
 // Change this when detection behavior changes. Template/alias changes are detected separately.
-const rulesVersion = '1-cjc-1.0.5';
+const rulesVersion = '2-cjc-1.0.5';
 
 export function languageTagRulesKey(rules: ReadonlyMap<string, string>): string {
 	return createHash('sha256').update(JSON.stringify([rulesVersion, languageTagNamespaces, [...rules].toSorted(([a], [b]) => a.localeCompare(b))])).digest('hex');
@@ -61,7 +61,8 @@ function isFinding(value: unknown): value is Finding {
 		return false;
 	}
 	const fields = value as Record<string, unknown>;
-	return (fields.language === 'ja' || fields.language === 'ko' || fields.language === 'vi' || fields.language === 'zh')
+	return (fields.language === 'en' || fields.language === 'ja' || fields.language === 'ko' || fields.language === 'vi' || fields.language === 'zh')
+		&& (fields.code === undefined || typeof fields.code === 'string')
 		&& (fields.part === undefined || typeof fields.part === 'string')
 		&& ['template', 'reason', 'characters', 'snippet'].every((key) => typeof fields[key] === 'string');
 }
