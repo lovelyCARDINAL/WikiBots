@@ -75,7 +75,7 @@ test('Repository scan attributes direct dependencies and shared helpers to the r
 		assert.deepEqual([...roles.get(name) ?? []].sort(), expected, name);
 	}
 	assert.ok(!roles.has('Template:Bot use warning'));
-	assert.deepEqual([...roles.get('Template:Cate') ?? []], ['bot']);
+	assert.deepEqual([...roles.get('Template:萌点') ?? []], ['bot']);
 	for (const title of ['Template:作品', 'Template:作品相关文件', 'Template:作品相關文件', 'Template:虚拟角色/作']) {
 		assert.ok(!roles.has(title), title);
 	}
