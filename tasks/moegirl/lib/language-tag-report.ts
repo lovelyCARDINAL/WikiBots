@@ -59,17 +59,65 @@ const simplified = new Set('这们为东车马书电门间开关说语动圆艺�
 const kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const hangul = /\p{Script=Hangul}/u;
 const letter = /\p{L}/u;
+const han = /\p{Script=Han}/u;
+const neutral = /[\p{Script=Common}\p{Script=Inherited}]/u;
+const scriptRules = new Map([
+	['latn', { label: 'Latn', allowed: /\p{Script=Latin}/u }],
+	['hani', { label: 'Hani', allowed: han }],
+	['hans', { label: 'Hans', allowed: han }],
+	['hant', { label: 'Hant', allowed: han }],
+	['jpan', { label: 'Jpan', allowed: /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u }],
+	['hira', { label: 'Hira', allowed: /\p{Script=Hiragana}/u }],
+	['kana', { label: 'Kana', allowed: /\p{Script=Katakana}/u }],
+	['hang', { label: 'Hang', allowed: hangul }],
+	['kore', { label: 'Kore', allowed: /[\p{Script=Hangul}\p{Script=Han}]/u }],
+	['bopo', { label: 'Bopo', allowed: /\p{Script=Bopomofo}/u }],
+	['cyrl', { label: 'Cyrl', allowed: /\p{Script=Cyrillic}/u }],
+]);
+const chinesePhrases = [
+	'这是一个', '這是一個', '这是我的', '這是我的', '我们的', '我們的',
+	'你们的', '你們的', '他们的', '他們的', '如果你想', '你可以把', '我不知道',
+	'因为这个', '因為這個', '请不要把', '請不要把',
+];
+
+function getExplicitScript(code: string | undefined) {
+	const match = /^[a-z]{2}(?:-[a-z]{3})?-([a-z]{4})(?=-|$)/iu.exec(code?.trim() ?? '');
+	return match && scriptRules.get(match[1].toLowerCase());
+}
 
 const skippedContexts = 'ext#ref, ext#references, ext#syntaxhighlight, ext#source, ext#nowiki, category, file';
 const inlineContainers = new Set(['parameter-value', 'link-text', 'link-target', 'ext-link-text', 'quote']);
 
-interface Finding {
+export interface Finding {
 	language: Language;
 	template: string;
 	part?: string;
 	reason: string;
 	characters: string;
 	snippet: string;
+}
+
+export interface LanguageTagModelCandidate {
+	text: string;
+	template: string;
+	part?: string;
+}
+
+function makeSnippet(text: string[], index: number): string {
+	const start = Math.max(0, index - 24);
+	const end = Math.min(text.length, start + 80);
+	return (start ? '…' : '') + text.slice(start, end).join('') + (end < text.length ? '…' : '');
+}
+
+export function modelFinding(candidate: LanguageTagModelCandidate, prediction: 'zh-Hans' | 'zh-Hant'): Finding {
+	return {
+		language: 'ja',
+		template: candidate.template,
+		part: candidate.part,
+		reason: prediction === 'zh-Hans' ? '模型疑似中文（偏简体）' : '模型疑似中文（偏繁体）',
+		characters: '',
+		snippet: makeSnippet([...candidate.text], 0),
+	};
 }
 
 export interface LanguageTagReportPage {
@@ -159,7 +207,7 @@ function* taggedTexts(template: TranscludeToken, rule: TemplateRule): Generator<
 	}
 }
 
-export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemplateRules): Finding[] {
+export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemplateRules, modelCandidates?: LanguageTagModelCandidate[]): Finding[] {
 	const root = Parser.parse(wikitext);
 	const findings: Finding[] = [];
 	for (const template of root.querySelectorAll<TranscludeToken>('template')) {
@@ -173,13 +221,38 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemp
 			if (!language) {
 				continue;
 			}
-			const text = [...visible.normalize('NFC').replace(/\s+/gu, ' ').trim()];
+			const normal = visible.normalize('NFC').replace(/\s+/gu, ' ').trim();
+			const text = [...normal];
+			const explicit = getExplicitScript(code);
+			const templateLabel = name.slice('Template:'.length);
+			if (language === 'ja') {
+				if (modelCandidates && text.every((character) => !letter.test(character) || han.test(character))
+					&& text.filter((character) => han.test(character)).length >= 4) {
+					modelCandidates.push({ text: normal, template: templateLabel, part });
+				}
+				const phrases = chinesePhrases
+					.map((phrase) => ({ phrase, index: normal.indexOf(phrase) }))
+					.filter(({ index }) => index >= 0)
+					.sort((a, b) => a.index - b.index);
+				if (phrases.length) {
+					findings.push({
+						language,
+						template: templateLabel,
+						part,
+						reason: '疑似中文词组',
+						characters: phrases.map(({ phrase }) => phrase).join('、'),
+						snippet: makeSnippet(text, [...normal.slice(0, phrases[0].index)].length),
+					});
+				}
+			}
 			const found = new Map<string, { characters: Set<string>; index: number }>();
 			if (text.length && code?.trim().toLowerCase() === 'zh') {
 				found.set('泛用 zh 标记，可能阻止字词转换', { characters: new Set(), index: 0 });
 			}
 			for (const [index, character] of text.entries()) {
-				const reason = signals(language, character);
+				const mismatch = explicit && letter.test(character) && !neutral.test(character) && !explicit.allowed.test(character);
+				const reason = mismatch ? `书写系统与 ${explicit.label} 不符`
+					: explicit && (kana.test(character) || hangul.test(character)) ? undefined : signals(language, character);
 				if (!reason) {
 					continue;
 				}
@@ -188,15 +261,13 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemp
 				found.set(reason, match);
 			}
 			for (const [reason, { characters, index }] of found) {
-				const start = Math.max(0, index - 24);
-				const end = Math.min(text.length, start + 80);
 				findings.push({
 					language,
-					template: name.slice('Template:'.length),
+					template: templateLabel,
 					part,
 					reason,
 					characters: [...characters].slice(0, 20).join('、'),
-					snippet: (start > 0 ? '…' : '') + text.slice(start, end).join('') + (end < text.length ? '…' : ''),
+					snippet: makeSnippet(text, index),
 				});
 			}
 		}
@@ -216,6 +287,7 @@ export function buildLanguageTagReport(pages: LanguageTagReportPage[], scanned: 
 		languageTagReportMarker,
 		'本页由机器人生成，列出主命名空间中疑似使用错误语言标记的条目。命中不代表用错；专名、引文等请结合上下文判断。',
 		'目前检查日语、韩语、越南语和中文。不展开嵌套模板，也不以标点或有无假名来判断文字的语言。泛用 zh 单独列出，请检查是否有必要禁止字词转换。',
+		'模型疑似中文是 CJClassifier 对标为日语的纯汉字片段的判断，不证明语言标记错误。',
 		`已检查 ${scanned} 个条目，其中 ${pages.length} 个有疑似问题。`,
 	];
 	if (pages.length) {

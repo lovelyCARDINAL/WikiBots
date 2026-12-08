@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Parser from 'wikiparser-node';
-import { buildLanguageTagReport, findSuspiciousLanguageTags, resolveLanguageTemplateRules } from '#moegirl/lib/language-tag-report.ts';
+import { buildLanguageTagReport, findSuspiciousLanguageTags, modelFinding, resolveLanguageTemplateRules, type LanguageTagModelCandidate } from '#moegirl/lib/language-tag-report.ts';
 
 Parser.config = 'moegirl';
 
@@ -24,7 +24,7 @@ test('Only visible link labels are checked, with the target used for an unpiped 
 test('Korean, Vietnamese and Chinese use script evidence without rejecting their ordinary text', () => {
 	const results = findSuspiciousLanguageTags('{{lang-ko|한국어・まどか}} {{lang|vi|Tiếng Việt 한국어}} {{lang|zh-Hant|神奇寶貝 ピカチュウ}}');
 	assert.deepEqual(results.map(({ language, reason }) => [language, reason]), [
-		['ko', '含日文假名'], ['vi', '含韩文字母'], ['zh', '含日文假名'],
+		['ko', '含日文假名'], ['vi', '含韩文字母'], ['zh', '书写系统与 Hant 不符'],
 	]);
 	assert.deepEqual(findSuspiciousLanguageTags('{{lang|vi|Tiếng Việt}} {{lang|ko|漢字・한국어}} {{lang|zh-CN|电脑}} {{lang|zh-Hans|汉语}} {{lang|en|日本語}}'), []);
 });
@@ -78,8 +78,34 @@ test('Ruby checks base and annotation with independent tags and Rubyh ignores th
 });
 
 test('Rubya defaults to Japanese, checks both parts of each group, and leaves CSS and untagged text alone', () => {
-	const results = findSuspiciousLanguageTags('{{Rubya|书_ほん_颜色:red|注、车、中文样式}} {{Rubya|lang=|书_shū}} {{Rubya|lang=zh|注_zhù}} {{Rubya|lang=zh-Hans|车_chē}}');
+	const results = findSuspiciousLanguageTags('{{Rubya|书_ほん_颜色:red|注、车、中文样式}} {{Rubya|lang=|书_shū}} {{Rubya|lang=zh|注_zhù}} {{Rubya|lang=zh-CN|车_chē}}');
 	assert.deepEqual(results.map(({ part, language, characters }) => [part, language, characters]), [
 		['第 1 组正文', 'ja', '书'], ['第 2 组注音', 'ja', '车'], ['第 1 组正文', 'zh', ''], ['第 1 组注音', 'zh', ''],
 	]);
+});
+
+test('Explicit script subtags check letters rather than punctuation or region codes', () => {
+	const results = findSuspiciousLanguageTags([
+		'{{Lang|ja-Latn-JP|Hajimete・まどか}}', '{{Lang|ko-Hang-KR|한국어 漢字}}',
+		'{{Lang|zh-Hans-CN|中文 ピカチュウ}}', '{{Lang|ja-Jpan|東京·まどか}}',
+		'{{Lang|ko-Kore|漢字 한국어}}', '{{Lang|ja-Latn|Hajimeteの曲}}',
+	].join(' '));
+	assert.deepEqual(results.map(({ reason, characters }) => [reason, characters]), [
+		['书写系统与 Latn 不符', 'ま、ど、か'], ['书写系统与 Hang 不符', '漢、字'],
+		['书写系统与 Hans 不符', 'ピ、カ、チ、ュ、ウ'], ['书写系统与 Latn 不符', 'の、曲'],
+	]);
+});
+
+test('Chinese phrases and pure-Han model candidates do not depend on one another', () => {
+	const candidates: LanguageTagModelCandidate[] = [];
+	const results = findSuspiciousLanguageTags(
+		'{{lj|まどかと這是我的故事}} {{lj|国立国会図書館}} {{lj|事務所}} {{lj|今天天氣很好。}} {{lang|zh|今天天氣很好}}',
+		undefined,
+		candidates,
+	);
+	assert.deepEqual(results.map(({ reason, characters }) => [reason, characters]), [
+		['疑似中文词组', '這是我的'], ['泛用 zh 标记，可能阻止字词转换', ''],
+	]);
+	assert.deepEqual(candidates.map(({ text }) => text), ['国立国会図書館', '今天天氣很好。']);
+	assert.equal(modelFinding(candidates[1], 'zh-Hant').reason, '模型疑似中文（偏繁体）');
 });
