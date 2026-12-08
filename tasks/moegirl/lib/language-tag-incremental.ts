@@ -48,7 +48,7 @@ export function reportBelongsToLanguageBot(page: LanguageTagPage, savedPageId: n
 const snapshotName = 'moegirl-language-tags.json';
 const snapshotPath = `data/${snapshotName}`;
 // Change this when detection behavior changes. Template/alias changes are detected separately.
-const rulesVersion = '2-cjc-1.0.5';
+const rulesVersion = '3-cjc-1.0.5';
 
 export function languageTagRulesKey(rules: ReadonlyMap<string, string>): string {
 	return createHash('sha256').update(JSON.stringify([rulesVersion, languageTagNamespaces, [...rules].toSorted(([a], [b]) => a.localeCompare(b))])).digest('hex');

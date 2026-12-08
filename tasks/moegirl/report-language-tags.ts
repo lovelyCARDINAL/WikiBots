@@ -30,10 +30,8 @@ import {
 	buildLanguageTagReport,
 	findSuspiciousLanguageTags,
 	languageTagReportTitle as reportTitle,
-	languageTagTemplates,
+	languageTagRules as rules,
 	modelFinding,
-	resolveLanguageTemplateRules,
-	type LanguageTemplatePage,
 	type LanguageTagModelCandidate,
 	type LanguageTagReportPage,
 } from './lib/language-tag-report.ts';
@@ -124,36 +122,11 @@ async function publishReport(api: MediaWikiApi, { index, volumes }: ReturnType<t
 await runTask('Report/languageTags', async () => {
 	const snapshot = await readLanguageTagSnapshot();
 	const api = await createAndLogin('zh', 'abot');
-	let start: string | undefined;
-	const templates: LanguageTemplatePage[] = [];
-	for await (const { query, curtimestamp } of paginate<{ curtimestamp?: string; query?: { pages?: LanguageTemplatePage[] } }>(api, {
-		action: 'query',
-		titles: languageTagTemplates,
-		prop: 'redirects',
-		rdnamespace: '10',
-		rdlimit: 'max',
-		curtimestamp: true,
-		formatversion: 2,
-	})) {
-		start ??= curtimestamp;
-		templates.push(...query?.pages ?? []);
-	}
-	if (!start || !Number.isFinite(Date.parse(start))) {
-		throw new Error('未取得萌百服务器时间，停止生成报告。');
-	}
-	const scanStart = start;
-	const rules = resolveLanguageTemplateRules(templates);
-	if (!rules.size) {
-		throw new Error('未读取到任何语言模板，停止生成报告。');
-	}
-	logger.info(`从站内确认 ${rules.size} 个语言模板及重定向。`);
-	const key = languageTagRulesKey(rules);
-	const stored = snapshot.data?.rulesKey === key ? snapshot.data : undefined;
-	const cutoff = getLanguageTagCutoff(stored?.scannedAt, scanStart, stored?.rulesKey, key);
-	const previouslyScanned = new Set(stored?.scannedPageIds);
+	let scanStart: string | undefined;
+	logger.info(`使用 ${rules.size} 个已配置的语言模板及重定向。`);
 	const current = new Map<number, LanguageTagPage>();
 	for (const titles of splitAndJoin([...rules.keys()], 50)) {
-		for await (const response of paginate<{ query?: { pages?: LanguageTagPage[] } }>(api, {
+		for await (const response of paginate<{ curtimestamp?: string; query?: { pages?: LanguageTagPage[] } }>(api, {
 			action: 'query',
 			generator: 'transcludedin',
 			titles,
@@ -162,8 +135,16 @@ await runTask('Report/languageTags', async () => {
 			gtilimit: 'max',
 			prop: 'revisions',
 			rvprop: 'timestamp',
+			curtimestamp: true,
 			formatversion: 2,
 		})) {
+			if (scanStart === undefined) {
+				const { curtimestamp } = response;
+				if (!curtimestamp || !Number.isFinite(Date.parse(curtimestamp))) {
+					throw new Error('首次候选查询未取得萌百服务器时间，停止生成报告。');
+				}
+				scanStart = curtimestamp;
+			}
 			const candidates = response.query?.pages;
 			if (candidates === undefined ? !Object.hasOwn(response, 'batchcomplete') && !response.continue : !Array.isArray(candidates)) {
 				throw new Error('候选查询响应异常，未更新报告。');
@@ -178,6 +159,13 @@ await runTask('Report/languageTags', async () => {
 			}
 		}
 	}
+	if (scanStart === undefined) {
+		throw new Error('未执行萌百候选查询，停止生成报告。');
+	}
+	const key = languageTagRulesKey(rules);
+	const stored = snapshot.data?.rulesKey === key ? snapshot.data : undefined;
+	const cutoff = getLanguageTagCutoff(stored?.scannedAt, scanStart, stored?.rulesKey, key);
+	const previouslyScanned = new Set(stored?.scannedPageIds);
 	const selected = [...current.values()].filter((page) => needsLanguageTagScan(page, cutoff, previouslyScanned)).map(({ pageid }) => pageid);
 	logger.info(`候选 ${current.size} 个条目，${cutoff === undefined ? '全量' : '增量'}读取其中 ${selected.length} 个条目的源代码。`);
 	const pages: LanguageTagReportPage[] = [];
