@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
 import Parser from 'wikiparser-node';
-import { buildLanguageTagReport, findSuspiciousLanguageTags, languageTagReportVolumeLimit, modelFinding, resolveLanguageTemplateRules, type Finding, type LanguageTagModelCandidate } from '#moegirl/lib/language-tag-report.ts';
+import { buildLanguageTagReport, findSuspiciousLanguageTags, languageTagReportVolumeLimit, languageTagRules, modelFinding, type Finding, type LanguageTagModelCandidate } from '#moegirl/lib/language-tag-report.ts';
 
 Parser.config = 'moegirl';
 
@@ -20,6 +20,18 @@ test('Only visible link labels are checked, with the target used for an unpiped 
 	);
 	assert.deepEqual(results.map(({ characters, snippet }) => [characters, snippet]), [ ['圆', 'まどか 小圆'] ]);
 	assert.equal(findSuspiciousLanguageTags('{{lj|书|1=まどか}}').length, 0);
+});
+
+test('Language templates are checked in unpiped links but not hidden targets', () => {
+	const results = findSuspiciousLanguageTags([
+		'{{lj|[[{{ruby|书|しょ}}]]}}',
+		'[[{{ruby|车|くるま|ja}}]]',
+		'{{lj|[[{{ruby|门|もん}}|別名]]}}',
+		'[[{{ruby|马|うま|ja}}|]]',
+	].join(' '));
+	assert.deepEqual(results.map(({ template, part, characters }) => [template, part, characters]), [
+		['Ruby', '正文', '书'], ['Ruby', '正文', '车'],
+	]);
 });
 
 test('Korean, Vietnamese and Chinese use script evidence without rejecting their ordinary text', () => {
@@ -51,16 +63,38 @@ test('Ljr and Ljd inspect Japanese text and not an independent romanization argu
 	assert.deepEqual(results.map(({ template, characters }) => [template, characters]), [ ['Ljr', '圆'], ['Ljd', '圆'] ]);
 });
 
-test('Template redirects inherit their target rule and parameters', () => {
-	const rules = resolveLanguageTemplateRules([
-		{ title: 'Template:Ljr', redirects: [{ title: 'Template:Japanese romanization' }] },
-		{ title: 'Template:Lang-ko', redirects: [{ title: 'Template:Korean label' }] },
-		{ title: 'Template:Lang', redirects: [{ title: 'Template:Language label' }] },
-		{ title: 'Template:Lang-zh', missing: true },
+test('Configured template redirects inherit their target rule and parameters', () => {
+	assert.equal(languageTagRules.get('Template:Furigana'), languageTagRules.get('Template:Ruby'));
+	assert.equal(languageTagRules.get('Template:PT'), languageTagRules.get('Template:Photrans'));
+	const results = findSuspiciousLanguageTags('{{Furigana|书|しょ|ja}} {{pT|车|くるま|ja}} {{pt|门|もん|ja}} {{Other|书|しょ|ja}}');
+	assert.deepEqual(results.map(({ template, part, characters }) => [template, part, characters]), [
+		['Furigana', '正文', '书'], ['PT', '正文', '车'],
 	]);
-	const results = findSuspiciousLanguageTags('{{Japanese romanization|小圆|车}} {{Korean label|まどか}} {{Language label|vi|한국어}} {{Lang-zh|中文}}', rules);
-	assert.deepEqual(results.map(({ language, characters }) => [language, characters]), [
-		['ja', '圆'], ['ko', 'ま、ど、か'], ['vi', '한、국、어'],
+});
+
+test('Photrans uses explicit tags, while all three annotation templates can inherit an outer tag', () => {
+	const results = findSuspiciousLanguageTags([
+		'{{Photrans|书|车|ja|zh-Hans}}',
+		'{{lj|{{PT|书|しょ}} {{Photrans2|车|くるま|fr|fr}} {{Photransa|书_しょ_车|东_ひがし|马、え|on=书}}}}',
+		'{{Photrans2|书|车|ja}} {{Photransa|书_车|lang=ja}} {{Photrans|书|车}}',
+		'{{lj|{{Photrans2|学|}}}}',
+	].join('\n'));
+	assert.deepEqual(results.map(({ template, language, part, characters }) => [template, language, part, characters]), [
+		['Photrans', 'ja', '正文', '书'], ['PT', 'ja', '正文', '书'], ['Photrans2', 'ja', '正文', '车'],
+		['Photransa', 'ja', '第 1 组正文', '书'], ['Photransa', 'ja', '第 2 组正文', '东'], ['Photransa', 'ja', '第 3 组正文', '马'],
+	]);
+});
+
+test('Rubya and Photransa stop at gaps and blanks like the live Lua templates', () => {
+	const results = findSuspiciousLanguageTags([
+		'{{Rubya|书_しょ||车_くるま}}',
+		'{{Rubya|书_しょ|3=门_もん}}',
+		'{{lj|{{Photransa|书_しょ||车_くるま}}}}',
+		'{{lj|{{Photransa|书_しょ|3=车_くるま}}}}',
+	].join(' '));
+	assert.deepEqual(results.map(({ template, part, characters }) => [template, part, characters]), [
+		['Rubya', '第 1 组正文', '书'], ['Rubya', '第 1 组正文', '书'],
+		['Photransa', '第 1 组正文', '书'], ['Photransa', '第 1 组正文', '书'],
 	]);
 });
 
@@ -229,4 +263,53 @@ test('Oversized language parameters do not turn into oversized report findings',
 	const findings = findSuspiciousLanguageTags(structure);
 	assert.deepEqual(findings.map(({ code }) => code), ['en-US']);
 	assert.match(buildLanguageTagReport([{ pageid: 1, title: 'Example', findings }]).volumes[0].text, /&#124;en-US/u);
+});
+
+test('Nested ruby text inherits the outer language unless the template emits a language', () => {
+	assert.deepEqual(findSuspiciousLanguageTags('{{lj|{{ruby|朴|パク}} {{ruby|性厚|ソンフ}}}}'), []);
+	const hits = findSuspiciousLanguageTags('{{lj|{{ruby|书|しょ}}}}{{lang|ko|{{rubya|书_かな}}}}{{lang|en|{{rubyh|文|かな|한국어}}}}');
+	assert.deepEqual(hits.map(({ template, part, language, characters }) => [template, part, language, characters]), [
+		['Ruby', '正文', 'ja', '书'],
+		['Rubya', '第 1 组正文', 'ja', '书'],
+		['Rubyh', '正文', 'en', '文'],
+		['Rubyh', '注音', 'en', 'か、な'],
+	]);
+});
+
+test('Explicit ruby languages override the outer language independently', () => {
+	const hits = findSuspiciousLanguageTags([
+		'{{lj|{{ruby|书|かな||ko}}}}',
+		'{{lj|{{ruby|书|かな|fr}}}}',
+		'{{lj|{{ruby|书|圆||fr}}}}',
+		'{{lj|{{rubya|lang=|书_圆}}}}',
+		'{{lj|{{rubyh|书|圆|提示|ja}}}}',
+	].join(' '));
+	assert.deepEqual(hits.map(({ template, part, language, characters }) => [template, part, language, characters]), [
+		['Ruby', '正文', 'ja', '书'], ['Ruby', '注音', 'ko', 'か、な'],
+		['Ruby', '正文', 'ja', '书'],
+		['Rubya', '第 1 组正文', 'ja', '书'], ['Rubya', '第 1 组注音', 'ja', '圆'],
+		['Rubyh', '正文', 'ja', '书'], ['Rubyh', '注音', 'ja', '圆'],
+	]);
+});
+
+test('Ruby inheritance follows only displayed language-bearing arguments', () => {
+	const hits = findSuspiciousLanguageTags([
+		'{{lj|{{ruby|{{ruby|书|しょ}}|読み|ja}}}}',
+		'{{lj|{{ruby|本|読み|ja|5={{ruby|车|马|ja}}}}}}',
+		'{{lj|{{rubyh|本|読み|{{ruby|门|圆|ja}}}}}}',
+		'{{lj|{{rubya|本_ほん_{{ruby|电|开|ja}}}}}}',
+		'{{ljr|本|{{ruby|乐|龙|ja}}}}',
+		'{{ljr|本|{{Unknown|{{ruby|书|しょ|ja}}}}}}',
+		'{{lj|[[{{ruby|动|书|ja}}|{{ruby|圆|まる}}]]}}',
+		'{{lj|{{Unknown|{{ruby|电|よみ}}}}}}',
+		'{{lj|{{#if:1|{{ruby|动|よみ}}}}}}',
+		'{{lj|<ref>{{ruby|马|よみ|ja}}</ref><b>{{ruby|车|よみ}}</b>}}',
+		'{{lj|{{lang|fr|{{ruby|车|しょ}}}}}}',
+		'{{lj|{{ruby|马|よみ}}|1=本}}',
+	].join(' '));
+	assert.deepEqual(hits.map(({ template, part, characters }) => [template, part, characters]), [
+		['Ruby', '正文', '书'], ['Ruby', '正文', '圆'], ['Ruby', '正文', '车'],
+	]);
+	const source = '<noinclude>{{Lj|{{Ruby|书|よみ}}}}</noinclude><includeonly>{{Lj|{{Ruby|车|よみ}}}}</includeonly>';
+	assert.deepEqual(findSuspiciousLanguageTags(source, undefined, undefined, true).map(({ characters }) => characters), ['车']);
 });

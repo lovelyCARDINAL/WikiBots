@@ -86,7 +86,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  nulledit-in-category-segment-1:
+  nulledit-in-category-1:
     name: Category null edit (1/3)
     if: |
       github.ref == 'refs/heads/main' && (
@@ -118,10 +118,10 @@ jobs:
           qiuwen-bot: ${{ secrets.QIUWEN_BOT }}
           qiuwen-api-user-agent: ${{ secrets.QIUWEN_API_USER_AGENT }}
 
-  nulledit-in-category-segment-2:
+  nulledit-in-category-2:
     name: Category null edit (2/3)
-    needs: nulledit-in-category-segment-1
-    if: needs.nulledit-in-category-segment-1.outputs.checkpoint != ''
+    needs: nulledit-in-category-1
+    if: needs.nulledit-in-category-1.outputs.checkpoint != ''
     runs-on: ubuntu-latest
     outputs:
       checkpoint: ${{ steps.segment.outputs.checkpoint }}
@@ -136,15 +136,15 @@ jobs:
           site: qiuwen
           depth: ${{ inputs.nulledit_depth || '0' }}
           segment: '2'
-          checkpoint: ${{ needs.nulledit-in-category-segment-1.outputs.checkpoint }}
-          previous-write-failed: ${{ needs.nulledit-in-category-segment-1.outputs.write-failed || 'false' }}
+          checkpoint: ${{ needs.nulledit-in-category-1.outputs.checkpoint }}
+          previous-write-failed: ${{ needs.nulledit-in-category-1.outputs.write-failed || 'false' }}
           qiuwen-bot: ${{ secrets.QIUWEN_BOT }}
           qiuwen-api-user-agent: ${{ secrets.QIUWEN_API_USER_AGENT }}
 
-  nulledit-in-category-segment-3:
+  nulledit-in-category-3:
     name: Category null edit (3/3)
-    needs: nulledit-in-category-segment-2
-    if: needs.nulledit-in-category-segment-2.outputs.checkpoint != ''
+    needs: nulledit-in-category-2
+    if: needs.nulledit-in-category-2.outputs.checkpoint != ''
     runs-on: ubuntu-latest
     env: *nulledit-env
     steps:
@@ -156,8 +156,8 @@ jobs:
           site: qiuwen
           depth: ${{ inputs.nulledit_depth || '0' }}
           segment: '3'
-          checkpoint: ${{ needs.nulledit-in-category-segment-2.outputs.checkpoint }}
-          previous-write-failed: ${{ needs.nulledit-in-category-segment-2.outputs.write-failed || 'false' }}
+          checkpoint: ${{ needs.nulledit-in-category-2.outputs.checkpoint }}
+          previous-write-failed: ${{ needs.nulledit-in-category-2.outputs.write-failed || 'false' }}
           qiuwen-bot: ${{ secrets.QIUWEN_BOT }}
           qiuwen-api-user-agent: ${{ secrets.QIUWEN_API_USER_AGENT }}
 
@@ -182,7 +182,7 @@ jobs:
       - name: Run category-redirect-fix
         run: npm run bot -- qiuwen:category-redirect-fix
 
-  anchor-fix-segment-1:
+  anchor-fix-1:
     concurrency:
       queue: max
       group: qiuwen-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
@@ -402,13 +402,13 @@ jobs:
           NAVBOX_NAME_PENDING: ${{ needs.navbox-fix-name.outputs.pending }}
         run: npm run bot -- qiuwen:navbox-fix-name
 
-  anchor-fix-segment-2:
-    needs: anchor-fix-segment-1
+  anchor-fix-2:
+    needs: anchor-fix-1
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' && inputs.target_page == '')) &&
-      needs.anchor-fix-segment-1.result == 'success' && needs.anchor-fix-segment-1.outputs.anchor_continue == 'true'
+      needs.anchor-fix-1.result == 'success' && needs.anchor-fix-1.outputs.anchor_continue == 'true'
     concurrency:
       queue: max
       group: qiuwen-anchor-fix-incremental

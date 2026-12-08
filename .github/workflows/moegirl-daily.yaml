@@ -98,21 +98,23 @@ concurrency:
     ${{
       (contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
        inputs.task == 'file-info' || inputs.task == 'nulledit-in-category')
-      && 'moegirl-daily-3x'
+      && 'moegirl-file-info-and-nulledit-in-category'
       || format('moegirl-daily-{0}', github.run_id)
     }}
   cancel-in-progress: false
 
 jobs:
-  daily-deletions:
+  delete-userpage:
     concurrency:
       queue: max
-      group: moegirl-daily-deletions
+      group: moegirl-page-deletions
       cancel-in-progress: false
     if: |
       contains(fromJSON('["20 18 * * *","20 23 * * *","20 4 * * *","50 8 * * *","50 13 * * *"]'), github.event.schedule) ||
-      contains(fromJSON('["delete-userpage","delete-redirect"]'), github.event.inputs.task)
+      inputs.task == 'delete-userpage'
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -122,20 +124,36 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run delete-userpage
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'delete-userpage'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-userpage
+
+  delete-redirect:
+    needs: delete-userpage
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.delete-userpage.outputs.setup_outcome == 'success') ||
+        inputs.task == 'delete-redirect'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-page-deletions
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run delete-redirect
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'delete-redirect')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-redirect
 
   invisible-character:
-    needs: daily-deletions
+    needs: delete-redirect
     if: |
       !cancelled() && (
         contains(fromJSON('["20 20 * * *","20 4 * * *","20 12 * * *"]'), github.event.schedule) ||
@@ -160,7 +178,7 @@ jobs:
         run: npm run bot -- invisible-character
 
   sandbox-clean:
-    needs: daily-deletions
+    needs: delete-redirect
     if: |
       !cancelled() && (
         contains(fromJSON('["50 20 * * *","50 8 * * *"]'), github.event.schedule) ||
@@ -183,7 +201,7 @@ jobs:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- sandbox-clean
 
-  daily-3x:
+  file-info:
     permissions:
       contents: write
     if: |
@@ -205,9 +223,9 @@ jobs:
           CM_BOT: ${{ secrets.CM_BOT }}
         run: npm run bot -- file-info
 
-  nulledit-in-category-segment-1:
+  nulledit-in-category-1:
     name: Category null edit (1/3)
-    needs: daily-3x
+    needs: file-info
     if: |
       !cancelled() && (
         contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
@@ -238,10 +256,10 @@ jobs:
           cm-bot: ${{ secrets.CM_BOT }}
           moegirl-api-user-agent: ${{ secrets.MOEGIRL_API_USER_AGENT }}
 
-  nulledit-in-category-segment-2:
+  nulledit-in-category-2:
     name: Category null edit (2/3)
-    needs: nulledit-in-category-segment-1
-    if: needs.nulledit-in-category-segment-1.outputs.checkpoint != ''
+    needs: nulledit-in-category-1
+    if: needs.nulledit-in-category-1.outputs.checkpoint != ''
     runs-on: ubuntu-latest
     outputs:
       checkpoint: ${{ steps.segment.outputs.checkpoint }}
@@ -256,16 +274,16 @@ jobs:
           site: moegirl
           depth: ${{ inputs.nulledit_depth || '0' }}
           segment: '2'
-          checkpoint: ${{ needs.nulledit-in-category-segment-1.outputs.checkpoint }}
-          previous-write-failed: ${{ needs.nulledit-in-category-segment-1.outputs.write-failed || 'false' }}
+          checkpoint: ${{ needs.nulledit-in-category-1.outputs.checkpoint }}
+          previous-write-failed: ${{ needs.nulledit-in-category-1.outputs.write-failed || 'false' }}
           zh-bot: ${{ secrets.ZH_BOT }}
           cm-bot: ${{ secrets.CM_BOT }}
           moegirl-api-user-agent: ${{ secrets.MOEGIRL_API_USER_AGENT }}
 
-  nulledit-in-category-segment-3:
+  nulledit-in-category-3:
     name: Category null edit (3/3)
-    needs: nulledit-in-category-segment-2
-    if: needs.nulledit-in-category-segment-2.outputs.checkpoint != ''
+    needs: nulledit-in-category-2
+    if: needs.nulledit-in-category-2.outputs.checkpoint != ''
     runs-on: ubuntu-latest
     env: *nulledit-env
     steps:
@@ -277,21 +295,23 @@ jobs:
           site: moegirl
           depth: ${{ inputs.nulledit_depth || '0' }}
           segment: '3'
-          checkpoint: ${{ needs.nulledit-in-category-segment-2.outputs.checkpoint }}
-          previous-write-failed: ${{ needs.nulledit-in-category-segment-2.outputs.write-failed || 'false' }}
+          checkpoint: ${{ needs.nulledit-in-category-2.outputs.checkpoint }}
+          previous-write-failed: ${{ needs.nulledit-in-category-2.outputs.write-failed || 'false' }}
           zh-bot: ${{ secrets.ZH_BOT }}
           cm-bot: ${{ secrets.CM_BOT }}
           moegirl-api-user-agent: ${{ secrets.MOEGIRL_API_USER_AGENT }}
 
-  page-maintenance:
+  purge:
+    if: |
+      github.event.schedule == '50 11 * * *' ||
+      inputs.task == 'purge'
     concurrency:
       queue: max
       group: moegirl-page-maintenance
       cancel-in-progress: false
-    if: |
-      contains(fromJSON('["50 23 * * *","50 11 * * *"]'), github.event.schedule) ||
-      contains(fromJSON('["purge","homepage-image-protection","category-redirect-fix"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -301,36 +321,72 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run purge
-        if: github.event.schedule == '50 11 * * *' || github.event.inputs.task == 'purge'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- purge
+
+  homepage-image-protection:
+    needs: purge
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.purge.outputs.setup_outcome == 'success') ||
+        inputs.task == 'homepage-image-protection'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-page-maintenance
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run homepage-image-protection
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event.schedule == '50 11 * * *' || github.event.inputs.task == 'homepage-image-protection')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- homepage-image-protection
+
+  category-redirect-fix:
+    needs: [purge, homepage-image-protection]
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.purge.outputs.setup_outcome == 'success') ||
+        github.event.schedule == '50 23 * * *' ||
+        inputs.task == 'category-redirect-fix'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-page-maintenance
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run category-redirect-fix
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'category-redirect-fix')
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
           CM_BOT: ${{ secrets.CM_BOT }}
         run: npm run bot -- category-redirect-fix
 
-  overnight-maintenance:
+  invisible-character-cm:
+    if: |
+      github.event.schedule == '50 16 * * *' ||
+      inputs.task == 'invisible-character-cm'
     concurrency:
       queue: max
       group: moegirl-overnight-maintenance
       cancel-in-progress: false
-    if: |
-      github.event.schedule == '50 16 * * *' ||
-      contains(fromJSON('["invisible-character-cm","watch","delete-draft"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -340,35 +396,70 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run invisible-character-cm
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'invisible-character-cm'
         env:
           SITE: cm
           CM_BOT: ${{ secrets.CM_BOT }}
         run: npm run bot -- invisible-character
+
+  watch:
+    needs: invisible-character-cm
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.invisible-character-cm.outputs.setup_outcome == 'success') ||
+        inputs.task == 'watch'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-overnight-maintenance
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run watch
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'watch')
         env:
           ZH_MAIN: ${{ secrets.ZH_MAIN }}
         run: npm run bot -- watch
+
+  delete-draft:
+    needs: [invisible-character-cm, watch]
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.invisible-character-cm.outputs.setup_outcome == 'success') ||
+        inputs.task == 'delete-draft'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-overnight-maintenance
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run delete-draft
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'delete-draft')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-draft
 
-  redirect-and-maintainer-maintenance:
+  delete-broken-redirect:
+    if: |
+      github.event.schedule == '20 21 * * *' ||
+      inputs.task == 'delete-broken-redirect'
     concurrency:
       queue: max
       group: moegirl-redirect-and-maintainer-maintenance
       cancel-in-progress: false
-    if: |
-      github.event.schedule == '20 21 * * *' ||
-      contains(fromJSON('["delete-broken-redirect","activity-maintainer"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -378,30 +469,46 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run delete-broken-redirect
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'delete-broken-redirect')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-broken-redirect
+
+  activity-maintainer:
+    needs: delete-broken-redirect
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.delete-broken-redirect.outputs.setup_outcome == 'success') ||
+        inputs.task == 'activity-maintainer'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-redirect-and-maintainer-maintenance
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run activity-maintainer
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'activity-maintainer')
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- activity-maintainer
 
-  song-and-url-maintenance:
+  song-counter:
+    if: |
+      github.event.schedule == '20 1 * * *' ||
+      inputs.task == 'song-counter'
     concurrency:
       queue: max
       group: moegirl-song-and-url-maintenance
       cancel-in-progress: false
-    if: |
-      github.event.schedule == '20 1 * * *' ||
-      contains(fromJSON('["song-counter","url-unquote"]'), github.event.inputs.task)
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -411,20 +518,36 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run song-counter
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'song-counter'
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- song-counter
+
+  url-unquote:
+    needs: song-counter
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.song-counter.outputs.setup_outcome == 'success') ||
+        inputs.task == 'url-unquote'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-song-and-url-maintenance
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run url-unquote
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'url-unquote')
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- url-unquote
 
-  anchor-fix-segment-1:
+  anchor-fix-1:
     concurrency:
       queue: max
       group: moegirl-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
@@ -458,13 +581,13 @@ jobs:
             npm run bot -- anchor-fix
           fi
 
-  anchor-fix-segment-2:
-    needs: anchor-fix-segment-1
+  anchor-fix-2:
+    needs: anchor-fix-1
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' && inputs.target_page == '')) &&
-      needs.anchor-fix-segment-1.result == 'success' && needs.anchor-fix-segment-1.outputs.anchor_continue == 'true'
+      needs.anchor-fix-1.result == 'success' && needs.anchor-fix-1.outputs.anchor_continue == 'true'
     concurrency:
       queue: max
       group: moegirl-anchor-fix-incremental

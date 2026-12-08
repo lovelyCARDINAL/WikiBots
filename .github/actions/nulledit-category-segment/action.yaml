@@ -55,7 +55,7 @@ runs:
         PREVIOUS_WRITE_FAILED: ${{ inputs.previous-write-failed }}
         NULL_EDIT_CATEGORY_DEPTH: ${{ inputs.depth }}
         NULL_EDIT_CHECKPOINT_INPUT: ${{ inputs.checkpoint != '' && format('{0}/nulledit-previous/nulledit.json', runner.temp) || '' }}
-        NULL_EDIT_CHECKPOINT_OUTPUT: ${{ inputs.segment != '3' && format('{0}/nulledit.json', runner.temp) || '' }}
+        NULL_EDIT_CHECKPOINT_OUTPUT: ${{ (inputs.segment == '1' || inputs.segment == '2') && format('{0}/nulledit.json', runner.temp) || '' }}
         ZH_BOT: ${{ inputs.zh-bot }}
         CM_BOT: ${{ inputs.cm-bot }}
         QIUWEN_BOT: ${{ inputs.qiuwen-bot }}
