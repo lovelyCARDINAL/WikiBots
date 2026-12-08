@@ -1,5 +1,5 @@
 name: "Category null edit continuation"
-run-name: "${{ format('[{0}] nulledit-in-category (continue)', inputs.site) }}"
+run-name: "${{ format('[{0}] nulledit-in-category (continue)', inputs.site) }} ${{ inputs.checkpoint_artifact }}"
 
 on:
   workflow_call:
@@ -103,30 +103,59 @@ jobs:
           MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
           QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
         run: |
+          result=0
+          if [[ -z "$NULL_EDIT_CHECKPOINT_OUTPUT" ]]; then
+            echo '::notice::Automatic continuation is only enabled on main.'
+          fi
           case "$SITE_GROUP" in
-            moegirl) npm run bot -- nulledit-in-category ;;
-            qiuwen) npm run bot -- qiuwen:nulledit-in-category ;;
+            moegirl) npm run bot -- nulledit-in-category || result=$? ;;
+            qiuwen) npm run bot -- qiuwen:nulledit-in-category || result=$? ;;
             *) exit 1 ;;
           esac
           if [[ -n "$NULL_EDIT_CHECKPOINT_OUTPUT" && -f "$NULL_EDIT_CHECKPOINT_OUTPUT" ]]; then
             echo "resume=true" >> "$GITHUB_OUTPUT"
           fi
+          exit "$result"
       - name: Save remaining progress
-        if: steps.nulledit.outputs.resume == 'true'
+        if: "!cancelled() && steps.nulledit.outputs.resume == 'true'"
         id: checkpoint
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: ${{ runner.temp }}/nulledit.json
           name: nulledit-${{ inputs.site }}-${{ github.run_attempt }}
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 7
       - name: Queue the next run
-        if: steps.checkpoint.outputs.artifact-id != ''
+        shell: bash
+        if: "!cancelled() && steps.checkpoint.outputs.artifact-id != ''"
         env:
           GH_TOKEN: ${{ github.token }}
           SITE: ${{ inputs.site }}
           DEPTH: ${{ inputs.depth }}
           ARTIFACT: ${{ steps.checkpoint.outputs.artifact-id }}
         run: |
-          gh workflow run nulledit-in-category.yaml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f "site=$SITE" -f "depth=$DEPTH" -f "checkpoint_run=$GITHUB_RUN_ID" -f "checkpoint_artifact=$ARTIFACT"
+          workflow=nulledit-in-category.yaml
+          run_title="[$SITE] nulledit-in-category (continue) $ARTIFACT"
+          runs_api="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=workflow_dispatch&per_page=100"
+          for delay in 0 5 15 30; do
+            if (( delay > 0 )); then
+              sleep "$delay"
+              # A failed response can still mean GitHub created the run.
+              # If we cannot verify the outcome, do not send another dispatch.
+              if ! queued=$(gh api "$runs_api" |
+                jq -r --arg title "$run_title" 'any(.workflow_runs[]; .display_title == $title)'); then
+                continue
+              fi
+              if [[ "$queued" == true ]]; then
+                exit 0
+              fi
+              [[ "$queued" == false ]] || continue
+            fi
+            # Reserve the final iteration for verifying the last dispatch.
+            if (( delay < 30 )) && gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref main \
+              -f "site=$SITE" -f "depth=$DEPTH" -f "checkpoint_run=$GITHUB_RUN_ID" -f "checkpoint_artifact=$ARTIFACT"; then
+              exit 0
+            fi
+          done
+          echo "::error::Could not confirm continuation. Check existing runs, then dispatch $workflow on main with site=$SITE, depth=$DEPTH, checkpoint_run=$GITHUB_RUN_ID, checkpoint_artifact=$ARTIFACT."
+          exit 1
