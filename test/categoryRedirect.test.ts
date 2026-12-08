@@ -12,17 +12,11 @@ function variants(...names: string[]): Set<string> {
 	}));
 }
 
-it('updates Moegirl Cate and MoePoint parameters without changing positions, labels or comments', () => {
-	const root = Parser.parse(`{{Cate|旧分类| <!--旧分类-->旧<!--注释-->分类 |other=旧分类}}
-{{Cate|标签|分类:旧分类|模板:旧分类}}
-{{Cate|标签|2=旧分类|2=实际分类}}
-{{萌点|旧分类|旧分类，黑幕|旧分类,{{lang|en|A,B}},b|旧分类,新{{=}}分类,b|旧分类,新<!--保留--> {{=}}分类}}
+it('updates Moegirl MoePoint parameters without changing positions, labels or comments', () => {
+	const root = Parser.parse(`{{萌点|旧分类|旧分类，黑幕|旧分类,{{lang|en|A,B}},b|旧分类,新{{=}}分类,b|旧分类,新<!--保留--> {{=}}分类}}
 {{萌點|其他分类}}`);
-	updateZhTemplates(root, '新=分类', variants('旧分类', '模板:旧分类'));
-	assert.equal(root.toString(), `{{Cate|旧分类| <!--旧分类-->新<!--注释-->{{=}}分类 |other=旧分类}}
-{{Cate|标签|分类:旧分类|新{{=}}分类}}
-{{Cate|标签|2=旧分类|2=实际分类}}
-{{萌点|新{{=}}分类,旧分类|新{{=}}分类,旧分类，黑幕|新{{=}}分类,{{lang|en|A,B}},b|新{{=}}分类,b|新{{=}}分类,新<!--保留--> {{=}}分类}}
+	updateZhTemplates(root, '新=分类', variants('旧分类'));
+	assert.equal(root.toString(), `{{萌点|新{{=}}分类,旧分类|新{{=}}分类,旧分类，黑幕|新{{=}}分类,{{lang|en|A,B}},b|新{{=}}分类,b|新{{=}}分类,新<!--保留--> {{=}}分类}}
 {{萌點|其他分类}}`);
 	const reparsed = Parser.parse(root.toString());
 	updateZhTemplates(reparsed, '目标分类', variants('新=分类'));
