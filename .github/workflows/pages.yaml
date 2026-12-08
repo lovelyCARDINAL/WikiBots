@@ -53,7 +53,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add status.json
             git commit -m "chore(status): update status snapshot"
-            git push origin status
+            git push origin HEAD:refs/heads/status
           fi
 
       - name: Stage Pages site
@@ -72,3 +72,4 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+

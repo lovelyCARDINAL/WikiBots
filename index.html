@@ -31,7 +31,7 @@
     }
 
     @media (prefers-color-scheme: dark) {
-      :root {
+      :root:not([data-theme="light"]) {
         --bg: #0d1117;
         --surface: #161b22;
         --surface-subtle: #1c2128;
@@ -57,11 +57,36 @@
       }
     }
 
+    :root[data-theme="dark"] {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-subtle: #1c2128;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --success-bg: rgba(46, 160, 67, 0.15);
+      --success-fg: #3fb950;
+      --success-border: rgba(63, 185, 80, 0.4);
+      --error-bg: rgba(248, 81, 73, 0.15);
+      --error-fg: #f85149;
+      --error-border: rgba(248, 81, 73, 0.4);
+      --warn-bg: rgba(187, 128, 9, 0.15);
+      --warn-fg: #d29922;
+      --warn-border: rgba(210, 153, 34, 0.4);
+      --info-bg: rgba(56, 139, 253, 0.15);
+      --info-fg: #58a6ff;
+      --info-border: rgba(88, 166, 255, 0.4);
+      --neutral-bg: rgba(110, 118, 129, 0.15);
+      --neutral-fg: #8b949e;
+      --neutral-border: #30363d;
+    }
+
     * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", Helvetica, Arial, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", "Noto Sans TC", Helvetica, Arial, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
@@ -114,7 +139,7 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 6px;
-      padding: 6px 12px;
+      padding: 6px 10px;
     }
 
     button {
@@ -123,6 +148,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      padding: 6px 12px;
     }
 
     button:hover { background: var(--surface-subtle); }
@@ -170,6 +196,50 @@
     .pill-count.has-fail {
       background: var(--error-bg);
       color: var(--error-fg);
+    }
+
+    .delay-box {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      margin-bottom: 16px;
+      font-size: 13px;
+    }
+
+    .delay-box.delay-low {
+      background: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success-fg);
+    }
+
+    .delay-box.delay-med {
+      background: var(--warn-bg);
+      border-color: var(--warn-border);
+      color: var(--warn-fg);
+    }
+
+    .delay-box.delay-high {
+      background: var(--error-bg);
+      border-color: var(--error-border);
+      color: var(--error-fg);
+    }
+
+    .delay-main {
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .delay-detail {
+      font-size: 12px;
+      opacity: 0.9;
     }
 
     .summary-grid {
@@ -420,58 +490,73 @@
   <div class="container">
     <header>
       <div>
-        <h1><span>🤖 WikiBots 任务状态监控</span></h1>
+        <h1><span id="pageTitle">🤖 WikiBots 任务状态监控</span></h1>
         <p class="subtitle">
-          任务名单同步自
+          <span id="subtitlePrefix">任务名单同步自</span>
           <a id="readmeLink" href="https://github.com/lovelyCARDINAL/WikiBots/blob/main/tasks/moegirl/README.md" target="_blank" rel="noreferrer">tasks/moegirl/README.md</a>
-          · 时间均为北京时间 (UTC+8)
+          <span id="subtitleTz">· 时间均为北京时间 (UTC+8)</span>
         </p>
       </div>
       <div class="toolbar">
-        <span id="rateInfo" class="sub" style="margin:0 4px 0 0;">API 限额: 检测中...</span>
+        <span id="rateInfo" class="sub" style="margin:0 4px 0 0;"></span>
+        <select id="langSelect" aria-label="Language">
+          <option value="zh-hans">简体中文</option>
+          <option value="zh-hant">繁體中文</option>
+          <option value="en">English</option>
+        </select>
+        <select id="themeSelect" aria-label="Theme">
+          <option value="auto" id="themeAutoOpt">主题: 自动</option>
+          <option value="light" id="themeLightOpt">主题: 日间</option>
+          <option value="dark" id="themeDarkOpt">主题: 夜间</option>
+        </select>
         <button id="tokenToggleBtn" type="button">🔑 Token</button>
         <button id="refreshBtn" class="primary" type="button">↻ 刷新状态</button>
       </div>
     </header>
 
     <div class="site-tabs" id="siteTabs">
-      <button class="site-btn active" data-site="moegirl" type="button">萌娘百科 Moegirl <span class="pill-count" id="siteBadge-moegirl">-</span></button>
-      <button class="site-btn" data-site="bwiki" type="button">BWIKI <span class="pill-count" id="siteBadge-bwiki">-</span></button>
-      <button class="site-btn" data-site="qiuwen" type="button">求闻百科 Qiuwen <span class="pill-count" id="siteBadge-qiuwen">-</span></button>
+      <button class="site-btn active" data-site="moegirl" type="button"><span id="siteLabel-moegirl">萌娘百科 Moegirl</span> <span class="pill-count" id="siteBadge-moegirl">-</span></button>
+      <button class="site-btn" data-site="qiuwen" type="button"><span id="siteLabel-qiuwen">求闻百科 Qiuwen</span> <span class="pill-count" id="siteBadge-qiuwen">-</span></button>
+      <button class="site-btn" data-site="bwiki" type="button"><span id="siteLabel-bwiki">BWIKI</span> <span class="pill-count" id="siteBadge-bwiki">-</span></button>
     </div>
 
     <div id="tokenBox" class="token-box">
-      <span>可选 GitHub PAT（仅存于当前浏览器 localStorage，可将 API 限额从 60/h 提升至 5000/h）：</span>
-      <input id="tokenInput" type="password" placeholder="ghp_... 或 github_pat_...（可留空）" />
+      <span id="tokenHint"></span>
+      <input id="tokenInput" type="password" placeholder="ghp_... / github_pat_..." />
       <button id="saveTokenBtn" type="button">保存</button>
       <button id="clearTokenBtn" type="button">清除</button>
     </div>
 
     <div id="alertBanner" class="banner"></div>
 
+    <div id="delayBox" class="delay-box">
+      <div class="delay-main" id="delayMain">⏱️ 正在计算 GitHub Actions 调度延迟...</div>
+      <div class="delay-detail" id="delayDetail"></div>
+    </div>
+
     <div class="summary-grid" id="summaryGrid">
-      <div class="stat-card"><div class="stat-label">总调度任务</div><div class="stat-value" id="statTotal">-</div></div>
-      <div class="stat-card"><div class="stat-label">最近成功</div><div class="stat-value" id="statSuccess" style="color:var(--success-fg)">-</div></div>
-      <div class="stat-card"><div class="stat-label">失败 / 异常</div><div class="stat-value" id="statFailure" style="color:var(--error-fg)">-</div></div>
-      <div class="stat-card"><div class="stat-label">运行中 / 排队</div><div class="stat-value" id="statRunning" style="color:var(--info-fg)">-</div></div>
-      <div class="stat-card"><div class="stat-label">近期未运行</div><div class="stat-value" id="statUnknown" style="color:var(--muted)">-</div></div>
+      <div class="stat-card"><div class="stat-label" id="lblTotal">总调度任务</div><div class="stat-value" id="statTotal">-</div></div>
+      <div class="stat-card"><div class="stat-label" id="lblSuccess">最近成功</div><div class="stat-value" id="statSuccess" style="color:var(--success-fg)">-</div></div>
+      <div class="stat-card"><div class="stat-label" id="lblFailure">失败 / 异常</div><div class="stat-value" id="statFailure" style="color:var(--error-fg)">-</div></div>
+      <div class="stat-card"><div class="stat-label" id="lblRunning">运行中 / 排队</div><div class="stat-value" id="statRunning" style="color:var(--info-fg)">-</div></div>
+      <div class="stat-card"><div class="stat-label" id="lblUnknown">近期未运行</div><div class="stat-value" id="statUnknown" style="color:var(--muted)">-</div></div>
     </div>
 
     <div class="controls">
       <div class="tabs" role="tablist">
-        <button class="tab-btn active" data-tab="all" type="button">全部</button>
-        <button class="tab-btn" data-tab="daily" type="button">每日 (Daily)</button>
-        <button class="tab-btn" data-tab="weekly" type="button">每周 (Weekly)</button>
-        <button class="tab-btn" data-tab="monthly" type="button">每月/半月 (Monthly)</button>
+        <button class="tab-btn active" data-tab="all" id="tabAll" type="button">全部</button>
+        <button class="tab-btn" data-tab="daily" id="tabDaily" type="button">每日 (Daily)</button>
+        <button class="tab-btn" data-tab="weekly" id="tabWeekly" type="button">每周 (Weekly)</button>
+        <button class="tab-btn" data-tab="monthly" id="tabMonthly" type="button">每月/半月 (Monthly)</button>
       </div>
       <div class="filter-right">
-        <label class="toggle-label" title="对包含多个任务的 Run 自动拉取 /jobs 拆解每个任务自身的状态和完成时间（已完成的 Run 会缓存到浏览器）">
+        <label class="toggle-label" id="lblJobPrecision">
           <input id="jobPrecisionToggle" type="checkbox" checked />
-          精确解析 Job/Step
+          <span id="txtJobPrecision">精确解析 Job/Step</span>
         </label>
         <label class="toggle-label">
           <input id="abnormalOnlyToggle" type="checkbox" />
-          仅看异常/未运行
+          <span id="txtAbnormalOnly">仅看异常/未运行</span>
         </label>
         <input id="searchInput" type="search" placeholder="搜索任务名..." />
       </div>
@@ -480,7 +565,7 @@
     <main id="sectionsContainer"></main>
 
     <footer>
-      <span id="sourceMeta">正在加载任务清单与运行记录...</span>
+      <span id="sourceMeta"></span>
       <span id="extraNote"></span>
     </footer>
   </div>
@@ -493,38 +578,286 @@
     const API_BASE = `https://api.github.com/repos/${OWNER}/${REPO}`;
     const STORAGE_TOKEN_KEY = "wikibots_status_gh_token";
     const STORAGE_JOBS_KEY = "wikibots_status_jobs_cache_v1";
+    const STORAGE_LANG_KEY = "wikibots_status_lang";
+    const STORAGE_THEME_KEY = "wikibots_status_theme";
     const ONE_DAY_HOURS = 24;
 
     const SITES = {
       moegirl: {
-        label: "萌娘百科 Moegirl",
         readmePath: "tasks/moegirl/README.md",
         workflows: {
           daily: "moegirl-daily.yaml",
           weekly: "moegirl-scheduled.yaml",
           monthly: "moegirl-scheduled.yaml",
         },
-        note: "说明：Continuous（topiclist / signature）不在 GitHub Actions 上运行，故未列入调度监控。",
-      },
-      bwiki: {
-        label: "BWIKI",
-        readmePath: "tasks/bwiki/README.md",
-        workflows: {
-          daily: "bwiki.yaml",
-          weekly: "bwiki.yaml",
-          monthly: "bwiki.yaml",
-        },
-        note: "",
       },
       qiuwen: {
-        label: "求闻百科 Qiuwen",
         readmePath: "tasks/qiuwen/README.md",
         workflows: {
           daily: "qiuwen.yaml",
           weekly: "qiuwen.yaml",
           monthly: "qiuwen.yaml",
         },
-        note: "",
+      },
+      bwiki: {
+        readmePath: "tasks/bwiki/README.md",
+        workflows: {
+          daily: "bwiki.yaml",
+          weekly: "bwiki.yaml",
+          monthly: "bwiki.yaml",
+        },
+      },
+    };
+
+    const I18N = {
+      "zh-hans": {
+        htmlLang: "zh-CN",
+        docTitle: "WikiBots · 任务状态监控",
+        pageTitle: "🤖 WikiBots 任务状态监控",
+        subtitlePrefix: "任务名单同步自",
+        subtitleTz: "· 时间均为北京时间 (UTC+8)",
+        themeAuto: "主题: 自动",
+        themeLight: "主题: 日间",
+        themeDark: "主题: 夜间",
+        refresh: "↻ 刷新状态",
+        loading: "加载中...",
+        save: "保存",
+        clear: "清除",
+        tokenHint: "可选 GitHub PAT（仅存于当前浏览器 localStorage，可将 API 限额从 60/h 提升至 5000/h）：",
+        siteLabels: { moegirl: "萌娘百科 Moegirl", qiuwen: "求闻百科 Qiuwen", bwiki: "BWIKI" },
+        statTotal: "总调度任务",
+        statSuccess: "最近成功",
+        statFailure: "失败 / 异常",
+        statRunning: "运行中 / 排队",
+        statUnknown: "近期未运行",
+        tabAll: "全部",
+        tabDaily: "每日 (Daily)",
+        tabWeekly: "每周 (Weekly)",
+        tabMonthly: "每月/半月 (Monthly)",
+        jobPrecision: "精确解析 Job/Step",
+        jobPrecisionTip: "对包含多个任务的 Run 自动拉取 /jobs 拆解每个任务自身的状态和完成时间（已完成的 Run 会缓存到浏览器）",
+        abnormalOnly: "仅看异常/未运行",
+        searchPlaceholder: "搜索任务名...",
+        secDaily: "每日任务 (Daily)",
+        secWeekly: "每周任务 (Weekly)",
+        secMonthly: "每月 / 半月任务 (Monthly)",
+        colTask: "任务名",
+        colSchedule: "计划时间 (UTC+8)",
+        colStatus: "上次状态",
+        colLastRun: "上次执行时间 (UTC+8)",
+        colLink: "链接",
+        emptyRows: "当前筛选条件下无任务",
+        notFound: "未找到记录",
+        notFoundSub: "超出当前 API 查询窗口或本月尚未到触发日",
+        viewRun: "查看运行 ↗",
+        status: {
+          success: "成功",
+          failure: "失败",
+          in_progress: "运行中",
+          queued: "排队中",
+          skipped: "已跳过",
+          cancelled: "已取消",
+          unknown: "近期未运行",
+        },
+        precision: {
+          "Step 精确": "Step 精确",
+          "Job 精确": "Job 精确",
+          "单任务 Run": "单任务 Run",
+          "Run 级": "Run 级",
+          "无记录": "无记录",
+        },
+        relJustNow: "刚刚",
+        relMin: (n) => `${n} 分钟前`,
+        relHour: (n) => `${n} 小时前`,
+        relDay: (n) => `${n} 天前`,
+        durationPrefix: " · 耗时 ",
+        ratePrefix: "API 剩余",
+        rateReset: "重置",
+        moegirlNote: "说明：Continuous（topiclist / signature）不在 GitHub Actions 上运行，故未列入调度监控。",
+        srcLive: "GitHub main/README.md (实时)",
+        srcSnap: "status.json 快照",
+        srcFallback: "内置备份",
+        srcLabel: "清单来源",
+        snapMeta: (t) => `12h 兜底快照: ${t}（实时仅查最近 24h）`,
+        noSnapMeta: "无兜底快照（已回溯历史）",
+        delayLoading: "⏱️ 正在计算 GitHub Actions 调度延迟...",
+        delayNone: "⏱️ 暂无最近定时任务样本用于估算 GitHub Actions 延迟",
+        delayTitle: (dur, level) => `⏱️ 当前 GitHub Actions 调度延迟疑似 ${dur}（${level}）`,
+        delayLevels: { low: "正常", med: "轻微延迟", high: "明显延迟" },
+        delayDetail: (runName, planned, actual) => `参考最近定时任务：${runName} · 计划 ${planned} → 实际启动 ${actual}`,
+        badgeFail: (f, t) => `${f} 异常 / ${t}`,
+        warnRateLimit: "GitHub API 匿名限额即将耗尽，部分多任务 Run 暂时显示 Run 级状态（可点击右上角 Token 提升限额，或等待 12h 构建兜底）。",
+        warnSnapFallback: (msg, t) => `实时增量刷新受限（${msg}），当前展示 ${t} 的 12h 兜底快照。`,
+        errLoad: (msg) => `加载失败：${msg}`,
+        weekdaysNarrow: ["日", "一", "二", "三", "四", "五", "六"],
+        weekdaysShort: { "周一": "周一", "周二": "周二", "周三": "周三", "周四": "周四", "周五": "周五", "周六": "周六", "周日": "周日" },
+        monthlyFmt: (days, time) => `每月 ${days} 日 ${time}`,
+      },
+      "zh-hant": {
+        htmlLang: "zh-Hant",
+        docTitle: "WikiBots · 任務狀態監控",
+        pageTitle: "🤖 WikiBots 任務狀態監控",
+        subtitlePrefix: "任務名單同步自",
+        subtitleTz: "· 時間均為北京時間 (UTC+8)",
+        themeAuto: "主題: 自動",
+        themeLight: "主題: 日間",
+        themeDark: "主題: 夜間",
+        refresh: "↻ 重新整理",
+        loading: "載入中...",
+        save: "儲存",
+        clear: "清除",
+        tokenHint: "選填 GitHub PAT（僅存於目前瀏覽器 localStorage，可將 API 限額從 60/h 提升至 5000/h）：",
+        siteLabels: { moegirl: "萌娘百科 Moegirl", qiuwen: "求聞百科 Qiuwen", bwiki: "BWIKI" },
+        statTotal: "總排程任務",
+        statSuccess: "最近成功",
+        statFailure: "失敗 / 異常",
+        statRunning: "執行中 / 排隊",
+        statUnknown: "近期未執行",
+        tabAll: "全部",
+        tabDaily: "每日 (Daily)",
+        tabWeekly: "每週 (Weekly)",
+        tabMonthly: "每月/半月 (Monthly)",
+        jobPrecision: "精確解析 Job/Step",
+        jobPrecisionTip: "對包含多個任務的 Run 自動抓取 /jobs 拆解每個任務自身的狀態與完成時間（已完成的 Run 會快取到瀏覽器）",
+        abnormalOnly: "僅看異常/未執行",
+        searchPlaceholder: "搜尋任務名...",
+        secDaily: "每日任務 (Daily)",
+        secWeekly: "每週任務 (Weekly)",
+        secMonthly: "每月 / 半月任務 (Monthly)",
+        colTask: "任務名",
+        colSchedule: "計劃時間 (UTC+8)",
+        colStatus: "上次狀態",
+        colLastRun: "上次執行時間 (UTC+8)",
+        colLink: "連結",
+        emptyRows: "目前篩選條件下無任務",
+        notFound: "未找到紀錄",
+        notFoundSub: "超出目前 API 查詢視窗或本月尚未到觸發日",
+        viewRun: "查看執行 ↗",
+        status: {
+          success: "成功",
+          failure: "失敗",
+          in_progress: "執行中",
+          queued: "排隊中",
+          skipped: "已略過",
+          cancelled: "已取消",
+          unknown: "近期未執行",
+        },
+        precision: {
+          "Step 精确": "Step 精確",
+          "Job 精确": "Job 精確",
+          "单任务 Run": "單任務 Run",
+          "Run 级": "Run 級",
+          "无记录": "無紀錄",
+        },
+        relJustNow: "剛剛",
+        relMin: (n) => `${n} 分鐘前`,
+        relHour: (n) => `${n} 小時前`,
+        relDay: (n) => `${n} 天前`,
+        durationPrefix: " · 耗時 ",
+        ratePrefix: "API 剩餘",
+        rateReset: "重設",
+        moegirlNote: "說明：Continuous（topiclist / signature）不在 GitHub Actions 上執行，故未列入排程監控。",
+        srcLive: "GitHub main/README.md (即時)",
+        srcSnap: "status.json 快照",
+        srcFallback: "內建備份",
+        srcLabel: "清單來源",
+        snapMeta: (t) => `12h 兜底快照: ${t}（即時僅查最近 24h）`,
+        noSnapMeta: "無兜底快照（已回溯歷史）",
+        delayLoading: "⏱️ 正在計算 GitHub Actions 排程延遲...",
+        delayNone: "⏱️ 暫無最近定時任務樣本用於估算 GitHub Actions 延遲",
+        delayTitle: (dur, level) => `⏱️ 目前 GitHub Actions 排程延遲疑似 ${dur}（${level}）`,
+        delayLevels: { low: "正常", med: "輕微延遲", high: "明顯延遲" },
+        delayDetail: (runName, planned, actual) => `參考最近定時任務：${runName} · 計劃 ${planned} → 實際啟動 ${actual}`,
+        badgeFail: (f, t) => `${f} 異常 / ${t}`,
+        warnRateLimit: "GitHub API 匿名限額即將耗盡，部分多任務 Run 暫時顯示 Run 級狀態（可點擊右上角 Token 提升限額，或等待 12h 建置兜底）。",
+        warnSnapFallback: (msg, t) => `即時增量重新整理受限（${msg}），目前顯示 ${t} 的 12h 兜底快照。`,
+        errLoad: (msg) => `載入失敗：${msg}`,
+        weekdaysNarrow: ["日", "一", "二", "三", "四", "五", "六"],
+        weekdaysShort: { "周一": "週一", "周二": "週二", "周三": "週三", "周四": "週四", "周五": "週五", "周六": "週六", "周日": "週日" },
+        monthlyFmt: (days, time) => `每月 ${days} 日 ${time}`,
+      },
+      en: {
+        htmlLang: "en",
+        docTitle: "WikiBots · Task Status Monitor",
+        pageTitle: "🤖 WikiBots Task Status",
+        subtitlePrefix: "Task list synced from",
+        subtitleTz: "· Times in UTC+8 (CST)",
+        themeAuto: "Theme: Auto",
+        themeLight: "Theme: Light",
+        themeDark: "Theme: Dark",
+        refresh: "↻ Refresh",
+        loading: "Loading...",
+        save: "Save",
+        clear: "Clear",
+        tokenHint: "Optional GitHub PAT (stored only in browser localStorage; raises API limit from 60/h to 5000/h):",
+        siteLabels: { moegirl: "MoegirlPedia", qiuwen: "Qiuwen Baike", bwiki: "BWIKI" },
+        statTotal: "Total Tasks",
+        statSuccess: "Succeeded",
+        statFailure: "Failed / Error",
+        statRunning: "Running / Queued",
+        statUnknown: "No Recent Run",
+        tabAll: "All",
+        tabDaily: "Daily",
+        tabWeekly: "Weekly",
+        tabMonthly: "Monthly",
+        jobPrecision: "Exact Job/Step",
+        jobPrecisionTip: "Fetch /jobs for multi-task runs to extract per-task status and completion time (completed runs are cached locally)",
+        abnormalOnly: "Issues Only",
+        searchPlaceholder: "Search tasks...",
+        secDaily: "Daily Tasks",
+        secWeekly: "Weekly Tasks",
+        secMonthly: "Monthly / Semimonthly Tasks",
+        colTask: "Task",
+        colSchedule: "Schedule (UTC+8)",
+        colStatus: "Last Status",
+        colLastRun: "Last Run (UTC+8)",
+        colLink: "Link",
+        emptyRows: "No tasks match the current filter",
+        notFound: "No record found",
+        notFoundSub: "Outside current API window or not triggered this cycle",
+        viewRun: "View run ↗",
+        status: {
+          success: "Success",
+          failure: "Failed",
+          in_progress: "Running",
+          queued: "Queued",
+          skipped: "Skipped",
+          cancelled: "Cancelled",
+          unknown: "No Record",
+        },
+        precision: {
+          "Step 精确": "Step exact",
+          "Job 精确": "Job exact",
+          "单任务 Run": "Single-task run",
+          "Run 级": "Run-level",
+          "无记录": "No record",
+        },
+        relJustNow: "just now",
+        relMin: (n) => `${n}m ago`,
+        relHour: (n) => `${n}h ago`,
+        relDay: (n) => `${n}d ago`,
+        durationPrefix: " · ",
+        ratePrefix: "API limit",
+        rateReset: "resets",
+        moegirlNote: "Note: Continuous jobs (topiclist / signature) do not run on GitHub Actions and are excluded.",
+        srcLive: "GitHub main/README.md (live)",
+        srcSnap: "status.json snapshot",
+        srcFallback: "Built-in fallback",
+        srcLabel: "Catalog",
+        snapMeta: (t) => `12h snapshot: ${t} (live fetches last 24h only)`,
+        noSnapMeta: "No snapshot (full history fallback)",
+        delayLoading: "⏱️ Estimating GitHub Actions scheduling delay...",
+        delayNone: "⏱️ No recent scheduled run available to estimate GitHub Actions delay",
+        delayTitle: (dur, level) => `⏱️ Estimated GitHub Actions schedule delay: ${dur} (${level})`,
+        delayLevels: { low: "Normal", med: "Moderate delay", high: "Heavy delay" },
+        delayDetail: (runName, planned, actual) => `Latest scheduled run: ${runName} · Planned ${planned} → Started ${actual}`,
+        badgeFail: (f, t) => `${f} issue / ${t}`,
+        warnRateLimit: "Anonymous GitHub API rate limit nearly exhausted; some multi-task runs show run-level status (add a read-only Token or wait for the 12h snapshot).",
+        warnSnapFallback: (msg, t) => `Live incremental refresh limited (${msg}); showing 12h snapshot from ${t}.`,
+        errLoad: (msg) => `Load failed: ${msg}`,
+        weekdaysNarrow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+        weekdaysShort: { "周一": "Mon", "周二": "Tue", "周三": "Wed", "周四": "Thu", "周五": "Fri", "周六": "Sat", "周日": "Sun" },
+        monthlyFmt: (days, time) => `Days ${days.replace(/、/g, ", ")} at ${time}`,
       },
     };
 
@@ -572,25 +905,28 @@
 | Time | Tasks |
 | --- | --- |
 | 00:50 | 🟢 [invisible-character-cm](./invisible-character.ts) → ⚪ [watch](./watch.ts) → 🔴 [delete-draft](./delete-draft.ts) |
+| 01:20 | 🔴 [delete-broken-redirect](./delete-broken-redirect.ts) → 🔵 [activity-maintainer](./activity-maintainer.ts) |
 | 02:20 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) |
 | 03:20 | 🟢 [file-info](./file-info.ts) → 🟢 [nulledit-in-category](./nulledit-in-category.ts) |
-| 04:20 | 🟢 [invisible-character](./invisible-character.ts) |
-| 04:50 | 🔴 [sandbox-clean](./sandbox-clean.ts) |
-| 05:20 | 🔴 [delete-broken-redirect](./delete-broken-redirect.ts) → 🔵 [activity-maintainer](./activity-maintainer.ts) |
+| 04:20 | 🟢 [invisible-character](./invisible-character.ts), 🔴 [sandbox-clean](./sandbox-clean.ts) |
+| 04:50 | See the [weekly schedule](#weekly-schedule) |
 | 07:20 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) |
 | 07:50 | 🟢 [category-redirect-fix](./category-redirect-fix.ts) |
 | 09:20 | 🔵 [song-counter](./song-counter.ts) → 🟢 [url-unquote](./url-unquote.ts) |
+| 10:20 | See the [weekly schedule](#weekly-schedule) |
 | 11:20 | 🟢 [file-info](./file-info.ts) → 🟢 [nulledit-in-category](./nulledit-in-category.ts) |
 | 12:20 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) → 🟢 [invisible-character](./invisible-character.ts) |
-| 14:20 | 🔴 [anchor-fix](./anchor-fix.ts) |
-| 16:50 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) → 🔴 [sandbox-clean](./sandbox-clean.ts) |
-| 19:20 | 🟢 [file-info](./file-info.ts) → 🟢 [nulledit-in-category](./nulledit-in-category.ts) |
-| 19:50 | 🔴 [purge](./purge.ts) → 🔴 [homepage-image-protection](./homepage-image-protection.ts) → 🟢 [category-redirect-fix](./category-redirect-fix.ts) |
+| 13:20 | 🔴 [anchor-fix](./anchor-fix.ts) |
+| 15:20 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) → 🔴 [sandbox-clean](./sandbox-clean.ts) |
+| 15:50 | See the [weekly schedule](#weekly-schedule) |
+| 18:20 | 🟢 [file-info](./file-info.ts) → 🟢 [nulledit-in-category](./nulledit-in-category.ts) |
+| 18:50 | 🔴 [purge](./purge.ts) → 🔴 [homepage-image-protection](./homepage-image-protection.ts) → 🟢 [category-redirect-fix](./category-redirect-fix.ts) |
 | 20:20 | 🟢 [invisible-character](./invisible-character.ts) |
 | 21:50 | 🔴 [delete-userpage](./delete-userpage.ts) → 🔴 [delete-redirect](./delete-redirect.ts) |
+| 22:20 | See the [monthly schedule](#monthly-schedule) |
 
 ## Weekly Schedule
-| Day | 05:50 | 12:50 | 17:20 |
+| Day | 04:50 | 10:20 | 15:50 |
 | --- | --- | --- | --- |
 | Monday | 🔴 [report-most-transcluded-pages](./report-most-transcluded-pages.ts) → 🔴 [report-bad-file-name](./report-bad-file-name.ts) | 🔴 [interface-protection](./interface-protection.ts) | 🟣 [suppress-page-log](./suppress-page-log.ts) |
 | Tuesday | 🔴 [report-short-pages](./report-short-pages.ts) → 🔴 [report-broken-file-links](./report-broken-file-links.ts) | 🔴 [abuse-filter-update](./abuse-filter-update.ts) | 🟣 [suppress-revoke-user](./suppress-revoke-user.ts) |
@@ -601,6 +937,7 @@
 | Sunday | 🔴 [language-conversion](./language-conversion.ts) | — | 🟣 [suppress-user-log](./suppress-user-log.ts) |
 
 ## Monthly Schedule
+All monthly tasks are scheduled at 22:20.
 | First run (day of month) | Second run (day of month) | Task |
 | --- | --- | --- |
 | 1 | 16 | 🟢 [news-subscriber](./news-subscriber.ts) |
@@ -615,20 +952,16 @@
 | 10 | 25 | 🔵 [interface-messages-sync](./interface-messages-sync.ts) |
 | 11 | 26 | 🔴 [activity-group-member](./activity-group-member.ts) |
 | 12 | 27 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
-| 13 | 28 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |`,
-      bwiki: `## Daily Schedule
-| Time | Tasks |
-| --- | --- |
-| 03:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
-| 09:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
-| 15:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
-| 21:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |`,
+| 13 | 28 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
+| 14 | 29 | 🟢 [report-bot-use-warning](./report-bot-use-warning.ts) |`,
       qiuwen: `## Daily Schedule
 | Time | Tasks |
 | --- | --- |
 | 00:10 | [category-redirect-fix](./category-redirect-fix.ts) |
 | 05:40 | [nulledit-in-category](./nulledit-in-category.ts) |
 | 08:10 | [anchor-fix](./anchor-fix.ts) |
+| 20:10 | See the [weekly schedule](#weekly-schedule) |
+| 22:40 | See the [monthly schedule](#monthly-schedule) |
 
 ## Weekly Schedule
 | Day | 20:10 |
@@ -642,11 +975,35 @@
 | Days of the month | 22:40 |
 | --- | --- |
 | 2 and 17 | [update-navbox-wrappers](./internal/update-navbox-wrappers.ts) |`,
+      bwiki: `## Daily Schedule
+| Time | Tasks |
+| --- | --- |
+| 03:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
+| 09:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
+| 15:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |
+| 21:40 | [valorant-userpage-delete](./valorant/userpage-delete.ts) |`,
     };
 
+    function readInitialSite() {
+      const h = (window.location.hash || "").replace(/^#/, "").toLowerCase();
+      return Object.prototype.hasOwnProperty.call(SITES, h) ? h : "moegirl";
+    }
+
+    function readInitialLang() {
+      const saved = localStorage.getItem(STORAGE_LANG_KEY);
+      return Object.prototype.hasOwnProperty.call(I18N, saved) ? saved : "zh-hans";
+    }
+
+    function readInitialTheme() {
+      const saved = localStorage.getItem(STORAGE_THEME_KEY);
+      return saved === "light" || saved === "dark" ? saved : "auto";
+    }
+
     let state = {
-      activeSite: "moegirl",
+      activeSite: readInitialSite(),
       activeTab: "all",
+      lang: readInitialLang(),
+      theme: readInitialTheme(),
       search: "",
       abnormalOnly: false,
       jobPrecision: true,
@@ -654,13 +1011,65 @@
       snapshot: null,
       catalogs: {
         moegirl: { daily: [], weekly: [], monthly: [] },
-        bwiki: { daily: [], weekly: [], monthly: [] },
         qiuwen: { daily: [], weekly: [], monthly: [] },
+        bwiki: { daily: [], weekly: [], monthly: [] },
       },
       runsByWorkflow: {},
       rate: null,
       loading: false,
     };
+
+    function t() {
+      return I18N[state.lang] || I18N["zh-hans"];
+    }
+
+    function applyTheme(theme) {
+      state.theme = theme;
+      localStorage.setItem(STORAGE_THEME_KEY, theme);
+      if (theme === "auto") {
+        document.documentElement.removeAttribute("data-theme");
+      } else {
+        document.documentElement.setAttribute("data-theme", theme);
+      }
+      document.getElementById("themeSelect").value = theme;
+    }
+
+    function applyLang(lang) {
+      state.lang = Object.prototype.hasOwnProperty.call(I18N, lang) ? lang : "zh-hans";
+      localStorage.setItem(STORAGE_LANG_KEY, state.lang);
+      const tr = t();
+      document.documentElement.lang = tr.htmlLang;
+      document.title = tr.docTitle;
+      document.getElementById("langSelect").value = state.lang;
+      document.getElementById("pageTitle").textContent = tr.pageTitle;
+      document.getElementById("subtitlePrefix").textContent = tr.subtitlePrefix;
+      document.getElementById("subtitleTz").textContent = tr.subtitleTz;
+      document.getElementById("themeAutoOpt").textContent = tr.themeAuto;
+      document.getElementById("themeLightOpt").textContent = tr.themeLight;
+      document.getElementById("themeDarkOpt").textContent = tr.themeDark;
+      document.getElementById("saveTokenBtn").textContent = tr.save;
+      document.getElementById("clearTokenBtn").textContent = tr.clear;
+      document.getElementById("tokenHint").textContent = tr.tokenHint;
+      document.getElementById("lblTotal").textContent = tr.statTotal;
+      document.getElementById("lblSuccess").textContent = tr.statSuccess;
+      document.getElementById("lblFailure").textContent = tr.statFailure;
+      document.getElementById("lblRunning").textContent = tr.statRunning;
+      document.getElementById("lblUnknown").textContent = tr.statUnknown;
+      document.getElementById("tabAll").textContent = tr.tabAll;
+      document.getElementById("tabDaily").textContent = tr.tabDaily;
+      document.getElementById("tabWeekly").textContent = tr.tabWeekly;
+      document.getElementById("tabMonthly").textContent = tr.tabMonthly;
+      document.getElementById("txtJobPrecision").textContent = tr.jobPrecision;
+      document.getElementById("lblJobPrecision").title = tr.jobPrecisionTip;
+      document.getElementById("txtAbnormalOnly").textContent = tr.abnormalOnly;
+      document.getElementById("searchInput").placeholder = tr.searchPlaceholder;
+      for (const k of Object.keys(SITES)) {
+        document.getElementById(`siteLabel-${k}`).textContent = tr.siteLabels[k];
+      }
+      const btn = document.getElementById("refreshBtn");
+      btn.textContent = state.loading ? tr.loading : tr.refresh;
+      updateRateUI();
+    }
 
     function getJobsCache() {
       try {
@@ -684,7 +1093,9 @@
       const re = /([🟢🔴🔵🟣⚪])?\s*\[([^\]]+)\]\(([^)]+)\)/gu;
       let m;
       while ((m = re.exec(cell)) !== null) {
-        tasks.push({ role: m[1] || "", id: m[2].trim(), script: m[3].trim() });
+        const script = m[3].trim();
+        if (script.startsWith("#")) continue;
+        tasks.push({ role: m[1] || "", id: m[2].trim(), script });
       }
       return tasks;
     }
@@ -696,7 +1107,7 @@
       const lines = md.split(/\r?\n/);
       let section = "";
       let weeklyTimes = [];
-      let monthlyTime = "15:20";
+      let monthlyTime = "22:20";
 
       for (const line of lines) {
         if (line.startsWith("## ")) {
@@ -706,6 +1117,10 @@
           else if (title.startsWith("Monthly")) section = "monthly";
           else section = "";
           continue;
+        }
+        if (section === "monthly" && !line.startsWith("|")) {
+          const m = line.match(/scheduled at (\d{2}:\d{2})/);
+          if (m) monthlyTime = m[1];
         }
         if (!line.startsWith("|") || /^\|\s*-+/.test(line)) continue;
         const cells = line.split("|").slice(1, -1).map((c) => c.trim());
@@ -779,9 +1194,13 @@
 
     function updateRateUI() {
       const el = document.getElementById("rateInfo");
-      if (!state.rate) return;
-      const resetStr = state.rate.reset ? ` (${formatTime(new Date(state.rate.reset * 1000)).slice(11, 16)} 重置)` : "";
-      el.textContent = `API 剩余: ${state.rate.remaining}/${state.rate.limit}${resetStr}`;
+      if (!state.rate) {
+        el.textContent = "";
+        return;
+      }
+      const tr = t();
+      const resetStr = state.rate.reset ? ` (${formatTime(new Date(state.rate.reset * 1000)).slice(11, 16)} ${tr.rateReset})` : "";
+      el.textContent = `${tr.ratePrefix}: ${state.rate.remaining}/${state.rate.limit}${resetStr}`;
     }
 
     function getAliases(taskId) {
@@ -840,7 +1259,7 @@
           startedAt: starts[0] || null,
           url: target.at(-1).job.html_url,
           precision: "Step 精确",
-          detail: target.length > 1 ? `${target.length} 个 Step` : `${target[0].job.name} → ${target[0].step.name}`,
+          detail: target.length > 1 ? `${target.length} Steps` : `${target[0].job.name} → ${target[0].step.name}`,
         };
       }
 
@@ -857,7 +1276,7 @@
           startedAt: starts[0] || null,
           url: target[0].html_url,
           precision: "Job 精确",
-          detail: target.length > 1 ? `${target.length} 个分片` : target[0].name,
+          detail: target.length > 1 ? `${target.length} Jobs` : target[0].name,
         };
       }
 
@@ -901,37 +1320,124 @@
       return { status: "unknown", timestamp: null, precision: "无记录", run: null };
     }
 
-    function formatTime(dateInput, withWeekday = false) {
-      if (!dateInput) return "-";
+    function computeLatestGHADelay() {
+      let best = state.snapshot?.ghaDelay || null;
+      let bestStartMs = best?.startedAt ? new Date(best.startedAt).getTime() : 0;
+
+      for (const [wf, runs] of Object.entries(state.runsByWorkflow)) {
+        for (const r of runs) {
+          if (r.event !== "schedule") continue;
+          const startStr = r.run_started_at || r.created_at;
+          if (!startStr) continue;
+          const actualStart = new Date(startStr);
+          if (Number.isNaN(actualStart.getTime())) continue;
+          const m = (r.name || "").match(/\b(\d{2}):(\d{2})\b/);
+          if (!m) continue;
+
+          const cstDateParts = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Shanghai",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).formatToParts(actualStart);
+          const dm = Object.fromEntries(cstDateParts.map((p) => [p.type, p.value]));
+          let planned = new Date(`${dm.year}-${dm.month}-${dm.day}T${m[1]}:${m[2]}:00+08:00`);
+          if (planned.getTime() - actualStart.getTime() > 60_000) {
+            planned = new Date(planned.getTime() - 24 * 3600 * 1000);
+          }
+          const delaySeconds = Math.max(0, Math.round((actualStart.getTime() - planned.getTime()) / 1000));
+          if (actualStart.getTime() > bestStartMs) {
+            bestStartMs = actualStart.getTime();
+            best = {
+              runId: r.id,
+              workflow: wf,
+              runName: r.name,
+              plannedAt: planned.toISOString().replace(/\.\d{3}Z$/, "Z"),
+              startedAt: actualStart.toISOString().replace(/\.\d{3}Z$/, "Z"),
+              delaySeconds,
+              url: r.html_url,
+            };
+          }
+        }
+      }
+      return best;
+    }
+
+    function getCSTParts(dateInput) {
       const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
-      const parts = new Intl.DateTimeFormat("zh-CN", {
+      const parts = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Asia/Shanghai",
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
-        weekday: "narrow",
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
         hour12: false,
       }).formatToParts(d);
       const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
+      const cstWall = new Date(`${map.year}-${map.month}-${map.day}T12:00:00Z`);
+      const dayIdx = cstWall.getUTCDay();
+      return { ...map, dayIdx };
+    }
+
+    function formatTime(dateInput, withWeekday = false) {
+      if (!dateInput) return "-";
+      const map = getCSTParts(dateInput);
       const dateStr = `${map.year}-${map.month}-${map.day}`;
       const timeStr = `${map.hour}:${map.minute}:${map.second}`;
-      const wd = (map.weekday || "").replace(/^(星期|周)/, "");
-      return withWeekday ? `${dateStr}（${wd}）${timeStr}` : `${dateStr} ${timeStr}`;
+      if (!withWeekday) return `${dateStr} ${timeStr}`;
+      const wd = t().weekdaysNarrow[map.dayIdx];
+      return state.lang === "en" ? `${dateStr} (${wd}) ${timeStr}` : `${dateStr}（${wd}）${timeStr}`;
+    }
+
+    function formatShortTime(dateInput) {
+      if (!dateInput) return "-";
+      const m = getCSTParts(dateInput);
+      return `${m.month}-${m.day} ${m.hour}:${m.minute}`;
+    }
+
+    function formatDelayDuration(seconds) {
+      const mins = Math.round(seconds / 60);
+      if (state.lang === "en") {
+        if (mins < 60) return `${mins}m`;
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        return m ? `${h}h ${m}m` : `${h}h`;
+      }
+      const hourWord = state.lang === "zh-hant" ? "小時" : "小时";
+      const minWord = state.lang === "zh-hant" ? "分鐘" : "分钟";
+      if (mins < 60) return `${mins} ${minWord}`;
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return m ? `${h} ${hourWord} ${m} ${minWord}` : `${h} ${hourWord}`;
+    }
+
+    function formatSchedule(sched) {
+      const tr = t();
+      if (sched.startsWith("每月 ")) {
+        const m = sched.match(/^每月\s+(.+?)\s+日\s+(\d{2}:\d{2})$/);
+        if (m) return tr.monthlyFmt(m[1], m[2]);
+      }
+      for (const [k, v] of Object.entries(tr.weekdaysShort)) {
+        if (sched.startsWith(k)) {
+          return v + sched.slice(k.length);
+        }
+      }
+      return sched;
     }
 
     function formatRelative(dateInput) {
       if (!dateInput) return "";
+      const tr = t();
       const diffMs = Date.now() - new Date(dateInput).getTime();
       const mins = Math.floor(diffMs / 60000);
-      if (mins < 1) return "刚刚";
-      if (mins < 60) return `${mins} 分钟前`;
+      if (mins < 1) return tr.relJustNow;
+      if (mins < 60) return tr.relMin(mins);
       const hrs = Math.floor(mins / 60);
-      if (hrs < 24) return `${hrs} 小时前`;
+      if (hrs < 24) return tr.relHour(hrs);
       const days = Math.floor(hrs / 24);
-      return `${days} 天前`;
+      return tr.relDay(days);
     }
 
     function formatDuration(start, end) {
@@ -944,21 +1450,23 @@
     }
 
     function statusBadge(status) {
+      const tr = t();
+      const label = tr.status[status] || tr.status.unknown;
       switch (status) {
         case "success":
-          return `<span class="badge badge-success"><span class="dot"></span>成功</span>`;
+          return `<span class="badge badge-success"><span class="dot"></span>${label}</span>`;
         case "failure":
         case "timed_out":
-          return `<span class="badge badge-failure"><span class="dot"></span>失败</span>`;
+          return `<span class="badge badge-failure"><span class="dot"></span>${tr.status.failure}</span>`;
         case "in_progress":
         case "queued":
         case "waiting":
-          return `<span class="badge badge-running"><span class="dot"></span>${status === "in_progress" ? "运行中" : "排队中"}</span>`;
+          return `<span class="badge badge-running"><span class="dot"></span>${status === "in_progress" ? tr.status.in_progress : tr.status.queued}</span>`;
         case "skipped":
         case "cancelled":
-          return `<span class="badge badge-skipped"><span class="dot"></span>${status === "skipped" ? "已跳过" : "已取消"}</span>`;
+          return `<span class="badge badge-skipped"><span class="dot"></span>${status === "skipped" ? tr.status.skipped : tr.status.cancelled}</span>`;
         default:
-          return `<span class="badge badge-unknown"><span class="dot"></span>近期未运行</span>`;
+          return `<span class="badge badge-unknown"><span class="dot"></span>${tr.status.unknown}</span>`;
       }
     }
 
@@ -967,12 +1475,13 @@
     }
 
     function computeSiteStats(siteKey, jobsCache) {
+      const tr = t();
       const cfg = SITES[siteKey];
       const cat = state.catalogs[siteKey] || { daily: [], weekly: [], monthly: [] };
       const sections = [
-        { key: "daily", title: "每日任务 (Daily)", workflow: cfg.workflows.daily, tasks: cat.daily },
-        { key: "weekly", title: "每周任务 (Weekly)", workflow: cfg.workflows.weekly, tasks: cat.weekly },
-        { key: "monthly", title: "每月 / 半月任务 (Monthly)", workflow: cfg.workflows.monthly, tasks: cat.monthly },
+        { key: "daily", title: tr.secDaily, workflow: cfg.workflows.daily, tasks: cat.daily },
+        { key: "weekly", title: tr.secWeekly, workflow: cfg.workflows.weekly, tasks: cat.weekly },
+        { key: "monthly", title: tr.secMonthly, workflow: cfg.workflows.monthly, tasks: cat.monthly },
       ].filter((s) => s.tasks.length > 0);
 
       let total = 0, ok = 0, fail = 0, running = 0, unknown = 0;
@@ -993,25 +1502,61 @@
       return { total, ok, fail, running, unknown, resolvedSections };
     }
 
+    function renderDelayBox() {
+      const tr = t();
+      const box = document.getElementById("delayBox");
+      const mainEl = document.getElementById("delayMain");
+      const detailEl = document.getElementById("delayDetail");
+      const delay = computeLatestGHADelay();
+
+      if (!delay) {
+        box.className = "delay-box";
+        mainEl.textContent = tr.delayNone;
+        detailEl.textContent = "";
+        return;
+      }
+
+      const mins = delay.delaySeconds / 60;
+      let cls = "delay-low";
+      let level = tr.delayLevels.low;
+      if (mins >= 60) {
+        cls = "delay-high";
+        level = tr.delayLevels.high;
+      } else if (mins >= 15) {
+        cls = "delay-med";
+        level = tr.delayLevels.med;
+      }
+
+      box.className = `delay-box ${cls}`;
+      mainEl.textContent = tr.delayTitle(formatDelayDuration(delay.delaySeconds), level);
+      const plannedStr = formatShortTime(delay.plannedAt);
+      const actualStr = formatShortTime(delay.startedAt);
+      detailEl.innerHTML = `<a href="${delay.url}" target="_blank" rel="noreferrer" style="color:inherit;text-decoration:underline;">${tr.delayDetail(delay.runName, plannedStr, actualStr)}</a>`;
+    }
+
     function render() {
+      const tr = t();
       const jobsCache = getJobsCache();
 
-      // 更新顶部站点角标
       for (const siteKey of Object.keys(SITES)) {
+        const btn = document.querySelector(`.site-btn[data-site="${siteKey}"]`);
+        if (btn) btn.classList.toggle("active", siteKey === state.activeSite);
         const s = computeSiteStats(siteKey, jobsCache);
         const badge = document.getElementById(`siteBadge-${siteKey}`);
         if (badge) {
-          badge.textContent = s.fail > 0 ? `${s.fail} 异常 / ${s.total}` : `${s.ok}/${s.total}`;
+          badge.textContent = s.fail > 0 ? tr.badgeFail(s.fail, s.total) : `${s.ok}/${s.total}`;
           badge.className = `pill-count${s.fail > 0 ? " has-fail" : ""}`;
         }
       }
+
+      renderDelayBox();
 
       const siteKey = state.activeSite;
       const siteCfg = SITES[siteKey];
       const readmeLink = document.getElementById("readmeLink");
       readmeLink.href = `https://github.com/${OWNER}/${REPO}/blob/main/${siteCfg.readmePath}`;
       readmeLink.textContent = siteCfg.readmePath;
-      document.getElementById("extraNote").textContent = siteCfg.note;
+      document.getElementById("extraNote").textContent = siteKey === "moegirl" ? tr.moegirlNote : "";
 
       const current = computeSiteStats(siteKey, jobsCache);
       document.getElementById("statTotal").textContent = current.total;
@@ -1020,7 +1565,6 @@
       document.getElementById("statRunning").textContent = current.running;
       document.getElementById("statUnknown").textContent = current.unknown;
 
-      // 无周/月任务的站点（如 BWIKI）自动隐藏对应 tab
       const availableKeys = new Set(current.resolvedSections.map((s) => s.key));
       if (state.activeTab !== "all" && !availableKeys.has(state.activeTab)) {
         state.activeTab = "all";
@@ -1044,18 +1588,19 @@
         });
 
         const bodyHtml = filtered.length === 0
-          ? `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">当前筛选条件下无任务</td></tr>`
+          ? `<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:20px;">${tr.emptyRows}</td></tr>`
           : filtered.map(({ task, info }) => {
-              const schedText = task.schedules.join(" · ");
-              const tsText = info.timestamp ? formatTime(info.timestamp, true) : "未找到记录";
+              const schedText = task.schedules.map(formatSchedule).join(" · ");
+              const tsText = info.timestamp ? formatTime(info.timestamp, true) : tr.notFound;
               const relText = info.timestamp
-                ? `${formatRelative(info.timestamp)}${info.startedAt ? " · 耗时 " + formatDuration(info.startedAt, info.timestamp) : ""}`
-                : "超出当前 API 查询窗口或本月尚未到触发日";
+                ? `${formatRelative(info.timestamp)}${info.startedAt ? tr.durationPrefix + formatDuration(info.startedAt, info.timestamp) : ""}`
+                : tr.notFoundSub;
               const linkHtml = info.url
-                ? `<a href="${info.url}" target="_blank" rel="noreferrer">查看运行 ↗</a>`
+                ? `<a href="${info.url}" target="_blank" rel="noreferrer">${tr.viewRun}</a>`
                 : `<span style="color:var(--muted)">-</span>`;
               const roleTitle = ROLE_LABELS[task.role] || "";
               const roleHtml = task.role ? `<span class="role-dot" title="${roleTitle}">${task.role}</span>` : "";
+              const precLabel = tr.precision[info.precision] || info.precision;
               return `
                 <tr>
                   <td>
@@ -1065,7 +1610,7 @@
                   <td>${schedText}</td>
                   <td>
                     ${statusBadge(info.status)}
-                    <span class="precision-tag" title="${info.detail || ""}">${info.precision}</span>
+                    <span class="precision-tag" title="${info.detail || ""}">${precLabel}</span>
                   </td>
                   <td>
                     <span class="mono">${tsText}</span>
@@ -1086,11 +1631,11 @@
               <table>
                 <thead>
                   <tr>
-                    <th>任务名</th>
-                    <th>计划时间 (UTC+8)</th>
-                    <th>上次状态</th>
-                    <th>上次执行时间 (UTC+8)</th>
-                    <th>链接</th>
+                    <th>${tr.colTask}</th>
+                    <th>${tr.colSchedule}</th>
+                    <th>${tr.colStatus}</th>
+                    <th>${tr.colLastRun}</th>
+                    <th>${tr.colLink}</th>
                   </tr>
                 </thead>
                 <tbody>${bodyHtml}</tbody>
@@ -1100,11 +1645,11 @@
         `;
       }).join("");
 
+      const srcTxt = state.readmeSource === "live" ? tr.srcLive : state.readmeSource === "snapshot" ? tr.srcSnap : tr.srcFallback;
       const snapMeta = state.snapshot?.generatedAt
-        ? `12h 兜底快照: ${formatTime(state.snapshot.generatedAt, true)}（实时仅查最近 24h）`
-        : "无兜底快照（已回溯历史）";
-      document.getElementById("sourceMeta").textContent =
-        `清单来源: ${state.readmeSource === "live" ? "GitHub main/README.md (实时)" : state.readmeSource === "snapshot" ? "status.json 快照" : "内置备份"} · ${snapMeta}`;
+        ? tr.snapMeta(formatTime(state.snapshot.generatedAt, true))
+        : tr.noSnapMeta;
+      document.getElementById("sourceMeta").textContent = `${tr.srcLabel}: ${srcTxt} · ${snapMeta}`;
     }
 
     function showBanner(msg, type = "warn") {
@@ -1121,13 +1666,13 @@
     async function loadAll() {
       if (state.loading) return;
       state.loading = true;
+      const tr = t();
       const btn = document.getElementById("refreshBtn");
       btn.disabled = true;
-      btn.textContent = "加载中...";
+      btn.textContent = tr.loading;
       showBanner("");
 
       try {
-        // 0. 先读取 12h 构建产出的 status.json 兜底快照（0 API 消耗）
         try {
           const snapRes = await fetch(`${SNAPSHOT_URL}?t=${Date.now()}`);
           if (snapRes.ok) {
@@ -1145,7 +1690,6 @@
           state.snapshot = null;
         }
 
-        // 1. 拉取各站点 README 解析最新任务名单
         try {
           const entries = await Promise.all(
             Object.entries(SITES).map(async ([k, cfg]) => {
@@ -1165,10 +1709,9 @@
           }
         }
 
-        // 2. 有 12h 兜底快照时，前端只拉取最近 1 天内（24h）的运行增量；否则拉取 100 条历史
         const hasSnapshot = Boolean(state.snapshot?.generatedAt);
         const sinceIso = new Date(Date.now() - ONE_DAY_HOURS * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-        const query = hasSnapshot ? `created=>=${encodeURIComponent(sinceIso)}&per_page=100` : "per_page=100";
+        const query = hasSnapshot ? `created=${encodeURIComponent(`>=${sinceIso}`)}&per_page=100` : "per_page=100";
 
         const workflowFiles = [...new Set(Object.values(SITES).flatMap((s) => Object.values(s.workflows)))];
         const runsEntries = await Promise.all(
@@ -1177,7 +1720,6 @@
         state.runsByWorkflow = Object.fromEntries(runsEntries);
         render();
 
-        // 3. 如开启 Job 精确解析，仅对“快照之后新产生且需要拆解”的 Run 拉取 /jobs
         if (state.jobPrecision) {
           const jobsCache = getJobsCache();
           const needRuns = new Map();
@@ -1204,7 +1746,7 @@
           const maxFetch = state.rate && state.rate.limit > 100 ? toFetch.length : Math.min(toFetch.length, 15);
           for (let i = 0; i < maxFetch; i++) {
             if (state.rate && state.rate.remaining <= 2) {
-              showBanner("GitHub API 匿名限额即将耗尽，部分多任务 Run 暂时显示 Run 级状态（可点击右上角 Token 提升限额，或等待 12h 构建兜底）。", "warn");
+              showBanner(t().warnRateLimit, "warn");
               break;
             }
             const run = toFetch[i];
@@ -1216,9 +1758,9 @@
         }
       } catch (err) {
         if (state.snapshot?.generatedAt) {
-          showBanner(`实时增量刷新受限（${err.message}），当前展示 ${formatTime(state.snapshot.generatedAt, true)} 的 12h 兜底快照。`, "warn");
+          showBanner(t().warnSnapFallback(err.message, formatTime(state.snapshot.generatedAt, true)), "warn");
         } else {
-          showBanner(`加载失败：${err.message}`, "error");
+          showBanner(t().errLoad(err.message), "error");
         }
         for (const k of Object.keys(SITES)) {
           if (!state.catalogs[k]?.daily?.length) {
@@ -1230,18 +1772,32 @@
       } finally {
         state.loading = false;
         btn.disabled = false;
-        btn.textContent = "↻ 刷新状态";
+        btn.textContent = t().refresh;
       }
     }
 
-    // 事件绑定
+    function selectSite(siteKey, updateHash = true) {
+      if (!Object.prototype.hasOwnProperty.call(SITES, siteKey)) return;
+      state.activeSite = siteKey;
+      if (updateHash && window.location.hash !== `#${siteKey}`) {
+        history.replaceState(null, "", `#${siteKey}`);
+      }
+      render();
+    }
+
+    // 初始化主题、语言与事件绑定
+    applyTheme(state.theme);
+    applyLang(state.lang);
+
     document.querySelectorAll(".site-btn").forEach((b) => {
-      b.addEventListener("click", () => {
-        document.querySelectorAll(".site-btn").forEach((x) => x.classList.remove("active"));
-        b.classList.add("active");
-        state.activeSite = b.dataset.site;
-        render();
-      });
+      b.addEventListener("click", () => selectSite(b.dataset.site, true));
+    });
+
+    window.addEventListener("hashchange", () => {
+      const h = (window.location.hash || "").replace(/^#/, "").toLowerCase();
+      if (Object.prototype.hasOwnProperty.call(SITES, h)) {
+        selectSite(h, false);
+      }
     });
 
     document.querySelectorAll(".tab-btn").forEach((b) => {
@@ -1249,6 +1805,15 @@
         state.activeTab = b.dataset.tab;
         render();
       });
+    });
+
+    document.getElementById("langSelect").addEventListener("change", (e) => {
+      applyLang(e.target.value);
+      render();
+    });
+
+    document.getElementById("themeSelect").addEventListener("change", (e) => {
+      applyTheme(e.target.value);
     });
 
     document.getElementById("searchInput").addEventListener("input", (e) => {

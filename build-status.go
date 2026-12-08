@@ -39,21 +39,21 @@ var sites = []SiteConfig{
 		},
 	},
 	{
-		Key:        "bwiki",
-		ReadmePath: "tasks/bwiki/README.md",
-		Workflows: map[string]string{
-			"daily":   "bwiki.yaml",
-			"weekly":  "bwiki.yaml",
-			"monthly": "bwiki.yaml",
-		},
-	},
-	{
 		Key:        "qiuwen",
 		ReadmePath: "tasks/qiuwen/README.md",
 		Workflows: map[string]string{
 			"daily":   "qiuwen.yaml",
 			"weekly":  "qiuwen.yaml",
 			"monthly": "qiuwen.yaml",
+		},
+	},
+	{
+		Key:        "bwiki",
+		ReadmePath: "tasks/bwiki/README.md",
+		Workflows: map[string]string{
+			"daily":   "bwiki.yaml",
+			"weekly":  "bwiki.yaml",
+			"monthly": "bwiki.yaml",
 		},
 	},
 }
@@ -118,16 +118,28 @@ type SiteData struct {
 	Tasks   map[string]TaskStatus `json:"tasks"`
 }
 
+type GHADelay struct {
+	RunID        int64  `json:"runId"`
+	Workflow     string `json:"workflow"`
+	RunName      string `json:"runName"`
+	PlannedAt    string `json:"plannedAt"`
+	StartedAt    string `json:"startedAt"`
+	DelaySeconds int64  `json:"delaySeconds"`
+	URL          string `json:"url"`
+}
+
 type StatusFile struct {
 	GeneratedAt   string              `json:"generatedAt"`
 	Mode          string              `json:"mode"`
 	LookbackHours *int                `json:"lookbackHours"`
+	GHADelay      *GHADelay           `json:"ghaDelay,omitempty"`
 	Sites         map[string]SiteData `json:"sites"`
 }
 
 type WorkflowRun struct {
 	ID           int64  `json:"id"`
 	Name         string `json:"name"`
+	Event        string `json:"event"`
 	Status       string `json:"status"`
 	Conclusion   string `json:"conclusion"`
 	HTMLURL      string `json:"html_url"`
@@ -163,23 +175,30 @@ type WorkflowJobsResp struct {
 }
 
 var (
-	reTaskLink    = regexp.MustCompile(`([🟢🔴🔵🟣⚪])?\s*\[([^\]]+)\]\(([^)]+)\)`)
-	reTableSep    = regexp.MustCompile(`^\|\s*-+`)
-	reMonthlyTime = regexp.MustCompile(`^\d{2}:\d{2}$`)
-	reAnd         = regexp.MustCompile(`(?i)\s+and\s+`)
-	reRunPrefix   = regexp.MustCompile(`(?i)^\[(?:moegirl|bwiki|qiuwen)(?::[^\]]+)?\]\s*`)
-	reSchedPrefix = regexp.MustCompile(`(?i)^Scheduled:\s*`)
-	reTimePrefix  = regexp.MustCompile(`^\d{2}:\d{2}\s*`)
+	reTaskLink     = regexp.MustCompile(`([🟢🔴🔵🟣⚪])?\s*\[([^\]]+)\]\(([^)]+)\)`)
+	reTableSep     = regexp.MustCompile(`^\|\s*-+`)
+	reMonthlyTime  = regexp.MustCompile(`^\d{2}:\d{2}$`)
+	reMonthlyProse = regexp.MustCompile(`scheduled at (\d{2}:\d{2})`)
+	reAnd          = regexp.MustCompile(`(?i)\s+and\s+`)
+	reRunPrefix    = regexp.MustCompile(`(?i)^\[(?:moegirl|bwiki|qiuwen)(?::[^\]]+)?\]\s*`)
+	reSchedPrefix  = regexp.MustCompile(`(?i)^Scheduled:\s*`)
+	reTimePrefix   = regexp.MustCompile(`^\d{2}:\d{2}\s*`)
+	reRunCronTime  = regexp.MustCompile(`\b(\d{2}):(\d{2})\b`)
 )
 
 func extractTasksFromCell(cell string) []TaskDef {
 	matches := reTaskLink.FindAllStringSubmatch(cell, -1)
 	out := make([]TaskDef, 0, len(matches))
 	for _, m := range matches {
+		script := strings.TrimSpace(m[3])
+		// 跳过指向 #weekly-schedule / #monthly-schedule 的锚点链接
+		if strings.HasPrefix(script, "#") {
+			continue
+		}
 		out = append(out, TaskDef{
 			Role:   m[1],
 			ID:     strings.TrimSpace(m[2]),
-			Script: strings.TrimSpace(m[3]),
+			Script: script,
 		})
 	}
 	return out
@@ -194,7 +213,7 @@ func parseReadme(md string) Catalog {
 
 	section := ""
 	var weeklyTimes []string
-	monthlyTime := "15:20"
+	monthlyTime := "22:20"
 
 	for _, line := range strings.Split(md, "\n") {
 		line = strings.TrimRight(line, "\r")
@@ -211,6 +230,11 @@ func parseReadme(md string) Catalog {
 				section = ""
 			}
 			continue
+		}
+		if section == "monthly" && !strings.HasPrefix(line, "|") {
+			if m := reMonthlyProse.FindStringSubmatch(line); len(m) == 2 {
+				monthlyTime = m[1]
+			}
 		}
 		if !strings.HasPrefix(line, "|") || reTableSep.MatchString(line) {
 			continue
@@ -580,6 +604,53 @@ func parseTS(s string) int64 {
 	return t.UnixNano()
 }
 
+func computeLatestGHADelay(runsByWorkflow map[string][]WorkflowRun) *GHADelay {
+	cst := time.FixedZone("Asia/Shanghai", 8*3600)
+	var latestDelay *GHADelay
+	var latestStart time.Time
+
+	for wf, runs := range runsByWorkflow {
+		for _, r := range runs {
+			if r.Event != "schedule" {
+				continue
+			}
+			startStr := firstNonEmpty(r.RunStartedAt, r.CreatedAt)
+			actualStart, err := time.Parse(time.RFC3339, startStr)
+			if err != nil {
+				continue
+			}
+			m := reRunCronTime.FindStringSubmatch(r.Name)
+			if len(m) != 3 {
+				continue
+			}
+			hh, _ := strconv.Atoi(m[1])
+			mm, _ := strconv.Atoi(m[2])
+			actualCST := actualStart.In(cst)
+			planned := time.Date(actualCST.Year(), actualCST.Month(), actualCST.Day(), hh, mm, 0, 0, cst)
+			if planned.Sub(actualCST) > time.Minute {
+				planned = planned.Add(-24 * time.Hour)
+			}
+			delaySec := int64(actualStart.Sub(planned).Seconds())
+			if delaySec < 0 {
+				delaySec = 0
+			}
+			if latestDelay == nil || actualStart.After(latestStart) {
+				latestStart = actualStart
+				latestDelay = &GHADelay{
+					RunID:        r.ID,
+					Workflow:     wf,
+					RunName:      r.Name,
+					PlannedAt:    planned.UTC().Format(time.RFC3339),
+					StartedAt:    actualStart.UTC().Format(time.RFC3339),
+					DelaySeconds: delaySec,
+					URL:          r.HTMLURL,
+				}
+			}
+		}
+	}
+	return latestDelay
+}
+
 func loadReadme(client *http.Client, relPath string) (string, error) {
 	if root := os.Getenv("REPO_ROOT"); root != "" {
 		localPath := filepath.Join(root, relPath)
@@ -763,6 +834,11 @@ func main() {
 		}
 	}
 
+	ghaDelay := computeLatestGHADelay(runsByWorkflow)
+	if ghaDelay == nil && existing != nil {
+		ghaDelay = existing.GHADelay
+	}
+
 	var lbPtr *int
 	mode := "full"
 	if isIncremental {
@@ -774,6 +850,7 @@ func main() {
 		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
 		Mode:          mode,
 		LookbackHours: lbPtr,
+		GHADelay:      ghaDelay,
 		Sites:         sitesOut,
 	}
 
