@@ -1,0 +1,136 @@
+import { createHash } from 'node:crypto';
+import { getHttpStatus, getRepoFile, putRepoFile, type RepoFile } from '#lib/api/githubContents.ts';
+import logger from '#lib/runtime/logger.ts';
+import { languageTagReportMarker, type Finding, type LanguageTagReportPage } from './language-tag-report.ts';
+
+interface LanguageTagRevision {
+	revid?: number;
+	timestamp?: string;
+	content?: string;
+	user?: string;
+}
+
+export interface LanguageTagPage {
+	pageid: number;
+	title: string;
+	ns?: number;
+	missing?: boolean;
+	redirect?: boolean;
+	revisions?: LanguageTagRevision[];
+}
+
+interface StoredFindings {
+	rulesKey: string;
+	reportPageId: number;
+	scannedPageIds: number[];
+	findings: Record<string, Finding[]>;
+}
+
+export const languageTagNamespaces = [0, 10, 114, 116, 118] as const;
+const namespaceIds: ReadonlySet<number> = new Set(languageTagNamespaces);
+
+export function isLanguageTagNamespace(ns: number | undefined): boolean {
+	return ns !== undefined && namespaceIds.has(ns);
+}
+
+export function isValidLanguageTagPageId(id: unknown): id is number {
+	return typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
+}
+
+export function reportBelongsToLanguageBot(page: LanguageTagPage, savedPageId: number | undefined, bot: string | undefined): boolean {
+	const revision = page.revisions?.[0];
+	return isValidLanguageTagPageId(page.pageid) && (page.pageid === savedPageId
+		|| Boolean(bot && revision?.user === bot && revision?.content?.startsWith(languageTagReportMarker)));
+}
+
+const snapshotPath = 'data/moegirl-language-tags.json';
+// Change this when detection behavior changes. Template/alias changes are detected separately.
+const rulesVersion = '1-cjc-1.0.5';
+
+export function languageTagRulesKey(rules: ReadonlyMap<string, string>): string {
+	return createHash('sha256').update(JSON.stringify([rulesVersion, languageTagNamespaces, [...rules].toSorted(([a], [b]) => a.localeCompare(b))])).digest('hex');
+}
+
+export function getLanguageTagCutoff(previous: string | undefined, current: string, storedKey: string | undefined, key: string): number | undefined {
+	const timestamp = Date.parse(previous ?? '');
+	return timestamp <= Date.parse(current) && storedKey === key ? timestamp : undefined;
+}
+
+function isFinding(value: unknown): value is Finding {
+	if (!value || typeof value !== 'object' || Array.isArray(value)) {
+		return false;
+	}
+	const fields = value as Record<string, unknown>;
+	return (fields.language === 'ja' || fields.language === 'ko' || fields.language === 'vi' || fields.language === 'zh')
+		&& (fields.part === undefined || typeof fields.part === 'string')
+		&& ['template', 'reason', 'characters', 'snippet'].every((key) => typeof fields[key] === 'string');
+}
+
+export function parseLanguageTagSnapshot(content: string): StoredFindings {
+	const value: unknown = JSON.parse(content);
+	if (value && typeof value === 'object' && 'rulesKey' in value && typeof value.rulesKey === 'string'
+		&& 'reportPageId' in value && isValidLanguageTagPageId(value.reportPageId)
+		&& 'scannedPageIds' in value && Array.isArray(value.scannedPageIds) && value.scannedPageIds.every(isValidLanguageTagPageId)
+		&& 'findings' in value && value.findings && typeof value.findings === 'object' && !Array.isArray(value.findings)
+		&& Object.entries(value.findings).every(([id, entries]) => /^[1-9]\d*$/u.test(id) && Number.isSafeInteger(Number(id)) && Array.isArray(entries) && entries.every(isFinding))) {
+		return value as StoredFindings;
+	}
+	throw new Error(`无效的语言标记巡查数据：${snapshotPath}`);
+}
+
+export async function readLanguageTagSnapshot(): Promise<{ file?: RepoFile; data?: StoredFindings }> {
+	let file: RepoFile;
+	try {
+		file = await getRepoFile(snapshotPath);
+	} catch (error) {
+		if (getHttpStatus(error) === 404) {
+			return {};
+		}
+		throw error;
+	}
+	try {
+		return { file, data: parseLanguageTagSnapshot(file.content) };
+	} catch {
+		logger.warn(`巡查缓存 ${snapshotPath} 无效，改为全量读取；成功后重建缓存。`);
+		return { file };
+	}
+}
+
+export function mergeLanguageTagFindings(
+	previous: StoredFindings | undefined,
+	current: ReadonlyMap<number, LanguageTagPage>,
+	scanned: LanguageTagReportPage[],
+): LanguageTagReportPage[] {
+	const rows = new Map<number, LanguageTagReportPage>();
+	for (const [id, findings] of Object.entries(previous?.findings ?? {})) {
+		const page = current.get(Number(id));
+		if (page && findings.length) {
+			rows.set(page.pageid, { pageid: page.pageid, title: page.title, findings });
+		}
+	}
+	for (const page of scanned) {
+		if (page.findings.length) {
+			rows.set(page.pageid, page);
+		} else {
+			rows.delete(page.pageid);
+		}
+	}
+	return [...rows.values()];
+}
+
+export async function saveLanguageTagSnapshot(file: RepoFile | undefined, pages: LanguageTagReportPage[], rulesKey: string, reportPageId: number, scannedPageIds: Iterable<number>): Promise<void> {
+	const findings = Object.fromEntries(pages.toSorted((a, b) => a.pageid - b.pageid).map(({ pageid, findings }) => [pageid, findings]));
+	const content = `${JSON.stringify({ rulesKey, reportPageId, scannedPageIds: [...scannedPageIds].sort((a, b) => a - b), findings })}\n`;
+	if (content !== file?.content) {
+		await putRepoFile(snapshotPath, {
+			content,
+			sha: file?.sha,
+			message: 'auto: update Moegirl language tag findings',
+		});
+	}
+}
+
+export function needsLanguageTagScan(page: LanguageTagPage, cutoff: number | undefined, previouslyScanned: ReadonlySet<number>): boolean {
+	const edited = Date.parse(page.revisions?.[0]?.timestamp ?? '');
+	return cutoff === undefined || !previouslyScanned.has(page.pageid) || !Number.isFinite(edited) || edited >= cutoff;
+}

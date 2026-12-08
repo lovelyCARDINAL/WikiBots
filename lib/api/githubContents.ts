@@ -63,16 +63,19 @@ function contentsHttpError(label: string, { status, headers }: Response): GitHub
 	return new GitHubContentsError(`${label} returned HTTP ${status}`, status, retryable, retryHeaders);
 }
 
-async function requestContents(method: 'GET' | 'PUT', path: string, options: RepoOptions, body?: string): Promise<Response> {
+async function requestContents(method: 'GET' | 'PUT', path: string, options: RepoOptions, body?: string, blobSha?: string): Promise<Response> {
 	const label = `GitHub ${method} ${path}`;
 	let response: Response;
 	try {
-		response = await fetch(contentsUrl(path, options.owner, options.repo), {
+		const url = blobSha
+			? `https://api.github.com/repos/${encodeURIComponent(options.owner ?? DEFAULT_OWNER)}/${encodeURIComponent(options.repo ?? DEFAULT_REPO)}/git/blobs/${encodeURIComponent(blobSha)}`
+			: contentsUrl(path, options.owner, options.repo);
+		response = await fetch(url, {
 			method,
 			body,
 			signal: AbortSignal.timeout(15_000),
 			headers: {
-				Accept: method === 'GET' ? 'application/vnd.github.object+json' : 'application/vnd.github+json',
+				Accept: blobSha ? 'application/vnd.github.raw+json' : method === 'GET' ? 'application/vnd.github.object+json' : 'application/vnd.github+json',
 				'User-Agent': 'lovelyCARDINAL/WikiBots',
 				'X-GitHub-Api-Version': '2022-11-28',
 				...config.ghaccess && { Authorization: `Bearer ${config.ghaccess}` },
@@ -122,6 +125,19 @@ export async function getRepoFileSha(path: string, options: RepoOptions = {}): P
 
 export async function getRepoFile(path: string, options: RepoOptions = {}): Promise<RepoFile> {
 	const file = await getRepoFileMetadata(path, options);
+	if (file.encoding === 'none' && /^[0-9a-f]{40}$/u.test(file.sha)) {
+		// The Contents API omits inline content for large files. Read the exact
+		// blob, not a second copy of the path that may have changed meanwhile.
+		const content = await withRetry(async () => {
+			const response = await requestContents('GET', path, options, undefined, file.sha);
+			try {
+				return await response.text();
+			} catch (error) {
+				throw new GitHubContentsError(`GitHub GET ${path} returned an unreadable blob`, response.status, error instanceof Error && error.name === 'TimeoutError' || isRetryableTransportError(error));
+			}
+		}, GITHUB_READ_ATTEMPTS, `GitHub GET blob for ${path}`, shouldRetryContentsRead);
+		return { content, sha: file.sha };
+	}
 	if (typeof file.content !== 'string' || file.encoding !== 'base64') {
 		throw new Error(`Expected base64 content for ${path}`);
 	}

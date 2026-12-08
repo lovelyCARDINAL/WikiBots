@@ -27,7 +27,7 @@ async function fetchTimeData(timePath: string) {
 	return { times, sha };
 }
 
-async function getTimeData(type?: string, timePath = DEFAULT_TIME_PATH): Promise<Record<string, string>> {
+async function getTimeData(type?: string, timePath = DEFAULT_TIME_PATH, allowMissing = false): Promise<Record<string, string>> {
 	try {
 		const { times } = await fetchTimeData(timePath);
 		if (type && !Object.hasOwn(times, type)) {
@@ -35,6 +35,9 @@ async function getTimeData(type?: string, timePath = DEFAULT_TIME_PATH): Promise
 		}
 		return times;
 	} catch (err) {
+		if (allowMissing && !type && getHttpStatus(err) === 404) {
+			return {};
+		}
 		console.error(err);
 		process.exit(6);
 	}
@@ -45,6 +48,7 @@ async function editTimeData(
 	value: string,
 	timePath = DEFAULT_TIME_PATH,
 	updateRelated?: (times: Record<string, string>) => void,
+	allowMissing = false,
 ): Promise<void> {
 	const maxRetries = 5;
 	try {
@@ -53,7 +57,12 @@ async function editTimeData(
 			throw new Error(`Invalid new timestamp for ${type}`);
 		}
 		for (let attempt = 1; attempt <= maxRetries; attempt++) {
-			const { times, sha } = await fetchTimeData(timePath);
+			const { times, sha } = await fetchTimeData(timePath).catch((err: unknown) => {
+				if (allowMissing && getHttpStatus(err) === 404) {
+					return { times: {} as Record<string, string>, sha: undefined };
+				}
+				throw err;
+			});
 			const current = Object.hasOwn(times, type) ? times[type] : undefined;
 			const timestamp = current && Date.parse(current) >= nextTime ? current : value;
 			const obj = { ...times };
@@ -73,7 +82,7 @@ async function editTimeData(
 				logger.success(`Updated ${c.cyan(timePath)} (${c.yellowBright(type)} = ${c.greenBright(timestamp)})`);
 				return;
 			} catch (err: unknown) {
-				if (getHttpStatus(err) === 409 && attempt < maxRetries) {
+				if ((getHttpStatus(err) === 409 || !sha && getHttpStatus(err) === 422) && attempt < maxRetries) {
 					logger.warn(`Conflict updating ${timePath} (attempt ${attempt}/${maxRetries}), retrying...`);
 					continue;
 				}

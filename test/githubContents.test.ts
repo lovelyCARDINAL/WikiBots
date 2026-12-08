@@ -141,3 +141,21 @@ test('GitHub does not retry unrelated 403s or rate limits outside the wait budge
 		}
 	}
 });
+
+test('Large files are read by their exact blob SHA if inline content is unavailable', async (t) => {
+	const sha = '1'.repeat(40);
+	const urls: string[] = [];
+	t.mock.method(globalThis, 'fetch', (url: string, init: FetchInit) => {
+		urls.push(url);
+		if (url.includes('/contents/')) {
+			return Response.json({ type: 'file', sha, encoding: 'none', content: '' });
+		}
+		assert.equal(new Headers(init.headers).get('accept'), 'application/vnd.github.raw+json');
+		return new Response('{"a":"汉字"}');
+	});
+	assert.deepEqual(await getRepoFile('data/report.json'), { sha, content: '{"a":"汉字"}' });
+	assert.deepEqual(urls, [
+		'https://api.github.com/repos/lovelyCARDINAL/WikiBots/contents/data/report.json',
+		`https://api.github.com/repos/lovelyCARDINAL/WikiBots/git/blobs/${sha}`,
+	]);
+});
