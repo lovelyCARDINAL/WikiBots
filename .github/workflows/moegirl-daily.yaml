@@ -92,7 +92,7 @@ permissions:
   contents: read
 
 jobs:
-  daily-deletions:
+  page-deletions:
     concurrency:
       queue: max
       group: moegirl-daily-deletions
@@ -123,7 +123,7 @@ jobs:
         run: npm run bot -- delete-redirect
 
   invisible-character:
-    needs: daily-deletions
+    needs: page-deletions
     if: |
       !cancelled() && (
         contains(fromJSON('["20 20 * * *","20 4 * * *","20 12 * * *"]'), github.event.schedule) ||
@@ -148,7 +148,7 @@ jobs:
         run: npm run bot -- invisible-character
 
   sandbox-clean:
-    needs: daily-deletions
+    needs: page-deletions
     if: |
       !cancelled() && (
         contains(fromJSON('["50 20 * * *","50 8 * * *"]'), github.event.schedule) ||
@@ -171,7 +171,7 @@ jobs:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- sandbox-clean
 
-  daily-3x:
+  file-info:
     concurrency:
       queue: max
       group: moegirl-daily-3x
@@ -198,7 +198,7 @@ jobs:
         run: npm run bot -- file-info
 
   nulledit-in-category:
-    needs: daily-3x
+    needs: file-info
     if: |
       !cancelled() && (
         contains(fromJSON('["20 19 * * *","20 3 * * *","20 11 * * *"]'), github.event.schedule) ||
@@ -219,7 +219,7 @@ jobs:
       CM_BOT: ${{ secrets.CM_BOT }}
       MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
 
-  page-maintenance:
+  purge-protection-and-category-redirects:
     concurrency:
       queue: max
       group: moegirl-page-maintenance
@@ -258,7 +258,7 @@ jobs:
           CM_BOT: ${{ secrets.CM_BOT }}
         run: npm run bot -- category-redirect-fix
 
-  overnight-maintenance:
+  commons-cleanup-watch-and-drafts:
     concurrency:
       queue: max
       group: moegirl-overnight-maintenance
@@ -296,7 +296,7 @@ jobs:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-draft
 
-  redirect-and-maintainer-maintenance:
+  broken-redirects-and-maintainer-activity:
     concurrency:
       queue: max
       group: moegirl-redirect-and-maintainer-maintenance
@@ -329,7 +329,7 @@ jobs:
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- activity-maintainer
 
-  song-and-url-maintenance:
+  song-count-and-url-cleanup:
     concurrency:
       queue: max
       group: moegirl-song-and-url-maintenance
