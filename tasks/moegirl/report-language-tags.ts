@@ -124,15 +124,11 @@ async function publishReport(api: MediaWikiApi, { index, volumes }: ReturnType<t
 }
 
 await runTask('Report/languageTags', async () => {
-	const api = await createAndLogin('zh', 'abot');
-	const [timeRead, snapshotRead] = await Promise.allSettled([
+	const [times, snapshot] = await Promise.all([
 		getLocalTimeData('moegirl'),
 		readLanguageTagSnapshot(),
 	]);
-	const snapshot = snapshotRead.status === 'fulfilled' ? snapshotRead.value : undefined;
-	if (timeRead.status === 'rejected' || snapshotRead.status === 'rejected') {
-		logger.warn('无法读取本地巡查状态，改为全量检查；不影响站内报告。');
-	}
+	const api = await createAndLogin('zh', 'abot');
 	let start: string | undefined;
 	const templates: LanguageTemplatePage[] = [];
 	for await (const { query, curtimestamp } of paginate<{ curtimestamp?: string; query?: { pages?: LanguageTemplatePage[] } }>(api, {
@@ -157,8 +153,8 @@ await runTask('Report/languageTags', async () => {
 	}
 	logger.info(`从站内确认 ${rules.size} 个语言模板及重定向。`);
 	const key = languageTagRulesKey(rules);
-	const stored = snapshot?.data?.rulesKey === key ? snapshot.data : undefined;
-	const cutoff = getLanguageTagCutoff(timeRead.status === 'fulfilled' ? timeRead.value[timeKey] : undefined, scanStart, stored?.rulesKey, key);
+	const stored = snapshot.data?.rulesKey === key ? snapshot.data : undefined;
+	const cutoff = getLanguageTagCutoff(times[timeKey], scanStart, stored?.rulesKey, key);
 	const previouslyScanned = new Set(stored?.scannedPageIds);
 	const current = new Map<number, LanguageTagPage>();
 	for (const titles of splitAndJoin([...rules.keys()], 50)) {
@@ -245,32 +241,13 @@ await runTask('Report/languageTags', async () => {
 		}
 	}
 	const findings = mergeLanguageTagFindings(stored, current, pages, restricted);
-	const [wikiWrite, githubWrite] = await Promise.allSettled([
-		withReadablePage(reportTitle, () => {
-			const report = buildLanguageTagReport(findings);
-			logger.info(`报告包含 ${findings.length} 个条目，分为 ${report.volumes.length} 页。`);
-			return publishReport(api, report, snapshot?.data?.reportPageId);
-		}),
-		(async () => {
-			if (!snapshot) {
-				throw new Error('无法读取本地巡查快照，未覆盖快照或推进时间。');
-			}
-			// Leave restricted pages eligible for scanning even if their revision does not change.
-			await saveLanguageTagSnapshot(snapshot.file, findings, key, current.keys(), restricted);
-			logger.info('GitHub 巡查快照已保存或无需更新。');
-			await editTimeData(timeKey, scanStart, undefined, undefined, true, true);
-		})(),
-	]);
-	if (wikiWrite.status === 'fulfilled' && !wikiWrite.value) {
-		markTaskIncomplete('发布站内语言标记报告', '报告页或分卷受保护或访问受限；不影响 GitHub 巡查数据写入。');
-	}
-	const errors = [];
-	for (const [destination, result] of [ ['萌娘百科报告', wikiWrite], ['GitHub 巡查数据', githubWrite] ] as const) {
-		if (result.status === 'rejected') {
-			errors.push(`${destination}：${result.reason instanceof Error ? result.reason.message : String(result.reason)}`);
-		}
-	}
-	if (errors.length) {
-		throw new Error(errors.join('；'));
+	const report = buildLanguageTagReport(findings);
+	// Leave restricted pages eligible for scanning even if their revision does not change.
+	await saveLanguageTagSnapshot(snapshot.file, findings, key, current.keys(), restricted);
+	await editTimeData(timeKey, scanStart, undefined, undefined, true, true);
+	logger.info('GitHub 巡查快照和检查点已确认。');
+	logger.info(`报告包含 ${findings.length} 个条目，分为 ${report.volumes.length} 页。`);
+	if (!await withReadablePage(reportTitle, () => publishReport(api, report, snapshot.data?.reportPageId))) {
+		markTaskIncomplete('发布站内语言标记报告', '报告页或分卷受保护或访问受限，GitHub 巡查数据已保存。');
 	}
 });
