@@ -153,9 +153,12 @@ jobs:
         contains(fromJSON('["35 18 * * *","35 6 * * *","35 13 * * *"]'), github.event.schedule) ||
         inputs.task == 'nulledit-in-category'
       )
+    concurrency:
+      queue: max
+      group: moegirl-daily-3x
+      cancel-in-progress: false
     permissions:
       contents: read
-      actions: write
     uses: ./.github/workflows/nulledit-in-category.yaml
     with:
       site: moegirl

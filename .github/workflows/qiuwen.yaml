@@ -83,9 +83,12 @@ jobs:
     if: |
       github.event.schedule == '35 17 * * *' ||
       inputs.task == 'nulledit-in-category'
+    concurrency:
+      queue: max
+      group: qiuwen-nulledit-in-category
+      cancel-in-progress: false
     permissions:
       contents: read
-      actions: write
     uses: ./.github/workflows/nulledit-in-category.yaml
     with:
       site: qiuwen
