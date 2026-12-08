@@ -92,15 +92,17 @@ permissions:
   contents: read
 
 jobs:
-  page-deletions:
+  delete-userpage:
     concurrency:
       queue: max
       group: moegirl-page-deletions
       cancel-in-progress: false
     if: |
       contains(fromJSON('["20 18 * * *","20 23 * * *","20 4 * * *","50 8 * * *","50 13 * * *"]'), github.event.schedule) ||
-      contains(fromJSON('["delete-userpage","delete-redirect"]'), github.event.inputs.task)
+      inputs.task == 'delete-userpage'
     runs-on: ubuntu-latest
+    outputs:
+      setup_outcome: ${{ steps.setup-bot.outcome }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -110,20 +112,36 @@ jobs:
         id: setup-bot
         uses: ./.github/actions/setup-bot
       - name: Run delete-userpage
-        if: github.event_name == 'schedule' || github.event.inputs.task == 'delete-userpage'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-userpage
+
+  delete-redirect:
+    needs: delete-userpage
+    if: |
+      !cancelled() && (
+        (github.event_name == 'schedule' && needs.delete-userpage.outputs.setup_outcome == 'success') ||
+        inputs.task == 'delete-redirect'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-page-deletions
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run delete-redirect
-        if: >-
-          !cancelled() && steps.setup-bot.outcome == 'success' &&
-          (github.event_name == 'schedule' || github.event.inputs.task == 'delete-redirect')
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- delete-redirect
 
   invisible-character:
-    needs: page-deletions
+    needs: delete-redirect
     if: |
       !cancelled() && (
         contains(fromJSON('["20 20 * * *","20 4 * * *","20 12 * * *"]'), github.event.schedule) ||
@@ -148,7 +166,7 @@ jobs:
         run: npm run bot -- invisible-character
 
   sandbox-clean:
-    needs: page-deletions
+    needs: delete-redirect
     if: |
       !cancelled() && (
         contains(fromJSON('["50 20 * * *","50 8 * * *"]'), github.event.schedule) ||
