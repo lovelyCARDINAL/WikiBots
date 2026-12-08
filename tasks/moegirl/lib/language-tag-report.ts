@@ -230,8 +230,8 @@ function* taggedTexts(template: TranscludeToken, rule: TemplateRule): Generator<
 	}
 }
 
-export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemplateRules, modelCandidates?: LanguageTagModelCandidate[]): Finding[] {
-	const root = Parser.parse(wikitext);
+export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemplateRules, modelCandidates?: LanguageTagModelCandidate[], transcluded = false): Finding[] {
+	const root = Parser.parse(wikitext, transcluded);
 	const findings: Finding[] = [];
 	for (const template of root.querySelectorAll<TranscludeToken>('template')) {
 		const { name } = template;
@@ -319,11 +319,11 @@ function renderLanguageTagEvidence(findings: Finding[]): string {
 export function buildLanguageTagReport(pages: LanguageTagReportPage[], total: number): string {
 	const lines = [
 		languageTagReportMarker,
-		'本页由机器人生成，列出主命名空间中疑似使用错误语言标记的条目。命中不代表用错；专名、引文等请结合上下文判断。',
+		'本页由机器人生成，列出主空间、模板、创作、文档和草稿空间中疑似使用错误语言标记的页面。命中不代表用错；专名、引文等请结合上下文判断。',
 		'目前检查日语、韩语、越南语和中文。不展开嵌套模板，也不以标点或有无假名来判断文字的语言。泛用 zh 单独列出，请检查是否有必要禁止字词转换。',
 		'显式标记 Hans 或 Hant 时，额外检查有区分度的常用简繁字。',
 		'模型疑似中文是 CJClassifier 对标为日语的纯汉字片段的判断，不证明语言标记错误。',
-		`当前有 ${total} 个候选条目，其中 ${pages.length} 个有疑似问题。`,
+		`当前有 ${total} 个候选页面，其中 ${pages.length} 个有疑似问题。`,
 	];
 	if (pages.length) {
 		const sorted = pages.toSorted((a, b) => a.pageid - b.pageid);

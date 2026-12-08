@@ -2,20 +2,23 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
 	getLanguageTagCutoff,
+	isLanguageTagNamespace,
 	languageTagRulesKey,
 	mergeLanguageTagFindings,
 	needsLanguageTagScan,
 	parseLanguageTagSnapshot,
+	readLanguageTagSnapshot,
+	reportBelongsToLanguageBot,
 	saveLanguageTagSnapshot,
 } from '#moegirl/lib/language-tag-incremental.ts';
-import { buildLanguageTagReport, type Finding } from '#moegirl/lib/language-tag-report.ts';
+import { buildLanguageTagReport, languageTagReportMarker, type Finding } from '#moegirl/lib/language-tag-report.ts';
 
 const start = '2026-12-17T00:15:00Z';
 const previous = '2026-12-01T00:15:00Z';
 const rules = new Map([ ['Template:Lj', 'ja'] ]);
 const key = languageTagRulesKey(rules);
 const finding: Finding = { language: 'ja', template: 'Lj', reason: '疑似简体字', characters: '书', snippet: '书' };
-const snapshot = parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, findings: { 1: [finding], 2: [finding], 3: [finding] } }));
+const snapshot = parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: [finding], 2: [finding], 3: [finding] } }));
 
 test('Only a compatible GitHub snapshot and checkpoint permit an incremental scan', () => {
 	assert.equal(getLanguageTagCutoff(undefined, start, key, key), undefined);
@@ -23,9 +26,9 @@ test('Only a compatible GitHub snapshot and checkpoint permit an incremental sca
 	assert.equal(getLanguageTagCutoff(previous, start, key, languageTagRulesKey(new Map())), undefined);
 	const cutoff = getLanguageTagCutoff(previous, start, key, key);
 	assert.equal(cutoff, Date.parse(previous));
-	assert.equal(needsLanguageTagScan({ pageid: 1, title: '早期', revisions: [{ timestamp: '2026-11-30T23:59:00Z' }] }, cutoff), false);
-	assert.equal(needsLanguageTagScan({ pageid: 1, title: '同秒', revisions: [{ timestamp: previous }] }, cutoff), true);
-	assert.equal(needsLanguageTagScan({ pageid: 1, title: '无时间' }, cutoff), true);
+	assert.equal(needsLanguageTagScan({ pageid: 1, title: '早期', revisions: [{ timestamp: '2026-11-30T23:59:00Z' }] }, cutoff, new Set([1])), false);
+	assert.equal(needsLanguageTagScan({ pageid: 1, title: '同秒', revisions: [{ timestamp: previous }] }, cutoff, new Set([1])), true);
+	assert.equal(needsLanguageTagScan({ pageid: 1, title: '无时间' }, cutoff, new Set([1])), true);
 });
 
 test('Merge GitHub findings, removing fixed and departed pages without using wiki report text', () => {
@@ -35,16 +38,42 @@ test('Merge GitHub findings, removing fixed and departed pages without using wik
 	]), [{ pageid: 2, title: '后来修好', findings: [] }]);
 	const text = buildLanguageTagReport(merged, 2);
 	assert.match(text, /Special:Redirect\/page\/1\|新标题.*疑似简体字/);
-	assert.match(text, /当前有 2 个候选条目，其中 1 个/);
+	assert.match(text, /当前有 2 个候选页面，其中 1 个/);
 	assert.doesNotMatch(text, /后来修好|后来不再嵌入/);
 });
 
 test('Snapshot rejects invalid rows and unchanged findings do not need a GitHub write', async (t) => {
-	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, findings: { 1: ['bad'] } })), /无效/);
+	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: ['bad'] } })), /无效/);
 	const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('unexpected network write'); });
-	const data = { rulesKey: key, findings: { 1: [finding] } };
+	const data = { rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: [finding] } };
 	await saveLanguageTagSnapshot({ sha: 'source', content: `${JSON.stringify(data)}\n` }, [
 		{ pageid: 1, title: '新标题', findings: [finding] },
-	], key);
+	], key, 95, [1]);
 	assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('First eligibility outside the previous page IDs ignores an older revision timestamp', () => {
+	const formerlyOutside = { pageid: 72, title: 'Draft:例', revisions: [{ timestamp: '2026-11-30T00:00:00Z' }] };
+	const cutoff = Date.parse(previous);
+	assert.equal(needsLanguageTagScan(formerlyOutside, cutoff, new Set([1])), true);
+	assert.equal(needsLanguageTagScan(formerlyOutside, cutoff, new Set([72])), false);
+	assert.deepEqual([0, 10, 12, 114, 115, 116, 118, 119].filter(isLanguageTagNamespace), [0, 10, 114, 116, 118]);
+});
+
+test('A marker added by a human is not proof, but trusted page ID survives a human edit', () => {
+	const report = { pageid: 95, title: '报告', revisions: [{ user: 'Human', content: languageTagReportMarker }] };
+	assert.equal(reportBelongsToLanguageBot(report, undefined, 'Bot'), false);
+	assert.equal(reportBelongsToLanguageBot(report, 94, 'Bot'), false);
+	assert.equal(reportBelongsToLanguageBot(report, 95, 'Bot'), true);
+	report.revisions[0].user = 'Bot';
+	assert.equal(reportBelongsToLanguageBot(report, undefined, 'Bot'), true);
+});
+
+test('A malformed cache triggers a full scan while keeping its SHA for replacement', async (t) => {
+	t.mock.method(globalThis, 'fetch', () => Response.json({
+		type: 'file', content: Buffer.from('{ bad JSON').toString('base64'), encoding: 'base64', sha: 'old-sha',
+	}));
+	const result = await readLanguageTagSnapshot();
+	assert.equal(result.file?.sha, 'old-sha');
+	assert.equal(result.data, undefined);
 });

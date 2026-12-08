@@ -129,3 +129,10 @@ test('Chinese script tags report simplified and traditional mixtures, including 
 		'{{Lang|zh-Hans|[[這是書|这是书]]}}',
 	].join(' ')), []);
 });
+
+test('Inline HTML preserves visible words, and templates are checked in transclusion mode', () => {
+	const formatted = '{{Lj|1=<b>书</b><span title="这">圆</span><!--们--><ref>马</ref>}}';
+	assert.deepEqual(findSuspiciousLanguageTags(formatted).map((finding) => finding.characters), ['书、圆']);
+	const template = '<includeonly>{{Lj|书}}</includeonly><noinclude>{{Lj|圆}}</noinclude>';
+	assert.deepEqual(findSuspiciousLanguageTags(template, undefined, undefined, true).map((finding) => finding.characters), ['书']);
+});

@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { getHttpStatus, getRepoFile, putRepoFile, type RepoFile } from '#lib/api/githubContents.ts';
-import type { Finding, LanguageTagReportPage } from './language-tag-report.ts';
+import logger from '#lib/runtime/logger.ts';
+import { languageTagReportMarker, type Finding, type LanguageTagReportPage } from './language-tag-report.ts';
 
 interface LanguageTagRevision {
 	revid?: number;
 	timestamp?: string;
 	content?: string;
+	user?: string;
 }
 
 export interface LanguageTagPage {
@@ -19,7 +21,26 @@ export interface LanguageTagPage {
 
 interface StoredFindings {
 	rulesKey: string;
+	reportPageId: number;
+	scannedPageIds: number[];
 	findings: Record<string, Finding[]>;
+}
+
+export const languageTagNamespaces = [0, 10, 114, 116, 118] as const;
+const namespaceIds: ReadonlySet<number> = new Set(languageTagNamespaces);
+
+export function isLanguageTagNamespace(ns: number | undefined): boolean {
+	return ns !== undefined && namespaceIds.has(ns);
+}
+
+export function isValidLanguageTagPageId(id: unknown): id is number {
+	return typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
+}
+
+export function reportBelongsToLanguageBot(page: LanguageTagPage, savedPageId: number | undefined, bot: string | undefined): boolean {
+	const revision = page.revisions?.[0];
+	return isValidLanguageTagPageId(page.pageid) && (page.pageid === savedPageId
+		|| Boolean(bot && revision?.user === bot && revision?.content?.startsWith(languageTagReportMarker)));
 }
 
 const snapshotPath = 'data/moegirl-language-tags.json';
@@ -27,7 +48,7 @@ const snapshotPath = 'data/moegirl-language-tags.json';
 const rulesVersion = '1-cjc-1.0.5';
 
 export function languageTagRulesKey(rules: ReadonlyMap<string, string>): string {
-	return createHash('sha256').update(JSON.stringify([rulesVersion, [...rules].toSorted(([a], [b]) => a.localeCompare(b))])).digest('hex');
+	return createHash('sha256').update(JSON.stringify([rulesVersion, languageTagNamespaces, [...rules].toSorted(([a], [b]) => a.localeCompare(b))])).digest('hex');
 }
 
 export function getLanguageTagCutoff(previous: string | undefined, current: string, storedKey: string | undefined, key: string): number | undefined {
@@ -48,6 +69,8 @@ function isFinding(value: unknown): value is Finding {
 export function parseLanguageTagSnapshot(content: string): StoredFindings {
 	const value: unknown = JSON.parse(content);
 	if (value && typeof value === 'object' && 'rulesKey' in value && typeof value.rulesKey === 'string'
+		&& 'reportPageId' in value && isValidLanguageTagPageId(value.reportPageId)
+		&& 'scannedPageIds' in value && Array.isArray(value.scannedPageIds) && value.scannedPageIds.every(isValidLanguageTagPageId)
 		&& 'findings' in value && value.findings && typeof value.findings === 'object' && !Array.isArray(value.findings)
 		&& Object.entries(value.findings).every(([id, entries]) => /^[1-9]\d*$/u.test(id) && Number.isSafeInteger(Number(id)) && Array.isArray(entries) && entries.every(isFinding))) {
 		return value as StoredFindings;
@@ -65,7 +88,12 @@ export async function readLanguageTagSnapshot(): Promise<{ file?: RepoFile; data
 		}
 		throw error;
 	}
-	return { file, data: parseLanguageTagSnapshot(file.content) };
+	try {
+		return { file, data: parseLanguageTagSnapshot(file.content) };
+	} catch {
+		logger.warn(`巡查缓存 ${snapshotPath} 无效，改为全量读取；成功后重建缓存。`);
+		return { file };
+	}
 }
 
 export function mergeLanguageTagFindings(
@@ -90,9 +118,9 @@ export function mergeLanguageTagFindings(
 	return [...rows.values()];
 }
 
-export async function saveLanguageTagSnapshot(file: RepoFile | undefined, pages: LanguageTagReportPage[], rulesKey: string): Promise<void> {
+export async function saveLanguageTagSnapshot(file: RepoFile | undefined, pages: LanguageTagReportPage[], rulesKey: string, reportPageId: number, scannedPageIds: Iterable<number>): Promise<void> {
 	const findings = Object.fromEntries(pages.toSorted((a, b) => a.pageid - b.pageid).map(({ pageid, findings }) => [pageid, findings]));
-	const content = `${JSON.stringify({ rulesKey, findings })}\n`;
+	const content = `${JSON.stringify({ rulesKey, reportPageId, scannedPageIds: [...scannedPageIds].sort((a, b) => a - b), findings })}\n`;
 	if (content !== file?.content) {
 		await putRepoFile(snapshotPath, {
 			content,
@@ -102,7 +130,7 @@ export async function saveLanguageTagSnapshot(file: RepoFile | undefined, pages:
 	}
 }
 
-export function needsLanguageTagScan(page: LanguageTagPage, cutoff: number | undefined): boolean {
+export function needsLanguageTagScan(page: LanguageTagPage, cutoff: number | undefined, previouslyScanned: ReadonlySet<number>): boolean {
 	const edited = Date.parse(page.revisions?.[0]?.timestamp ?? '');
-	return cutoff === undefined || !Number.isFinite(edited) || edited >= cutoff;
+	return cutoff === undefined || !previouslyScanned.has(page.pageid) || !Number.isFinite(edited) || edited >= cutoff;
 }
