@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Parser from 'wikiparser-node';
-import { buildLanguageTagReport, findSuspiciousLanguageTags } from '#moegirl/lib/language-tag-report.ts';
+import { buildLanguageTagReport, findSuspiciousLanguageTags, resolveLanguageTemplateRules } from '#moegirl/lib/language-tag-report.ts';
 
 Parser.config = 'moegirl';
 
@@ -43,4 +43,22 @@ test('Report renders snippets and labels as inert text', () => {
 	assert.match(report, /Special:Redirect\/page\/15\|测试&#124;&#125;&#125;/u);
 	assert.match(report, /书&#60;&#47;code&#62;/u);
 	assert.doesNotMatch(report, /\[\[Category:伪分类\]\]|__NOTOC__/u);
+});
+
+test('Ljr and Ljd inspect Japanese text and not an independent romanization argument', () => {
+	const results = findSuspiciousLanguageTags('{{Ljr|小圆|Madoka}} {{Ljd|まどか\n小圆}} {{Ljr|まどか|书}}');
+	assert.deepEqual(results.map(({ template, characters }) => [template, characters]), [ ['Ljr', '圆'], ['Ljd', '圆'] ]);
+});
+
+test('Template redirects inherit their target rule and parameters', () => {
+	const rules = resolveLanguageTemplateRules([
+		{ title: 'Template:Ljr', redirects: [{ title: 'Template:Japanese romanization' }] },
+		{ title: 'Template:Lang-ko', redirects: [{ title: 'Template:Korean label' }] },
+		{ title: 'Template:Lang', redirects: [{ title: 'Template:Language label' }] },
+		{ title: 'Template:Lang-zh', missing: true },
+	]);
+	const results = findSuspiciousLanguageTags('{{Japanese romanization|小圆|车}} {{Korean label|まどか}} {{Language label|vi|한국어}} {{Lang-zh|中文}}', rules);
+	assert.deepEqual(results.map(({ language, characters }) => [language, characters]), [
+		['ja', '圆'], ['ko', 'ま、ど、か'], ['vi', '한、국、어'],
+	]);
 });

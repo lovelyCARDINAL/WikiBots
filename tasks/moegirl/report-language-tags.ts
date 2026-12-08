@@ -1,15 +1,19 @@
 import process from 'node:process';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import paginate from '#lib/api/paginate.ts';
 import { paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import {
 	buildLanguageTagReport,
 	findSuspiciousLanguageTags,
 	languageTagReportMarker,
 	languageTagTemplates,
+	resolveLanguageTemplateRules,
+	type LanguageTemplatePage,
 	type LanguageTagReportPage,
 } from './lib/language-tag-report.ts';
 
@@ -35,30 +39,48 @@ await runTask('Report/languageTags', async () => {
 		throw new Error('用法：npm run bot -- report-language-tags [--publish]');
 	}
 	const api = await createAndLogin('zh', 'ibot');
+	const templates: LanguageTemplatePage[] = [];
+	for await (const { query } of paginate<{ query?: { pages?: LanguageTemplatePage[] } }>(api, {
+		action: 'query',
+		titles: languageTagTemplates,
+		prop: 'redirects',
+		rdnamespace: '10',
+		rdlimit: 'max',
+		formatversion: 2,
+	})) {
+		templates.push(...query?.pages ?? []);
+	}
+	const rules = resolveLanguageTemplateRules(templates);
+	if (!rules.size) {
+		throw new Error('未读取到任何语言模板，停止生成报告。');
+	}
+	logger.info(`从站内确认 ${rules.size} 个语言模板及重定向。`);
 	const seen = new Set<number>();
 	const findings: LanguageTagReportPage[] = [];
 	let scanned = 0;
-	for await (const { query } of paginateReadableRevisions<{ query?: { pages?: Page[] } }>(api, {
-		action: 'query',
-		generator: 'transcludedin',
-		titles: languageTagTemplates,
-		gtinamespace: '0',
-		gtishow: '!redirect',
-		gtilimit: 'max',
-		prop: 'revisions',
-		rvprop: 'content',
-		formatversion: 2,
-	})) {
-		for (const { pageid, title, ns, revisions } of query?.pages ?? []) {
-			const content = revisions?.[0]?.content;
-			if (ns !== 0 || !Number.isSafeInteger(pageid) || pageid <= 0 || seen.has(pageid) || typeof content !== 'string') {
-				continue;
-			}
-			seen.add(pageid);
-			scanned++;
-			const entries = findSuspiciousLanguageTags(content);
-			if (entries.length) {
-				findings.push({ pageid, title, findings: entries });
+	for (const titles of splitAndJoin([...rules.keys()], 50)) {
+		for await (const { query } of paginateReadableRevisions<{ query?: { pages?: Page[] } }>(api, {
+			action: 'query',
+			generator: 'transcludedin',
+			titles,
+			gtinamespace: '0',
+			gtishow: '!redirect',
+			gtilimit: 'max',
+			prop: 'revisions',
+			rvprop: 'content',
+			formatversion: 2,
+		})) {
+			for (const { pageid, title, ns, revisions } of query?.pages ?? []) {
+				const content = revisions?.[0]?.content;
+				if (ns !== 0 || !Number.isSafeInteger(pageid) || pageid <= 0 || seen.has(pageid) || typeof content !== 'string') {
+					continue;
+				}
+				seen.add(pageid);
+				scanned++;
+				const entries = findSuspiciousLanguageTags(content, rules);
+				if (entries.length) {
+					findings.push({ pageid, title, findings: entries });
+				}
 			}
 		}
 	}

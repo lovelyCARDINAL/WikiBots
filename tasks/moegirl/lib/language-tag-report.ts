@@ -11,15 +11,44 @@ const languages = {
 type Language = keyof typeof languages;
 
 const languageTemplates = {
+	'Template:Lang': 'lang',
 	'Template:Lj': 'ja',
+	'Template:Ljr': 'ja',
+	'Template:Ljd': 'ja',
 	'Template:Lang-ja': 'ja',
 	'Template:Lang-ko': 'ko',
 	'Template:Lang-vi': 'vi',
 	'Template:Lang-zh': 'zh',
-} as const satisfies Record<string, Language>;
+} as const satisfies Record<string, Language | 'lang'>;
 
-const genericTemplate = 'Template:Lang';
-export const languageTagTemplates = [genericTemplate, ...Object.keys(languageTemplates)];
+type TemplateRule = Language | 'lang';
+const defaultTemplateRules: ReadonlyMap<string, TemplateRule> = new Map(Object.entries(languageTemplates));
+export const languageTagTemplates = [...defaultTemplateRules.keys()];
+
+export interface LanguageTemplatePage {
+	title: string;
+	missing?: boolean;
+	redirects?: Array<{ title: string }>;
+}
+
+export function resolveLanguageTemplateRules(pages: LanguageTemplatePage[]): Map<string, TemplateRule> {
+	const rules = new Map<string, TemplateRule>();
+	for (const { title, missing, redirects } of pages) {
+		const key = Parser.normalizeTitle(title).title;
+		const rule = defaultTemplateRules.get(key);
+		if (!rule || missing) {
+			continue;
+		}
+		rules.set(key, rule);
+		for (const { title: redirect } of redirects ?? []) {
+			const alias = Parser.normalizeTitle(redirect).title;
+			if (!defaultTemplateRules.has(alias)) {
+				rules.set(alias, rule);
+			}
+		}
+	}
+	return rules;
+}
 
 // Reviewed subset of GB2312 minus CP932, not a test for what constitutes Japanese.
 const simplified = new Set('这们为东车马书电门间开关说语动圆艺术协边专业乐么义乡亲认让请问见觉欢读实经给众传进远过还迟选连运迁适达铁钟错龙鱼鸟飞创剑别则战戏软线继编级总亿场买卖图脑码终设详证谈译误记');
@@ -83,14 +112,15 @@ function getLanguageKey(code: string | undefined): Language | undefined {
 	return key && Object.hasOwn(languages, key) ? key as Language : undefined;
 }
 
-export function findSuspiciousLanguageTags(wikitext: string): Finding[] {
+export function findSuspiciousLanguageTags(wikitext: string, rules = defaultTemplateRules): Finding[] {
 	const root = Parser.parse(wikitext);
 	const findings: Finding[] = [];
 	for (const template of root.querySelectorAll<TranscludeToken>('template')) {
 		const { name } = template;
-		const isGeneric = name === genericTemplate;
+		const rule = rules.get(name);
+		const isGeneric = rule === 'lang';
 		const code = isGeneric ? template.getValue(1)?.trim().toLowerCase() : undefined;
-		const language = isGeneric ? getLanguageKey(code) : languageTemplates[name as keyof typeof languageTemplates];
+		const language = isGeneric ? getLanguageKey(code) : rule;
 		if (!language || template.closest(skippedContexts)) {
 			continue;
 		}
@@ -100,7 +130,7 @@ export function findSuspiciousLanguageTags(wikitext: string): Finding[] {
 		}
 		const text = [...visibleText(value).normalize('NFC').replace(/\s+/gu, ' ').trim()];
 		const found = new Map<string, { characters: Set<string>; index: number }>();
-		if (text.length && (code === 'zh' || name === 'Template:Lang-zh')) {
+		if (text.length && (code === 'zh' || rule === 'zh')) {
 			found.set('泛用 zh 标记，可能阻止字词转换', { characters: new Set(), index: 0 });
 		}
 		for (const [index, character] of text.entries()) {
