@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
 import Parser from 'wikiparser-node';
-import { buildLanguageTagReport, findSuspiciousLanguageTags, modelFinding, resolveLanguageTemplateRules, type LanguageTagModelCandidate } from '#moegirl/lib/language-tag-report.ts';
+import { buildLanguageTagReport, findSuspiciousLanguageTags, languageTagReportVolumeLimit, modelFinding, resolveLanguageTemplateRules, type Finding, type LanguageTagModelCandidate } from '#moegirl/lib/language-tag-report.ts';
 
 Parser.config = 'moegirl';
 
@@ -26,7 +27,7 @@ test('Korean, Vietnamese and Chinese use script evidence without rejecting their
 	assert.deepEqual(results.map(({ language, reason }) => [language, reason]), [
 		['ko', '含日文假名'], ['vi', '含韩文字母'], ['zh', '书写系统与 Hant 不符'],
 	]);
-	assert.deepEqual(findSuspiciousLanguageTags('{{lang|vi|Tiếng Việt}} {{lang|ko|漢字・한국어}} {{lang|zh-CN|电脑}} {{lang|zh-Hans|汉语}} {{lang|en|日本語}}'), []);
+	assert.deepEqual(findSuspiciousLanguageTags('{{lang|vi|Tiếng Việt}} {{lang|ko|漢字・한국어}} {{lang|zh-CN|电脑}} {{lang|zh-Hans|汉语}} {{lang|fr|日本語}}'), []);
 });
 
 test('Unqualified zh is reported independently of script mismatch, while explicit variants are not', () => {
@@ -39,7 +40,7 @@ test('Unqualified zh is reported independently of script mismatch, while explici
 test('Report renders snippets and labels as inert text', () => {
 	const findings = findSuspiciousLanguageTags('{{lj|<nowiki>书</code>[[Category:伪分类]]__NOTOC__</nowiki>}}');
 	assert.equal(findings.length, 1);
-	const report = buildLanguageTagReport([{ pageid: 15, title: '测试|}}', findings }], 1);
+	const { volumes: [{ text: report }] } = buildLanguageTagReport([{ pageid: 15, title: '测试|}}', findings }]);
 	assert.match(report, /Special:Redirect\/page\/15\|测试&#124;&#125;&#125;/u);
 	assert.match(report, /书&#60;&#47;code&#62;/u);
 	assert.doesNotMatch(report, /\[\[Category:伪分类\]\]|__NOTOC__/u);
@@ -135,4 +136,95 @@ test('Inline HTML preserves visible words, and templates are checked in transclu
 	assert.deepEqual(findSuspiciousLanguageTags(formatted).map((finding) => finding.characters), ['书、圆']);
 	const template = '<includeonly>{{Lj|书}}</includeonly><noinclude>{{Lj|圆}}</noinclude>';
 	assert.deepEqual(findSuspiciousLanguageTags(template, undefined, undefined, true).map((finding) => finding.characters), ['书']);
+});
+
+test('CJK tags allow Latin lettering but still catch incompatible scripts', () => {
+	assert.deepEqual(findSuspiciousLanguageTags([
+		'{{Lang|ja-Jpan|Adoの新曲 feat. YOASOBI}}',
+		'{{Lang|ja-Kana|ガンダム GQuuuuuuX}}',
+		'{{Lang|ko-Hang|BTS의 노래}}',
+		'{{Lang|zh-Hant|臺灣 ASUS}}',
+	].join(' ')), []);
+	const hits = findSuspiciousLanguageTags('{{Lang|ja-Jpan|NASA 书}} {{Lang|ja-Latn|NASA の}}');
+	assert.deepEqual(hits.map(({ code, characters }) => [code, characters]), [ ['ja-Jpan', '书'], ['ja-Latn', 'の'] ]);
+});
+
+test('English tags report Han, kana or Hangul without guessing the language of Han text', () => {
+	const hits = findSuspiciousLanguageTags('{{Lang|en-US|New Edition 中文}} {{Lang|en|A かな}} {{Lang|en|B 서울}} {{Lang|en|[[中文|English text]]}}');
+	assert.deepEqual(hits.map(({ language, code, reason }) => [language, code, reason]), [
+		['en', 'en-US', '英语标记中含汉字，可能阻止字词转换'],
+		['en', 'en', '含日文假名'],
+		['en', 'en', '含韩文字母'],
+	]);
+	const { volumes: [{ text }] } = buildLanguageTagReport([{ pageid: 2, title: 'English', findings: hits }]);
+	assert.match(text, /英语（<code>Lang<\/code>&#124;en-US）/u);
+	const model: LanguageTagModelCandidate[] = [];
+	findSuspiciousLanguageTags('{{Lang|ja-JP|今天天氣很好}}', undefined, model);
+	assert.equal(modelFinding(model[0], 'zh-Hant').code, 'ja-JP');
+});
+
+test('The index links all volumes and every distinct finding remains visible', () => {
+	const findings: Finding[] = Array.from({ length: 9 }, (_, i) => ({
+		language: 'ja', template: 'Lang', code: 'ja', reason: '疑似简体字', characters: '书', snippet: `命中编号 ${i}`,
+	}));
+	const report = buildLanguageTagReport(Array.from({ length: 1_001 }, (_, i) => ({
+		pageid: 1_001 - i, title: `页面 ${1_001 - i}`, findings: i ? findings.slice(0, 1) : findings,
+	})));
+	assert.equal(report.volumes.length, 2);
+	assert.match(report.index, /共 1001 个条目/u);
+	assert.match(report.index, /报告\/日语\/2\|第 2 页/u);
+	assert.doesNotMatch(report.index, /CJClassifier|候选|未纳入/u);
+	assert.doesNotMatch(report.volumes[0].text, /未列出/u);
+	assert.match(report.volumes[1].text, /日语（<code>Lang<\/code>&#124;ja）/u);
+	for (let i = 0; i < 9; i++) {
+		assert.match(report.volumes[1].text, new RegExp(`命中编号 ${i}<`, 'u'));
+	}
+	const rows = report.volumes.flatMap(({ text }) => [...text.matchAll(/Special:Redirect\/page\/(\d+)\|/gu)].map(([, id]) => Number(id)));
+	assert.deepEqual(rows, Array.from({ length: 1_001 }, (_, i) => i + 1));
+	for (const volume of report.volumes) {
+		assert.ok(Buffer.byteLength(volume.text) <= languageTagReportVolumeLimit);
+	}
+});
+
+test('Very large entries are split between adjacent report pages without dropping findings', () => {
+	const findings: Finding[] = Array.from({ length: 2_000 }, (_, i) => ({
+		language: 'ja', template: 'Lang', code: 'ja', reason: '疑似简体字', characters: '书', snippet: `${'文'.repeat(79)}编号${i}`,
+	}));
+	const { volumes } = buildLanguageTagReport([{ pageid: 1, title: '大条目', findings }]);
+	assert.ok(volumes.length > 1);
+	for (const { text } of volumes) {
+		assert.ok(Buffer.byteLength(text) <= languageTagReportVolumeLimit);
+		assert.match(text, /Special:Redirect\/page\/1\|大条目/u);
+	}
+	const all = volumes.map(({ text }) => text).join('\n');
+	assert.deepEqual([...all.matchAll(/编号(\d+)<\/code>/gu)].map(([, id]) => Number(id)), Array.from({ length: 2_000 }, (_, i) => i));
+	assert.deepEqual(buildLanguageTagReport([]).volumes, []);
+});
+
+test('Mixed-language pages appear in the relevant groups without inflating the overall count', () => {
+	const { index, volumes } = buildLanguageTagReport([{
+		pageid: 10,
+		title: '多语条目',
+		findings: findSuspiciousLanguageTags('{{Lang|ja|书}} {{Lang|ko|かな}} {{Lang|en|中文}}'),
+	}]);
+	assert.match(index, /共 1 个条目/u);
+	assert.deepEqual(volumes.map(({ title }) => title.split('/').at(-1)), ['日语', '韩语', '英语']);
+	for (const name of ['日语', '韩语', '英语']) {
+		const volume = volumes.find(({ title }) => title.endsWith(`/${ name}`));
+		assert.ok(volume);
+		assert.match(index, new RegExp(`/${name}\\|${name}\\]\\]（1 个条目）`, 'u'));
+		assert.match(volume.text, /Special:Redirect\/page\/10\|多语条目/u);
+		assert.match(volume.text, new RegExp(`${name}（<code>Lang</code>`, 'u'));
+		for (const other of ['日语', '韩语', '英语'].filter((label) => label !== name)) {
+			assert.doesNotMatch(volume.text, new RegExp(`${other}（<code>Lang</code>`, 'u'));
+		}
+	}
+});
+
+test('Oversized language parameters do not turn into oversized report findings', () => {
+	const invalidTag = `en${'-abcde'.repeat(250)}`;
+	const structure = `{{Lang|${invalidTag}|中文}} {{Lang|en-US|日本語}}`;
+	const findings = findSuspiciousLanguageTags(structure);
+	assert.deepEqual(findings.map(({ code }) => code), ['en-US']);
+	assert.match(buildLanguageTagReport([{ pageid: 1, title: 'Example', findings }]).volumes[0].text, /&#124;en-US/u);
 });
