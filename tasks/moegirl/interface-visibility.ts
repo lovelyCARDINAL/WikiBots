@@ -24,49 +24,73 @@ const PAGE_LIST = [
 	'MediaWiki:Bad_image_list',
 ];
 
-await runTask('Interface/visibility', async () => {
-	await Promise.all(SITE_LIST.map(async (site) => {
-		const api = await createAndLogin(site, 'abot');
+const emptyInclude = '<onlyinclude></onlyinclude>';
 
-		const { data: { query: { pages } } } = await api.post<{
-			query: { pages: Array<{ pageid: number; missing?: boolean; revisions: Array<{ content: string }> }> };
-		}>({
-			prop: 'revisions',
-			titles: PAGE_LIST,
-			rvprop: 'content',
-		}, {
-			retry: 25,
-		});
+export function planInterfaceTransclusionGuard(content: string): { status: 'unchanged' | 'unsafe' } | { status: 'edit'; text: string } {
+	if (!Parser.parse(content, true).text().trim()) {
+		return { status: 'unchanged' };
+	}
+	// Only touch an existing configuration comment, never append to a live rule.
+	const comment = /^#[\t ][^\r\n]*/mu.exec(content);
+	if (!comment) {
+		return { status: 'unsafe' };
+	}
+	const at = comment.index + comment[0].length;
+	const text = content.slice(0, at) + emptyInclude + content.slice(at);
+	return Parser.parse(text, true).text().trim() ? { status: 'unsafe' } : { status: 'edit', text };
+}
 
-		const targets = pages
-			.map(({ pageid, missing, revisions }): [number, string] | false => !missing && [pageid, revisions[0].content])
-			.filter((item): item is [number, string] => Boolean(item));
-		await mapLimit(
-			targets,
-			5,
-			async ([pageid, content]) => {
-				const parser = Parser.parse(content, true);
-				if (parser.text().length !== 0) {
-					const firstNewline = content.indexOf('\n');
-					const text = firstNewline === -1
-						? content
-						: `${content.slice(0, firstNewline)}<onlyinclude></onlyinclude>${content.slice(firstNewline)}`;
-					await safePostWithToken(api, 'csrf', {
-						action: 'edit',
-						pageid,
-						text,
-						minor: true,
-						bot: true,
-						nocreate: true,
-						tags: 'Bot',
-						summary: 'Add onlyinclude tag',
-						watchlist: 'nochange',
-					}, {
-						retry: 25,
-					});
+interface InterfacePage {
+	pageid: number;
+	title: string;
+	missing?: boolean;
+	redirect?: boolean;
+	revisions?: Array<{ revid: number; content?: string }>;
+}
+
+if (import.meta.main) {
+	await runTask('Interface/visibility', async () => {
+		await Promise.all(SITE_LIST.map(async (site) => {
+			const api = await createAndLogin(site, 'abot');
+			const { data: { query: { pages } } } = await api.post<{ query: { pages: InterfacePage[] } }>({
+				prop: 'revisions',
+				titles: PAGE_LIST,
+				rvprop: 'ids|content',
+			}, {
+				retry: 25,
+			});
+
+			await mapLimit(pages, 5, async ({ pageid, title, missing, redirect, revisions }) => {
+				if (missing || redirect) {
+					return;
 				}
-			},
-		);
-	}));
-
-});
+				const rev = revisions?.[0];
+				if (typeof rev?.content !== 'string' || !rev.revid) {
+					throw new Error(`无法读取 ${site} ${title} 的源码或版本号。`);
+				}
+				const plan = planInterfaceTransclusionGuard(rev.content);
+				if (plan.status === 'unsafe') {
+					console.warn(`${site} ${title}：找不到安全的防嵌入标记位置，跳过。`);
+				}
+				if (plan.status !== 'edit') {
+					return;
+				}
+				await safePostWithToken(api, 'csrf', {
+					action: 'edit',
+					pageid,
+					text: plan.text,
+					baserevid: rev.revid,
+					minor: true,
+					bot: true,
+					nocreate: true,
+					tags: 'Bot',
+					summary: 'Add onlyinclude tag',
+					watchlist: 'nochange',
+				}, {
+					retry: 25,
+					skipEditConflict: true,
+				});
+			});
+		}));
+	});
+}

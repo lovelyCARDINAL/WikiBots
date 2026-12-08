@@ -46,6 +46,7 @@
 | 14:35 | Daily (3x) | [nulledit-in-category](./nulledit-in-category.ts) | [moegirl-daily](../../.github/workflows/moegirl-daily.yaml) |
 | 15:35 | 1st | [news-subscriber](./news-subscriber.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
 | 15:35 | 2nd | [update-override-category](./internal/update-override-category.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
+| 15:35 | 3rd | [interface-visibility](./interface-visibility.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
 | 15:35 | 4th | [navbox-fix-name](./navbox-fix-name.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
 | 15:35 | 5th | [navbox-in-article](./navbox-in-article.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
 | 15:35 | 6th, 21st | [report-bad-display-title](./report-bad-display-title.ts) | [moegirl-scheduled](../../.github/workflows/moegirl-scheduled.yaml) |
