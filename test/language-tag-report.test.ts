@@ -216,9 +216,9 @@ test('Mixed-language pages appear in the relevant groups without inflating the o
 		assert.ok(volume);
 		assert.match(index, new RegExp(`/${name}1\\|${name}\\]\\]（1 个条目）`, 'u'));
 		assert.match(volume.text, /Special:Redirect\/page\/10\|多语条目/u);
-		assert.match(volume.text, new RegExp(`${name}（<code>Lang</code>`, 'u'));
+		assert.match(volume.text, new RegExp(`${name}（<code>Lang&#124;[^<]+</code>`, 'u'));
 		for (const other of ['日语', '韩语', '英语'].filter((label) => label !== name)) {
-			assert.doesNotMatch(volume.text, new RegExp(`${other}（<code>Lang</code>`, 'u'));
+			assert.doesNotMatch(volume.text, new RegExp(`${other}（<code>Lang&#124;[^<]+</code>`, 'u'));
 		}
 	}
 });
