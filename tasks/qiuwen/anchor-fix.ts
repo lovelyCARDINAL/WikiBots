@@ -1,6 +1,5 @@
 import process from 'node:process';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import { getTimePath } from '#lib/runtime/lastTime.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { loadFixAnchorConfig } from '#lib/wiki/anchor/index.ts';
 import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
@@ -28,8 +27,7 @@ if (import.meta.main) {
 			anchorOptions: QIUWEN_ANCHOR_OPTIONS,
 			sectionLinkTemplates: QIUWEN_SECTION_LINK_TEMPLATES,
 			skipNamespaces: QIUWEN_SKIP_NAMESPACES,
-			checkpointPath: getTimePath('qiuwen'),
-			windowedCheckpoint: true,
+			checkpointSite: 'qiuwen',
 			deniesEdit: deniesBotEdit,
 			formatSummary: withBotSummary,
 			formatDeleteReason: withG5DeleteReason,

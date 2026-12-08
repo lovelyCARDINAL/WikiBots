@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { appendFile } from 'node:fs/promises';
 import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
@@ -6,7 +5,7 @@ import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
-import { editTimeData, getTimeData, getTimePath } from '#lib/runtime/lastTime.ts';
+import { editTimeData, getTimeData, type CheckpointSite } from '#lib/runtime/lastTime.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
 import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 import {
@@ -39,31 +38,15 @@ import {
 import { oldestRecentChange, runAnchorWindows, windowTargets } from './windows.ts';
 
 const TIME_KEY = 'fix-anchor';
-const LEGACY_PENDING_PREFIX = `${TIME_KEY}:pending:`;
-const DEFERRED_PREFIX = `${TIME_KEY}:deferred:`;
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_BACKLINKS = 2000;
-
-function pendingTarget(key: string): string | undefined {
-	if (key.startsWith(LEGACY_PENDING_PREFIX)) {
-		return key.slice(LEGACY_PENDING_PREFIX.length);
-	}
-	if (key.startsWith(DEFERRED_PREFIX)) {
-		const separator = key.indexOf(':', DEFERRED_PREFIX.length);
-		if (separator >= 0) {
-			return key.slice(separator + 1);
-		}
-	}
-	return undefined;
-}
 
 function historyLimitMessage(title: string, sinceIso: string): string {
 	return `[[${title}]]：修订历史达到读取上限，未能覆盖 ${sinceIso} 起的扫描窗口。`;
 }
 
 interface AnchorRepairOptions extends AnchorTaskOptions {
-	checkpointPath?: string;
-	windowedCheckpoint?: boolean;
+	checkpointSite?: CheckpointSite;
 	maxBacklinks?: number;
 	removeNoticeTemplate?: string;
 }
@@ -187,7 +170,6 @@ async function processCandidatePage(
 	input: ProcessCandidateOptions,
 	pageRun: AnchorPageRun,
 	refreshTarget: () => Promise<TargetSnapshot | undefined>,
-	onProtected?: () => void,
 ): Promise<void> {
 	const { api, pageTitle, normalizedTarget, options } = input;
 	const { sectionLinkTemplates, deniesEdit, removeNoticeTemplate } = options;
@@ -199,7 +181,7 @@ async function processCandidatePage(
 		const current = retry ? { ...input, ...refreshed } : input;
 		const rewritten = await rewriteCandidatePage(current, pageRun.signal);
 		return rewritten && { rewritten, current };
-	}, { onProtected });
+	});
 	if (!result) {
 		return;
 	}
@@ -247,7 +229,7 @@ async function processCandidatePage(
 		if (talkResult.changed) {
 			await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid, { ...options, signal: pageRun.signal });
 		}
-	}, { onProtected });
+	});
 }
 
 type TargetSnapshot = Pick<ProcessCandidateOptions, 'state' | 'targetTitles' | 'fuzzyMap' | 'getHistoricalRenames'>;
@@ -281,9 +263,8 @@ async function processTargetPage(
 	pageRun: AnchorPageRun,
 	sinceIso: string,
 	force = false,
-	onDeferred?: () => void,
 	canStart?: () => boolean,
-): Promise<boolean> {
+): Promise<void> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle, options.skipNamespaces);
 	const includeTitle = (title: string): boolean => isEditableAnchorPage(title, options.skipNamespaces)
@@ -314,7 +295,6 @@ async function processTargetPage(
 				logger.warn(`${c.page(targetTitle)}：运行时间到，冲突重试未读完整修订历史；本段不存档。`);
 				return;
 			}
-			onDeferred?.();
 			if (!warnedAboutHistoryLimit) {
 				warnedAboutHistoryLimit = true;
 				logger.warn(`${historyLimitMessage(targetTitle, sinceIso)}仅处理已确认的变更。`);
@@ -335,9 +315,8 @@ async function processTargetPage(
 			normalizedTarget,
 			resolveVariantRenames,
 			options,
-		}, pageRun, refreshTarget, onDeferred);
+		}, pageRun, refreshTarget);
 	});
-	return !exceededLimit;
 }
 
 async function sweepTalkPage(
@@ -454,7 +433,7 @@ async function repairAnchorWindows(
 		ignoredPages: Set<string>;
 		resolveVariantRenames: ResolveVariantRenames;
 	},
-	timePath: string,
+	site: CheckpointSite,
 	from: number,
 	to: number,
 ): Promise<void> {
@@ -470,7 +449,7 @@ async function repairAnchorWindows(
 		start: Math.max(from, Math.min(oldest ?? from, to)),
 		end: to,
 		finalSegment: process.env.ANCHOR_FIX_FINAL_SEGMENT === 'true',
-		save: (checkpoint) => editTimeData(TIME_KEY, new Date(checkpoint).toISOString(), timePath),
+		save: (checkpoint) => editTimeData(TIME_KEY, new Date(checkpoint).toISOString(), site),
 		scan: async (since, until, canStart) => {
 			const sinceIso = new Date(since).toISOString();
 			const range = `[${sinceIso}, ${new Date(until).toISOString()})`;
@@ -503,7 +482,7 @@ async function repairAnchorWindows(
 							if ((state.renameMap.size || state.brokenAnchors.size) && withinBudget()) {
 								logAnchorChanges(title, state);
 								await processTargetPage(
-									api, title, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, false, undefined, withinBudget,
+									api, title, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, false, withinBudget,
 								);
 							}
 						}, { retryStaleWrite: false });
@@ -567,101 +546,19 @@ async function repairAnchors(
 		return;
 	}
 
-	const timePath = options.checkpointPath ?? getTimePath();
-	const timeData = await getTimeData(undefined, timePath);
+	const site = options.checkpointSite ?? 'moegirl';
+	const timeData = await getTimeData(TIME_KEY, site);
 	const lastMs = timeData[TIME_KEY] ? Date.parse(timeData[TIME_KEY]) : NaN;
-	// An already-recorded deferred target must finish under the old rules before switching.
-	if (options.windowedCheckpoint && !Object.keys(timeData).some((key) => pendingTarget(key))) {
-		// MediaWiki recent changes are timestamped to the second. Round down to replay
-		// any boundary second from a checkpoint written by the previous implementation.
-		const seconds = (time: number): number => Math.floor(time / 1000) * 1000;
-		await repairAnchorWindows(api, { options, pageRun, ignoredPages, resolveVariantRenames }, timePath, seconds(Number.isFinite(lastMs) ? lastMs : minSinceMs), seconds(nowMs - 2 * 60 * 1000));
-		return;
-	}
-	const sinceIso = new Date(Number.isFinite(lastMs) ? Math.max(lastMs, minSinceMs) : minSinceMs).toISOString();
-	const nowIso = new Date(nowMs - 2 * 60 * 1000).toISOString();
-
-	// Store the start of each deferred target's window alongside the checkpoint.
-	// This handles unprotection even if the original target appears in no new edits.
-	const observedEntries = new Map<string, string>();
-	const pending = new Map<string, string>();
-	const targetPages = new Map<string, string>();
-	for (const [key, value] of Object.entries(timeData)) {
-		const title = pendingTarget(key);
-		if (!title) {
-			continue;
-		}
-		observedEntries.set(key, value);
-		if (isAnchorScanAllowed(title, options.skipNamespaces) && !ignoredPages.has(title)) {
-			const previous = targetPages.get(title);
-			if (!previous || Date.parse(value) < Date.parse(previous)) {
-				targetPages.set(title, value);
-			}
-		}
-	}
-	const previouslyDeferred = new Set(targetPages.keys());
-	for await (const data of paginate(api, {
-		list: 'recentchanges',
-		rctype: 'edit',
-		rcshow: '!bot',
-		rcprop: 'title|timestamp',
-		rcstart: nowIso,
-		rcend: sinceIso,
-		rclimit: 'max',
-	})) {
-		for (const rc of data?.query?.recentchanges || []) {
-			if (rc.title
-				&& isAnchorScanAllowed(rc.title, options.skipNamespaces)
-				&& !ignoredPages.has(Parser.normalizeTitle(rc.title).title)) {
-				const { title } = Parser.normalizeTitle(rc.title);
-				if (!targetPages.has(title)) {
-					targetPages.set(title, sinceIso);
-				}
-			}
-		}
-	}
-
-	logger.step(`Checking ${c.num(targetPages.size)} page(s) since ${c.cyan(sinceIso)}...`);
-	await mapLimit([...targetPages], 3, ([pageTitle, targetSince]) => pageRun.attempt(pageTitle, async () => {
-		const state = await computePageAnchorState(api, pageTitle, targetSince, options.anchorOptions);
-		const defer = () => pending.set(pageTitle, targetSince);
-		if (state.historyTruncated) {
-			logger.warn(`${historyLimitMessage(pageTitle, targetSince)}仅处理已确认的变更，保留待补扫。`);
-			defer();
-		}
-		if (!state.renameMap.size && !state.brokenAnchors.size) {
-			return;
-		}
-		logAnchorChanges(pageTitle, state);
-		const scannedAll = await processTargetPage(
-			api, pageTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, targetSince, false, defer,
-		);
-		if (!scannedAll && previouslyDeferred.has(pageTitle)) {
-			// Backlinks were not scanned. Don't drop this previously deferred target.
-			defer();
-		}
-	}, { retryStaleWrite: false }));
-
-	logger.step('Sweeping {{Broken anchors}}...');
-	await cleanupResolvedBrokenAnchors(api, options, pageRun);
-	if (!process.exitCode) {
-		logger.step(`Updating ${timePath} (${c.yellowBright(TIME_KEY)} = ${c.greenBright(nowIso)})...`);
-		// One generation per run; a different run can re-defer the same title and timestamp
-		// without having its work removed by our checkpoint update.
-		const generation = pending.size ? randomUUID() : undefined;
-		await editTimeData(TIME_KEY, nowIso, timePath, (times) => {
-			for (const [key, value] of observedEntries) {
-				if (times[key] === value) {
-					delete times[key];
-				}
-			}
-			if (generation) {
-				for (const [title, value] of pending) {
-					times[`${DEFERRED_PREFIX}${generation}:${title}`] = value;
-				}
-			}
-		});
-	}
+	// MediaWiki recent changes are timestamped to the second. Round down to replay
+	// any boundary second from a checkpoint written by the previous implementation.
+	const seconds = (time: number): number => Math.floor(time / 1000) * 1000;
+	await repairAnchorWindows(
+		api,
+		{ options, pageRun, ignoredPages, resolveVariantRenames },
+		site,
+		seconds(Number.isFinite(lastMs) ? lastMs : minSinceMs),
+		seconds(nowMs - 2 * 60 * 1000),
+	);
 }
 
 export async function runAnchorRepair(

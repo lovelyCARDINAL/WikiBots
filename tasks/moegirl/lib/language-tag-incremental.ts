@@ -22,6 +22,7 @@ export interface LanguageTagPage {
 
 interface StoredFindings {
 	rulesKey: string;
+	scannedAt?: string;
 	reportPageId?: number;
 	scannedPageIds: number[];
 	findings: Record<string, Finding[]>;
@@ -72,6 +73,7 @@ function isFinding(value: unknown): value is Finding {
 export function parseLanguageTagSnapshot(content: string): StoredFindings {
 	const value: unknown = JSON.parse(content);
 	if (value && typeof value === 'object' && 'rulesKey' in value && typeof value.rulesKey === 'string'
+		&& (!('scannedAt' in value) || typeof value.scannedAt === 'string' && Number.isFinite(Date.parse(value.scannedAt)))
 		&& (!('reportPageId' in value) || isValidLanguageTagPageId(value.reportPageId))
 		&& 'scannedPageIds' in value && Array.isArray(value.scannedPageIds) && value.scannedPageIds.every(isValidLanguageTagPageId)
 		&& 'findings' in value && value.findings && typeof value.findings === 'object' && !Array.isArray(value.findings)
@@ -130,11 +132,12 @@ export async function saveLanguageTagSnapshot(
 	file: RepoFile | undefined,
 	pages: LanguageTagReportPage[],
 	rulesKey: string,
+	scannedAt: string,
 	scannedPageIds: Iterable<number>,
 	restricted: ReadonlySet<number> = new Set(),
 ): Promise<void> {
 	const findings = Object.fromEntries(pages.toSorted((a, b) => a.pageid - b.pageid).map(({ pageid, findings }) => [pageid, findings]));
-	const content = `${JSON.stringify({ rulesKey, scannedPageIds: [...scannedPageIds].filter((pageid) => !restricted.has(pageid)).sort((a, b) => a - b), findings })}\n`;
+	const content = `${JSON.stringify({ rulesKey, scannedAt, scannedPageIds: [...scannedPageIds].filter((pageid) => !restricted.has(pageid)).sort((a, b) => a - b), findings })}\n`;
 	if (content !== file?.content) {
 		await putRepoFile(snapshotPath, {
 			content,
@@ -142,7 +145,6 @@ export async function saveLanguageTagSnapshot(
 			message: 'auto: update Moegirl language tag findings',
 		});
 	} else if (await getRepoFileSha(snapshotPath) !== file.sha) {
-		// The checkpoint must not advance on a stale checkout when no PUT checks the SHA.
 		throw new Error(`巡查快照 ${snapshotPath} 已更新，请同步 main 后重试。`);
 	}
 }
