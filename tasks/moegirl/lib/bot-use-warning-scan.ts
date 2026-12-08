@@ -74,7 +74,8 @@ function* selectorPages(value: string): Generator<string> {
 	}
 }
 
-export function scanBotDependencySource(source: ts.SourceFile): string[] {
+/** A @wikiSite tag scopes dependencies inside a site-specific helper. */
+export function scanBotDependencySource(source: ts.SourceFile, site?: 'zh' | 'cm'): string[] {
 	const results = new Set<string>();
 	const add = (value: string, allowOther = false) => {
 		const title = normalizeDependency(value);
@@ -103,6 +104,9 @@ export function scanBotDependencySource(source: ts.SourceFile): string[] {
 	};
 
 	const visit = (node: ts.Node): void => {
+		if (site && ts.getJSDocTags(node).some(({ tagName, comment }) => tagName.text === 'wikiSite' && comment !== site)) {
+			return;
+		}
 		if (ts.isStringLiteralLike(node)) {
 			scanText(node.text);
 		} else if (ts.isRegularExpressionLiteral(node)) {
@@ -244,7 +248,7 @@ export function scanMoegirlDependencyRoles(root: string, sourcePaths: readonly s
 				for (const role of taskLoginRoles(source)) {
 					roles.add(role);
 				}
-				for (const reference of scanBotDependencySource(source)) {
+				for (const reference of scanBotDependencySource(source, 'zh')) {
 					references.add(reference);
 				}
 				for (const statement of source.statements) {

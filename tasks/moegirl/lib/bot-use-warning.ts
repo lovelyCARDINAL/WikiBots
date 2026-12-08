@@ -34,6 +34,7 @@ export interface WarningDependencyPage {
 	contentmodel?: string;
 	missing?: boolean;
 	invalid?: boolean;
+	redirect?: boolean;
 }
 
 export function dependencyQueries(dependencies: readonly string[]) {
@@ -298,23 +299,33 @@ export async function planWarningEdits(
 		}
 	}
 
-	const doc = (page: WarningDependencyPage) => (page.ns === 10 || page.ns === 828) && !page.title.endsWith('/doc')
-		? `${page.title}/doc` : undefined;
-	const sourceTitles = [...new Set([...pages.values()].flatMap((page) => [
-		...page.contentmodel === 'wikitext' ? [page.title] : [],
-		...doc(page) && !skip(doc(page)!) ? [doc(page)!] : [],
-	]))];
+	const doc = (page: WarningDependencyPage) => {
+		const title = `${page.title}/doc`;
+		if ((page.ns === 10 || page.ns === 828) && !page.title.endsWith('/doc') && !skip(title)) {
+			return title;
+		}
+	};
+	const sourceTitles = [...new Set([...pages.values()].flatMap((page) => {
+		const documentation = doc(page);
+		return [...page.contentmodel === 'wikitext' ? [page.title] : [], ...documentation ? [documentation] : []];
+	}))];
 	const readable = new Map<string, { page: RevisionPage; text: string; revid: number }>();
+	// A missing or ineligible page is distinct from an unreadable one.
+	const withoutWarningSource = new Set<string>();
 	for (let i = 0; i < sourceTitles.length; i += REVISION_CONTENT_BATCH_SIZE) {
 		for (const page of await fetchReadableRevisionPages<RevisionPage>(api, {
 			titles: sourceTitles.slice(i, i + REVISION_CONTENT_BATCH_SIZE),
 			prop: 'info|revisions', rvslots: 'main', rvprop: 'ids|content', formatversion: 2,
 		})) {
+			const key = normalizeDependency(page.title);
 			const revision = page.revisions?.[0];
 			const text = revision?.slots?.main?.content;
-			if (revision?.revid && typeof text === 'string' && page.contentmodel === 'wikitext'
-				&& !skip(page.title) && !skip(String(page.pageid)) && !/^\s*#(?:redirect|重定向|重新導向|重新导向)(?=\s|\[|:)/iu.test(text)) {
-				readable.set(normalizeDependency(page.title), { page, revid: revision.revid, text });
+			if (page.missing || page.redirect || page.contentmodel && page.contentmodel !== 'wikitext'
+				|| skip(page.title) || skip(String(page.pageid))
+				|| typeof text === 'string' && /^\s*#(?:redirect|重定向|重新導向|重新导向)(?=\s|\[|:)/iu.test(text)) {
+				withoutWarningSource.add(key);
+			} else if (revision?.revid && typeof text === 'string' && page.contentmodel === 'wikitext') {
+				readable.set(key, { page, revid: revision.revid, text });
 			}
 		}
 	}
@@ -324,9 +335,12 @@ export async function planWarningEdits(
 	for (const [key, desired] of wanted) {
 		const page = pages.get(key)!;
 		const documentation = doc(page);
+		const docKey = documentation && normalizeDependency(documentation);
 		const inline = readable.get(key);
-		const standalone = documentation && readable.get(normalizeDependency(documentation));
-		if (page.contentmodel === 'wikitext' && !inline || !inline && !standalone) {
+		const standalone = docKey && readable.get(docKey);
+		if (page.contentmodel === 'wikitext' && !inline
+			|| docKey && !standalone && !withoutWarningSource.has(docKey)
+			|| !inline && !standalone) {
 			blocked.push({ page, desired });
 			continue;
 		}

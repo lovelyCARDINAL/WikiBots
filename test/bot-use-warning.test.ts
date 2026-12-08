@@ -75,6 +75,10 @@ test('Repository scan attributes direct dependencies and shared helpers to the r
 		assert.deepEqual([...roles.get(name) ?? []].sort(), expected, name);
 	}
 	assert.ok(!roles.has('Template:Bot use warning'));
+	assert.deepEqual([...roles.get('Template:Cate') ?? []], ['bot']);
+	for (const title of ['Template:作品', 'Template:作品相关文件', 'Template:作品相關文件', 'Template:虚拟角色/作']) {
+		assert.ok(!roles.has(title), title);
+	}
 });
 
 test('Warning sync adds missing owned accounts and drops stale ones without changing other accounts or parameters', () => {
@@ -143,6 +147,26 @@ test('The plan unions bot roles across title redirects and IDs, honors exclusion
 	assert.deepEqual(blocked, []);
 	assert.equal(edits[0]?.page.title, rubyDoc.title);
 	assert.equal(edits[0]?.text, warning(`${foreign}、[[User:星海-adminbot|星海-adminbot]]、[[User:机娘星海酱|机娘星海酱]]`));
+});
+
+test('Inline warnings can be synced only after checking the independent doc', async () => {
+	const references = new Map([ [ruby.title, new Set<WarningRole>(['abot'])] ]);
+	for (const [doc, shouldEdit] of [
+		[{ title: rubyDoc.title, ns: 10, missing: true }, true],
+		[{ ...rubyDoc, redirect: true }, true],
+		[revision(rubyDoc, '文档未挂提示'), true],
+		[revision(rubyDoc, warning('星海-interfacebot')), false],
+		[{ ...rubyDoc, revisions: [{ revid: 124, slots: { main: { texthidden: true } } }] }, false],
+		[undefined, false],
+	] as const) {
+		const api = mockApi((p) => ({
+			query: { pages: p.prop === 'info' ? [ruby] : [revision(ruby, warning('星海-interfacebot')), ...doc ? [doc] : []] },
+		}));
+		const { edits, blocked } = await planWarningEdits(api, references);
+		assert.deepEqual(edits.map(({ page, text }) => [page.title, text]), shouldEdit
+			? [ [ruby.title, warning('[[User:星海-adminbot|星海-adminbot]]')] ] : []);
+		assert.deepEqual(blocked.map(({ page }) => page.title), shouldEdit ? [] : [ruby.title]);
+	}
 });
 
 test('Writes are revision guarded; only unresolved pages are reported and unresolved pages are reported again on the next run', async () => {
