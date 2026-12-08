@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { getRepoFileSha, putRepoFile, type RepoFile } from '#lib/api/githubContents.ts';
+import { putRepoFile, type RepoFile } from '#lib/api/githubContents.ts';
 import logger from '#lib/runtime/logger.ts';
 import { readDataBytes } from '#lib/runtime/readData.ts';
 import { languageTagReportMarker, type Finding, type LanguageTagReportPage } from './language-tag-report.ts';
@@ -144,9 +144,6 @@ export async function saveLanguageTagSnapshot(
 			sha: file?.sha,
 			message: 'auto: update Moegirl language tag findings',
 		});
-	} else if (file && await getRepoFileSha(snapshotPath) !== file.sha) {
-		// Reject stale checkouts even when the generated payload happens to match.
-		throw new Error(`巡查快照 ${snapshotPath} 已更新，请同步 main 后重试。`);
 	}
 }
 
