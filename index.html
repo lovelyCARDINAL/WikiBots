@@ -276,6 +276,8 @@
       box-shadow: 0 0 0 3px var(--accent-soft);
     }
 
+    .skin-picker-mark::before { content: "✦"; }
+
     .skin-picker select {
       border: none;
       background: transparent;
@@ -299,6 +301,8 @@
       gap: 12px;
       margin-bottom: 14px;
     }
+
+    .status-navigation { display: contents; }
 
     .site-tabs {
       display: flex;
@@ -972,7 +976,7 @@
 
         <!-- 皮肤下拉栏 -->
         <label class="skin-picker" id="skinPickerLabel" title="皮肤">
-          <span aria-hidden="true">✦</span>
+          <span class="skin-picker-mark" aria-hidden="true"></span>
           <select id="skinSelect" aria-label="Skin"></select>
         </label>
 
@@ -981,36 +985,38 @@
       </div>
     </header>
 
-    <div class="top-bar">
-      <div class="site-tabs" id="siteTabs">
-        <button class="site-btn active" data-site="moegirl" type="button">
-          <span class="site-dot" style="background:#10b981"></span>
-          <span id="siteLabel-moegirl">萌娘百科 Moegirl</span>
-          <span class="pill-count" id="siteBadge-moegirl">-</span>
-        </button>
-        <button class="site-btn" data-site="qiuwen" type="button">
-          <span class="site-dot" style="background:#6366f1"></span>
-          <span id="siteLabel-qiuwen">求闻百科 Qiuwen</span>
-          <span class="pill-count" id="siteBadge-qiuwen">-</span>
-        </button>
-        <button class="site-btn" data-site="bwiki" type="button">
-          <span class="site-dot" style="background:#0ea5e9"></span>
-          <span id="siteLabel-bwiki">BWIKI</span>
-          <span class="pill-count" id="siteBadge-bwiki">-</span>
-        </button>
+    <div class="status-navigation">
+      <div class="top-bar">
+        <div class="site-tabs" id="siteTabs">
+          <button class="site-btn active" data-site="moegirl" type="button">
+            <span class="site-dot" style="background:#10b981"></span>
+            <span id="siteLabel-moegirl">萌娘百科 Moegirl</span>
+            <span class="pill-count" id="siteBadge-moegirl">-</span>
+          </button>
+          <button class="site-btn" data-site="qiuwen" type="button">
+            <span class="site-dot" style="background:#6366f1"></span>
+            <span id="siteLabel-qiuwen">求闻百科 Qiuwen</span>
+            <span class="pill-count" id="siteBadge-qiuwen">-</span>
+          </button>
+          <button class="site-btn" data-site="bwiki" type="button">
+            <span class="site-dot" style="background:#0ea5e9"></span>
+            <span id="siteLabel-bwiki">BWIKI</span>
+            <span class="pill-count" id="siteBadge-bwiki">-</span>
+          </button>
+        </div>
+
+        <div class="delay-wrap">
+          <button id="delayPill" class="delay-pill" type="button" aria-expanded="false" aria-controls="delayDrawer">
+            <span id="delayMain">⏱️ GitHub Actions 延迟检测中...</span>
+            <span class="delay-chevron" id="delayChevron">▾</span>
+          </button>
+        </div>
       </div>
 
-      <div class="delay-wrap">
-        <button id="delayPill" class="delay-pill" type="button" aria-expanded="false">
-          <span id="delayMain">⏱️ GitHub Actions 延迟检测中...</span>
-          <span class="delay-chevron" id="delayChevron">▾</span>
-        </button>
+      <div id="delayDrawer" class="delay-drawer">
+        <div class="delay-drawer-title" id="delayDrawerTitle"></div>
+        <div class="delay-list" id="delayList"></div>
       </div>
-    </div>
-
-    <div id="delayDrawer" class="delay-drawer">
-      <div class="delay-drawer-title" id="delayDrawerTitle"></div>
-      <div class="delay-list" id="delayList"></div>
     </div>
 
     <div id="tokenBox" class="token-box">
@@ -1067,12 +1073,15 @@
     const STORAGE_LANG_KEY = "wikibots_status_lang";
     const STORAGE_THEME_KEY = "wikibots_status_theme";
     const STORAGE_SKIN_KEY = "wikibots_status_skin";
+    // Keep this breakpoint aligned with the ChatGPT sidebar in skins/chatgpt.css.
+    const delaySidebarMedia = window.matchMedia("(min-width: 1080px)");
     const ONE_DAY_HOURS = 24;
     const RE_TIMEOUT_MSG = /exceeded the maximum execution time|timed out|timeout/i;
 
     // 皮肤注册表：未来新增皮肤只需在 skins/ 添加 CSS 并在此追加一项
     const SKINS = [
       { id: "gemini", label: "Gemini", css: "./skins/gemini.css" },
+      { id: "chatgpt", label: "ChatGPT", css: "./skins/chatgpt.css" },
     ];
 
     // 疑似逾期判定阈值（小时）
@@ -1548,7 +1557,7 @@ All monthly tasks are scheduled at 22:20.
       lang: readInitialLang(),
       theme: readInitialTheme(),
       skin: readInitialSkin(),
-      delayExpanded: false,
+      delayExpanded: null,
       search: "",
       abnormalOnly: false,
       jobPrecision: true,
@@ -2122,6 +2131,10 @@ All monthly tasks are scheduled at 22:20.
       return { total, ok, fail, running, unknown, resolvedSections };
     }
 
+    function isDelayExpanded() {
+      return state.delayExpanded ?? (state.skin === "chatgpt" && delaySidebarMedia.matches);
+    }
+
     function renderDelayBox() {
       const tr = t();
       const pill = document.getElementById("delayPill");
@@ -2141,8 +2154,9 @@ All monthly tasks are scheduled at 22:20.
 
       const latest = recent[0];
       const tier = getDelayTier(latest.delaySeconds);
+      const expanded = isDelayExpanded();
       pill.className = `delay-pill ${tier.cls}`;
-      pill.setAttribute("aria-expanded", String(state.delayExpanded));
+      pill.setAttribute("aria-expanded", String(expanded));
       mainEl.textContent = tr.delayPill(formatDelayDuration(latest.delaySeconds), tier.level);
 
       titleEl.textContent = tr.delayDrawerTitle;
@@ -2164,7 +2178,7 @@ All monthly tasks are scheduled at 22:20.
           </div>
         `;
       }).join("");
-      drawer.classList.toggle("show", state.delayExpanded);
+      drawer.classList.toggle("show", expanded);
     }
 
     function render() {
@@ -2447,6 +2461,14 @@ All monthly tasks are scheduled at 22:20.
 
     document.getElementById("skinSelect").addEventListener("change", (e) => {
       applySkin(e.target.value);
+      state.delayExpanded = null;
+      renderDelayBox();
+    });
+
+    delaySidebarMedia.addEventListener("change", () => {
+      if (state.skin !== "chatgpt") return;
+      state.delayExpanded = null;
+      renderDelayBox();
     });
 
     document.querySelectorAll("#langGroup .seg-btn").forEach((b) => {
@@ -2463,7 +2485,7 @@ All monthly tasks are scheduled at 22:20.
     });
 
     document.getElementById("delayPill").addEventListener("click", () => {
-      state.delayExpanded = !state.delayExpanded;
+      state.delayExpanded = !isDelayExpanded();
       renderDelayBox();
     });
 
