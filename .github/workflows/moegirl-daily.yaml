@@ -360,7 +360,7 @@ jobs:
           ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- url-unquote
 
-  anchor-fix-segment-1:
+  anchor-fix-1:
     concurrency:
       queue: max
       group: moegirl-anchor-fix-${{ inputs.target_page != '' && 'single-page' || 'incremental' }}
@@ -394,13 +394,13 @@ jobs:
             npm run bot -- anchor-fix
           fi
 
-  anchor-fix-segment-2:
-    needs: anchor-fix-segment-1
+  anchor-fix-2:
+    needs: anchor-fix-1
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'schedule' ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'anchor-fix' && inputs.target_page == '')) &&
-      needs.anchor-fix-segment-1.result == 'success' && needs.anchor-fix-segment-1.outputs.anchor_continue == 'true'
+      needs.anchor-fix-1.result == 'success' && needs.anchor-fix-1.outputs.anchor_continue == 'true'
     concurrency:
       queue: max
       group: moegirl-anchor-fix-incremental
