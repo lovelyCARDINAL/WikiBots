@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { MediaWikiApi } from 'wiki-saikou';
 import paginate from '#lib/api/paginate.ts';
+import { isExcludedDependencyType, normalizeDependency } from './bot-use-warning-scan.ts';
 
 export const warningTemplate = 'Template:Bot use warning';
 
@@ -29,12 +30,63 @@ export function dependencyQueries(dependencies: readonly string[]) {
 export function needsWarningCheck(page: WarningDependencyPage): page is WarningDependencyPage & { pageid: number } {
 	return !page.missing && !page.invalid && typeof page.pageid === 'number' && page.pageid > 0
 		// A warning cannot be transcluded into JSON or an interface resource.
-		&& ['wikitext', 'Scribunto'].includes(page.contentmodel ?? '');
+		&& ['wikitext', 'Scribunto'].includes(page.contentmodel ?? '')
+		&& !isExcludedDependencyType(normalizeDependency(page.title));
 }
 
-export async function collectMissingWarnings(api: MediaWikiApi, references: readonly string[]): Promise<WarningDependencyPage[]> {
+export interface WarningExclusions {
+	pages: readonly string[];
+	prefixes: readonly string[];
+}
+
+export function dependencyExclusion({ pages, prefixes }: WarningExclusions) {
+	const exact = new Set(pages.map(normalizeDependency));
+	const starts = prefixes.map(normalizeDependency);
+	return (reference: string) => {
+		const normalized = normalizeDependency(reference);
+		return exact.has(normalized) || starts.some((prefix) => normalized.startsWith(prefix));
+	};
+}
+
+async function getMarkedDocumentation(
+	api: MediaWikiApi, titles: string[], markedIds: ReadonlySet<number>,
+): Promise<Set<string>> {
+	const result = new Set<string>();
+	type TitleMapping = { from: string; to: string };
+	for (let i = 0; i < titles.length; i += 500) {
+		const batch = titles.slice(i, i + 500);
+		const { data } = await api.post<{
+			warnings?: unknown;
+			query?: { pages?: WarningDependencyPage[]; normalized?: TitleMapping[]; redirects?: TitleMapping[] };
+		}>({ titles: batch, prop: 'info', redirects: true, formatversion: 2 });
+		if (data.warnings || !Array.isArray(data.query?.pages)) {
+			throw new Error('萌百未返回完整的依赖页文档信息');
+		}
+		const mappings = new Map([...data.query.normalized ?? [], ...data.query.redirects ?? []].map(({ from, to }) => [
+			normalizeDependency(from), normalizeDependency(to),
+		]));
+		const markedDocuments = new Set(data.query.pages.flatMap(({ pageid, title }) => pageid && markedIds.has(pageid) ? [normalizeDependency(title)] : []));
+		for (const title of batch) {
+			let target = normalizeDependency(title);
+			const seen = new Set<string>();
+			while (mappings.has(target) && !seen.has(target)) {
+				seen.add(target);
+				target = mappings.get(target)!;
+			}
+			if (markedDocuments.has(target)) {
+				result.add(title);
+			}
+		}
+	}
+	return result;
+}
+
+export async function collectMissingWarnings(
+	api: MediaWikiApi, references: readonly string[], excluded: WarningExclusions = { pages: [], prefixes: [] },
+): Promise<WarningDependencyPage[]> {
+	const skip = dependencyExclusion(excluded);
 	const pages = new Map<number, WarningDependencyPage>();
-	for (const query of dependencyQueries(references)) {
+	for (const query of dependencyQueries(references.filter((reference) => !skip(reference)))) {
 		const { data } = await api.post<{ warnings?: unknown; query?: { pages?: WarningDependencyPage[] } }>({
 			...query, prop: 'info', redirects: true, formatversion: 2,
 		});
@@ -44,7 +96,7 @@ export async function collectMissingWarnings(api: MediaWikiApi, references: read
 		for (const page of data.query.pages) {
 			if (page.missing || page.invalid) {
 				console.warn(`未找到依赖页：${page.title}`);
-			} else if (needsWarningCheck(page)) {
+			} else if (needsWarningCheck(page) && !skip(String(page.pageid)) && !skip(page.title)) {
 				pages.set(page.pageid, page);
 			}
 		}
@@ -52,16 +104,33 @@ export async function collectMissingWarnings(api: MediaWikiApi, references: read
 	if (!pages.size) {
 		return [];
 	}
-	// Use the wiki's transclusion index so warnings on an embedded /doc count too.
-	for await (const data of paginate<{ warnings?: unknown; query?: { embeddedin?: Array<{ pageid: number }> } }>(api, {
+	// The transclusion index covers inline warnings and embedded documentation.
+	const markedIds = new Set<number>();
+	const markedTitles = new Set<string>();
+	for await (const data of paginate<{ warnings?: unknown; query?: { embeddedin?: Array<{ pageid: number; title: string }> } }>(api, {
 		list: 'embeddedin', eititle: warningTemplate, eilimit: 'max', formatversion: 2,
 	})) {
 		if (data.warnings || !Array.isArray(data.query?.embeddedin)) {
 			throw new Error('萌百未返回完整的警告模板嵌入名单');
 		}
-		for (const { pageid } of data.query.embeddedin) {
-			pages.delete(pageid);
+		for (const { pageid, title } of data.query.embeddedin) {
+			markedIds.add(pageid);
+			markedTitles.add(normalizeDependency(title));
 		}
+	}
+
+	const docs = new Map<string, number>();
+	for (const [id, page] of pages) {
+		const doc = `${page.title}/doc`;
+		if (markedIds.has(id) || markedTitles.has(normalizeDependency(doc))) {
+			pages.delete(id);
+		} else if ((page.ns === 10 || page.ns === 828) && !page.title.endsWith('/doc')) {
+			docs.set(doc, id);
+		}
+	}
+	// Only check remaining /doc titles, in a batch; a standalone document can itself redirect.
+	for (const title of await getMarkedDocumentation(api, [...docs.keys()], markedIds)) {
+		pages.delete(docs.get(title)!);
 	}
 	return [...pages.values()].sort((a, b) => a.title.localeCompare(b.title, 'zh'));
 }

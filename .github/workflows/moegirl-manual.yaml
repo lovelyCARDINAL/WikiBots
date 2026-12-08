@@ -249,7 +249,7 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run report-bot-use-warning
         env:
-          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- report-bot-use-warning
 
   test:

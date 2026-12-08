@@ -1,15 +1,17 @@
+import { resolve } from 'node:path';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import dependencies from '../../data/moegirl-bot-dependencies.json' with { type: 'json' };
-import { buildWarningNotice, collectMissingWarnings } from './lib/bot-use-warning.ts';
+import excludedPages from '../../data/moegirl-bot-use-warning-exclude.json' with { type: 'json' };
+import { scanMoegirlDependencies } from './lib/bot-use-warning-scan.ts';
+import { buildWarningNotice, collectMissingWarnings, type WarningExclusions } from './lib/bot-use-warning.ts';
 
 const talkTitle = 'User talk:星海子';
 const sectionTitle = '机器人依赖页面缺少使用提示';
 
-export async function auditBotUseWarning(api: MediaWikiApi, references: readonly string[]): Promise<void> {
-	const pages = await collectMissingWarnings(api, references);
+export async function auditBotUseWarning(api: MediaWikiApi, references: readonly string[], excluded?: WarningExclusions): Promise<void> {
+	const pages = await collectMissingWarnings(api, references, excluded);
 	if (!pages.length) {
 		console.log('没有缺少机器人使用提示的依赖页。');
 		return;
@@ -49,6 +51,8 @@ export async function auditBotUseWarning(api: MediaWikiApi, references: readonly
 
 if (import.meta.main) {
 	await runTask('Report/botUseWarning', async () => {
-		await auditBotUseWarning(await createAndLogin('zh', 'abot'), Object.values(dependencies).flat());
+		const references = scanMoegirlDependencies(resolve(import.meta.dirname, '../..'));
+		console.log(`从源码扫描到 ${references.length} 个固定引用。`);
+		await auditBotUseWarning(await createAndLogin('zh', 'bot'), references, excludedPages);
 	});
 }
