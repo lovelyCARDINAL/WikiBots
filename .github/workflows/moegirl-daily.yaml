@@ -79,7 +79,7 @@ on:
           - "4"
           - "5"
       target_page:
-        description: "Page to check (for anchor-fix). Full anchor-fix (blank) runs only on main."
+        description: "Page to check (for anchor-fix). All tasks run only on main."
         type: string
         required: false
         default: ""
