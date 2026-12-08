@@ -74,4 +74,5 @@
 | Continuous | signature | - |
 | Manual | [interface-deploy](./interface-deploy.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
+| Manual | [report-language-tags](./report-language-tags.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |

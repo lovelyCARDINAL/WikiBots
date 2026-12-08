@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import Parser from 'wikiparser-node';
+import { buildLanguageTagReport, findSuspiciousLanguageTags } from '#moegirl/lib/language-tag-report.ts';
+
+Parser.config = 'moegirl';
+
+test('Japanese labels flag curated simplified characters even in text with kana', () => {
+	const results = findSuspiciousLanguageTags('{{lj|まどかと小圆}} {{Lang-ja|1=车}} {{lang|2=书|1= JA-JP }}');
+	assert.deepEqual(results.map(({ language, template, characters }) => [language, template, characters]), [
+		['ja', 'Lj', '圆'], ['ja', 'Lang-ja', '车'], ['ja', 'Lang', '书'],
+	]);
+	assert.deepEqual(findSuspiciousLanguageTags('{{lj|国立国会図書館}} {{lj|東京都·新宿区}} {{ja|这}}'), []);
+});
+
+test('Only visible link labels are checked, with the target used for an unpiped link', () => {
+	const results = findSuspiciousLanguageTags(
+		'{{lj|[[小圆|まどか]] [[File:书.jpg|车]] <!--们--> <ref>书{{lj|开}}</ref> {{lang|zh-CN|书}} [[小圆]]}}',
+	);
+	assert.deepEqual(results.map(({ characters, snippet }) => [characters, snippet]), [ ['圆', 'まどか 小圆'] ]);
+	assert.equal(findSuspiciousLanguageTags('{{lj|书|1=まどか}}').length, 0);
+});
+
+test('Korean, Vietnamese and Chinese use script evidence without rejecting their ordinary text', () => {
+	const results = findSuspiciousLanguageTags('{{lang-ko|한국어・まどか}} {{lang|vi|Tiếng Việt 한국어}} {{lang|zh-Hant|神奇寶貝 ピカチュウ}}');
+	assert.deepEqual(results.map(({ language, reason }) => [language, reason]), [
+		['ko', '含日文假名'], ['vi', '含韩文字母'], ['zh', '含日文假名'],
+	]);
+	assert.deepEqual(findSuspiciousLanguageTags('{{lang|vi|Tiếng Việt}} {{lang|ko|漢字・한국어}} {{lang|zh-CN|电脑}} {{lang|zh-Hans|汉语}} {{lang|en|日本語}}'), []);
+});
+
+test('Unqualified zh is reported independently of script mismatch, while explicit variants are not', () => {
+	const results = findSuspiciousLanguageTags('{{lang| ZH |中文}} {{lang-zh|中文}} {{lang|zh}} {{lang|zh-CN|中文}} {{lang|zh-Hans|中文}}');
+	assert.deepEqual(results.map(({ reason, snippet }) => [reason, snippet]), [
+		['泛用 zh 标记，可能阻止字词转换', '中文'], ['泛用 zh 标记，可能阻止字词转换', '中文'],
+	]);
+});
+
+test('Report renders snippets and labels as inert text', () => {
+	const findings = findSuspiciousLanguageTags('{{lj|<nowiki>书</code>[[Category:伪分类]]__NOTOC__</nowiki>}}');
+	assert.equal(findings.length, 1);
+	const report = buildLanguageTagReport([{ pageid: 15, title: '测试|}}', findings }], 1);
+	assert.match(report, /Special:Redirect\/page\/15\|测试&#124;&#125;&#125;/u);
+	assert.match(report, /书&#60;&#47;code&#62;/u);
+	assert.doesNotMatch(report, /\[\[Category:伪分类\]\]|__NOTOC__/u);
+});
