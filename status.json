@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-08T19:57:04Z",
+  "generatedAt": "2026-12-08T20:08:54Z",
   "mode": "full",
   "lookbackHours": null,
   "ghaDelay": {
@@ -11,6 +11,35 @@
     "delaySeconds": 39757,
     "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48072203214"
   },
+  "ghaDelayRecent": [
+    {
+      "runId": 48072203214,
+      "workflow": "moegirl-daily.yaml",
+      "runName": "[moegirl] 10:35 delete-userpage / delete-redirect / invisible-character-zh",
+      "plannedAt": "2026-12-08T02:35:00Z",
+      "startedAt": "2026-12-08T13:37:37Z",
+      "delaySeconds": 39757,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48072203214"
+    },
+    {
+      "runId": 48071995931,
+      "workflow": "bwiki.yaml",
+      "runName": "[bwiki:valorant] 10:35 userpage-delete",
+      "plannedAt": "2026-12-08T02:35:00Z",
+      "startedAt": "2026-12-08T13:36:29Z",
+      "delaySeconds": 39689,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48071995931"
+    },
+    {
+      "runId": 48056866053,
+      "workflow": "moegirl-daily.yaml",
+      "runName": "[moegirl] 09:35 song-counter / url-unquote",
+      "plannedAt": "2026-12-08T01:35:00Z",
+      "startedAt": "2026-12-08T12:10:07Z",
+      "delaySeconds": 38107,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48056866053"
+    }
+  ],
   "sites": {
     "bwiki": {
       "catalog": {
