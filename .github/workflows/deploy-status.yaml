@@ -45,6 +45,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+          cache: false
 
       - name: Update status.json with Go
         working-directory: repo-status
@@ -73,6 +74,7 @@ jobs:
         run: |
           mkdir -p _site
           cp repo-status/index.html repo-status/status.json repo-status/.nojekyll _site/
+          if [ -d repo-status/skins ]; then cp -r repo-status/skins _site/; fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
