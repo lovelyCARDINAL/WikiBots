@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name != 'push' || github.event.head_commit.message != 'chore(status): update status snapshot'
+    if: "${{ github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore(status)') }}"
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
