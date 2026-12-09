@@ -1087,7 +1087,7 @@
           <p class="subtitle">
             <span id="subtitlePrefix">任务名单同步自</span>
             <a id="readmeLink" href="https://github.com/lovelyCARDINAL/WikiBots/blob/main/tasks/moegirl/README.md" target="_blank" rel="noreferrer">tasks/moegirl/README.md</a>
-            <span id="subtitleTz">· 时间均为北京时间 (UTC+8)</span>
+            <span id="subtitleTz">· 时间均为北京时间 (CST)</span>
           </p>
         </div>
       </div>
@@ -1214,7 +1214,10 @@
     <main id="sectionsContainer"></main>
 
     <footer>
-      <span id="sourceMeta"></span>
+      <div>
+        <div id="sourceMeta"></div>
+        <div id="snapshotMeta"></div>
+      </div>
       <span id="extraNote"></span>
     </footer>
   </div>
@@ -1283,7 +1286,7 @@
         docTitle: "WikiBots · 任务状态监控",
         pageTitle: "WikiBots 任务状态监控",
         subtitlePrefix: "任务名单同步自",
-        subtitleTz: "· 时间均为北京时间 (UTC+8)",
+        subtitleTz: "· 时间均为北京时间 (CST)",
         appearance: "外观",
         themeCol: "模式",
         themeAutoShort: "自动",
@@ -1319,12 +1322,12 @@
         secWeekly: "每周任务 (Weekly)",
         secMonthly: "半月任务 (Semimonthly)",
         colTask: "任务名",
-        colSchedule: "计划时间 (UTC+8)",
+        colSchedule: "计划时间 (CST)",
         colMonthlyDays: "每月日期",
-        monthlySharedTime: (time) => `统一 ${time} (UTC+8)`,
+        monthlySharedTime: (time) => `统一 ${time} (CST)`,
         monthlyDayChip: (d) => `${d}日`,
         colStatus: "上次状态",
-        colLastRun: "上次执行时间 (UTC+8)",
+        colLastRun: "上次执行时间 (CST)",
         colLink: "链接",
         emptyRows: "当前筛选条件下无任务",
         notFound: "未找到记录",
@@ -1357,12 +1360,12 @@
         ratePrefix: "API 剩余",
         rateReset: "重置",
         moegirlNote: "说明：Continuous（topiclist / signature）不在 GitHub Actions 上运行，故未列入调度监控。",
-        srcLive: "GitHub main/README.md (实时)",
+        srcLive: "GitHub main/README.md",
         srcSnap: "status.json 快照",
         srcFallback: "内置备份",
         srcLabel: "清单来源",
-        snapMeta: (t) => `快照：${t}（仅查询快照构建后，缓存 20 分钟）`,
-        noSnapMeta: "暂无快照，暂不查询实时状态",
+        snapMeta: (t) => `快照：${t}`,
+        noSnapMeta: "暂无快照",
         delayNone: "⏱️ 暂无 GitHub Actions 定时样本",
         delayPill: (dur, level) => `⏱️ GitHub Actions 延迟疑似 ${dur} · ${level}`,
         delayLevels: { low: "正常", info: "轻度延迟", med: "中度延迟", high: "严重延迟" },
@@ -1381,7 +1384,7 @@
         docTitle: "WikiBots · 任務狀態監控",
         pageTitle: "WikiBots 任務狀態監控",
         subtitlePrefix: "任務名單同步自",
-        subtitleTz: "· 時間均為北京時間 (UTC+8)",
+        subtitleTz: "· 時間均為北京時間 (CST)",
         appearance: "外觀",
         themeCol: "模式",
         themeAutoShort: "自動",
@@ -1417,12 +1420,12 @@
         secWeekly: "每週任務 (Weekly)",
         secMonthly: "半月任務 (Semimonthly)",
         colTask: "任務名",
-        colSchedule: "計劃時間 (UTC+8)",
+        colSchedule: "計劃時間 (CST)",
         colMonthlyDays: "每月日期",
-        monthlySharedTime: (time) => `統一 ${time} (UTC+8)`,
+        monthlySharedTime: (time) => `統一 ${time} (CST)`,
         monthlyDayChip: (d) => `${d}日`,
         colStatus: "上次狀態",
-        colLastRun: "上次執行時間 (UTC+8)",
+        colLastRun: "上次執行時間 (CST)",
         colLink: "連結",
         emptyRows: "目前篩選條件下無任務",
         notFound: "未找到紀錄",
@@ -1455,12 +1458,12 @@
         ratePrefix: "API 剩餘",
         rateReset: "重設",
         moegirlNote: "說明：Continuous（topiclist / signature）不在 GitHub Actions 上執行，故未列入排程監控。",
-        srcLive: "GitHub main/README.md (即時)",
+        srcLive: "GitHub main/README.md",
         srcSnap: "status.json 快照",
         srcFallback: "內建備份",
         srcLabel: "清單來源",
-        snapMeta: (t) => `快照：${t}（僅查詢快照建置後，快取 20 分鐘）`,
-        noSnapMeta: "暫無快照，暫不查詢即時狀態",
+        snapMeta: (t) => `快照：${t}`,
+        noSnapMeta: "暫無快照",
         delayNone: "⏱️ 暫無 GitHub Actions 定時樣本",
         delayPill: (dur, level) => `⏱️ GitHub Actions 延遲疑似 ${dur} · ${level}`,
         delayLevels: { low: "正常", info: "輕度延遲", med: "中度延遲", high: "嚴重延遲" },
@@ -1479,7 +1482,7 @@
         docTitle: "WikiBots · Task Status Monitor",
         pageTitle: "WikiBots Task Status",
         subtitlePrefix: "Task list synced from",
-        subtitleTz: "· Times in UTC+8 (CST)",
+        subtitleTz: "· Times in UTC+8",
         appearance: "Appearance",
         themeCol: "Mode",
         themeAutoShort: "Auto",
@@ -1553,12 +1556,12 @@
         ratePrefix: "API limit",
         rateReset: "resets",
         moegirlNote: "Note: Continuous jobs (topiclist / signature) do not run on GitHub Actions and are excluded.",
-        srcLive: "GitHub main/README.md (live)",
+        srcLive: "GitHub main/README.md",
         srcSnap: "status.json snapshot",
         srcFallback: "Built-in fallback",
         srcLabel: "Catalog",
-        snapMeta: (t) => `Snapshot: ${t} (live updates since the build, cached for 20 min)`,
-        noSnapMeta: "No snapshot; live queries paused",
+        snapMeta: (t) => `Snapshot: ${t}`,
+        noSnapMeta: "No snapshot",
         delayNone: "⏱️ No GitHub Actions schedule samples",
         delayPill: (dur, level) => `⏱️ GitHub Actions delay ~${dur} · ${level}`,
         delayLevels: { low: "Normal", info: "Mild", med: "Moderate", high: "Severe" },
@@ -2628,7 +2631,8 @@ All monthly tasks are scheduled at 22:20.
       const snapMeta = state.snapshot?.generatedAt
         ? tr.snapMeta(formatTime(state.snapshot.generatedAt, true))
         : tr.noSnapMeta;
-      document.getElementById("sourceMeta").textContent = `${tr.srcLabel}: ${srcTxt} · ${snapMeta}`;
+      document.getElementById("sourceMeta").textContent = `${tr.srcLabel}${state.lang === "en" ? ": " : "："}${srcTxt}`;
+      document.getElementById("snapshotMeta").textContent = snapMeta;
     }
 
     function showBanner(msg, type = "warn") {
