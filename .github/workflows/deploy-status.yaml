@@ -53,13 +53,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout main (READMEs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: repo-main
           persist-credentials: false
 
       - name: Checkout status branch (Go builder & static site)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: status
           path: repo-status
