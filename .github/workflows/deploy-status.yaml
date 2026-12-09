@@ -15,6 +15,9 @@ run-name: >-
   }}
 
 on:
+  push:
+    branches:
+      - main
   schedule:
     - cron: "0 18 * * *" # Daily 02:00 UTC+8
     - cron: "0 21 * * *" # Daily 05:00 UTC+8
