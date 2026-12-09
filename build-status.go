@@ -141,6 +141,7 @@ type StatusFile struct {
 type WorkflowRun struct {
 	ID           int64  `json:"id"`
 	Name         string `json:"name"`
+	DisplayTitle string `json:"display_title"`
 	Event        string `json:"event"`
 	Status       string `json:"status"`
 	Conclusion   string `json:"conclusion"`
@@ -670,7 +671,8 @@ func computeRecentGHADelays(runsByWorkflow map[string][]WorkflowRun, existing []
 			if err != nil {
 				continue
 			}
-			m := reRunCronTime.FindStringSubmatch(r.Name)
+			runName := firstNonEmpty(r.DisplayTitle, r.Name)
+			m := reRunCronTime.FindStringSubmatch(runName)
 			if len(m) != 3 {
 				continue
 			}
@@ -688,7 +690,7 @@ func computeRecentGHADelays(runsByWorkflow map[string][]WorkflowRun, existing []
 			byID[r.ID] = GHADelay{
 				RunID:        r.ID,
 				Workflow:     wf,
-				RunName:      r.Name,
+				RunName:      runName,
 				PlannedAt:    planned.UTC().Format(time.RFC3339),
 				StartedAt:    actualStart.UTC().Format(time.RFC3339),
 				DelaySeconds: delaySec,
@@ -760,7 +762,8 @@ func main() {
 	client := &http.Client{Timeout: 30 * time.Second}
 
 	catalogs := make(map[string]Catalog)
-	workflowSet := make(map[string]bool)
+	// The status workflow contributes delay samples, not wiki task or job rows.
+	workflowSet := map[string]bool{"deploy-status.yaml": true}
 	for _, cfg := range sites {
 		md, err := loadReadme(client, cfg.ReadmePath)
 		if err != nil {
