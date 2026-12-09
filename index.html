@@ -965,6 +965,7 @@
     }
 
     @media (max-width: 720px) {
+      .label-suffix { display: none; }
       .container { padding: 14px 10px 36px; }
       header { gap: 10px; margin-bottom: 12px; align-items: flex-start; }
       .brand { gap: 9px; }
@@ -1147,12 +1148,12 @@
         <div class="site-tabs" id="siteTabs">
           <button class="site-btn active" data-site="moegirl" type="button">
             <span class="site-dot" style="background:#10b981"></span>
-            <span id="siteLabel-moegirl">萌娘百科 Moegirl</span>
+            <span id="siteLabel-moegirl">萌娘百科<span class="label-suffix"> Moegirl</span></span>
             <span class="pill-count" id="siteBadge-moegirl">-</span>
           </button>
           <button class="site-btn" data-site="qiuwen" type="button">
             <span class="site-dot" style="background:#6366f1"></span>
-            <span id="siteLabel-qiuwen">求闻百科 Qiuwen</span>
+            <span id="siteLabel-qiuwen">求闻百科<span class="label-suffix"> Qiuwen</span></span>
             <span class="pill-count" id="siteBadge-qiuwen">-</span>
           </button>
           <button class="site-btn" data-site="bwiki" type="button">
@@ -1197,9 +1198,9 @@
     <div class="controls">
       <div class="tabs" role="tablist">
         <button class="tab-btn active" data-tab="all" id="tabAll" type="button">全部</button>
-        <button class="tab-btn" data-tab="daily" id="tabDaily" type="button">每日 (Daily)</button>
-        <button class="tab-btn" data-tab="weekly" id="tabWeekly" type="button">每周 (Weekly)</button>
-        <button class="tab-btn" data-tab="monthly" id="tabMonthly" type="button">半月 (Semimonthly)</button>
+        <button class="tab-btn" data-tab="daily" id="tabDaily" type="button">每日<span class="label-suffix"> (Daily)</span></button>
+        <button class="tab-btn" data-tab="weekly" id="tabWeekly" type="button">每周<span class="label-suffix"> (Weekly)</span></button>
+        <button class="tab-btn" data-tab="monthly" id="tabMonthly" type="button">半月<span class="label-suffix"> (Semimonthly)</span></button>
       </div>
       <div class="filter-right">
         <label class="toggle-label">
@@ -1835,6 +1836,12 @@ All monthly tasks are scheduled at 22:20.
       });
     }
 
+    // These labels are trusted strings from I18N. Only Chinese labels carry a bilingual suffix.
+    function responsiveLabel(label) {
+      if (state.lang === "en") return label;
+      return label.replace(/ (.+)$/u, '<span class="label-suffix"> $1</span>');
+    }
+
     function applyLang(lang, persist = false) {
       state.lang = Object.prototype.hasOwnProperty.call(I18N, lang) ? lang : "zh-hans";
       if (persist) localStorage.setItem(STORAGE_LANG_KEY, state.lang);
@@ -1867,13 +1874,13 @@ All monthly tasks are scheduled at 22:20.
       document.getElementById("lblRunning").textContent = tr.statRunning;
       document.getElementById("lblUnknown").textContent = tr.statUnknown;
       document.getElementById("tabAll").textContent = tr.tabAll;
-      document.getElementById("tabDaily").textContent = tr.tabDaily;
-      document.getElementById("tabWeekly").textContent = tr.tabWeekly;
-      document.getElementById("tabMonthly").textContent = tr.tabMonthly;
+      document.getElementById("tabDaily").innerHTML = responsiveLabel(tr.tabDaily);
+      document.getElementById("tabWeekly").innerHTML = responsiveLabel(tr.tabWeekly);
+      document.getElementById("tabMonthly").innerHTML = responsiveLabel(tr.tabMonthly);
       document.getElementById("txtAbnormalOnly").textContent = tr.abnormalOnly;
       document.getElementById("searchInput").placeholder = tr.searchPlaceholder;
       for (const k of Object.keys(SITES)) {
-        document.getElementById(`siteLabel-${k}`).textContent = tr.siteLabels[k];
+        document.getElementById(`siteLabel-${k}`).innerHTML = responsiveLabel(tr.siteLabels[k]);
       }
       const btn = document.getElementById("refreshBtn");
       btn.textContent = state.loading ? tr.loading : tr.refresh;
@@ -2596,7 +2603,7 @@ All monthly tasks are scheduled at 22:20.
         return `
           <section class="section">
             <div class="section-header">
-              <h2 class="section-title">${sec.title} <span class="badge badge-neutral">${filtered.length} / ${sec.rows.length}</span> ${sharedTimeHtml}</h2>
+              <h2 class="section-title">${responsiveLabel(sec.title)} <span class="badge badge-neutral">${filtered.length} / ${sec.rows.length}</span> ${sharedTimeHtml}</h2>
               <span class="section-meta">Workflow: <a href="https://github.com/${OWNER}/${REPO}/actions/workflows/${sec.workflow}" target="_blank" rel="noreferrer">${sec.workflow}</a></span>
             </div>
             <div class="table-wrap">
