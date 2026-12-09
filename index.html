@@ -965,6 +965,7 @@
     }
 
     @media (max-width: 720px) {
+      .label-suffix { display: none; }
       .container { padding: 14px 10px 36px; }
       header { gap: 10px; margin-bottom: 12px; align-items: flex-start; }
       .brand { gap: 9px; }
@@ -1086,7 +1087,7 @@
           <p class="subtitle">
             <span id="subtitlePrefix">任务名单同步自</span>
             <a id="readmeLink" href="https://github.com/lovelyCARDINAL/WikiBots/blob/main/tasks/moegirl/README.md" target="_blank" rel="noreferrer">tasks/moegirl/README.md</a>
-            <span id="subtitleTz">· 时间均为北京时间 (UTC+8)</span>
+            <span id="subtitleTz">· 时间均为北京时间 (CST)</span>
           </p>
         </div>
       </div>
@@ -1147,12 +1148,12 @@
         <div class="site-tabs" id="siteTabs">
           <button class="site-btn active" data-site="moegirl" type="button">
             <span class="site-dot" style="background:#10b981"></span>
-            <span id="siteLabel-moegirl">萌娘百科 Moegirl</span>
+            <span id="siteLabel-moegirl">萌娘百科<span class="label-suffix"> Moegirl</span></span>
             <span class="pill-count" id="siteBadge-moegirl">-</span>
           </button>
           <button class="site-btn" data-site="qiuwen" type="button">
             <span class="site-dot" style="background:#6366f1"></span>
-            <span id="siteLabel-qiuwen">求闻百科 Qiuwen</span>
+            <span id="siteLabel-qiuwen">求闻百科<span class="label-suffix"> Qiuwen</span></span>
             <span class="pill-count" id="siteBadge-qiuwen">-</span>
           </button>
           <button class="site-btn" data-site="bwiki" type="button">
@@ -1197,9 +1198,9 @@
     <div class="controls">
       <div class="tabs" role="tablist">
         <button class="tab-btn active" data-tab="all" id="tabAll" type="button">全部</button>
-        <button class="tab-btn" data-tab="daily" id="tabDaily" type="button">每日 (Daily)</button>
-        <button class="tab-btn" data-tab="weekly" id="tabWeekly" type="button">每周 (Weekly)</button>
-        <button class="tab-btn" data-tab="monthly" id="tabMonthly" type="button">半月 (Semimonthly)</button>
+        <button class="tab-btn" data-tab="daily" id="tabDaily" type="button">每日<span class="label-suffix"> (Daily)</span></button>
+        <button class="tab-btn" data-tab="weekly" id="tabWeekly" type="button">每周<span class="label-suffix"> (Weekly)</span></button>
+        <button class="tab-btn" data-tab="monthly" id="tabMonthly" type="button">半月<span class="label-suffix"> (Semimonthly)</span></button>
       </div>
       <div class="filter-right">
         <label class="toggle-label">
@@ -1213,7 +1214,10 @@
     <main id="sectionsContainer"></main>
 
     <footer>
-      <span id="sourceMeta"></span>
+      <div>
+        <div id="sourceMeta"></div>
+        <div id="snapshotMeta"></div>
+      </div>
       <span id="extraNote"></span>
     </footer>
   </div>
@@ -1232,7 +1236,8 @@
     const STORAGE_SKIN_KEY = "wikibots_status_skin";
     // Keep this breakpoint aligned with the ChatGPT sidebar in skins/chatgpt.css.
     const delaySidebarMedia = window.matchMedia("(min-width: 1080px)");
-    const ONE_DAY_HOURS = 24;
+    const STORAGE_LIVE_KEY = "wikibots_status_live_cache_v1";
+    const LIVE_CACHE_MS = 20 * 60 * 1000;
     const RE_TIMEOUT_MSG = /exceeded the maximum execution time|timed out|timeout/i;
 
     // 皮肤注册表：未来新增皮肤只需在 skins/ 添加 CSS 并在此追加一项
@@ -1281,7 +1286,7 @@
         docTitle: "WikiBots · 任务状态监控",
         pageTitle: "WikiBots 任务状态监控",
         subtitlePrefix: "任务名单同步自",
-        subtitleTz: "· 时间均为北京时间 (UTC+8)",
+        subtitleTz: "· 时间均为北京时间 (CST)",
         appearance: "外观",
         themeCol: "模式",
         themeAutoShort: "自动",
@@ -1317,12 +1322,12 @@
         secWeekly: "每周任务 (Weekly)",
         secMonthly: "半月任务 (Semimonthly)",
         colTask: "任务名",
-        colSchedule: "计划时间 (UTC+8)",
+        colSchedule: "计划时间",
         colMonthlyDays: "每月日期",
-        monthlySharedTime: (time) => `统一 ${time} (UTC+8)`,
+        monthlySharedTime: (time) => `统一 ${time}`,
         monthlyDayChip: (d) => `${d}日`,
         colStatus: "上次状态",
-        colLastRun: "上次执行时间 (UTC+8)",
+        colLastRun: "上次执行时间",
         colLink: "链接",
         emptyRows: "当前筛选条件下无任务",
         notFound: "未找到记录",
@@ -1355,20 +1360,20 @@
         ratePrefix: "API 剩余",
         rateReset: "重置",
         moegirlNote: "说明：Continuous（topiclist / signature）不在 GitHub Actions 上运行，故未列入调度监控。",
-        srcLive: "GitHub main/README.md (实时)",
+        srcLive: "GitHub main/README.md",
         srcSnap: "status.json 快照",
         srcFallback: "内置备份",
         srcLabel: "清单来源",
-        snapMeta: (t) => `6h 兜底快照: ${t}（实时仅查最近 24h）`,
-        noSnapMeta: "无兜底快照（已回溯历史）",
+        snapMeta: (t) => `快照：${t}`,
+        noSnapMeta: "暂无快照",
         delayNone: "⏱️ 暂无 GitHub Actions 定时样本",
         delayPill: (dur, level) => `⏱️ GitHub Actions 延迟疑似 ${dur} · ${level}`,
         delayLevels: { low: "正常", info: "轻度延迟", med: "中度延迟", high: "严重延迟" },
-        delayDrawerTitle: "最近 3 次自动定时任务（三项目合并，不含手动触发）",
+        delayDrawerTitle: "最近 3 次定时运行（含状态页构建，不含手动触发）",
         delayRowMeta: (planned, actual, dur) => `计划 ${planned} → 启动 ${actual}（延迟 ${dur}）`,
         badgeFail: (f, t) => `${f} 异常 / ${t}`,
-        warnRateLimit: "GitHub API 匿名限额即将耗尽，部分多任务 Run 暂时显示 Run 级状态（可点击右上角 🔑 配置只读 Token，或等待 6h 构建兜底）。",
-        warnSnapFallback: (msg, t) => `实时增量刷新受限（${msg}），当前展示 ${t} 的 6h 兜底快照。`,
+        warnRateLimit: "GitHub API 匿名限额即将耗尽，部分多任务 Run 暂时显示 Run 级状态（可点击右上角 🔑 配置只读 Token，或等待下次构建）。",
+        warnSnapFallback: (msg, t) => `实时增量刷新受限（${msg}），当前展示 ${t} 的快照。`,
         errLoad: (msg) => `加载失败：${msg}`,
         weekdaysNarrow: ["日", "一", "二", "三", "四", "五", "六"],
         weekdaysShort: { "周一": "周一", "周二": "周二", "周三": "周三", "周四": "周四", "周五": "周五", "周六": "周六", "周日": "周日" },
@@ -1379,7 +1384,7 @@
         docTitle: "WikiBots · 任務狀態監控",
         pageTitle: "WikiBots 任務狀態監控",
         subtitlePrefix: "任務名單同步自",
-        subtitleTz: "· 時間均為北京時間 (UTC+8)",
+        subtitleTz: "· 時間均為北京時間 (CST)",
         appearance: "外觀",
         themeCol: "模式",
         themeAutoShort: "自動",
@@ -1415,12 +1420,12 @@
         secWeekly: "每週任務 (Weekly)",
         secMonthly: "半月任務 (Semimonthly)",
         colTask: "任務名",
-        colSchedule: "計劃時間 (UTC+8)",
+        colSchedule: "計劃時間",
         colMonthlyDays: "每月日期",
-        monthlySharedTime: (time) => `統一 ${time} (UTC+8)`,
+        monthlySharedTime: (time) => `統一 ${time}`,
         monthlyDayChip: (d) => `${d}日`,
         colStatus: "上次狀態",
-        colLastRun: "上次執行時間 (UTC+8)",
+        colLastRun: "上次執行時間",
         colLink: "連結",
         emptyRows: "目前篩選條件下無任務",
         notFound: "未找到紀錄",
@@ -1453,20 +1458,20 @@
         ratePrefix: "API 剩餘",
         rateReset: "重設",
         moegirlNote: "說明：Continuous（topiclist / signature）不在 GitHub Actions 上執行，故未列入排程監控。",
-        srcLive: "GitHub main/README.md (即時)",
+        srcLive: "GitHub main/README.md",
         srcSnap: "status.json 快照",
         srcFallback: "內建備份",
         srcLabel: "清單來源",
-        snapMeta: (t) => `6h 兜底快照: ${t}（即時僅查最近 24h）`,
-        noSnapMeta: "無兜底快照（已回溯歷史）",
+        snapMeta: (t) => `快照：${t}`,
+        noSnapMeta: "暫無快照",
         delayNone: "⏱️ 暫無 GitHub Actions 定時樣本",
         delayPill: (dur, level) => `⏱️ GitHub Actions 延遲疑似 ${dur} · ${level}`,
         delayLevels: { low: "正常", info: "輕度延遲", med: "中度延遲", high: "嚴重延遲" },
-        delayDrawerTitle: "最近 3 次自動定時任務（三專案合併，不含手動觸發）",
+        delayDrawerTitle: "最近 3 次定時執行（含狀態頁建置，不含手動觸發）",
         delayRowMeta: (planned, actual, dur) => `計劃 ${planned} → 啟動 ${actual}（延遲 ${dur}）`,
         badgeFail: (f, t) => `${f} 異常 / ${t}`,
-        warnRateLimit: "GitHub API 匿名限額即將耗盡，部分多任務 Run 暫時顯示 Run 級狀態（可點擊右上角 🔑 設定唯讀 Token，或等待 6h 建置兜底）。",
-        warnSnapFallback: (msg, t) => `即時增量重新整理受限（${msg}），目前顯示 ${t} 的 6h 兜底快照。`,
+        warnRateLimit: "GitHub API 匿名限額即將耗盡，部分多任務 Run 暫時顯示 Run 級狀態（可點擊右上角 🔑 設定唯讀 Token，或等待下次建置）。",
+        warnSnapFallback: (msg, t) => `即時增量重新整理受限（${msg}），目前顯示 ${t} 的快照。`,
         errLoad: (msg) => `載入失敗：${msg}`,
         weekdaysNarrow: ["日", "一", "二", "三", "四", "五", "六"],
         weekdaysShort: { "周一": "週一", "周二": "週二", "周三": "週三", "周四": "週四", "周五": "週五", "周六": "週六", "周日": "週日" },
@@ -1477,7 +1482,7 @@
         docTitle: "WikiBots · Task Status Monitor",
         pageTitle: "WikiBots Task Status",
         subtitlePrefix: "Task list synced from",
-        subtitleTz: "· Times in UTC+8 (CST)",
+        subtitleTz: "· Times in UTC+8",
         appearance: "Appearance",
         themeCol: "Mode",
         themeAutoShort: "Auto",
@@ -1513,12 +1518,12 @@
         secWeekly: "Weekly Tasks",
         secMonthly: "Semimonthly Tasks",
         colTask: "Task",
-        colSchedule: "Schedule (UTC+8)",
+        colSchedule: "Schedule",
         colMonthlyDays: "Days of Month",
-        monthlySharedTime: (time) => `All at ${time} (UTC+8)`,
+        monthlySharedTime: (time) => `All at ${time}`,
         monthlyDayChip: (d) => `Day ${d}`,
         colStatus: "Last Status",
-        colLastRun: "Last Run (UTC+8)",
+        colLastRun: "Last Run",
         colLink: "Link",
         emptyRows: "No tasks match the current filter",
         notFound: "No record found",
@@ -1551,20 +1556,20 @@
         ratePrefix: "API limit",
         rateReset: "resets",
         moegirlNote: "Note: Continuous jobs (topiclist / signature) do not run on GitHub Actions and are excluded.",
-        srcLive: "GitHub main/README.md (live)",
+        srcLive: "GitHub main/README.md",
         srcSnap: "status.json snapshot",
         srcFallback: "Built-in fallback",
         srcLabel: "Catalog",
-        snapMeta: (t) => `6h snapshot: ${t} (live fetches last 24h only)`,
-        noSnapMeta: "No snapshot (full history fallback)",
+        snapMeta: (t) => `Snapshot: ${t}`,
+        noSnapMeta: "No snapshot",
         delayNone: "⏱️ No GitHub Actions schedule samples",
         delayPill: (dur, level) => `⏱️ GitHub Actions delay ~${dur} · ${level}`,
         delayLevels: { low: "Normal", info: "Mild", med: "Moderate", high: "Severe" },
-        delayDrawerTitle: "Latest 3 scheduled runs (all 3 projects, excluding manual runs)",
+        delayDrawerTitle: "Latest 3 scheduled runs (including status builds, excluding manual runs)",
         delayRowMeta: (planned, actual, dur) => `Planned ${planned} → Started ${actual} (delay ${dur})`,
         badgeFail: (f, t) => `${f} issue / ${t}`,
-        warnRateLimit: "Anonymous GitHub API rate limit nearly exhausted; some multi-task runs show run-level status (click 🔑 to add a read-only Token or wait for the 6h snapshot).",
-        warnSnapFallback: (msg, t) => `Live incremental refresh limited (${msg}); showing 6h snapshot from ${t}.`,
+        warnRateLimit: "Anonymous GitHub API rate limit nearly exhausted; some multi-task runs show run-level status (click 🔑 to add a read-only Token or wait for the next snapshot).",
+        warnSnapFallback: (msg, t) => `Live incremental refresh limited (${msg}); showing snapshot from ${t}.`,
         errLoad: (msg) => `Load failed: ${msg}`,
         weekdaysNarrow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
         weekdaysShort: { "周一": "Mon", "周二": "Tue", "周三": "Wed", "周四": "Thu", "周五": "Fri", "周六": "Sat", "周日": "Sun" },
@@ -1750,6 +1755,8 @@ All monthly tasks are scheduled at 22:20.
         bwiki: { daily: [], weekly: [], monthly: [] },
       },
       runsByWorkflow: {},
+      unfinishedRuns: new Map(),
+      unfinishedJobs: new Map(),
       rate: null,
       loading: false,
     };
@@ -1832,6 +1839,12 @@ All monthly tasks are scheduled at 22:20.
       });
     }
 
+    // These labels are trusted strings from I18N. Only Chinese labels carry a bilingual suffix.
+    function responsiveLabel(label) {
+      if (state.lang === "en") return label;
+      return label.replace(/ (.+)$/u, '<span class="label-suffix"> $1</span>');
+    }
+
     function applyLang(lang, persist = false) {
       state.lang = Object.prototype.hasOwnProperty.call(I18N, lang) ? lang : "zh-hans";
       if (persist) localStorage.setItem(STORAGE_LANG_KEY, state.lang);
@@ -1864,13 +1877,13 @@ All monthly tasks are scheduled at 22:20.
       document.getElementById("lblRunning").textContent = tr.statRunning;
       document.getElementById("lblUnknown").textContent = tr.statUnknown;
       document.getElementById("tabAll").textContent = tr.tabAll;
-      document.getElementById("tabDaily").textContent = tr.tabDaily;
-      document.getElementById("tabWeekly").textContent = tr.tabWeekly;
-      document.getElementById("tabMonthly").textContent = tr.tabMonthly;
+      document.getElementById("tabDaily").innerHTML = responsiveLabel(tr.tabDaily);
+      document.getElementById("tabWeekly").innerHTML = responsiveLabel(tr.tabWeekly);
+      document.getElementById("tabMonthly").innerHTML = responsiveLabel(tr.tabMonthly);
       document.getElementById("txtAbnormalOnly").textContent = tr.abnormalOnly;
       document.getElementById("searchInput").placeholder = tr.searchPlaceholder;
       for (const k of Object.keys(SITES)) {
-        document.getElementById(`siteLabel-${k}`).textContent = tr.siteLabels[k];
+        document.getElementById(`siteLabel-${k}`).innerHTML = responsiveLabel(tr.siteLabels[k]);
       }
       const btn = document.getElementById("refreshBtn");
       btn.textContent = state.loading ? tr.loading : tr.refresh;
@@ -1979,9 +1992,19 @@ All monthly tasks are scheduled at 22:20.
       };
     }
 
-    async function ghFetch(url) {
+    function snapshotRunQuery(snapshot) {
+      const startedAt = Date.parse(snapshot?.buildStartedAt || snapshot?.generatedAt);
+      if (!Number.isFinite(startedAt)) return null;
+      const since = new Date(startedAt).toISOString().replace(/\.\d{3}Z$/, "Z");
+      return `created=${encodeURIComponent(`>=${since}`)}&per_page=100`;
+    }
+
+    async function ghFetch(url, cacheVersion = "") {
       const headers = { Accept: "application/vnd.github+json" };
       const token = (localStorage.getItem(STORAGE_TOKEN_KEY) || "").trim();
+      const key = `${token ? "authenticated" : "anonymous"}:${url}${cacheVersion && `:${cacheVersion}`}`;
+      const cached = (getCache(STORAGE_LIVE_KEY) || {})[key];
+      if (cached?.expiresAt > Date.now()) return cached.data;
       if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch(url, { headers });
       const remaining = res.headers.get("X-RateLimit-Remaining");
@@ -1995,7 +2018,15 @@ All monthly tasks are scheduled at 22:20.
         const msg = await res.text();
         throw new Error(`GitHub API ${res.status}: ${msg.slice(0, 160)}`);
       }
-      return res.json();
+      const data = await res.json();
+      if ((localStorage.getItem(STORAGE_TOKEN_KEY) || "").trim() === token) {
+        const now = Date.now();
+        const cache = Object.fromEntries(Object.entries(getCache(STORAGE_LIVE_KEY) || {})
+          .filter(([, entry]) => entry?.expiresAt > now));
+        cache[key] = { data, expiresAt: now + LIVE_CACHE_MS };
+        saveCache(STORAGE_LIVE_KEY, cache);
+      }
+      return data;
     }
 
     function updateTokenBtnUI() {
@@ -2109,18 +2140,62 @@ All monthly tasks are scheduled at 22:20.
       return null;
     }
 
+    function isUnfinishedSnapshotTask(entry) {
+      return Number.isSafeInteger(entry?.runId) && entry.runId > 0
+        && ["queued", "in_progress", "waiting", "pending", "requested"].includes(entry.status);
+    }
+
+    function latestTaskRun(runs, taskId, snap) {
+      return runs.find((run) => runMatchesTask(run, taskId))
+        || (isUnfinishedSnapshotTask(snap) ? state.unfinishedRuns.get(snap.runId) : null);
+    }
+
+    async function refreshUnfinishedRuns(workflowRuns) {
+      const listed = new Map(Object.values(workflowRuns).flatMap((runs) => runs.map((run) => [run.id, run])));
+      const needed = new Set();
+      for (const [siteKey, cfg] of Object.entries(SITES)) {
+        for (const freq of ["daily", "weekly", "monthly"]) {
+          const runs = workflowRuns[cfg.workflows[freq]] || [];
+          for (const task of state.catalogs[siteKey][freq]) {
+            const snap = state.snapshot?.sites?.[siteKey]?.tasks?.[task.id];
+            if (isUnfinishedSnapshotTask(snap) && !runs.some((run) => runMatchesTask(run, task.id))) {
+              needed.add(snap.runId);
+            }
+          }
+        }
+      }
+      for (const id of needed) {
+        if (listed.has(id)) {
+          state.unfinishedRuns.set(id, listed.get(id));
+          continue;
+        }
+        if (state.rate && state.rate.remaining <= 2) {
+          showBanner(t().warnRateLimit, "warn");
+          break;
+        }
+        try {
+          const run = await ghFetch(`${API_BASE}/actions/runs/${id}`);
+          if (run?.id === id) state.unfinishedRuns.set(id, run);
+        } catch {
+          // Keep this task's snapshot without dropping other live results.
+        }
+      }
+    }
+
     function resolveTaskStatus(siteKey, task, runs, jobsCache, timeoutCache) {
       const snap = state.snapshot?.sites?.[siteKey]?.tasks?.[task.id] || null;
-      const matchedRuns = runs.filter((r) => runMatchesTask(r, task.id));
+      const latest = latestTaskRun(runs, task.id, snap);
 
       let live = null;
-      if (matchedRuns.length > 0) {
-        const latest = matchedRuns[0];
+      if (latest) {
         const tokens = runTokens(latest.name);
         const isMulti = tokens.length > 1 || Boolean(TASK_ALIASES[task.id]);
 
-        if (jobsCache[latest.id]) {
-          const jobRes = resolveFromJobs(jobsCache[latest.id], task.id, timeoutCache);
+        const jobs = snap?.runId === latest.id && isUnfinishedSnapshotTask(snap)
+          ? state.unfinishedJobs.get(latest.id)
+          : jobsCache[latest.id];
+        if (jobs) {
+          const jobRes = resolveFromJobs(jobs, task.id, timeoutCache);
           if (jobRes) live = { ...jobRes, run: latest };
         }
         if (!live) {
@@ -2531,7 +2606,7 @@ All monthly tasks are scheduled at 22:20.
         return `
           <section class="section">
             <div class="section-header">
-              <h2 class="section-title">${sec.title} <span class="badge badge-neutral">${filtered.length} / ${sec.rows.length}</span> ${sharedTimeHtml}</h2>
+              <h2 class="section-title">${responsiveLabel(sec.title)} <span class="badge badge-neutral">${filtered.length} / ${sec.rows.length}</span> ${sharedTimeHtml}</h2>
               <span class="section-meta">Workflow: <a href="https://github.com/${OWNER}/${REPO}/actions/workflows/${sec.workflow}" target="_blank" rel="noreferrer">${sec.workflow}</a></span>
             </div>
             <div class="table-wrap">
@@ -2556,7 +2631,8 @@ All monthly tasks are scheduled at 22:20.
       const snapMeta = state.snapshot?.generatedAt
         ? tr.snapMeta(formatTime(state.snapshot.generatedAt, true))
         : tr.noSnapMeta;
-      document.getElementById("sourceMeta").textContent = `${tr.srcLabel}: ${srcTxt} · ${snapMeta}`;
+      document.getElementById("sourceMeta").textContent = `${tr.srcLabel}${state.lang === "en" ? ": " : "："}${srcTxt}`;
+      document.getElementById("snapshotMeta").textContent = snapMeta;
     }
 
     function showBanner(msg, type = "warn") {
@@ -2573,6 +2649,8 @@ All monthly tasks are scheduled at 22:20.
     async function loadAll() {
       if (state.loading) return;
       state.loading = true;
+      state.unfinishedRuns.clear();
+      state.unfinishedJobs.clear();
       const tr = t();
       const btn = document.getElementById("refreshBtn");
       btn.disabled = true;
@@ -2594,7 +2672,7 @@ All monthly tasks are scheduled at 22:20.
             }
           }
         } catch {
-          state.snapshot = null;
+          // Keep the last valid snapshot if a refresh fails.
         }
 
         try {
@@ -2616,15 +2694,19 @@ All monthly tasks are scheduled at 22:20.
           }
         }
 
-        const hasSnapshot = Boolean(state.snapshot?.generatedAt);
-        const sinceIso = new Date(Date.now() - ONE_DAY_HOURS * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-        const query = hasSnapshot ? `created=${encodeURIComponent(`>=${sinceIso}`)}&per_page=100` : "per_page=100";
+        const query = snapshotRunQuery(state.snapshot);
+        if (!query) {
+          render();
+          return;
+        }
 
         const workflowFiles = [...new Set(Object.values(SITES).flatMap((s) => Object.values(s.workflows)))];
         const runsEntries = await Promise.all(
           workflowFiles.map(async (wf) => [wf, (await ghFetch(`${API_BASE}/actions/workflows/${wf}/runs?${query}`)).workflow_runs || []])
         );
         state.runsByWorkflow = Object.fromEntries(runsEntries);
+        render();
+        await refreshUnfinishedRuns(state.runsByWorkflow);
         render();
 
         if (state.jobPrecision) {
@@ -2637,14 +2719,23 @@ All monthly tasks are scheduled at 22:20.
             for (const freq of ["daily", "weekly", "monthly"]) {
               const runs = state.runsByWorkflow[cfg.workflows[freq]] || [];
               for (const task of cat[freq]) {
-                const latest = runs.find((r) => runMatchesTask(r, task.id));
-                if (!latest) continue;
                 const snapEntry = state.snapshot?.sites?.[siteKey]?.tasks?.[task.id];
-                if (snapEntry && snapEntry.runId === latest.id && latest.status === "completed") continue;
+                const latest = latestTaskRun(runs, task.id, snapEntry);
+                if (!latest) continue;
                 const tokens = runTokens(latest.name);
                 const needsJob = tokens.length > 1 || latest.conclusion !== "success" || Boolean(TASK_ALIASES[task.id]);
+                if (snapEntry?.runId === latest.id) {
+                  if (isUnfinishedSnapshotTask(snapEntry)) {
+                    if (latest.status === "completed" && needsJob) {
+                      needRuns.set(latest.id, { run: latest, wasUnfinished: true });
+                    }
+                    // For a run still in progress, use the run result without spending another call.
+                    continue;
+                  }
+                  if (latest.status === "completed") continue;
+                }
                 if (needsJob && (!jobsCache[latest.id] || latest.status !== "completed")) {
-                  needRuns.set(latest.id, latest);
+                  if (!needRuns.has(latest.id)) needRuns.set(latest.id, { run: latest, wasUnfinished: false });
                 }
               }
             }
@@ -2657,9 +2748,12 @@ All monthly tasks are scheduled at 22:20.
               showBanner(t().warnRateLimit, "warn");
               break;
             }
-            const run = toFetch[i];
-            const data = await ghFetch(`${API_BASE}/actions/runs/${run.id}/jobs`);
+            const { run, wasUnfinished } = toFetch[i];
+            // Don't reuse a jobs response captured while this run was unfinished.
+            const cacheVersion = wasUnfinished ? `completed-${run.run_attempt || 1}` : "";
+            const data = await ghFetch(`${API_BASE}/actions/runs/${run.id}/jobs`, cacheVersion);
             if (data.jobs) {
+              if (wasUnfinished) state.unfinishedJobs.set(run.id, data.jobs);
               jobsCache[run.id] = data.jobs;
               for (const job of data.jobs) {
                 if (job.conclusion === "cancelled" && typeof timeoutCache[job.id] === "undefined") {
@@ -2767,6 +2861,8 @@ All monthly tasks are scheduled at 22:20.
     });
 
     document.getElementById("saveTokenBtn").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_LIVE_KEY);
+      state.rate = null;
       localStorage.setItem(STORAGE_TOKEN_KEY, document.getElementById("tokenInput").value.trim());
       document.getElementById("tokenBox").classList.remove("show");
       updateTokenBtnUI();
@@ -2774,6 +2870,8 @@ All monthly tasks are scheduled at 22:20.
     });
 
     document.getElementById("clearTokenBtn").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_LIVE_KEY);
+      state.rate = null;
       localStorage.removeItem(STORAGE_TOKEN_KEY);
       document.getElementById("tokenInput").value = "";
       document.getElementById("tokenBox").classList.remove("show");

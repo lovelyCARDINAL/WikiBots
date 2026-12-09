@@ -130,6 +130,7 @@ type GHADelay struct {
 
 type StatusFile struct {
 	GeneratedAt    string              `json:"generatedAt"`
+	BuildStartedAt string              `json:"buildStartedAt"`
 	Mode           string              `json:"mode"`
 	LookbackHours  *int                `json:"lookbackHours"`
 	GHADelay       *GHADelay           `json:"ghaDelay,omitempty"`
@@ -140,6 +141,7 @@ type StatusFile struct {
 type WorkflowRun struct {
 	ID           int64  `json:"id"`
 	Name         string `json:"name"`
+	DisplayTitle string `json:"display_title"`
 	Event        string `json:"event"`
 	Status       string `json:"status"`
 	Conclusion   string `json:"conclusion"`
@@ -669,7 +671,8 @@ func computeRecentGHADelays(runsByWorkflow map[string][]WorkflowRun, existing []
 			if err != nil {
 				continue
 			}
-			m := reRunCronTime.FindStringSubmatch(r.Name)
+			runName := firstNonEmpty(r.DisplayTitle, r.Name)
+			m := reRunCronTime.FindStringSubmatch(runName)
 			if len(m) != 3 {
 				continue
 			}
@@ -687,7 +690,7 @@ func computeRecentGHADelays(runsByWorkflow map[string][]WorkflowRun, existing []
 			byID[r.ID] = GHADelay{
 				RunID:        r.ID,
 				Workflow:     wf,
-				RunName:      r.Name,
+				RunName:      runName,
 				PlannedAt:    planned.UTC().Format(time.RFC3339),
 				StartedAt:    actualStart.UTC().Format(time.RFC3339),
 				DelaySeconds: delaySec,
@@ -724,6 +727,7 @@ func loadReadme(client *http.Client, relPath string) (string, error) {
 }
 
 func main() {
+	buildStartedAt := time.Now().UTC()
 	outputPath := os.Getenv("STATUS_OUTPUT")
 	if outputPath == "" {
 		outputPath = "status.json"
@@ -748,7 +752,7 @@ func main() {
 	}
 
 	isIncremental := existing != nil
-	sinceISO := time.Now().UTC().Add(-time.Duration(lookbackHours) * time.Hour).Format("2006-01-02T15:04:05Z")
+	sinceISO := buildStartedAt.Add(-time.Duration(lookbackHours) * time.Hour).Format("2006-01-02T15:04:05Z")
 	if isIncremental {
 		fmt.Printf("Mode: incremental (since %s)\n", sinceISO)
 	} else {
@@ -758,7 +762,8 @@ func main() {
 	client := &http.Client{Timeout: 30 * time.Second}
 
 	catalogs := make(map[string]Catalog)
-	workflowSet := make(map[string]bool)
+	// The status workflow contributes delay samples, not wiki task or job rows.
+	workflowSet := map[string]bool{"deploy-status.yaml": true}
 	for _, cfg := range sites {
 		md, err := loadReadme(client, cfg.ReadmePath)
 		if err != nil {
@@ -916,6 +921,7 @@ func main() {
 
 	out := StatusFile{
 		GeneratedAt:    time.Now().UTC().Format(time.RFC3339),
+		BuildStartedAt: buildStartedAt.Format(time.RFC3339),
 		Mode:           mode,
 		LookbackHours:  lbPtr,
 		GHADelay:       ghaDelay,
