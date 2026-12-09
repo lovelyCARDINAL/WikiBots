@@ -1981,7 +1981,7 @@ All monthly tasks are scheduled at 22:20.
     }
 
     function snapshotRunQuery(snapshot) {
-      const startedAt = Date.parse(snapshot?.buildStartedAt ?? snapshot?.generatedAt);
+      const startedAt = Date.parse(snapshot?.buildStartedAt || snapshot?.generatedAt);
       if (!Number.isFinite(startedAt)) return null;
       const since = new Date(startedAt).toISOString().replace(/\.\d{3}Z$/, "Z");
       return `created=${encodeURIComponent(`>=${since}`)}&per_page=100`;
