@@ -5,10 +5,10 @@ import { type InterfaceCommit, interfaceCommitLink } from './interface-commit.ts
 import { type CurrentInterfacePage, gadgetsDefinitionTitle, type InterfacePage, type InterfaceSite, isInterfaceResourceTitle, normalizeInterfaceEditText, type PlannedInterfaceEdit } from './interface-deploy.ts';
 
 const flags = ['ResourceLoader', 'hidden', 'default', 'package', 'supportsUrlLoad'];
-// Match the compact option order used by the existing interface deployer, not YAML key order.
+// Match the option order in the live Gadgets-definition, not YAML key order.
 const optionOrder = [
-	'ResourceLoader', 'hidden', 'default', 'supportsUrlLoad', 'skins', 'type', 'package',
-	'rights', 'peers', 'dependencies', 'actions', 'categories', 'namespaces', 'contentModels',
+	'ResourceLoader', 'hidden', 'default', 'skins', 'type', 'package',
+	'rights', 'peers', 'dependencies', 'actions', 'categories', 'namespaces', 'contentModels', 'supportsUrlLoad',
 ];
 const deployMetadata = ['_sites', '_section', '_files'];
 const allowedKey = /^[\w.-]+$/;

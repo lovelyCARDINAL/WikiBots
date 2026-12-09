@@ -72,7 +72,7 @@ test('interface fallback plans only changed pages and retains the reviewed base 
 	assert.throws(() => planInterfaceEdit(page, { ...current, revisions: [] }), /缺少当前版本/);
 });
 
-test('Gadgets-definition uses compact legacy option order and respects site overrides', async () => {
+test('Gadgets-definition uses compact live option order and respects site overrides', async () => {
 	const dir = await mkdtemp(path.join(os.tmpdir(), 'interface-definition-'));
 	try {
 		const gadgets = path.join(dir, 'src', 'gadgets');
@@ -89,8 +89,8 @@ test('Gadgets-definition uses compact legacy option order and respects site over
 		await writeFile(path.join(gadgets, 'zhOnly', 'definition.yaml'), `${config}\n_sites: [zh]\n`);
 		await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), 'default: true\ndependencies: []\n');
 		assert.equal(await generateGadgetsDefinition(dir, 'commons'),
-			'== browsing ==\n* test[ResourceLoader|default|supportsUrlLoad|skins=vector-2022|type=general|rights=autopatrol|actions=view|namespaces=0]|test.css|test.js\n');
-		const options = 'ResourceLoader|supportsUrlLoad|skins=vector-2022|type=general|rights=autopatrol|dependencies=mediawiki.util|actions=view|namespaces=0';
+			'== browsing ==\n* test[ResourceLoader|default|skins=vector-2022|type=general|rights=autopatrol|actions=view|namespaces=0|supportsUrlLoad]|test.css|test.js\n');
+		const options = 'ResourceLoader|skins=vector-2022|type=general|rights=autopatrol|dependencies=mediawiki.util|actions=view|namespaces=0|supportsUrlLoad';
 		assert.equal(await generateGadgetsDefinition(dir, 'zh'),
 			`== browsing ==\n* test[${options}]|test.css|test.js\n* zhOnly[${options}]|test.css|test.js\n`);
 		await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), 'unknownOption: true\n');
