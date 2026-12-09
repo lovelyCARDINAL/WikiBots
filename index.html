@@ -171,10 +171,23 @@
     }
 
     .toolbar {
+      --toolbar-height: 34px;
+      --language-segment-height: 26px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 8px;
+    }
+
+    .toolbar #langGroup,
+    .toolbar :is(#skinToggle, #tokenToggleBtn, #refreshBtn) {
+      box-sizing: border-box;
+      height: var(--toolbar-height);
+      min-height: var(--toolbar-height);
+    }
+
+    .toolbar #langGroup .seg-btn {
+      min-height: var(--language-segment-height);
     }
 
     button, input, select {
@@ -975,7 +988,12 @@
       .brand-icon svg { width: 18px; height: 18px; }
       h1 { font-size: 17px; }
       .subtitle { font-size: 12px; overflow-wrap: anywhere; }
-      .toolbar { width: 100%; gap: 6px; }
+      .toolbar {
+        --toolbar-height: 32px;
+        --language-segment-height: 24px;
+        width: 100%;
+        gap: 6px;
+      }
       .toolbar #rateInfo { width: 100%; margin: 0 0 2px !important; font-size: 11.5px; }
       .seg-btn { padding: 3px 7px; font-size: 11.5px; min-height: 24px; }
       .seg-icon-btn { padding: 3px 6px; }
