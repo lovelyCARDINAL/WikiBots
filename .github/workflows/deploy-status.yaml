@@ -1,9 +1,29 @@
-name: "[status] Build & Deploy Status Page (every 3h from 02:00 UTC+8)"
+name: "[status] Build & Deploy Status Page"
+run-name: >-
+  ${{
+    format('[status] {0}',
+      (github.event.schedule == '0 18 * * *' && '02:00 Build & Deploy Status Page')
+      || (github.event.schedule == '0 21 * * *' && '05:00 Build & Deploy Status Page')
+      || (github.event.schedule == '0 0 * * *' && '08:00 Build & Deploy Status Page')
+      || (github.event.schedule == '0 3 * * *' && '11:00 Build & Deploy Status Page')
+      || (github.event.schedule == '0 6 * * *' && '14:00 Build & Deploy Status Page')
+      || (github.event.schedule == '0 9 * * *' && '17:00 Build & Deploy Status Page')
+      || (github.event.schedule == '0 12 * * *' && '20:00 Build & Deploy Status Page')
+      || (github.event.schedule == '0 15 * * *' && '23:00 Build & Deploy Status Page')
+      || 'Build & Deploy Status Page'
+    )
+  }}
 
 on:
   schedule:
-    # 北京时间 02:00、05:00、08:00、11:00、14:00、17:00、20:00、23:00
-    - cron: "0 */3 * * *"
+    - cron: "0 18 * * *" # Daily 02:00 UTC+8
+    - cron: "0 21 * * *" # Daily 05:00 UTC+8
+    - cron: "0 0 * * *" # Daily 08:00 UTC+8
+    - cron: "0 3 * * *" # Daily 11:00 UTC+8
+    - cron: "0 6 * * *" # Daily 14:00 UTC+8
+    - cron: "0 9 * * *" # Daily 17:00 UTC+8
+    - cron: "0 12 * * *" # Daily 20:00 UTC+8
+    - cron: "0 15 * * *" # Daily 23:00 UTC+8
   workflow_dispatch:
     inputs:
       force_full:
