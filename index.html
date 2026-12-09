@@ -171,10 +171,23 @@
     }
 
     .toolbar {
+      --toolbar-height: 34px;
+      --language-segment-height: 26px;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       gap: 8px;
+    }
+
+    .toolbar #langGroup,
+    .toolbar :is(#skinToggle, #tokenToggleBtn, #refreshBtn) {
+      box-sizing: border-box;
+      height: var(--toolbar-height);
+      min-height: var(--toolbar-height);
+    }
+
+    .toolbar #langGroup .seg-btn {
+      min-height: var(--language-segment-height);
     }
 
     button, input, select {
@@ -474,6 +487,8 @@
       border-color: var(--border-strong);
       box-shadow: var(--shadow-sm);
     }
+
+    .site-btn-label { display: contents; }
 
     .site-dot {
       width: 8px;
@@ -973,7 +988,12 @@
       .brand-icon svg { width: 18px; height: 18px; }
       h1 { font-size: 17px; }
       .subtitle { font-size: 12px; overflow-wrap: anywhere; }
-      .toolbar { width: 100%; gap: 6px; }
+      .toolbar {
+        --toolbar-height: 32px;
+        --language-segment-height: 24px;
+        width: 100%;
+        gap: 6px;
+      }
       .toolbar #rateInfo { width: 100%; margin: 0 0 2px !important; font-size: 11.5px; }
       .seg-btn { padding: 3px 7px; font-size: 11.5px; min-height: 24px; }
       .seg-icon-btn { padding: 3px 6px; }
@@ -988,6 +1008,30 @@
       .top-bar { gap: 8px; margin-bottom: 10px; }
       .site-tabs { padding: 3px; gap: 4px; }
       .site-btn { padding: 6px 8px; font-size: 12.5px; gap: 5px; min-width: 0; }
+      [data-skin="gemini"] .site-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        align-items: stretch;
+        padding: 3px;
+        gap: 4px;
+      }
+      [data-skin="gemini"] .site-btn {
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 6px 4px;
+        font-size: clamp(11px, 3.4vw, 12.5px);
+        gap: 3px;
+        min-width: 0;
+      }
+      [data-skin="gemini"] .site-btn-label {
+        display: inline-flex;
+        align-items: center;
+        max-width: 100%;
+        gap: 4px;
+        white-space: nowrap;
+      }
+      [data-skin="gemini"] .site-btn-label > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
       .pill-count { font-size: 10.5px; padding: 1px 6px; }
 
       .delay-pill { padding: 6px 10px; font-size: 12px; white-space: normal; text-align: left; }
@@ -1147,18 +1191,24 @@
       <div class="top-bar">
         <div class="site-tabs" id="siteTabs">
           <button class="site-btn active" data-site="moegirl" type="button">
-            <span class="site-dot" style="background:#10b981"></span>
-            <span id="siteLabel-moegirl">萌娘百科<span class="label-suffix"> Moegirl</span></span>
+            <span class="site-btn-label">
+              <span class="site-dot" style="background:#10b981"></span>
+              <span id="siteLabel-moegirl">萌娘百科<span class="label-suffix"> Moegirl</span></span>
+            </span>
             <span class="pill-count" id="siteBadge-moegirl">-</span>
           </button>
           <button class="site-btn" data-site="qiuwen" type="button">
-            <span class="site-dot" style="background:#6366f1"></span>
-            <span id="siteLabel-qiuwen">求闻百科<span class="label-suffix"> Qiuwen</span></span>
+            <span class="site-btn-label">
+              <span class="site-dot" style="background:#6366f1"></span>
+              <span id="siteLabel-qiuwen">求闻百科<span class="label-suffix"> Qiuwen</span></span>
+            </span>
             <span class="pill-count" id="siteBadge-qiuwen">-</span>
           </button>
           <button class="site-btn" data-site="bwiki" type="button">
-            <span class="site-dot" style="background:#0ea5e9"></span>
-            <span id="siteLabel-bwiki">BWIKI</span>
+            <span class="site-btn-label">
+              <span class="site-dot" style="background:#0ea5e9"></span>
+              <span id="siteLabel-bwiki">BWIKI</span>
+            </span>
             <span class="pill-count" id="siteBadge-bwiki">-</span>
           </button>
         </div>
