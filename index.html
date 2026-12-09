@@ -1751,6 +1751,8 @@ All monthly tasks are scheduled at 22:20.
         bwiki: { daily: [], weekly: [], monthly: [] },
       },
       runsByWorkflow: {},
+      unfinishedRuns: new Map(),
+      unfinishedJobs: new Map(),
       rate: null,
       loading: false,
     };
@@ -1987,10 +1989,10 @@ All monthly tasks are scheduled at 22:20.
       return `created=${encodeURIComponent(`>=${since}`)}&per_page=100`;
     }
 
-    async function ghFetch(url) {
+    async function ghFetch(url, cacheVersion = "") {
       const headers = { Accept: "application/vnd.github+json" };
       const token = (localStorage.getItem(STORAGE_TOKEN_KEY) || "").trim();
-      const key = `${token ? "authenticated" : "anonymous"}:${url}`;
+      const key = `${token ? "authenticated" : "anonymous"}:${url}${cacheVersion && `:${cacheVersion}`}`;
       const cached = (getCache(STORAGE_LIVE_KEY) || {})[key];
       if (cached?.expiresAt > Date.now()) return cached.data;
       if (token) headers.Authorization = `Bearer ${token}`;
@@ -2128,18 +2130,62 @@ All monthly tasks are scheduled at 22:20.
       return null;
     }
 
+    function isUnfinishedSnapshotTask(entry) {
+      return Number.isSafeInteger(entry?.runId) && entry.runId > 0
+        && ["queued", "in_progress", "waiting", "pending", "requested"].includes(entry.status);
+    }
+
+    function latestTaskRun(runs, taskId, snap) {
+      return runs.find((run) => runMatchesTask(run, taskId))
+        || (isUnfinishedSnapshotTask(snap) ? state.unfinishedRuns.get(snap.runId) : null);
+    }
+
+    async function refreshUnfinishedRuns(workflowRuns) {
+      const listed = new Map(Object.values(workflowRuns).flatMap((runs) => runs.map((run) => [run.id, run])));
+      const needed = new Set();
+      for (const [siteKey, cfg] of Object.entries(SITES)) {
+        for (const freq of ["daily", "weekly", "monthly"]) {
+          const runs = workflowRuns[cfg.workflows[freq]] || [];
+          for (const task of state.catalogs[siteKey][freq]) {
+            const snap = state.snapshot?.sites?.[siteKey]?.tasks?.[task.id];
+            if (isUnfinishedSnapshotTask(snap) && !runs.some((run) => runMatchesTask(run, task.id))) {
+              needed.add(snap.runId);
+            }
+          }
+        }
+      }
+      for (const id of needed) {
+        if (listed.has(id)) {
+          state.unfinishedRuns.set(id, listed.get(id));
+          continue;
+        }
+        if (state.rate && state.rate.remaining <= 2) {
+          showBanner(t().warnRateLimit, "warn");
+          break;
+        }
+        try {
+          const run = await ghFetch(`${API_BASE}/actions/runs/${id}`);
+          if (run?.id === id) state.unfinishedRuns.set(id, run);
+        } catch {
+          // Keep this task's snapshot without dropping other live results.
+        }
+      }
+    }
+
     function resolveTaskStatus(siteKey, task, runs, jobsCache, timeoutCache) {
       const snap = state.snapshot?.sites?.[siteKey]?.tasks?.[task.id] || null;
-      const matchedRuns = runs.filter((r) => runMatchesTask(r, task.id));
+      const latest = latestTaskRun(runs, task.id, snap);
 
       let live = null;
-      if (matchedRuns.length > 0) {
-        const latest = matchedRuns[0];
+      if (latest) {
         const tokens = runTokens(latest.name);
         const isMulti = tokens.length > 1 || Boolean(TASK_ALIASES[task.id]);
 
-        if (jobsCache[latest.id]) {
-          const jobRes = resolveFromJobs(jobsCache[latest.id], task.id, timeoutCache);
+        const jobs = snap?.runId === latest.id && isUnfinishedSnapshotTask(snap)
+          ? state.unfinishedJobs.get(latest.id)
+          : jobsCache[latest.id];
+        if (jobs) {
+          const jobRes = resolveFromJobs(jobs, task.id, timeoutCache);
           if (jobRes) live = { ...jobRes, run: latest };
         }
         if (!live) {
@@ -2592,6 +2638,8 @@ All monthly tasks are scheduled at 22:20.
     async function loadAll() {
       if (state.loading) return;
       state.loading = true;
+      state.unfinishedRuns.clear();
+      state.unfinishedJobs.clear();
       const tr = t();
       const btn = document.getElementById("refreshBtn");
       btn.disabled = true;
@@ -2647,6 +2695,8 @@ All monthly tasks are scheduled at 22:20.
         );
         state.runsByWorkflow = Object.fromEntries(runsEntries);
         render();
+        await refreshUnfinishedRuns(state.runsByWorkflow);
+        render();
 
         if (state.jobPrecision) {
           const jobsCache = getCache(STORAGE_JOBS_KEY);
@@ -2658,14 +2708,23 @@ All monthly tasks are scheduled at 22:20.
             for (const freq of ["daily", "weekly", "monthly"]) {
               const runs = state.runsByWorkflow[cfg.workflows[freq]] || [];
               for (const task of cat[freq]) {
-                const latest = runs.find((r) => runMatchesTask(r, task.id));
-                if (!latest) continue;
                 const snapEntry = state.snapshot?.sites?.[siteKey]?.tasks?.[task.id];
-                if (snapEntry && snapEntry.runId === latest.id && latest.status === "completed") continue;
+                const latest = latestTaskRun(runs, task.id, snapEntry);
+                if (!latest) continue;
                 const tokens = runTokens(latest.name);
                 const needsJob = tokens.length > 1 || latest.conclusion !== "success" || Boolean(TASK_ALIASES[task.id]);
+                if (snapEntry?.runId === latest.id) {
+                  if (isUnfinishedSnapshotTask(snapEntry)) {
+                    if (latest.status === "completed" && needsJob) {
+                      needRuns.set(latest.id, { run: latest, wasUnfinished: true });
+                    }
+                    // For a run still in progress, use the run result without spending another call.
+                    continue;
+                  }
+                  if (latest.status === "completed") continue;
+                }
                 if (needsJob && (!jobsCache[latest.id] || latest.status !== "completed")) {
-                  needRuns.set(latest.id, latest);
+                  if (!needRuns.has(latest.id)) needRuns.set(latest.id, { run: latest, wasUnfinished: false });
                 }
               }
             }
@@ -2678,9 +2737,12 @@ All monthly tasks are scheduled at 22:20.
               showBanner(t().warnRateLimit, "warn");
               break;
             }
-            const run = toFetch[i];
-            const data = await ghFetch(`${API_BASE}/actions/runs/${run.id}/jobs`);
+            const { run, wasUnfinished } = toFetch[i];
+            // Don't reuse a jobs response captured while this run was unfinished.
+            const cacheVersion = wasUnfinished ? `completed-${run.run_attempt || 1}` : "";
+            const data = await ghFetch(`${API_BASE}/actions/runs/${run.id}/jobs`, cacheVersion);
             if (data.jobs) {
+              if (wasUnfinished) state.unfinishedJobs.set(run.id, data.jobs);
               jobsCache[run.id] = data.jobs;
               for (const job of data.jobs) {
                 if (job.conclusion === "cancelled" && typeof timeoutCache[job.id] === "undefined") {
