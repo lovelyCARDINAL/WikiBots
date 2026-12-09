@@ -1232,7 +1232,8 @@
     const STORAGE_SKIN_KEY = "wikibots_status_skin";
     // Keep this breakpoint aligned with the ChatGPT sidebar in skins/chatgpt.css.
     const delaySidebarMedia = window.matchMedia("(min-width: 1080px)");
-    const ONE_DAY_HOURS = 24;
+    const STORAGE_LIVE_KEY = "wikibots_status_live_cache_v1";
+    const LIVE_CACHE_MS = 20 * 60 * 1000;
     const RE_TIMEOUT_MSG = /exceeded the maximum execution time|timed out|timeout/i;
 
     // 皮肤注册表：未来新增皮肤只需在 skins/ 添加 CSS 并在此追加一项
@@ -1359,16 +1360,16 @@
         srcSnap: "status.json 快照",
         srcFallback: "内置备份",
         srcLabel: "清单来源",
-        snapMeta: (t) => `6h 兜底快照: ${t}（实时仅查最近 24h）`,
-        noSnapMeta: "无兜底快照（已回溯历史）",
+        snapMeta: (t) => `快照：${t}（仅查询快照构建后，缓存 20 分钟）`,
+        noSnapMeta: "暂无快照，暂不查询实时状态",
         delayNone: "⏱️ 暂无 GitHub Actions 定时样本",
         delayPill: (dur, level) => `⏱️ GitHub Actions 延迟疑似 ${dur} · ${level}`,
         delayLevels: { low: "正常", info: "轻度延迟", med: "中度延迟", high: "严重延迟" },
         delayDrawerTitle: "最近 3 次自动定时任务（三项目合并，不含手动触发）",
         delayRowMeta: (planned, actual, dur) => `计划 ${planned} → 启动 ${actual}（延迟 ${dur}）`,
         badgeFail: (f, t) => `${f} 异常 / ${t}`,
-        warnRateLimit: "GitHub API 匿名限额即将耗尽，部分多任务 Run 暂时显示 Run 级状态（可点击右上角 🔑 配置只读 Token，或等待 6h 构建兜底）。",
-        warnSnapFallback: (msg, t) => `实时增量刷新受限（${msg}），当前展示 ${t} 的 6h 兜底快照。`,
+        warnRateLimit: "GitHub API 匿名限额即将耗尽，部分多任务 Run 暂时显示 Run 级状态（可点击右上角 🔑 配置只读 Token，或等待下次构建）。",
+        warnSnapFallback: (msg, t) => `实时增量刷新受限（${msg}），当前展示 ${t} 的快照。`,
         errLoad: (msg) => `加载失败：${msg}`,
         weekdaysNarrow: ["日", "一", "二", "三", "四", "五", "六"],
         weekdaysShort: { "周一": "周一", "周二": "周二", "周三": "周三", "周四": "周四", "周五": "周五", "周六": "周六", "周日": "周日" },
@@ -1457,16 +1458,16 @@
         srcSnap: "status.json 快照",
         srcFallback: "內建備份",
         srcLabel: "清單來源",
-        snapMeta: (t) => `6h 兜底快照: ${t}（即時僅查最近 24h）`,
-        noSnapMeta: "無兜底快照（已回溯歷史）",
+        snapMeta: (t) => `快照：${t}（僅查詢快照建置後，快取 20 分鐘）`,
+        noSnapMeta: "暫無快照，暫不查詢即時狀態",
         delayNone: "⏱️ 暫無 GitHub Actions 定時樣本",
         delayPill: (dur, level) => `⏱️ GitHub Actions 延遲疑似 ${dur} · ${level}`,
         delayLevels: { low: "正常", info: "輕度延遲", med: "中度延遲", high: "嚴重延遲" },
         delayDrawerTitle: "最近 3 次自動定時任務（三專案合併，不含手動觸發）",
         delayRowMeta: (planned, actual, dur) => `計劃 ${planned} → 啟動 ${actual}（延遲 ${dur}）`,
         badgeFail: (f, t) => `${f} 異常 / ${t}`,
-        warnRateLimit: "GitHub API 匿名限額即將耗盡，部分多任務 Run 暫時顯示 Run 級狀態（可點擊右上角 🔑 設定唯讀 Token，或等待 6h 建置兜底）。",
-        warnSnapFallback: (msg, t) => `即時增量重新整理受限（${msg}），目前顯示 ${t} 的 6h 兜底快照。`,
+        warnRateLimit: "GitHub API 匿名限額即將耗盡，部分多任務 Run 暫時顯示 Run 級狀態（可點擊右上角 🔑 設定唯讀 Token，或等待下次建置）。",
+        warnSnapFallback: (msg, t) => `即時增量重新整理受限（${msg}），目前顯示 ${t} 的快照。`,
         errLoad: (msg) => `載入失敗：${msg}`,
         weekdaysNarrow: ["日", "一", "二", "三", "四", "五", "六"],
         weekdaysShort: { "周一": "週一", "周二": "週二", "周三": "週三", "周四": "週四", "周五": "週五", "周六": "週六", "周日": "週日" },
@@ -1555,16 +1556,16 @@
         srcSnap: "status.json snapshot",
         srcFallback: "Built-in fallback",
         srcLabel: "Catalog",
-        snapMeta: (t) => `6h snapshot: ${t} (live fetches last 24h only)`,
-        noSnapMeta: "No snapshot (full history fallback)",
+        snapMeta: (t) => `Snapshot: ${t} (live updates since the build, cached for 20 min)`,
+        noSnapMeta: "No snapshot; live queries paused",
         delayNone: "⏱️ No GitHub Actions schedule samples",
         delayPill: (dur, level) => `⏱️ GitHub Actions delay ~${dur} · ${level}`,
         delayLevels: { low: "Normal", info: "Mild", med: "Moderate", high: "Severe" },
         delayDrawerTitle: "Latest 3 scheduled runs (all 3 projects, excluding manual runs)",
         delayRowMeta: (planned, actual, dur) => `Planned ${planned} → Started ${actual} (delay ${dur})`,
         badgeFail: (f, t) => `${f} issue / ${t}`,
-        warnRateLimit: "Anonymous GitHub API rate limit nearly exhausted; some multi-task runs show run-level status (click 🔑 to add a read-only Token or wait for the 6h snapshot).",
-        warnSnapFallback: (msg, t) => `Live incremental refresh limited (${msg}); showing 6h snapshot from ${t}.`,
+        warnRateLimit: "Anonymous GitHub API rate limit nearly exhausted; some multi-task runs show run-level status (click 🔑 to add a read-only Token or wait for the next snapshot).",
+        warnSnapFallback: (msg, t) => `Live incremental refresh limited (${msg}); showing snapshot from ${t}.`,
         errLoad: (msg) => `Load failed: ${msg}`,
         weekdaysNarrow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
         weekdaysShort: { "周一": "Mon", "周二": "Tue", "周三": "Wed", "周四": "Thu", "周五": "Fri", "周六": "Sat", "周日": "Sun" },
@@ -1979,9 +1980,19 @@ All monthly tasks are scheduled at 22:20.
       };
     }
 
+    function snapshotRunQuery(snapshot) {
+      const startedAt = Date.parse(snapshot?.buildStartedAt ?? snapshot?.generatedAt);
+      if (!Number.isFinite(startedAt)) return null;
+      const since = new Date(startedAt).toISOString().replace(/\.\d{3}Z$/, "Z");
+      return `created=${encodeURIComponent(`>=${since}`)}&per_page=100`;
+    }
+
     async function ghFetch(url) {
       const headers = { Accept: "application/vnd.github+json" };
       const token = (localStorage.getItem(STORAGE_TOKEN_KEY) || "").trim();
+      const key = `${token ? "authenticated" : "anonymous"}:${url}`;
+      const cached = (getCache(STORAGE_LIVE_KEY) || {})[key];
+      if (cached?.expiresAt > Date.now()) return cached.data;
       if (token) headers.Authorization = `Bearer ${token}`;
       const res = await fetch(url, { headers });
       const remaining = res.headers.get("X-RateLimit-Remaining");
@@ -1995,7 +2006,15 @@ All monthly tasks are scheduled at 22:20.
         const msg = await res.text();
         throw new Error(`GitHub API ${res.status}: ${msg.slice(0, 160)}`);
       }
-      return res.json();
+      const data = await res.json();
+      if ((localStorage.getItem(STORAGE_TOKEN_KEY) || "").trim() === token) {
+        const now = Date.now();
+        const cache = Object.fromEntries(Object.entries(getCache(STORAGE_LIVE_KEY) || {})
+          .filter(([, entry]) => entry?.expiresAt > now));
+        cache[key] = { data, expiresAt: now + LIVE_CACHE_MS };
+        saveCache(STORAGE_LIVE_KEY, cache);
+      }
+      return data;
     }
 
     function updateTokenBtnUI() {
@@ -2594,7 +2613,7 @@ All monthly tasks are scheduled at 22:20.
             }
           }
         } catch {
-          state.snapshot = null;
+          // Keep the last valid snapshot if a refresh fails.
         }
 
         try {
@@ -2616,9 +2635,11 @@ All monthly tasks are scheduled at 22:20.
           }
         }
 
-        const hasSnapshot = Boolean(state.snapshot?.generatedAt);
-        const sinceIso = new Date(Date.now() - ONE_DAY_HOURS * 3600 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
-        const query = hasSnapshot ? `created=${encodeURIComponent(`>=${sinceIso}`)}&per_page=100` : "per_page=100";
+        const query = snapshotRunQuery(state.snapshot);
+        if (!query) {
+          render();
+          return;
+        }
 
         const workflowFiles = [...new Set(Object.values(SITES).flatMap((s) => Object.values(s.workflows)))];
         const runsEntries = await Promise.all(
@@ -2767,6 +2788,8 @@ All monthly tasks are scheduled at 22:20.
     });
 
     document.getElementById("saveTokenBtn").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_LIVE_KEY);
+      state.rate = null;
       localStorage.setItem(STORAGE_TOKEN_KEY, document.getElementById("tokenInput").value.trim());
       document.getElementById("tokenBox").classList.remove("show");
       updateTokenBtnUI();
@@ -2774,6 +2797,8 @@ All monthly tasks are scheduled at 22:20.
     });
 
     document.getElementById("clearTokenBtn").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_LIVE_KEY);
+      state.rate = null;
       localStorage.removeItem(STORAGE_TOKEN_KEY);
       document.getElementById("tokenInput").value = "";
       document.getElementById("tokenBox").classList.remove("show");
