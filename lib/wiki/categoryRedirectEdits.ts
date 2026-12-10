@@ -6,6 +6,7 @@ import { assertEditSuccess, isEditConflict, queryWithRetry, warnPageProtection }
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
+import { isCategoryRedirectDoc } from './categoryRedirectDocs.ts';
 import type { WikiToken } from './parserTypes.ts';
 
 export interface CategoryRedirectRewrite {
@@ -18,6 +19,7 @@ export interface CategoryRedirectEdit {
 	revid: number;
 	rewrites: CategoryRedirectRewrite[];
 	expectedTitle?: string;
+	transcludedDoc?: boolean;
 }
 
 interface CategoryRedirectEditOptions {
@@ -31,23 +33,41 @@ interface CategoryRedirectEditOptions {
 interface Revision {
 	content?: string;
 	revid?: number;
-	slots?: { main?: { content?: string } };
+	contentmodel?: string;
+	slots?: { main?: { content?: string; contentmodel?: string } };
 }
 
 export interface CategoryRedirectMember {
 	pageid: number;
+	ns?: number;
 	title?: string;
 	revisions?: Revision[];
+}
+
+export function categoryRedirectSource(revision?: Revision): string | undefined {
+	const main = revision?.slots?.main ?? revision;
+	return main?.contentmodel && main.contentmodel !== 'wikitext' ? undefined : main?.content;
+}
+
+export function parseCategoryRedirectSource(
+	content: string,
+	transcludedDoc?: boolean,
+	deniesBotEdit?: CategoryRedirectEditOptions['deniesBotEdit'],
+): WikiToken | undefined {
+	const wikitext = Parser.parse(content, transcludedDoc);
+	// Check the full document for opt-outs even when its categories are read in transclusion mode.
+	return deniesBotEdit?.(transcludedDoc ? Parser.parse(content) : wikitext) ? undefined : wikitext;
 }
 
 function rewriteCategoryRedirect(
 	content: string,
 	rewrite: CategoryRedirectRewrite,
 	title: string | undefined,
-	deniesBotEdit?: CategoryRedirectEditOptions['deniesBotEdit'],
+	deniesBotEdit: CategoryRedirectEditOptions['deniesBotEdit'],
+	transcludedDoc?: boolean,
 ): { content: string; dependsOnTitle: boolean } | undefined {
-	const wikitext = Parser.parse(content);
-	if (deniesBotEdit?.(wikitext)) {
+	const wikitext = parseCategoryRedirectSource(content, transcludedDoc, deniesBotEdit);
+	if (!wikitext) {
 		return undefined;
 	}
 	const dependsOnTitle = rewrite.apply(wikitext, title) === true;
@@ -57,25 +77,27 @@ function rewriteCategoryRedirect(
 
 export function queueCategoryRedirectEdit(
 	edits: Record<number, CategoryRedirectEdit>,
-	{ pageid, title, revisions }: CategoryRedirectMember,
+	{ pageid, ns, title, revisions }: CategoryRedirectMember,
 	rewrite: CategoryRedirectRewrite,
 	deniesBotEdit?: CategoryRedirectEditOptions['deniesBotEdit'],
 ): boolean {
 	const pending = edits[pageid];
 	const revision = pending ?? revisions?.[0];
-	if (typeof revision?.content !== 'string' || !revision.revid) {
+	const content = pending?.content ?? categoryRedirectSource(revisions?.[0]);
+	if (content === undefined || !revision?.revid) {
 		return false;
 	}
 	// Keep all title-sensitive changes in a combined edit on the same title snapshot.
 	const currentTitle = pending?.expectedTitle ?? title;
-	const updated = rewriteCategoryRedirect(revision.content, rewrite, currentTitle, pending ? undefined : deniesBotEdit);
+	const transcludedDoc = pending?.transcludedDoc ?? isCategoryRedirectDoc(ns, currentTitle);
+	const updated = rewriteCategoryRedirect(content, rewrite, currentTitle, pending ? undefined : deniesBotEdit, transcludedDoc);
 	if (!updated) {
 		return false;
 	}
 	const rewrites = pending?.rewrites ?? [];
 	rewrites.push(rewrite);
-	const expectedTitle = pending?.expectedTitle ?? (updated.dependsOnTitle ? currentTitle : undefined);
-	edits[pageid] = { content: updated.content, revid: revision.revid, rewrites, ...expectedTitle && { expectedTitle } };
+	const expectedTitle = pending?.expectedTitle ?? (updated.dependsOnTitle || transcludedDoc ? currentTitle : undefined);
+	edits[pageid] = { content: updated.content, revid: revision.revid, rewrites, ...expectedTitle && { expectedTitle }, ...transcludedDoc && { transcludedDoc } };
 	return true;
 }
 
@@ -121,12 +143,16 @@ export async function applyCategoryRedirectEdits(
 				action: 'query',
 				pageids: pageid,
 				prop: 'revisions',
-				rvprop: 'ids|content',
+				rvprop: 'ids|content|contentmodel',
 				rvslots: 'main',
 			}, { label: `${label} 获取最新版本` });
 			const latestPage = Object.values(data?.query?.pages ?? {})[0];
 			const revision = latestPage?.revisions?.[0];
-			const latestContent = revision?.slots?.main?.content ?? revision?.content;
+			if (edit.transcludedDoc && latestPage?.title !== edit.expectedTitle) {
+				console.warn(`${label} 跳过: 文档页名已变化或无法确认`);
+				return;
+			}
+			const latestContent = categoryRedirectSource(revision);
 			if (typeof latestContent !== 'string' || !revision?.revid || revision.revid === edit.revid) {
 				console.warn(`${label} 跳过: 编辑冲突后未取得可用的新版本`);
 				return;
@@ -135,7 +161,7 @@ export async function applyCategoryRedirectEdits(
 			const rewrites: CategoryRedirectRewrite[] = [];
 			let content = latestContent;
 			for (const rewrite of edit.rewrites) {
-				const updated = rewriteCategoryRedirect(content, rewrite, latestPage?.title, deniesBotEdit);
+				const updated = rewriteCategoryRedirect(content, rewrite, latestPage?.title, deniesBotEdit, edit.transcludedDoc);
 				if (updated !== undefined) {
 					({ content } = updated);
 					rewrites.push(rewrite);

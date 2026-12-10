@@ -1,7 +1,8 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import type { MwRedirectItem } from '#lib/types/mediawiki.d.ts';
-import type { CategoryRedirectMember, CategoryRedirectRewrite } from './categoryRedirectEdits.ts';
+import { isCategoryRedirectDoc } from './categoryRedirectDocs.ts';
+import { categoryRedirectSource, parseCategoryRedirectSource, type CategoryRedirectMember, type CategoryRedirectRewrite } from './categoryRedirectEdits.ts';
 import type { CategoryToken, WikiToken } from './parserTypes.ts';
 
 function categoryTitle(value: string) {
@@ -54,14 +55,13 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 			}
 		}
 		const candidates = new Set<string>();
-		for (const { revisions } of members) {
-			const revision = revisions?.[0];
-			const content = revision?.content ?? revision?.slots?.main?.content;
+		for (const member of members) {
+			const content = categoryRedirectSource(member.revisions?.[0]);
 			if (!content) {
 				continue;
 			}
-			const root = Parser.parse(content);
-			if (deniesBotEdit?.(root)) {
+			const root = parseCategoryRedirectSource(content, isCategoryRedirectDoc(member.ns, member.title), deniesBotEdit);
+			if (!root) {
 				continue;
 			}
 			for (const link of root.querySelectorAll<CategoryToken>('category')) {

@@ -258,7 +258,7 @@ describe('qiuwen tasks', () => {
 			if (body.get('action') === 'query') {
 				const pageid = String(body.get('pageids'));
 				requests.push(`read ${pageid}`);
-				assert.equal(body.get('rvprop'), 'ids|content');
+				assert.equal(body.get('rvprop'), 'ids|content|contentmodel');
 				assert.equal(body.get('rvslots'), 'main');
 				return json({ query: { pages: {
 					[pageid]: { pageid: Number(pageid), revisions: [{ revid: 200, slots: { main: { content: latestContent[pageid] } } }] },
@@ -298,6 +298,38 @@ describe('qiuwen tasks', () => {
 		assert.equal(edits[1].get('summary'), '[Bot] 修复分类重定向：旧分类 → 新分类，另一旧分类 → 另一新分类');
 		assert.equal(edits[5].get('summary'), '[Bot] 修复分类重定向：旧分类 → 新分类');
 		assert.equal(process.exitCode, initialExitCode);
+	});
+
+	it('keeps /doc transclusion boundaries when replaying an edit conflict', async () => {
+		const title = 'Template:Example/doc';
+		const original = '<noinclude>[[Category:旧分类]]</noinclude>\n<includeonly>[[Category:旧分类]]</includeonly>';
+		const fresh = original.replace('[[Category:旧分类]]</includeonly>', '[[Category:旧分类|用户排序键]]</includeonly>');
+		const submitted: FormData[] = [];
+		const api = client(async (request) => {
+			assert.ok(request instanceof Request);
+			if (request.method === 'GET') {
+				return json({ query: { tokens: { csrftoken: 'test-token' } } });
+			}
+			const body = await request.formData();
+			if (body.get('prop') === 'info') {
+				return json({ query: { pages: [{ pageid: 47, title }] } });
+			}
+			if (body.get('prop') === 'revisions') {
+				return json({ query: { pages: [{ pageid: 47, title, revisions: [{ revid: 200, slots: { main: { content: fresh } } }] }] } });
+			}
+			submitted.push(body);
+			return body.get('baserevid') === '99'
+				? json({ errors: [{ code: 'editconflict', text: 'A newer revision exists' }] })
+				: json({ edit: { result: 'Success' } });
+		});
+		const edits: Record<number, CategoryRedirectEdit> = {};
+		assert.ok(queueCategoryRedirectEdit(edits, {
+			pageid: 47, title, ns: 10, revisions: [{ revid: 99, content: original }],
+		}, createQiuwenCategoryRedirectRewrite('Category:旧分类', '新分类', new Set(['旧分类']))));
+		await applyRedirectEdits(api, edits);
+		assert.deepEqual(submitted.map((body) => body.get('baserevid')), ['99', '200']);
+		assert.equal(String(submitted[1].get('text')).replaceAll('\r\n', '\n'),
+			'<noinclude>[[Category:旧分类]]</noinclude>\n<includeonly>[[Category:新分类|用户排序键]]</includeonly>');
 	});
 
 	it('reselects the Catnav parent using the current page title after an edit conflict', async () => {

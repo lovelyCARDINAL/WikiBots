@@ -9,6 +9,7 @@ import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { MwAllUser, MwQueryResponse, MwRedirectItem } from '#lib/types/mediawiki.d.ts';
+import { addCategoryRedirectDocs } from '#lib/wiki/categoryRedirectDocs.ts';
 import { queueCategoryRedirectEdit, type CategoryRedirectEdit, type CategoryRedirectMember } from '#lib/wiki/categoryRedirectEdits.ts';
 import { createDirectCategoryAliasFinder, queueCategoryRedirectWithAliasFallback } from '#lib/wiki/directCategoryAliases.ts';
 import { deniesBotEdit } from '#qiuwen/lib/bot.ts';
@@ -113,13 +114,13 @@ async function processCategoryRedirect(
 		const members = await fetchPaginatedPages<CategoryRedirectMember>(api, {
 			prop: 'revisions',
 			generator: 'categorymembers',
-			rvprop: 'ids|content',
+			rvprop: 'ids|content|contentmodel',
 			gcmtitle: title,
 			gcmlimit: '500',
 		}, { retry: 50 });
 
 		await queueCategoryRedirectWithAliasFallback(
-			members,
+			await addCategoryRedirectDocs(api, members),
 			(aliases) => createQiuwenCategoryRedirectRewrite(title, target, variant, aliases),
 			(unmatched) => findAliases(unmatched, target, variant),
 			(member, rewrite) => {
