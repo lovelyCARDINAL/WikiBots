@@ -38,3 +38,23 @@ test('CJC rejects malformed model headers and entries', () => {
 test('CJC does not access the model for an empty batch', async () => {
 	assert.deepEqual(await classifyChineseCandidates([]), []);
 });
+
+test('CJC shares in-flight loads but lets the next batch retry after failure', async (t) => {
+	const path = process.env.CJC_MODEL_PATH;
+	delete process.env.CJC_MODEL_PATH;
+	t.after(() => {
+		if (path !== undefined) {
+			process.env.CJC_MODEL_PATH = path;
+		}
+	});
+	let requests = 0;
+	t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response(null, { status: ++requests === 1 ? 503 : 502 })));
+
+	await Promise.all([
+		assert.rejects(classifyChineseCandidates(['学']), /HTTP 503/u),
+		assert.rejects(classifyChineseCandidates(['習']), /HTTP 503/u),
+	]);
+	assert.equal(requests, 1);
+	await assert.rejects(classifyChineseCandidates(['学']), /HTTP 502/u);
+	assert.equal(requests, 2);
+});

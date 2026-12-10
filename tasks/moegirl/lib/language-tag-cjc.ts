@@ -131,7 +131,10 @@ export async function classifyChineseCandidates(texts: readonly string[]): Promi
 	if (!texts.length) {
 		return [];
 	}
-	classifier ??= loadChineseClassifier();
+	classifier ??= loadChineseClassifier().catch((error: unknown) => {
+		classifier = undefined;
+		throw error;
+	});
 	const classify = await classifier;
 	return texts.map(classify);
 }
