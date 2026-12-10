@@ -227,6 +227,21 @@ test('CJK tags allow Latin and Greek lettering but still catch incompatible scri
 	assert.deepEqual(hits.map(({ code, characters }) => [code, characters]), [ ['ja-Jpan', '书'], ['ja-Latn', 'の'], ['zh-Hant', '车'] ]);
 });
 
+test('Chinese tags allow Bopomofo without suppressing other language findings', () => {
+	for (const code of ['zh-Hans', 'zh-Hant', 'zh-Hant-TW', 'zh-TW', 'zh-Latn', 'zh-Bopo']) {
+		assert.deepEqual(findSuspiciousLanguageTags(`{{Lang|${code}|ㄋㄧˇ ㄏㄠˇ}}`), [], code);
+	}
+	const hits = findSuspiciousLanguageTags([
+		'{{Lang|zh|好ㄅ}}', '{{Lang|zh-Hant|车ㄅ}}', '{{Lang|zh-Hans|車ㄅ}}', '{{Lang|ja-Jpan|ㄅ}}',
+	].join(' '));
+	assert.deepEqual(hits.map(({ code, reason, characters }) => [code, reason, characters]), [
+		['zh', '泛用 zh 标记，可能阻止字词转换', ''],
+		['zh-Hant', '繁体中文标记中有疑似简体字', '车'],
+		['zh-Hans', '简体中文标记中有疑似繁体字', '車'],
+		['ja-Jpan', '书写系统与 Jpan 不符', 'ㄅ'],
+	]);
+});
+
 test('English tags report Han, kana or Hangul without guessing the language of Han text', () => {
 	const hits = findSuspiciousLanguageTags('{{Lang|en-US|New Edition 中文}} {{Lang|en|A かな}} {{Lang|en|B 서울}} {{Lang|en|[[中文|English text]]}}');
 	assert.deepEqual(hits.map(({ language, code, reason }) => [language, code, reason]), [
