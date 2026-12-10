@@ -46,24 +46,39 @@ jobs:
           [[ "$CURRENT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$COMPARED" =~ ^[0-9]+$ && "$CHANGED" =~ ^[0-9]+$ ]]
           branch="deps/cjc-model-$VERSION"
-          if [[ "$(gh pr list --base main --head "$branch" --state all --json number --jq length)" != 0 ]]; then
+          proposals="$(gh pr list --base main --head "$branch" --state all --json number --jq length)"
+          if [[ "$proposals" != 0 ]]; then
             echo "The proposal for this version already exists."
             exit 0
           fi
           git switch -c "$branch"
-          git add -- tasks/moegirl/lib/language-tag-cjc.ts tasks/moegirl/lib/language-tag-incremental.ts
+          model_path=tasks/moegirl/lib/language-tag-cjc.ts
+          rules_path=tasks/moegirl/lib/language-tag-incremental.ts
+          git add -- "$model_path" "$rules_path"
           test "$(git diff --cached --name-only | wc -l)" -eq 2
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "chore(moegirl): update CJC model to $VERSION"
           gh auth setup-git
           if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
             git fetch --depth=1 origin "refs/heads/$branch"
-            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse FETCH_HEAD^{tree})"
-          else
+            existing="$(git rev-parse FETCH_HEAD)"
+            # Compare the branch's proposed changes, not the unrelated files
+            # inherited from main when the branch was first pushed.
+            changed="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$existing?per_page=1" \
+              --jq 'select(.ahead_by == 1 and (.commits[0].parents | length) == 1) | [.files[] | "\(.status) \(.filename)"] | sort | join("\n")')"
+            expected="$(printf 'modified %s\n' "$model_path" "$rules_path")"
+            if [[ "$changed" != "$expected" ]] || ! git diff --quiet HEAD "$existing" -- "$model_path" "$rules_path"; then
+              echo "::error::Existing branch $branch does not match the proposed model update; it was left untouched."
+              exit 1
+            fi
+          elif [[ $? -eq 2 ]]; then
             git push origin "HEAD:refs/heads/$branch"
+          else
+            echo "::error::Could not check the existing branch $branch."
+            exit 1
           fi
           gh pr create --base main --head "$branch" --draft --title "chore(moegirl): update CJC model to $VERSION" --body "$(cat <<EOF_PR
-          更新语言标记报告的 CJC 模型：$CURRENT → $VERSION。已核对 PyPI 正式版与上游模型哈希；对照 $COMPARED 条既有报告片段，$CHANGED 条分类变化。合并后下一轮任务会重扫，未自动合并。
+          更新语言标记报告的 CJC 模型：$CURRENT → $VERSION。已核对 PyPI 正式版与上游模型哈希；对照 $COMPARED 条既有日语报告片段，$CHANGED 条分类变化。片段可能截断，也不含未被报告的候选，只供抽样参考。合并后下一轮任务会重扫，未自动合并。
 
-          Update the language-tag report model: $CURRENT → $VERSION. Verified the PyPI release and upstream model hashes; $CHANGED of $COMPARED stored snippets changed label. This draft is not auto-merged.
+          Update the language-tag report model: $CURRENT → $VERSION. Verified the PyPI release and upstream model hashes; $CHANGED of $COMPARED stored Japanese report snippets changed label. Some snippets are truncated, and unreported candidates are not included. The sample is not a forecast of the next full scan. This draft is not auto-merged.
           EOF_PR
           )"
