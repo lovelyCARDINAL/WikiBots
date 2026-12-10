@@ -103,7 +103,7 @@ test('Rubya and Photransa stop at gaps and blanks like the live Lua templates', 
 test('Ruby checks base and annotation with independent tags and Rubyh ignores the tooltip', () => {
 	const results = findSuspiciousLanguageTags([
 		'{{Ruby|书|まどか|ja|zh-TW}}',
-		'{{Ruby|注|车|ja|}}',
+		'{{Ruby|注|车|ja}}',
 		'{{Ruby|书|まどか||ja}}',
 		'{{Rubyh|书|车|东（只是鼠标提示）|ja}}',
 		'{{Ruby|电脑|diàn nǎo}}',
@@ -111,6 +111,27 @@ test('Ruby checks base and annotation with independent tags and Rubyh ignores th
 	assert.deepEqual(results.map(({ part, language, characters }) => [part, language, characters]), [
 		['正文', 'ja', '书'], ['注音', 'zh', 'ま、ど、か'],
 		['注音', 'ja', '车'], ['正文', 'ja', '书'], ['注音', 'ja', '车'],
+	]);
+});
+
+test('Only an omitted Ruby reading language inherits the base language', () => {
+	const hits = findSuspiciousLanguageTags([
+		'{{Ruby|注|车|ja}}',
+		'{{Ruby|注|车|ja|}}',
+		'{{Ruby|注|车|ja|   }}',
+		'{{Ruby|注|车|ja|4=}}',
+		'{{Furigana|注|车|ja|}}',
+		'{{Ruby|书|车|ja|}}',
+		'{{Lang|en|{{Ruby|本|车|ja|}}}}',
+		'{{Lang|en|{{Ruby|本|车|ja}}}}',
+		'{{Ruby|注|かな|ja|ko}}',
+	].join('\n'));
+	assert.deepEqual(hits.map(({ template, part, language, characters }) => [template, part, language, characters]), [
+		['Ruby', '注音', 'ja', '车'],
+		['Ruby', '正文', 'ja', '书'],
+		['Ruby', '注音', 'en', '车'],
+		['Ruby', '注音', 'ja', '车'],
+		['Ruby', '注音', 'ko', 'か、な'],
 	]);
 });
 

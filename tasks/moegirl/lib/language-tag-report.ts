@@ -254,7 +254,12 @@ function* taggedTexts(template: TranscludeToken, rule: TemplateRule, inherited?:
 		case 'photrans':
 		case 'rubyh': {
 			const baseCode = template.getValue(rule === 'rubyh' ? 4 : 3)?.trim() || inherited;
-			const readingCode = rule === 'rubyh' ? baseCode : template.getValue(4)?.trim() || baseCode;
+			let readingCode = baseCode;
+			if (rule !== 'rubyh') {
+				const reading = template.getValue(4)?.trim();
+				// Ruby omits its annotation language wrapper for an explicit blank.
+				readingCode = rule === 'ruby' && reading === '' ? inherited : reading || baseCode;
+			}
 			yield collectArgument(template, 1, baseCode, '正文');
 			yield collectArgument(template, 2, readingCode, '注音');
 			break;
