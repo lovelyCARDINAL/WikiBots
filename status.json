@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-10T12:07:47Z",
-  "buildStartedAt": "2026-12-10T12:07:34Z",
+  "generatedAt": "2026-12-10T12:10:39Z",
+  "buildStartedAt": "2026-12-10T12:10:28Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
@@ -1053,7 +1053,7 @@
           "runId": 48460239465
         },
         "nulledit-in-category": {
-          "status": "pending",
+          "status": "queued",
           "timestamp": "2026-12-10T09:57:04Z",
           "startedAt": "2026-12-10T09:57:03Z",
           "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48519856661",
