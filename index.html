@@ -2403,10 +2403,20 @@ All monthly tasks are scheduled at 22:20.
       return sched;
     }
 
-    function formatRelative(dateInput) {
+    let liveDurationTimer = null;
+
+    function escapeHtmlAttr(value) {
+      return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    function formatRelative(dateInput, nowMs = Date.now()) {
       if (!dateInput) return "";
       const tr = t();
-      const diffMs = Date.now() - new Date(dateInput).getTime();
+      const diffMs = nowMs - new Date(dateInput).getTime();
       const mins = Math.floor(diffMs / 60000);
       if (mins < 1) return tr.relJustNow;
       if (mins < 60) return tr.relMin(mins);
@@ -2418,11 +2428,56 @@ All monthly tasks are scheduled at 22:20.
 
     function formatDuration(start, end) {
       if (!start || !end) return "";
-      const sec = Math.max(0, Math.round((new Date(end) - new Date(start)) / 1000));
+      const startMs = typeof start === "number" ? start : new Date(start).getTime();
+      const endMs = typeof end === "number" ? end : new Date(end).getTime();
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "";
+      const sec = Math.max(0, Math.floor((endMs - startMs) / 1000));
       if (sec < 60) return `${sec}s`;
-      const m = Math.floor(sec / 60);
+      if (sec < 3600) {
+        const m = Math.floor(sec / 60);
+        const s = sec % 60;
+        return `${m}m ${s}s`;
+      }
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
       const s = sec % 60;
-      return `${m}m ${s}s`;
+      return `${h}h ${m}m ${s}s`;
+    }
+
+    function formatRunningSubText(baseTs, startedAt, nowMs = Date.now()) {
+      const tr = t();
+      return `${formatRelative(baseTs, nowMs)}${tr.durationPrefix}${formatDuration(startedAt, nowMs)}`;
+    }
+
+    function updateLiveDurations() {
+      const nodes = document.querySelectorAll(".live-elapsed[data-started-at]");
+      if (!nodes.length) {
+        if (liveDurationTimer) {
+          clearInterval(liveDurationTimer);
+          liveDurationTimer = null;
+        }
+        return;
+      }
+      const nowMs = Date.now();
+      for (const el of nodes) {
+        const startedAt = el.dataset.startedAt;
+        const baseTs = el.dataset.baseTs || startedAt;
+        el.textContent = formatRunningSubText(baseTs, startedAt, nowMs);
+      }
+    }
+
+    function syncLiveDurationTimer() {
+      const hasLive = Boolean(document.querySelector(".live-elapsed[data-started-at]"));
+      if (!hasLive) {
+        if (liveDurationTimer) {
+          clearInterval(liveDurationTimer);
+          liveDurationTimer = null;
+        }
+        return;
+      }
+      if (!liveDurationTimer) {
+        liveDurationTimer = setInterval(updateLiveDurations, 1000);
+      }
     }
 
     function statusBadge(status) {
@@ -2618,10 +2673,27 @@ All monthly tasks are scheduled at 22:20.
                     return m[1].split(/[、,，\s]+/).filter(Boolean).map((d) => `<span class="sched-chip">${tr.monthlyDayChip(d)}</span>`);
                   }).join("")
                 : task.schedules.map((s) => `<span class="sched-chip">${formatSchedule(s)}</span>`).join("");
-              const tsText = info.timestamp ? formatTime(info.timestamp, true) : tr.notFound;
-              const relText = info.timestamp
-                ? `${formatRelative(info.timestamp)}${info.startedAt ? tr.durationPrefix + formatDuration(info.startedAt, info.timestamp) : ""}`
-                : tr.notFoundSub;
+              const isRunning = info.status === "in_progress";
+              const isQueued = info.status === "queued" || info.status === "waiting";
+              const runningStart = isRunning
+                ? (info.startedAt || info.timestamp || info.run?.run_started_at || info.run?.created_at || null)
+                : null;
+              const queuedAt = isQueued
+                ? (info.timestamp || info.startedAt || info.run?.created_at || null)
+                : null;
+              const displayTs = isRunning ? (runningStart || info.timestamp) : isQueued ? queuedAt : info.timestamp;
+              const nowMs = Date.now();
+              const tsText = displayTs ? formatTime(displayTs, true) : (isQueued ? tr.status.queued : tr.notFound);
+              let relHtml;
+              if (isRunning && runningStart) {
+                relHtml = `<span class="live-elapsed" data-started-at="${escapeHtmlAttr(runningStart)}" data-base-ts="${escapeHtmlAttr(displayTs || runningStart)}">${escapeHtmlAttr(formatRunningSubText(displayTs || runningStart, runningStart, nowMs))}</span>`;
+              } else if (isQueued) {
+                relHtml = queuedAt ? `${formatRelative(queuedAt, nowMs)} · ${tr.status.queued}` : tr.status.queued;
+              } else if (info.timestamp) {
+                relHtml = `${formatRelative(info.timestamp, nowMs)}${info.startedAt ? tr.durationPrefix + formatDuration(info.startedAt, info.timestamp) : ""}`;
+              } else {
+                relHtml = tr.notFoundSub;
+              }
               const overdueHtml = overdue ? `<span class="overdue-tag" title="${tr.overdueTip}">⏳ ${tr.overdueTag}</span>` : "";
               const linkHtml = info.url
                 ? `<a class="run-link" href="${info.url}" target="_blank" rel="noreferrer">${tr.viewRun}</a>`
@@ -2642,7 +2714,7 @@ All monthly tasks are scheduled at 22:20.
                   </td>
                   <td class="col-time">
                     <span class="mono">${tsText}</span>
-                    <span class="sub">${relText}${overdueHtml}</span>
+                    <span class="sub">${relHtml}${overdueHtml}</span>
                   </td>
                   <td class="col-link">${linkHtml}</td>
                 </tr>
@@ -2683,6 +2755,7 @@ All monthly tasks are scheduled at 22:20.
         : tr.noSnapMeta;
       document.getElementById("sourceMeta").textContent = `${tr.srcLabel}${state.lang === "en" ? ": " : "："}${srcTxt}`;
       document.getElementById("snapshotMeta").textContent = snapMeta;
+      syncLiveDurationTimer();
     }
 
     function showBanner(msg, type = "warn") {
