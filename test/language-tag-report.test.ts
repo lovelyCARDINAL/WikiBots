@@ -73,6 +73,12 @@ test('Report links directly to the original title', () => {
 	assert.doesNotMatch(text, /Special:Redirect/u);
 });
 
+test('Report links to slash-prefixed titles without resolving them as subpages', () => {
+	const findings = findSuspiciousLanguageTags('{{Lang|ja|书}}');
+	const { volumes: [{ text }] } = buildLanguageTagReport([{ pageid: 1, title: '/dev/null', findings }], scanStart);
+	assert.ok(text.includes('[[:/dev/null]]'));
+});
+
 test('Ljr and Ljd inspect Japanese text and not an independent romanization argument', () => {
 	const results = findSuspiciousLanguageTags('{{Ljr|小圆|Madoka}} {{Ljd|まどか\n小圆}} {{Ljr|まどか|书}}');
 	assert.deepEqual(results.map(({ template, characters }) => [template, characters]), [ ['Ljr', '圆'], ['Ljd', '圆'] ]);

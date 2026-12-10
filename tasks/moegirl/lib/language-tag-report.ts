@@ -416,7 +416,7 @@ function renderPageLink(title: string): string {
 		return literal(title);
 	}
 	const { ns, interwiki } = Parser.normalizeTitle(title);
-	const prefix = ns === 6 || ns === 14 || interwiki ? ':' : '';
+	const prefix = ns === 6 || ns === 14 || interwiki || title.startsWith('/') ? ':' : '';
 	const target = title.replace(/&|'{2,}|~{3,}|_{2,}/gu, literal);
 	return `[[${prefix}${target}]]`;
 }
