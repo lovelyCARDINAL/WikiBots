@@ -415,6 +415,10 @@ func runMatchesTask(run WorkflowRun, taskID string) bool {
 	return false
 }
 
+func isQueuedStatus(s string) bool {
+	return s == "queued" || s == "waiting" || s == "pending" || s == "requested"
+}
+
 func aggregateOutcomes(outcomes []string) string {
 	for _, o := range outcomes {
 		if o == "in_progress" {
@@ -422,7 +426,7 @@ func aggregateOutcomes(outcomes []string) string {
 		}
 	}
 	for _, o := range outcomes {
-		if o == "queued" || o == "waiting" {
+		if isQueuedStatus(o) {
 			return "queued"
 		}
 	}
@@ -876,6 +880,9 @@ func main() {
 			st := m.latest.Conclusion
 			if m.latest.Status != "completed" {
 				st = m.latest.Status
+				if isQueuedStatus(st) {
+					st = "queued"
+				}
 			}
 			prec := "单任务 Run"
 			if len(runTokens(m.latest.Name)) > 1 {

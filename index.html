@@ -2122,9 +2122,13 @@ All monthly tasks are scheduled at 22:20.
       return tokens.some((tok) => aliases.includes(tok));
     }
 
+    function isQueuedStatus(status) {
+      return status === "queued" || status === "waiting" || status === "pending" || status === "requested";
+    }
+
     function aggregateOutcomes(outcomes) {
       if (outcomes.some((o) => o === "in_progress")) return "in_progress";
-      if (outcomes.some((o) => o === "queued" || o === "waiting")) return "queued";
+      if (outcomes.some(isQueuedStatus)) return "queued";
       if (outcomes.some((o) => o === "timed_out")) return "timed_out";
       if (outcomes.some((o) => o === "failure" || o === "action_required")) return "failure";
       if (outcomes.some((o) => o === "cancelled")) return "cancelled";
@@ -2192,7 +2196,7 @@ All monthly tasks are scheduled at 22:20.
 
     function isUnfinishedSnapshotTask(entry) {
       return Number.isSafeInteger(entry?.runId) && entry.runId > 0
-        && ["queued", "in_progress", "waiting", "pending", "requested"].includes(entry.status);
+        && (entry.status === "in_progress" || isQueuedStatus(entry.status));
     }
 
     function latestTaskRun(runs, taskId, snap) {
@@ -2330,7 +2334,7 @@ All monthly tasks are scheduled at 22:20.
 
     function isOverdue(freq, info) {
       if (!info?.timestamp) return false;
-      if (info.status === "in_progress" || info.status === "queued" || info.status === "waiting" || info.status === "failure" || info.status === "timed_out") {
+      if (info.status === "in_progress" || isQueuedStatus(info.status) || info.status === "failure" || info.status === "timed_out") {
         return false;
       }
       const limitHours = OVERDUE_HOURS[freq];
@@ -2492,6 +2496,8 @@ All monthly tasks are scheduled at 22:20.
         case "in_progress":
         case "queued":
         case "waiting":
+        case "pending":
+        case "requested":
           return `<span class="badge badge-running"><span class="dot"></span>${status === "in_progress" ? tr.status.in_progress : tr.status.queued}</span>`;
         case "skipped":
           return `<span class="badge badge-skipped"><span class="dot"></span>${tr.status.skipped}</span>`;
@@ -2529,7 +2535,7 @@ All monthly tasks are scheduled at 22:20.
           total++;
           if (info.status === "success") ok++;
           else if (isFailureStatus(info.status)) fail++;
-          else if (info.status === "in_progress" || info.status === "queued" || info.status === "waiting") running++;
+          else if (info.status === "in_progress" || isQueuedStatus(info.status)) running++;
           else unknown++;
           return { task, info, overdue };
         });
@@ -2674,7 +2680,7 @@ All monthly tasks are scheduled at 22:20.
                   }).join("")
                 : task.schedules.map((s) => `<span class="sched-chip">${formatSchedule(s)}</span>`).join("");
               const isRunning = info.status === "in_progress";
-              const isQueued = info.status === "queued" || info.status === "waiting";
+              const isQueued = isQueuedStatus(info.status);
               const runningStart = isRunning
                 ? (info.startedAt || info.timestamp || info.run?.run_started_at || info.run?.created_at || null)
                 : null;
