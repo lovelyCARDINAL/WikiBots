@@ -1,0 +1,69 @@
+name: Check CJC model updates
+
+on:
+  schedule:
+    - cron: "17 2 1 * *"
+  workflow_dispatch:
+
+concurrency:
+  group: moegirl-language-tag-model-update
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Check upstream release and compare results
+        id: model
+        run: node scripts/check-language-tag-cjc.ts
+      - name: Verify proposed update
+        if: steps.model.outputs.version != ''
+        run: |
+          npm run typecheck
+          node --test test/language-tag-cjc.test.ts test/language-tag-report.test.ts
+          git diff --check
+      - name: Open model update PR
+        if: steps.model.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.model.outputs.current }}
+          VERSION: ${{ steps.model.outputs.version }}
+          COMPARED: ${{ steps.model.outputs.compared }}
+          CHANGED: ${{ steps.model.outputs.changed }}
+        run: |
+          set -euo pipefail
+          [[ "$CURRENT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$COMPARED" =~ ^[0-9]+$ && "$CHANGED" =~ ^[0-9]+$ ]]
+          branch="deps/cjc-model-$VERSION"
+          if [[ "$(gh pr list --base main --head "$branch" --state all --json number --jq length)" != 0 ]]; then
+            echo "The proposal for this version already exists."
+            exit 0
+          fi
+          git switch -c "$branch"
+          git add -- tasks/moegirl/lib/language-tag-cjc.ts tasks/moegirl/lib/language-tag-incremental.ts
+          test "$(git diff --cached --name-only | wc -l)" -eq 2
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "chore(moegirl): update CJC model to $VERSION"
+          gh auth setup-git
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+            git fetch --depth=1 origin "refs/heads/$branch"
+            test "$(git rev-parse HEAD^{tree})" = "$(git rev-parse FETCH_HEAD^{tree})"
+          else
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --base main --head "$branch" --draft --title "chore(moegirl): update CJC model to $VERSION" --body "$(cat <<EOF_PR
+          更新语言标记报告的 CJC 模型：$CURRENT → $VERSION。已核对 PyPI 正式版与上游模型哈希；对照 $COMPARED 条既有报告片段，$CHANGED 条分类变化。合并后下一轮任务会重扫，未自动合并。
+
+          Update the language-tag report model: $CURRENT → $VERSION. Verified the PyPI release and upstream model hashes; $CHANGED of $COMPARED stored snippets changed label. This draft is not auto-merged.
+          EOF_PR
+          )"
