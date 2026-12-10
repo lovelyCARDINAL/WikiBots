@@ -42,6 +42,7 @@ const kana = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const hangul = /\p{Script=Hangul}/u;
 const letter = /\p{L}/u;
 const latin = /\p{Script=Latin}/u;
+const inlineLetters = /[\p{Script=Latin}\p{Script=Greek}]/u;
 const han = /\p{Script=Han}/u;
 const neutral = /[\p{Script=Common}\p{Script=Inherited}]/u;
 const scriptRules = new Map([
@@ -376,9 +377,9 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = languageTag
 				found.set('泛用 zh 标记，可能阻止字词转换', { characters: new Set(), index: 0 });
 			}
 			for (const [index, character] of text.entries()) {
-				// Titles, acronyms and names can include Latin text even alongside a specified CJK script.
-				const latinInline = explicit?.label !== 'Cyrl' && latin.test(character);
-				const mismatch = explicit && letter.test(character) && !neutral.test(character) && !latinInline && !explicit.allowed.test(character);
+				// Titles, acronyms and names can include Latin or Greek lettering even alongside a specified CJK script.
+				const allowedInline = explicit?.label !== 'Cyrl' && inlineLetters.test(character);
+				const mismatch = explicit && letter.test(character) && !neutral.test(character) && !allowedInline && !explicit.allowed.test(character);
 				const scriptReason = mismatch ? `书写系统与 ${explicit.label} 不符`
 					: explicit && language !== 'en' && (kana.test(character) || hangul.test(character)) ? undefined : signals(language, character);
 				const reason = scriptReason ?? (language === 'zh' ? getChineseVariantMismatch(explicit?.label, character) : undefined);
@@ -408,6 +409,16 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = languageTag
 // Encode active wikitext before inserting page labels and excerpts into table cells.
 function literal(value: string): string {
 	return value.replace(/[^\p{L}\p{M}\p{N} ()（）、…-]/gu, (character) => `&#${character.codePointAt(0)};`);
+}
+
+function renderPageLink(title: string): string {
+	if (/[\r\n#<>[\]{}|]/u.test(title)) {
+		return literal(title);
+	}
+	const { ns, interwiki } = Parser.normalizeTitle(title);
+	const prefix = ns === 6 || ns === 14 || interwiki ? ':' : '';
+	const target = title.replace(/&|'{2,}|~{3,}|_{2,}/gu, literal);
+	return `[[${prefix}${target}]]`;
 }
 
 export const languageTagReportMarker = '<!-- WikiBots: report-language-tags -->';
@@ -482,7 +493,7 @@ function buildLanguageTagVolumes(pages: LanguageTagReportPage[], language: Langu
 	};
 	for (const { pageid, title, findings } of pages) {
 		const label = `|-
-| [[Special:Redirect/page/${pageid}|${literal(title)}]] || `;
+| ${renderPageLink(title)} || `;
 		const evidence = [...new Set(findings.map(renderLanguageTagEvidence))];
 		let startedRow = false;
 		for (const item of evidence) {

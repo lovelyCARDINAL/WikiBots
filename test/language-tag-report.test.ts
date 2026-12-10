@@ -55,9 +55,22 @@ test('Report renders snippets and labels as inert text', () => {
 	const findings = findSuspiciousLanguageTags('{{lj|<nowiki>书</code>[[Category:伪分类]]__NOTOC__</nowiki>}}');
 	assert.equal(findings.length, 1);
 	const { volumes: [{ text: report }] } = buildLanguageTagReport([{ pageid: 15, title: '测试|}}', findings }], scanStart);
-	assert.match(report, /Special:Redirect\/page\/15\|测试&#124;&#125;&#125;/u);
+	assert.match(report, /\| 测试&#124;&#125;&#125; \|\|/u);
 	assert.match(report, /书&#60;&#47;code&#62;/u);
 	assert.doesNotMatch(report, /\[\[Category:伪分类\]\]|__NOTOC__/u);
+});
+
+test('Report links directly to the original title', () => {
+	const findings = findSuspiciousLanguageTags('{{Lang|ja|书}}');
+	const { volumes: [{ text }] } = buildLanguageTagReport([
+		{ pageid: 344780, title: '东京放课后召唤师:沃洛斯', findings },
+		{ pageid: 344781, title: 'Category:测试', findings },
+		{ pageid: 344782, title: 'File:测试.png', findings },
+	], scanStart);
+	assert.ok(text.includes('[[东京放课后召唤师:沃洛斯]]'));
+	assert.ok(text.includes('[[:Category:测试]]'));
+	assert.ok(text.includes('[[:File:测试.png]]'));
+	assert.doesNotMatch(text, /Special:Redirect/u);
 });
 
 test('Ljr and Ljd inspect Japanese text and not an independent romanization argument', () => {
@@ -195,15 +208,17 @@ test('Inline HTML preserves visible words, and templates are checked in transclu
 	assert.deepEqual(findSuspiciousLanguageTags(template, undefined, undefined, true).map((finding) => finding.characters), ['书']);
 });
 
-test('CJK tags allow Latin lettering but still catch incompatible scripts', () => {
+test('CJK tags allow Latin and Greek lettering but still catch incompatible scripts', () => {
 	assert.deepEqual(findSuspiciousLanguageTags([
 		'{{Lang|ja-Jpan|Adoの新曲 feat. YOASOBI}}',
 		'{{Lang|ja-Kana|ガンダム GQuuuuuuX}}',
 		'{{Lang|ko-Hang|BTS의 노래}}',
-		'{{Lang|zh-Hant|臺灣 ASUS}}',
+		"{{Lang|zh-Hant|今後的μ's！？ ASUS}}",
+		"{{Lang|ja-Jpan|これからのμ's！？}}",
+		'{{Lang|zh-Hans|今后的α版}} {{Lang|ko-Hang|Δ와 서울}}',
 	].join(' ')), []);
-	const hits = findSuspiciousLanguageTags('{{Lang|ja-Jpan|NASA 书}} {{Lang|ja-Latn|NASA の}}');
-	assert.deepEqual(hits.map(({ code, characters }) => [code, characters]), [ ['ja-Jpan', '书'], ['ja-Latn', 'の'] ]);
+	const hits = findSuspiciousLanguageTags('{{Lang|ja-Jpan|NASA 书}} {{Lang|ja-Latn|NASA の}} {{Lang|zh-Hant|μ车}}');
+	assert.deepEqual(hits.map(({ code, characters }) => [code, characters]), [ ['ja-Jpan', '书'], ['ja-Latn', 'の'], ['zh-Hant', '车'] ]);
 });
 
 test('English tags report Han, kana or Hangul without guessing the language of Han text', () => {
@@ -245,7 +260,7 @@ test('The index links all volumes and every distinct finding remains visible', (
 	for (let i = 0; i < 9; i++) {
 		assert.match(report.volumes[2].text, new RegExp(`命中编号 ${i}<`, 'u'));
 	}
-	const rows = report.volumes.flatMap(({ text }) => [...text.matchAll(/Special:Redirect\/page\/(\d+)\|/gu)].map(([, id]) => Number(id)));
+	const rows = report.volumes.flatMap(({ text }) => [...text.matchAll(/\[\[页面 (\d+)\]\]/gu)].map(([, id]) => Number(id)));
 	assert.deepEqual(rows, Array.from({ length: 2_001 }, (_, i) => i + 1));
 	for (const volume of report.volumes) {
 		assert.ok(Buffer.byteLength(volume.text) <= languageTagReportVolumeLimit);
@@ -260,7 +275,7 @@ test('Very large entries are split between adjacent report pages without droppin
 	assert.ok(volumes.length > 1);
 	for (const { text } of volumes) {
 		assert.ok(Buffer.byteLength(text) <= languageTagReportVolumeLimit);
-		assert.match(text, /Special:Redirect\/page\/1\|大条目/u);
+		assert.match(text, /\[\[大条目\]\]/u);
 	}
 	const all = volumes.map(({ text }) => text).join('\n');
 	assert.deepEqual([...all.matchAll(/编号(\d+)<\/code>/gu)].map(([, id]) => Number(id)), Array.from({ length: 2_000 }, (_, i) => i));
@@ -284,7 +299,7 @@ test('Mixed-language pages appear in the relevant groups without inflating the o
 		assert.ok(index.includes(`| ${name} || 1 || 1 || [[萌娘百科:疑似错误语言标记报告/${name}1|${name}]]`));
 		assert.match(volume.text, /第 1\/1 卷/u);
 		assert.doesNotMatch(volume.text, /上一卷|下一卷/u);
-		assert.match(volume.text, /Special:Redirect\/page\/10\|多语条目/u);
+		assert.match(volume.text, /\[\[多语条目\]\]/u);
 		assert.match(volume.text, new RegExp(`${name}（<code>Lang&#124;[^<]+</code>`, 'u'));
 		for (const other of ['日语', '韩语', '英语'].filter((label) => label !== name)) {
 			assert.doesNotMatch(volume.text, new RegExp(`${other}（<code>Lang&#124;[^<]+</code>`, 'u'));
