@@ -11,7 +11,7 @@ function removeCategory(category: CategoryToken): void {
 	category.remove();
 }
 
-export function updatePageCategories(wikitext: WikiToken, target: string, variants: Set<string>): void {
+export function updatePageCategories(wikitext: WikiToken, target: string, variants: Set<string>, keepCategoryLinks = false): void {
 	const targetName = Parser.normalizeTitle(`Category:${target}`).title;
 	const variantNames = new Set(Array.from(variants, (item) => Parser.normalizeTitle(`Category:${item}`).title));
 	const categories = wikitext.querySelectorAll<CategoryToken>('category');
@@ -20,7 +20,7 @@ export function updatePageCategories(wikitext: WikiToken, target: string, varian
 		if (category === targetCategory || !variantNames.has(Parser.normalizeTitle(category.name).title)) {
 			continue;
 		}
-		if (targetCategory) {
+		if (targetCategory && !keepCategoryLinks) {
 			if (!targetCategory.sortkey && category.sortkey) {
 				targetCategory.setSortkey(category.sortkey);
 			}

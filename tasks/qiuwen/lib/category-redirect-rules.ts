@@ -270,9 +270,9 @@ export function createQiuwenCategoryRedirectRewrite(
 	const linkVariants = directAliases?.size ? new Set([...variants, ...directAliases]) : variants;
 	return {
 		linkDiff: `[[${sourceTitle.replace(/^Category:/, 'Cat:')}]] → [[Cat:${target}]]`,
-		apply(wikitext, title) {
+		apply(wikitext, title, keepCategoryLinks) {
 			const page = title ? Parser.normalizeTitle(title) : undefined;
-			updatePageCategories(wikitext, target, linkVariants);
+			updatePageCategories(wikitext, target, linkVariants, keepCategoryLinks);
 			return updateQiuwenTemplates(wikitext, target, variants, page?.ns === 14 ? page.main : undefined, page?.ns);
 		},
 	};
