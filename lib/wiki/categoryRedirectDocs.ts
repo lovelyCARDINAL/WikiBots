@@ -7,7 +7,7 @@ import type { CategoryRedirectMember } from './categoryRedirectEdits.ts';
 const DOC_NAMESPACES = new Set([10, 828]);
 const DOC_SUFFIX = '/doc';
 
-export function isCategoryRedirectDoc(ns?: number, title?: string): boolean {
+function isCategoryRedirectDoc(ns?: number, title?: string): boolean {
 	return ns !== undefined && DOC_NAMESPACES.has(ns) && Boolean(title?.endsWith(DOC_SUFFIX));
 }
 
@@ -20,7 +20,8 @@ export async function addCategoryRedirectDocs(
 		? [{ pageid, doc: title + DOC_SUFFIX }]
 		: []);
 	const docs = new Set<string>();
-	const result = new Map(members.map((member) => [member.pageid, member]));
+	const direct = new Map(members.map((member) => [member.pageid, member]));
+	const transcluded = new Map<number, CategoryRedirectMember>();
 	for (let i = 0; i < candidates.length; i += REVISION_CONTENT_BATCH_SIZE) {
 		const batch = new Map(candidates.slice(i, i + REVISION_CONTENT_BATCH_SIZE).map(({ pageid, doc }) => [pageid, doc]));
 		for await (const data of paginate<{ query?: { pages?: Array<{ pageid: number; templates?: Array<{ title: string }> }> } }>(
@@ -46,7 +47,19 @@ export async function addCategoryRedirectDocs(
 			}
 		}
 	}
-	const directTitles = new Set(members.map(({ title }) => title));
+	const directTitles = new Set<string>();
+	for (const member of direct.values()) {
+		const { title, ns, pageid } = member;
+		if (title) {
+			directTitles.add(title);
+			if (docs.has(title) && isCategoryRedirectDoc(ns, title)) {
+				// The scopes can overlap. Removing a duplicate in one can remove the only
+				// link visible in the other, so rewrite in place when both scopes are active.
+				direct.set(pageid, { ...member, keepCategoryLinks: true });
+				transcluded.set(pageid, { ...member, transcludedDoc: true, keepCategoryLinks: true });
+			}
+		}
+	}
 	for (const titles of splitAndJoin([...docs].filter((title) => !directTitles.has(title)), REVISION_CONTENT_BATCH_SIZE)) {
 		for (const doc of await fetchReadableRevisionPages<CategoryRedirectMember>(api, {
 			action: 'query',
@@ -56,9 +69,9 @@ export async function addCategoryRedirectDocs(
 			rvslots: 'main',
 		}, { retry: 50 })) {
 			if (doc.pageid > 0 && doc.title && docs.has(doc.title) && isCategoryRedirectDoc(doc.ns, doc.title)) {
-				result.set(doc.pageid, doc);
+				transcluded.set(doc.pageid, { ...doc, transcludedDoc: true });
 			}
 		}
 	}
-	return [...result.values()];
+	return [...direct.values(), ...transcluded.values()];
 }

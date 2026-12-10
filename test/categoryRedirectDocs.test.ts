@@ -17,6 +17,7 @@ test('looks up actual Template and Module /doc transclusions, then rewrites the 
 	const article = member(13, 0, 'Article', '[[Category:Old]]');
 	const templateDoc = member(20, 10, 'Template:Demo/doc', '<noinclude>[[Category:Old]]</noinclude>\n<includeonly>[[Category:Old|sort]]</includeonly>');
 	const moduleDoc = member(21, 828, 'Module:Demo/doc', '[[Category:Old]]\n<onlyinclude>[[Category:Old|module]]</onlyinclude>');
+	const directDoc = member(22, 10, 'Template:Direct/doc', '<noinclude>[[Category:Old|direct]]</noinclude><includeonly>[[Category:Old|other]]</includeonly>');
 	const requests: MwApiParams[] = [];
 	const api = {
 		post(params: MwApiParams) {
@@ -40,17 +41,18 @@ test('looks up actual Template and Module /doc transclusions, then rewrites the 
 			return { data: { query: { pages: [moduleDoc] } } };
 		},
 	} as unknown as MediaWikiApi;
-	const pages = await addCategoryRedirectDocs(api, [template, module, unrelated, article, templateDoc]);
+	const pages = await addCategoryRedirectDocs(api, [template, module, unrelated, article, templateDoc, directDoc]);
 	const edits: Record<number, CategoryRedirectEdit> = {};
 	const rewrite = createMoegirlCategoryRedirectRewrite('zh', 'Category:Old', 'New', new Set(['Old']));
 	for (const page of pages) {
 		queueCategoryRedirectEdit(edits, page, rewrite);
 	}
 	assert.equal(requests.length, 3);
-	assert.deepEqual(Object.keys(edits), ['13', '20', '21']);
+	assert.deepEqual(Object.keys(edits), ['13', '20', '21', '22']);
 	assert.equal(edits[13].content, '[[Category:New]]');
-	assert.equal(edits[20].content, '<noinclude>[[Category:Old]]</noinclude>\n<includeonly>[[Category:New|sort]]</includeonly>');
+	assert.equal(edits[20].content, '<noinclude>[[Category:New]]</noinclude>\n<includeonly>[[Category:New|sort]]</includeonly>');
 	assert.equal(edits[21].content, '[[Category:Old]]\n<onlyinclude>[[Category:New|module]]</onlyinclude>');
+	assert.equal(edits[22].content, '<noinclude>[[Category:New|direct]]</noinclude><includeonly>[[Category:Old|other]]</includeonly>');
 	assert.equal(edits[21].expectedTitle, 'Module:Demo/doc');
 });
 
@@ -73,11 +75,25 @@ test('uses the same transclusion view for mixed-spelling lookup and edits, while
 	const variants = new Set([source]);
 	const edits: Record<number, CategoryRedirectEdit> = {};
 	await queueCategoryRedirectWithAliasFallback(
-		[doc, blocked],
+		[{ ...doc, transcludedDoc: true }, { ...blocked, transcludedDoc: true }],
 		(aliases) => createMoegirlCategoryRedirectRewrite('zh', `Category:${source}`, target, variants, aliases),
 		(pages) => createDirectCategoryAliasFinder(api, denies)(pages, target, variants),
 		(page, rewrite) => queueCategoryRedirectEdit(edits, page, rewrite, denies),
 	);
 	assert.deepEqual(Object.keys(edits), ['21']);
 	assert.equal(edits[21].content, `<noinclude>[[Category:其它類]]</noinclude>\n[[Category:${target}]]`);
+});
+
+test('does not remove a shared membership in favor of a target visible in only one scope', async () => {
+	const parent = member(10, 10, 'Template:Demo', '{{Documentation}}');
+	const doc = member(20, 10, 'Template:Demo/doc', '<noinclude>[[Category:New]]</noinclude>\n[[Category:Old|shared]]');
+	const api = { post: () => Promise.resolve({ data: { query: {
+		pages: [{ pageid: parent.pageid, templates: [{ title: doc.title }] }],
+	} } }) } as unknown as MediaWikiApi;
+	const edits: Record<number, CategoryRedirectEdit> = {};
+	const rewrite = createMoegirlCategoryRedirectRewrite('zh', 'Category:Old', 'New', new Set(['Old']));
+	for (const page of await addCategoryRedirectDocs(api, [parent, doc])) {
+		queueCategoryRedirectEdit(edits, page, rewrite);
+	}
+	assert.equal(edits[20].content, '<noinclude>[[Category:New]]</noinclude>\n[[Category:New|shared]]');
 });

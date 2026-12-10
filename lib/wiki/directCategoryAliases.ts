@@ -1,7 +1,6 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import type { MwRedirectItem } from '#lib/types/mediawiki.d.ts';
-import { isCategoryRedirectDoc } from './categoryRedirectDocs.ts';
 import { categoryRedirectSource, parseCategoryRedirectSource, type CategoryRedirectMember, type CategoryRedirectRewrite } from './categoryRedirectEdits.ts';
 import type { CategoryToken, WikiToken } from './parserTypes.ts';
 
@@ -60,7 +59,7 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 			if (!content) {
 				continue;
 			}
-			const root = parseCategoryRedirectSource(content, isCategoryRedirectDoc(member.ns, member.title), deniesBotEdit);
+			const root = parseCategoryRedirectSource(content, member.transcludedDoc, deniesBotEdit);
 			if (!root) {
 				continue;
 			}

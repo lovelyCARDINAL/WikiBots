@@ -105,8 +105,8 @@ export function createMoegirlCategoryRedirectRewrite(
 	const updateTemplates = site === 'zh' ? updateZhTemplates : updateCmTemplates;
 	return {
 		linkDiff: `[[${title.replace('Category:', 'Cat:')}]] → [[Cat:${target}]]`,
-		apply(wikitext) {
-			updatePageCategories(wikitext, target, linkVariants);
+		apply(wikitext, _title, keepCategoryLinks) {
+			updatePageCategories(wikitext, target, linkVariants, keepCategoryLinks);
 			updateTemplates(wikitext, target, variantNames);
 		},
 	};

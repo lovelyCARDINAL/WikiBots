@@ -300,7 +300,7 @@ describe('qiuwen tasks', () => {
 		assert.equal(process.exitCode, initialExitCode);
 	});
 
-	it('keeps /doc transclusion boundaries when replaying an edit conflict', async () => {
+	it('replays both /doc scopes in one edit after a conflict', async () => {
 		const title = 'Template:Example/doc';
 		const original = '<noinclude>[[Category:旧分类]]</noinclude>\n<includeonly>[[Category:旧分类]]</includeonly>';
 		const fresh = original.replace('[[Category:旧分类]]</includeonly>', '[[Category:旧分类|用户排序键]]</includeonly>');
@@ -323,13 +323,15 @@ describe('qiuwen tasks', () => {
 				: json({ edit: { result: 'Success' } });
 		});
 		const edits: Record<number, CategoryRedirectEdit> = {};
-		assert.ok(queueCategoryRedirectEdit(edits, {
-			pageid: 47, title, ns: 10, revisions: [{ revid: 99, content: original }],
-		}, createQiuwenCategoryRedirectRewrite('Category:旧分类', '新分类', new Set(['旧分类']))));
+		const doc = { pageid: 47, title, ns: 10, revisions: [{ revid: 99, content: original }], keepCategoryLinks: true };
+		const rewrite = createQiuwenCategoryRedirectRewrite('Category:旧分类', '新分类', new Set(['旧分类']));
+		assert.ok(queueCategoryRedirectEdit(edits, doc, rewrite));
+		assert.ok(queueCategoryRedirectEdit(edits, { ...doc, transcludedDoc: true }, rewrite));
 		await applyRedirectEdits(api, edits);
 		assert.deepEqual(submitted.map((body) => body.get('baserevid')), ['99', '200']);
+		assert.equal(submitted[1].get('summary'), '[Bot] 修复分类重定向：[[Cat:旧分类]] → [[Cat:新分类]]');
 		assert.equal(String(submitted[1].get('text')).replaceAll('\r\n', '\n'),
-			'<noinclude>[[Category:旧分类]]</noinclude>\n<includeonly>[[Category:新分类|用户排序键]]</includeonly>');
+			'<noinclude>[[Category:新分类]]</noinclude>\n<includeonly>[[Category:新分类|用户排序键]]</includeonly>');
 	});
 
 	it('reselects the Catnav parent using the current page title after an edit conflict', async () => {

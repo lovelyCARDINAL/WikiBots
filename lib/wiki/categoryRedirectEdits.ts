@@ -6,20 +6,23 @@ import { assertEditSuccess, isEditConflict, queryWithRetry, warnPageProtection }
 import mapLimit from '#lib/runtime/concurrency.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
-import { isCategoryRedirectDoc } from './categoryRedirectDocs.ts';
 import type { WikiToken } from './parserTypes.ts';
 
 export interface CategoryRedirectRewrite {
 	linkDiff: string;
-	apply: (wikitext: WikiToken, title?: string) => boolean | void; // true if the edit depended on the page title
+	apply: (wikitext: WikiToken, title?: string, keepCategoryLinks?: boolean) => boolean | void; // true if the edit depended on the page title
+}
+
+interface CategoryRedirectScope {
+	transcludedDoc?: boolean;
+	keepCategoryLinks?: boolean;
 }
 
 export interface CategoryRedirectEdit {
 	content: string;
 	revid: number;
-	rewrites: CategoryRedirectRewrite[];
+	rewrites: Array<CategoryRedirectRewrite & CategoryRedirectScope>;
 	expectedTitle?: string;
-	transcludedDoc?: boolean;
 }
 
 interface CategoryRedirectEditOptions {
@@ -37,7 +40,7 @@ interface Revision {
 	slots?: { main?: { content?: string; contentmodel?: string } };
 }
 
-export interface CategoryRedirectMember {
+export interface CategoryRedirectMember extends CategoryRedirectScope {
 	pageid: number;
 	ns?: number;
 	title?: string;
@@ -61,23 +64,22 @@ export function parseCategoryRedirectSource(
 
 function rewriteCategoryRedirect(
 	content: string,
-	rewrite: CategoryRedirectRewrite,
+	rewrite: CategoryRedirectRewrite & CategoryRedirectScope,
 	title: string | undefined,
 	deniesBotEdit: CategoryRedirectEditOptions['deniesBotEdit'],
-	transcludedDoc?: boolean,
 ): { content: string; dependsOnTitle: boolean } | undefined {
-	const wikitext = parseCategoryRedirectSource(content, transcludedDoc, deniesBotEdit);
+	const wikitext = parseCategoryRedirectSource(content, rewrite.transcludedDoc, deniesBotEdit);
 	if (!wikitext) {
 		return undefined;
 	}
-	const dependsOnTitle = rewrite.apply(wikitext, title) === true;
+	const dependsOnTitle = rewrite.apply(wikitext, title, rewrite.keepCategoryLinks) === true;
 	const updated = wikitext.toString();
 	return updated === content ? undefined : { content: updated, dependsOnTitle };
 }
 
 export function queueCategoryRedirectEdit(
 	edits: Record<number, CategoryRedirectEdit>,
-	{ pageid, ns, title, revisions }: CategoryRedirectMember,
+	{ pageid, title, revisions, transcludedDoc, keepCategoryLinks }: CategoryRedirectMember,
 	rewrite: CategoryRedirectRewrite,
 	deniesBotEdit?: CategoryRedirectEditOptions['deniesBotEdit'],
 ): boolean {
@@ -89,15 +91,15 @@ export function queueCategoryRedirectEdit(
 	}
 	// Keep all title-sensitive changes in a combined edit on the same title snapshot.
 	const currentTitle = pending?.expectedTitle ?? title;
-	const transcludedDoc = pending?.transcludedDoc ?? isCategoryRedirectDoc(ns, currentTitle);
-	const updated = rewriteCategoryRedirect(content, rewrite, currentTitle, pending ? undefined : deniesBotEdit, transcludedDoc);
+	const scoped = transcludedDoc || keepCategoryLinks ? { ...rewrite, transcludedDoc, keepCategoryLinks } : rewrite;
+	const updated = rewriteCategoryRedirect(content, scoped, currentTitle, pending ? undefined : deniesBotEdit);
 	if (!updated) {
 		return false;
 	}
 	const rewrites = pending?.rewrites ?? [];
-	rewrites.push(rewrite);
+	rewrites.push(scoped);
 	const expectedTitle = pending?.expectedTitle ?? (updated.dependsOnTitle || transcludedDoc ? currentTitle : undefined);
-	edits[pageid] = { content: updated.content, revid: revision.revid, rewrites, ...expectedTitle && { expectedTitle }, ...transcludedDoc && { transcludedDoc } };
+	edits[pageid] = { content: updated.content, revid: revision.revid, rewrites, ...expectedTitle && { expectedTitle } };
 	return true;
 }
 
@@ -110,7 +112,7 @@ export async function applyCategoryRedirectEdits(
 	const applyOne = async ([pageid, edit]: [string, CategoryRedirectEdit]) => {
 		const label = `${site} ${pageid}`;
 		const submit = async ({ content, revid, rewrites }: CategoryRedirectEdit) => {
-			const summary = `修复分类重定向：${rewrites.map(({ linkDiff }) => linkDiff).join('，')}`;
+			const summary = `修复分类重定向：${[...new Set(rewrites.map(({ linkDiff }) => linkDiff))].join('，')}`;
 			const { data } = await api.postWithToken('csrf', {
 				action: 'edit',
 				pageid,
@@ -148,7 +150,7 @@ export async function applyCategoryRedirectEdits(
 			}, { label: `${label} 获取最新版本` });
 			const latestPage = Object.values(data?.query?.pages ?? {})[0];
 			const revision = latestPage?.revisions?.[0];
-			if (edit.transcludedDoc && latestPage?.title !== edit.expectedTitle) {
+			if (edit.rewrites.some(({ transcludedDoc }) => transcludedDoc) && latestPage?.title !== edit.expectedTitle) {
 				console.warn(`${label} 跳过: 文档页名已变化或无法确认`);
 				return;
 			}
@@ -161,7 +163,7 @@ export async function applyCategoryRedirectEdits(
 			const rewrites: CategoryRedirectRewrite[] = [];
 			let content = latestContent;
 			for (const rewrite of edit.rewrites) {
-				const updated = rewriteCategoryRedirect(content, rewrite, latestPage?.title, deniesBotEdit, edit.transcludedDoc);
+				const updated = rewriteCategoryRedirect(content, rewrite, latestPage?.title, deniesBotEdit);
 				if (updated !== undefined) {
 					({ content } = updated);
 					rewrites.push(rewrite);
