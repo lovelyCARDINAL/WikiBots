@@ -60,7 +60,7 @@ test('BWIKI login sends the configured cookie alongside the session cookie', asy
 	assert.equal(fetch.mock.callCount(), 2);
 });
 
-test('bot login retries an HTML 504 and logs only safe response metadata', async (t) => {
+test('bot login retries an HTML 503 and logs only safe response metadata', async (t) => {
 	const warn = t.mock.method(logger, 'warn', () => {});
 	let posts = 0;
 	const api = client(async (request) => {
@@ -73,7 +73,7 @@ test('bot login retries an HTML 504 and logs only safe response metadata', async
 		assert.equal(form.get('lgtoken'), 'test-token');
 		posts++;
 		return posts === 1
-			? html('<h1>Gateway Timeout</h1> response-body-marker', 504)
+			? html('<h1>Service Unavailable</h1> response-body-marker', 503)
 			: json({ login: { result: 'Success', lguserid: 1, lgusername: 'test-bot' } });
 	});
 
@@ -81,12 +81,13 @@ test('bot login retries an HTML 504 and logs only safe response metadata', async
 	assert.equal(posts, 2);
 	assert.equal(warn.mock.callCount(), 1);
 	const log = warn.mock.calls[0]?.arguments.join(' ') ?? '';
-	assert.match(log, /HTTP 504; text\/html/);
+	assert.match(log, /HTTP 503; text\/html/);
 	assert.doesNotMatch(log, /response-body-marker|test-password|test-token/);
 });
 
-test('bot login logs an exhausted 504 and does not retry credential rejection', async (t) => {
+test('bot login retries only twice on persistent 504 and does not retry credential rejection', async (t) => {
 	const error = t.mock.method(logger, 'error', () => {});
+	const warn = t.mock.method(logger, 'warn', () => {});
 	for (const gatewayTimeout of [true, false]) {
 		let posts = 0;
 		const api = client((request) => {
@@ -99,10 +100,11 @@ test('bot login logs an exhausted 504 and does not retry credential rejection', 
 				? html('<h1>Gateway Timeout</h1> response-body-marker', 504)
 				: json({ login: { result: 'Failed', reason: { text: 'credential-rejection-marker' } } }));
 		});
-		await assert.rejects(() => loginWithBotPassword(api, 'test-bot@bot', 'test-password', 2, 'zh'));
-		assert.equal(posts, gatewayTimeout ? 2 : 1);
+		await assert.rejects(() => loginWithBotPassword(api, 'test-bot@bot', 'test-password', 20, 'zh'));
+		assert.equal(posts, gatewayTimeout ? 3 : 1);
 	}
 	assert.equal(error.mock.callCount(), 2);
+	assert.equal(warn.mock.callCount(), 2);
 	const log = error.mock.calls.map(({ arguments: args }) => args.join(' ')).join(' ');
 	assert.match(log, /HTTP 504; text\/html/);
 	assert.doesNotMatch(log, /response-body-marker|credential-rejection-marker|test-password|test-token/);

@@ -23,6 +23,7 @@ const PRE_EXECUTION_ERRORS = new Set(['maxlag', 'ratelimited']);
 const RETRYABLE_API_ERRORS = new Set([...PRE_EXECUTION_ERRORS, 'internal_api_error']);
 export const READ_MAX_ATTEMPTS = 10;
 export const WRITE_MAX_ATTEMPTS = 20;
+const LOGIN_5XX_MAX_RETRIES = 2;
 const RETRYABLE_SEARCH_CODES = new Set([
 	'cirrussearch-backend-error',
 	'cirrussearch-too-busy-error',
@@ -460,18 +461,24 @@ export class BotMediaWikiApi extends MediaWikiApi {
 		const predicate = writeRetryPredicate(body, options?.fexiosOptions?.query);
 		const isLogin = tokenType === 'login' && actionField(body, 'action') === 'login'
 			&& options?.fexiosOptions?.query === undefined;
-		const canRetryLogin = (error: Error) => isLogin && getLoginErrorResponse(error)?.status === 504
-			&& !exceedsRetryAfterBudget(error);
+		let loginServerRetries = 0;
+		const isLoginServerError = (error: Error) => {
+			const status = isLogin ? getLoginErrorResponse(error)?.status : undefined;
+			return status !== undefined && status >= 500 && status < 600;
+		};
 		try {
 			return await this.attemptBudget.run(budget, () => super.postWithToken<T>(tokenType, body, {
 				...options,
 				retry,
-				shouldRetry: (error: Error) => budget.sent < budget.limit && (predicate(error) || canRetryLogin(error)),
+				shouldRetry: (error: Error) => budget.sent < budget.limit && (isLoginServerError(error)
+					? loginServerRetries < LOGIN_5XX_MAX_RETRIES && !exceedsRetryAfterBudget(error)
+					: predicate(error)),
 				...isLogin && {
 					onRetry: (error: Error, attempt: number) => {
-						if (canRetryLogin(error) && (attempt === 0 || (attempt + 1) % 5 === 0)) {
+						if (isLoginServerError(error)) {
+							loginServerRetries++;
 							const site = getWikiSiteLabel(this.baseURL);
-							logger.warn(`[${site}] 登录重试（第 ${attempt + 1}/${retry} 次失败）`, describeLoginFailure(error));
+							logger.warn(`[${site}] 登录重试（${loginServerRetries}/${LOGIN_5XX_MAX_RETRIES}）`, describeLoginFailure(error));
 						}
 						(options?.onRetry ?? this.config.onRetry)?.(error, attempt);
 					},
