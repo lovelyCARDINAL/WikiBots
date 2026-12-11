@@ -13,6 +13,8 @@ import {
 	type MwTokenName,
 	type WikiSaikouRequestOptions,
 } from 'wiki-saikou';
+import { getWikiSiteLabel } from '#lib/config/index.ts';
+import logger from '#lib/runtime/logger.ts';
 import { markRestrictedPageRead } from './pageReadProtection.ts';
 import { exposeMainRevisionContent, requestMainRevisionSlot } from './revisionSlots.ts';
 
@@ -21,6 +23,7 @@ const PRE_EXECUTION_ERRORS = new Set(['maxlag', 'ratelimited']);
 const RETRYABLE_API_ERRORS = new Set([...PRE_EXECUTION_ERRORS, 'internal_api_error']);
 export const READ_MAX_ATTEMPTS = 10;
 export const WRITE_MAX_ATTEMPTS = 20;
+const LOGIN_5XX_MAX_RETRIES = 2;
 const RETRYABLE_SEARCH_CODES = new Set([
 	'cirrussearch-backend-error',
 	'cirrussearch-too-busy-error',
@@ -36,13 +39,39 @@ const PARSE_DENIAL_CODES = new Set(['action-notallowed', 'unknownaction', 'permi
 export const MAX_RETRY_AFTER_MS = 300_000;
 export const readRetryDelay = createRetryDelay({ baseDelayMs: 1_000, maxDelayMs: 15_000, maxRetryAfterMs: MAX_RETRY_AFTER_MS, jitter: true });
 
+type ErrorResponse = Pick<Response, 'status' | 'headers'>;
+type ErrorResponses = { response?: ErrorResponse; rawResponse?: ErrorResponse };
+
 function getHttpStatus(error: Error): number | undefined {
-	const err = error as {
-		response?: { status?: number };
-		rawResponse?: { status?: number };
-		context?: { response?: { status?: number }; rawResponse?: { status?: number } };
-	};
+	const err = error as Error & ErrorResponses & { context?: ErrorResponses };
 	return err.response?.status ?? err.rawResponse?.status ?? err.context?.response?.status ?? err.context?.rawResponse?.status;
+}
+
+function getLoginErrorResponse(error: Error): ErrorResponse | undefined {
+	const err = error as Error & ErrorResponses & { context?: ErrorResponses; cause?: ErrorResponses };
+	return err.response ?? err.rawResponse ?? err.context?.response ?? err.context?.rawResponse
+		?? err.cause?.response ?? err.cause?.rawResponse;
+}
+
+/** Log only response metadata, not a raw login response or request context. */
+export function describeLoginFailure(error: unknown): string {
+	if (!(error instanceof Error)) {
+		return 'Unknown login error';
+	}
+	const response = getLoginErrorResponse(error);
+	const status = response?.status;
+	const headers = response?.headers;
+	const mediaType = headers?.get?.('content-type')?.split(';', 1)[0]?.trim().toLowerCase();
+	const reason = FexiosError.is(error, FexiosErrorCodes.BODY_TRANSFORM_ERROR)
+		? 'Invalid JSON response'
+		: 'Login request failed';
+	const code = FexiosError.is(error) || WikiSaikouError.is(error) ? error.code : undefined;
+	return [
+		reason,
+		status === undefined ? undefined : `HTTP ${status}`,
+		mediaType && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mediaType) ? mediaType : undefined,
+		code,
+	].filter(Boolean).join('; ');
 }
 
 export function isGlobalReadDenied(error: unknown): boolean {
@@ -430,11 +459,30 @@ export class BotMediaWikiApi extends MediaWikiApi {
 		const retry = getAttemptLimit(options?.retry, WRITE_MAX_ATTEMPTS);
 		const budget: AttemptBudget = { limit: retry, sent: 0, tokenWrite: true };
 		const predicate = writeRetryPredicate(body, options?.fexiosOptions?.query);
+		const isLogin = tokenType === 'login' && actionField(body, 'action') === 'login'
+			&& options?.fexiosOptions?.query === undefined;
+		let loginServerRetries = 0;
+		const isLoginServerError = (error: Error) => {
+			const status = isLogin ? getLoginErrorResponse(error)?.status : undefined;
+			return status !== undefined && status >= 500 && status < 600;
+		};
 		try {
 			return await this.attemptBudget.run(budget, () => super.postWithToken<T>(tokenType, body, {
 				...options,
 				retry,
-				shouldRetry: (error: Error) => budget.sent < budget.limit && predicate(error),
+				shouldRetry: (error: Error) => budget.sent < budget.limit && (isLoginServerError(error)
+					? loginServerRetries < LOGIN_5XX_MAX_RETRIES && !exceedsRetryAfterBudget(error)
+					: predicate(error)),
+				...isLogin && {
+					onRetry: (error: Error, attempt: number) => {
+						if (isLoginServerError(error)) {
+							loginServerRetries++;
+							const site = getWikiSiteLabel(this.baseURL);
+							logger.warn(`[${site}] 登录重试（${loginServerRetries}/${LOGIN_5XX_MAX_RETRIES}）`, describeLoginFailure(error));
+						}
+						(options?.onRetry ?? this.config.onRetry)?.(error, attempt);
+					},
+				},
 				retryDelay: options?.retryDelay ?? readRetryDelay,
 			}));
 		} catch (error) {

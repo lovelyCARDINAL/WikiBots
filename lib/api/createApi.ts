@@ -7,7 +7,7 @@ import config, {
 	type SiteKey,
 } from '#lib/config/index.ts';
 import logger from '#lib/runtime/logger.ts';
-import { BotMediaWikiApi, WRITE_MAX_ATTEMPTS, createRequestPacer, type RequestPacer } from './mediaWikiApi.ts';
+import { BotMediaWikiApi, WRITE_MAX_ATTEMPTS, createRequestPacer, describeLoginFailure, type RequestPacer } from './mediaWikiApi.ts';
 
 const sitePacers = new Map<SiteKey, RequestPacer>();
 
@@ -62,7 +62,7 @@ async function loginWithBotPassword(
 		const result = await api.login(username, password, undefined, { retry, noCache: true });
 		logger.success(`[${site}] 登录成功`, result);
 	} catch (error) {
-		logger.error(`[${site}] 登录失败`, error instanceof Error ? error.message : String(error));
+		logger.error(`[${site}] 登录失败`, describeLoginFailure(error));
 		throw error;
 	}
 }

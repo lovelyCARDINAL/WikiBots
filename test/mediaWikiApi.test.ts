@@ -3,11 +3,12 @@ import process from 'node:process';
 import { test, type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { FexiosResponseError } from 'fexios';
-import { createApi, getMinRequestIntervalMs } from '#lib/api/createApi.ts';
+import { createApi, getMinRequestIntervalMs, loginWithBotPassword } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import { BotMediaWikiApi, MAX_RETRY_AFTER_MS, RateLimitBudgetExceededError, createRequestPacer, isGlobalReadDenied, isRetryableSearchError, SEARCH_VALIDATION_KEY } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import logger from '#lib/runtime/logger.ts';
 import { getAbuseFilterDetails, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/lib/abuse-filter.ts';
 import { safePost } from '#moegirl/lib/broken-file-links-client.ts';
 import { hidePages } from '#moegirl/lib/suppress-helper.ts';
@@ -57,6 +58,56 @@ test('BWIKI login sends the configured cookie alongside the session cookie', asy
 	const result = await api.login('test-bot@bot', 'test-password', undefined, { retry: 1 });
 	assert.equal(result.result, 'Success');
 	assert.equal(fetch.mock.callCount(), 2);
+});
+
+test('bot login retries an HTML 503 and logs only safe response metadata', async (t) => {
+	const warn = t.mock.method(logger, 'warn', () => {});
+	let posts = 0;
+	const api = client(async (request) => {
+		assert.ok(request instanceof Request);
+		if (request.method === 'GET') {
+			return json({ query: { tokens: { logintoken: 'test-token' } } });
+		}
+		const form = await request.formData();
+		assert.equal(form.get('action'), 'login');
+		assert.equal(form.get('lgtoken'), 'test-token');
+		posts++;
+		return posts === 1
+			? html('<h1>Service Unavailable</h1> response-body-marker', 503)
+			: json({ login: { result: 'Success', lguserid: 1, lgusername: 'test-bot' } });
+	});
+
+	await loginWithBotPassword(api, 'test-bot@bot', 'test-password', 2, 'zh');
+	assert.equal(posts, 2);
+	assert.equal(warn.mock.callCount(), 1);
+	const log = warn.mock.calls[0]?.arguments.join(' ') ?? '';
+	assert.match(log, /HTTP 503; text\/html/);
+	assert.doesNotMatch(log, /response-body-marker|test-password|test-token/);
+});
+
+test('bot login retries only twice on persistent 504 and does not retry credential rejection', async (t) => {
+	const error = t.mock.method(logger, 'error', () => {});
+	const warn = t.mock.method(logger, 'warn', () => {});
+	for (const gatewayTimeout of [true, false]) {
+		let posts = 0;
+		const api = client((request) => {
+			assert.ok(request instanceof Request);
+			if (request.method === 'GET') {
+				return Promise.resolve(json({ query: { tokens: { logintoken: 'test-token' } } }));
+			}
+			posts++;
+			return Promise.resolve(gatewayTimeout
+				? html('<h1>Gateway Timeout</h1> response-body-marker', 504)
+				: json({ login: { result: 'Failed', reason: { text: 'credential-rejection-marker' } } }));
+		});
+		await assert.rejects(() => loginWithBotPassword(api, 'test-bot@bot', 'test-password', 20, 'zh'));
+		assert.equal(posts, gatewayTimeout ? 3 : 1);
+	}
+	assert.equal(error.mock.callCount(), 2);
+	assert.equal(warn.mock.callCount(), 2);
+	const log = error.mock.calls.map(({ arguments: args }) => args.join(' ')).join(' ');
+	assert.match(log, /HTTP 504; text\/html/);
+	assert.doesNotMatch(log, /response-body-marker|credential-rejection-marker|test-password|test-token/);
 });
 
 test('full revision content uses the main slot without extra GET or POST requests', async () => {
