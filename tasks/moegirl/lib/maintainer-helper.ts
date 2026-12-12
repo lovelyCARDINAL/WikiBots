@@ -65,21 +65,26 @@ export const queryContribs = async (
 	return chunkResults.flat();
 };
 
-const queryLatestContribs = async (api: MediaWikiApi, ucuser: string, ucnamespace: string, ucend: string): Promise<string | undefined> => {
+const isInterfaceAdminEdit = ({ ns, title }: { ns?: number; title: string }): boolean => ns === 274 || ns === 8 && /\.(?:css|js)$/i.test(title);
+
+const queryLatestInterfaceAdminEdit = async (api: MediaWikiApi, user: string): Promise<string | undefined> => {
 	try {
-		const { data } = await safeMaintainerPost(api, {
+		for await (const data of paginate<{ query?: { usercontribs?: Array<{ ns: number; title: string; timestamp: string }> } }>(api, {
 			list: 'usercontribs',
-			uclimit: '1',
-			ucstart: maintainerTime[0],
-			ucend,
-			ucnamespace,
-			ucuser,
-			ucprop: 'timestamp',
-		});
-		return data?.query?.usercontribs?.[0]?.timestamp;
+			uclimit: '50',
+			ucstart: maintainerTime[180],
+			ucend: maintainerTime[365],
+			ucnamespace: '8|274',
+			ucuser: user,
+			ucprop: 'title|timestamp',
+		})) {
+			const latest = data.query?.usercontribs?.find(isInterfaceAdminEdit);
+			if (latest) {
+				return latest.timestamp;
+			}
+		}
 	} catch (err) {
-		console.warn(`queryLatestContribs failed for ${ucuser}:`, err instanceof Error ? err.message : String(err));
-		return undefined;
+		console.warn(`queryLatestInterfaceAdminEdit failed for ${user}:`, err instanceof Error ? err.message : String(err));
 	}
 };
 
@@ -170,6 +175,12 @@ interface GhiaEntry {
 	changedFiles?: number;
 }
 
+interface GhiaSummary {
+	'interface'?: { '180d'?: number };
+	widget?: { '180d'?: number };
+	lastInterfaceAdminEdit?: string | null;
+}
+
 export const renderInterfaceAdminRow = async (
 	user: string,
 	contribsList: Array<{ user: string; title: string; timestamp: string; ns?: number }>,
@@ -178,33 +189,28 @@ export const renderInterfaceAdminRow = async (
 	cmapi: MediaWikiApi,
 ): Promise<string> => {
 	const contribsData = contribsList.filter((item) => item.user === user);
-	const nsContribsData = contribsData.filter((item) => item.ns === 8 || item.ns === 274);
-	const ghiaUserData = ghiaData[`U:${user}`];
+	const nsContribsData = contribsData.filter(isInterfaceAdminEdit);
+	const key = `U:${user}`;
+	const summaries = ghiaData.users as Record<string, GhiaSummary> | undefined;
+	const summary = summaries?.[key];
+	const ghiaUserData = ghiaData[key];
 	const ghiaEntries = Array.isArray(ghiaUserData) ? (ghiaUserData as GhiaEntry[]) : [];
-	const ghiaContribsCount = ghiaEntries
-		.filter((item) => item.datetime !== undefined && Date.parse(item.datetime) > Date.parse(maintainerTime[180]))
-		.reduce((total, item) => total + (item.changedFiles || 0), 0);
+	const ghiaContribsCount = summaries
+		? (summary?.interface?.['180d'] ?? 0) + (summary?.widget?.['180d'] ?? 0)
+		: ghiaEntries
+			.filter((item) => item.datetime !== undefined && Date.parse(item.datetime) > Date.parse(maintainerTime[180]))
+			.reduce((total, item) => total + (item.changedFiles || 0), 0);
 
 	const count = formatContribCount(contribsData.length + ghiaContribsCount, 3);
-	let latestTimestamp: number | null;
+	const siteEdits = nsContribsData.length
+		? nsContribsData.map(({ timestamp }) => timestamp)
+		: await Promise.all([queryLatestInterfaceAdminEdit(zhapi, user), queryLatestInterfaceAdminEdit(cmapi, user)]);
+	const ghiaTimestamp = maxTimestamp([summary?.lastInterfaceAdminEdit]);
+	const latestTimestamp = maxTimestamp([
+		...siteEdits,
+		ghiaTimestamp !== null && ghiaTimestamp >= Date.parse(maintainerTime[365]) ? ghiaTimestamp : null,
+	]);
+	const timestamp = latestTimestamp !== null ? timestampCST(latestTimestamp) : '未查到专项编辑';
 
-	if (nsContribsData.length || ghiaContribsCount) {
-		latestTimestamp = maxTimestamp([
-			maxTimestamp(nsContribsData.map((item) => item.timestamp)),
-			maxTimestamp(ghiaEntries.map((item) => item.datetime)),
-		]);
-	} else {
-		const moreContribs = await Promise.all([
-			queryLatestContribs(zhapi, user, '8|274', maintainerTime[365]),
-			queryLatestContribs(cmapi, user, '8|274', maintainerTime[365]),
-		]).then((result) => result.flat().filter((item) => item !== undefined));
-		const ghiaTimestamp = maxTimestamp(ghiaEntries.map((item) => item.datetime));
-		latestTimestamp = maxTimestamp([
-			maxTimestamp(moreContribs),
-			ghiaTimestamp !== null && ghiaTimestamp > Date.parse(maintainerTime[365]) ? ghiaTimestamp : null,
-		]);
-	}
-
-	const timestamp = latestTimestamp !== null ? timestampCST(latestTimestamp) : NO_EDIT_HTML;
 	return `|-\n| ${userInfo(user)} || ${count} || ${timestamp}\n`;
 };
