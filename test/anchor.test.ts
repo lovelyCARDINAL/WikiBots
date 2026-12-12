@@ -532,6 +532,61 @@ test('Qiuwen teahouse archives use the matching categorized directory only', asy
 	assert.match(String(writes[0]?.text), /#Old\]\]$/);
 });
 
+test('Qiuwen daily repair lazily shares the teahouse archive map and prefers unique matches to fuzzy matches', async (t) => {
+	const originalConfig = Parser.config;
+	useQiuwenParser();
+	t.after(() => {
+		Parser.config = originalConfig;
+	});
+	const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').title;
+	const archive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年08月').title;
+	const nextArchive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年09月').title;
+	const writes: MwApiParams[] = [];
+	let archiveQueries = 0;
+	const recent = new Date().toISOString();
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.list === 'allpages') {
+				return Promise.resolve({ data: { query: { allpages: [] } } });
+			}
+			if (params.generator === 'allpages') {
+				archiveQueries++;
+				assert.equal(params.gapprefix, '茶馆/存档/方针/');
+				return Promise.resolve({ data: { query: { pages: [archive, nextArchive].map((title) => ({
+					title, categories: [{ title: 'Category:讨论页存档' }],
+				})) } } });
+			}
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }, { title: 'Another' }] } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: board }] } } });
+			}
+			assert.equal(params.prop, 'revisions');
+			const title = String(params.titles);
+			const content = title === board ? '== Topic! ==\n== Same! =='
+				: title === archive ? '== Topic ==\n== Same =='
+					: title === nextArchive ? '== Same ==' : `[[${board}#Topic]] [[${board}#Same]]`;
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions: [{ revid: 1, content, timestamp: recent }] }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	await runAnchorRepair(api, board, { ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [] }, {
+		deniesEdit: () => false, getAdditionalArchiveRoot: getQiuwenTeahouseArchiveRoot,
+	});
+	assert.equal(archiveQueries, 1);
+	assert.deepEqual(writes.map(({ title }) => title).sort(), ['Another', 'Linker']);
+	for (const { text } of writes) {
+		const [moved, unchanged] = String(text).match(/\[\[.*?\]\]/g) ?? [];
+		assert.equal(Parser.normalizeTitle(moved!.slice(2, -2)).title, archive);
+		assert.match(moved!, /#Topic\]\]$/);
+		assert.equal(unchanged, `[[${board}#Same]]`);
+	}
+});
+
 test('Qiuwen daily repair checks User targets without rewriting User backlinks', async () => {
 	const writes: MwApiParams[] = [];
 	const reads: string[] = [];

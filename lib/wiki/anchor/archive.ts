@@ -79,8 +79,15 @@ async function listArchiveSubpages(
 	return subpages;
 }
 
+export type ArchiveRootResolver = (boardTitle: string) => { title: string; category: string } | undefined;
+
 interface ArchiveRepairOptions extends AnchorTaskOptions {
-	getAdditionalArchiveRoot?: (boardTitle: string) => { title: string; category: string } | undefined;
+	getAdditionalArchiveRoot?: ArchiveRootResolver;
+}
+
+export interface ArchiveMatches {
+	unique: Map<string, { title: string; anchor: string }>;
+	ambiguous: Set<string>;
 }
 
 async function listCategorizedArchives(
@@ -118,20 +125,23 @@ async function listCategorizedArchives(
 	return found;
 }
 
-async function buildArchiveMap(
+export async function buildArchiveMap(
 	api: MediaWikiApi,
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
 	pageRun: AnchorPageRun,
 	{ anchorOptions, getAdditionalArchiveRoot }: ArchiveRepairOptions,
-): Promise<Map<string, { title: string; anchor: string }> | undefined> {
-	const boardContent = await fetchPageContent(api, boardTitle);
-	if (!boardContent) {
-		return new Map();
+	knownCurrentAnchors?: ReadonlySet<string>,
+): Promise<ArchiveMatches | undefined> {
+	let currentAnchors = knownCurrentAnchors;
+	if (!currentAnchors) {
+		const boardContent = await fetchPageContent(api, boardTitle);
+		if (!boardContent) {
+			return { unique: new Map(), ambiguous: new Set() };
+		}
+		currentAnchors = extractAnchors(boardContent, anchorOptions).all;
 	}
-
-	const currentAnchors = extractAnchors(boardContent, anchorOptions).all;
 	const subpages = new Set(await listArchiveSubpages(api, boardTitle, configuredSubpages, ignoredPages));
 	const extraRoot = getAdditionalArchiveRoot?.(boardTitle);
 	if (extraRoot) {
@@ -140,7 +150,7 @@ async function buildArchiveMap(
 		}
 	}
 	if (!subpages.size) {
-		return new Map();
+		return { unique: new Map(), ambiguous: new Set() };
 	}
 
 	const archives = await mapLimit([...subpages], 5, (subTitle) => pageRun.attempt(subTitle, async () => {
@@ -167,14 +177,17 @@ async function buildArchiveMap(
 		}
 	}
 
-	const archiveMap = new Map<string, { title: string; anchor: string }>();
+	const unique = new Map<string, { title: string; anchor: string }>();
+	const ambiguous = new Set<string>();
 	for (const [anchor, owners] of anchorOwners) {
 		if (owners.size === 1) {
 			const [subTitle] = owners;
-			archiveMap.set(anchor, { title: subTitle, anchor });
+			unique.set(anchor, { title: subTitle, anchor });
+		} else {
+			ambiguous.add(anchor);
 		}
 	}
-	return archiveMap;
+	return { unique, ambiguous };
 }
 
 async function processArchiveBoard(
@@ -190,7 +203,7 @@ async function processArchiveBoard(
 	const extraRoot = options.getAdditionalArchiveRoot?.(boardTitle);
 	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).title}/`;
 	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, options);
-	if (!archiveMap?.size) {
+	if (!archiveMap?.unique.size) {
 		return;
 	}
 
@@ -222,7 +235,7 @@ async function processArchiveBoard(
 		candidates.add(boardTitle);
 	}
 
-	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${candidates.size} page(s)...`);
+	console.log(`[[${boardTitle}]]: ${archiveMap.unique.size} archived anchor(s), checking ${candidates.size} page(s)...`);
 
 	await mapLimit([...candidates], 5, (pageTitle) => pageRun.attempt(pageTitle, async (retry) => {
 		const revision = await fetchPageRevision(api, pageTitle);
@@ -234,12 +247,12 @@ async function processArchiveBoard(
 		const currentArchive = retry
 			? await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, options)
 			: archiveMap;
-		if (!currentArchive?.size) {
+		if (!currentArchive?.unique.size) {
 			return;
 		}
 		const currentTitles = retry ? (await getTargetLinks(api, boardTitle, skipNamespaces)).titles : targetTitles;
 		const result = rewriteAnchorLinks(
-			content, currentTitles, currentArchive, Parser.normalizeTitle(pageTitle).title === boardTitle, undefined, sectionLinkTemplates && {
+			content, currentTitles, currentArchive.unique, Parser.normalizeTitle(pageTitle).title === boardTitle, undefined, sectionLinkTemplates && {
 				templateNames: sectionLinkTemplates,
 				onMixedArchiveTargets: (template) => console.warn(`[[${pageTitle}]]：章节链接指向多个页面，跳过 ${template}`),
 			},

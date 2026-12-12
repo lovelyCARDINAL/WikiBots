@@ -15,7 +15,7 @@ interface ExtractAnchorsOptions {
 	stopOnEmptyMultiArg?: boolean;
 }
 
-type RenameTarget = string | { title: string; anchor: string };
+type RenameTarget = string | { title: string; anchor: string } | null;
 type SectionLinkToken = LinkToken | RedirectTargetToken;
 const SECTION_LINK_SELECTOR = 'link, redirect-target';
 const NON_LITERAL_SECTION_PARAMETER = /[{}[\]<>]/;
@@ -187,13 +187,13 @@ function resolveAnchorMapping(
 	renameMap: Map<string, RenameTarget>,
 	finalAnchors?: Set<string>,
 	fuzzyMap?: Map<string, string>,
-): RenameTarget | null {
+): RenameTarget {
 	const norm = normalizeAnchor(rawAnchor);
 	if (!norm) {
 		return null;
 	}
 	const direct = renameMap.get(norm);
-	if (direct) {
+	if (direct !== undefined) {
 		return direct;
 	}
 	if (finalAnchors && fuzzyMap && !finalAnchors.has(norm)) {
