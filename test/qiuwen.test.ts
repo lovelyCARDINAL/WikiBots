@@ -420,6 +420,35 @@ describe('qiuwen tasks', () => {
 			['<nowiki>[[目标#旧章节]]</nowiki> 锚点（旧章节）已失效。']);
 	});
 
+	it('preserves the written namespace prefix when fixing anchors in links, redirects and section templates', () => {
+		useQiuwenParser();
+		const titles = new Set(['Project_talk:茶馆/方针']);
+		const options = { templateNames: QIUWEN_SECTION_LINK_TEMPLATES };
+		const input = '#REDIRECT [[Qiuwen talk:茶馆/方针#Old]]\n'
+			+ '[[ :qiuwen_talk:茶馆/方针<!-- #not a fragment -->#Old|讨论]] '
+			+ '[[Qiuwen talk:茶馆/方针&#35;Old]] {{Slink|Qiuwen talk:茶馆/方针#Old}}';
+		const rename = new Map([ ['Old', 'New'] ]);
+		assert.equal(rewriteAnchorLinks(input, titles, rename, false, undefined, options).content,
+			'#REDIRECT [[Qiuwen talk:茶馆/方针#New]]\n'
+			+ '[[ :qiuwen_talk:茶馆/方针<!-- #not a fragment -->#New|讨论]] '
+			+ '[[Qiuwen talk:茶馆/方针#New]] {{Slink|Qiuwen talk:茶馆/方针#New}}');
+
+		const archive = new Map([ ['Old', { title: 'Project_talk:茶馆/存档/方针/2022年08月', anchor: 'Archived' }] ]);
+		assert.equal(rewriteAnchorLinks(input, titles, archive, false, undefined, options).content,
+			'#REDIRECT [[Qiuwen talk:茶馆/存档/方针/2022年08月#Archived]]\n'
+			+ '[[ :qiuwen_talk:茶馆/存档/方针/2022年08月#Archived|讨论]] '
+			+ '[[Qiuwen talk:茶馆/存档/方针/2022年08月#Archived]] {{Slink|Qiuwen talk:茶馆/存档/方针/2022年08月#Archived}}');
+
+		const otherNamespace = new Map([ ['Old', { title: 'Talk:其他存档', anchor: 'Archived' }] ]);
+		assert.equal(rewriteAnchorLinks('[[Qiuwen talk:茶馆/方针#Old]] {{Slink|Qiuwen talk:茶馆/方针|Old}}',
+			titles,
+			otherNamespace,
+			false,
+			undefined,
+			options).content,
+		'[[Talk:其他存档#Archived]] {{Slink|Talk:其他存档|Archived}}');
+	});
+
 	it('only moves a section-link template when its sections share one archive page', () => {
 		const names = QIUWEN_SECTION_LINK_TEMPLATES;
 		const mapping = new Map([
