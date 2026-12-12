@@ -80,12 +80,10 @@ await runTask('Activity/maintainer', async () => {
 			(user) => renderInterfaceAdminRow(user, interfaceAdmin.flat(), ghiaData, zhapi, cmapi),
 		);
 
-		let text = '* 本页面为[[U:星海-interfacebot|机器人]]生成的技术人员有效编辑数统计与特定命名空间最后编辑时间。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n<div style="display: flex; flex-wrap: wrap; justify-content: center;">\n<div style="width: 100%; max-width: 600px; margin:0 3rem 1rem">\n{| class="wikitable sortable" width=100%\n|+ 界面管理员\n|-\n! 用户名 !! 180日编辑数 !! MediaWiki或Widget最后编辑时间 \n';
+		let text = '* 本页面为[[U:星海-interfacebot|机器人]]生成的技术人员有效编辑数统计与特定命名空间最后编辑时间。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n<div style="display: flex; flex-wrap: wrap; justify-content: center;">\n<div style="width: 100%; max-width: 600px; margin:0 3rem 1rem">\n{| class="wikitable sortable" width=100%\n|+ 界面管理员\n|-\n! 用户名 !! 180日编辑数 !! 365 日内最后专项编辑 \n';
 		text += interfaceRows.join('');
 		text += '|}\n';
-		if (ghiaData.users) {
-			text += '<small>180 日编辑数包含界管库的界面代码和 Widget 贡献；最后编辑时间仅取站内记录。</small>\n';
-		}
+		text += '<small>统计计入归属个人的界管库贡献。专项编辑仅计 MediaWiki CSS／JavaScript 页面及 Widget；旧格式无仓库专项明细。</small>\n';
 		text += '</div>\n<div style="width: 100%; max-width: 600px; margin:0 3rem 1rem">\n{| class="wikitable sortable" width=100%\n|+ 技术编辑员\n|-\n! 用户名 !! 365日编辑数 !! 最后编辑时间\n';
 		text += renderContribRows(techeditorUsers, techeditor.flat(), 3);
 		text += '|}\n</div>\n</div>\n\n[[Category:萌娘百科数据报告]]';
