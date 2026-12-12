@@ -170,6 +170,11 @@ interface GhiaEntry {
 	changedFiles?: number;
 }
 
+interface GhiaSummary {
+	'interface'?: { '180d'?: number };
+	widget?: { '180d'?: number };
+}
+
 export const renderInterfaceAdminRow = async (
 	user: string,
 	contribsList: Array<{ user: string; title: string; timestamp: string; ns?: number }>,
@@ -179,16 +184,21 @@ export const renderInterfaceAdminRow = async (
 ): Promise<string> => {
 	const contribsData = contribsList.filter((item) => item.user === user);
 	const nsContribsData = contribsData.filter((item) => item.ns === 8 || item.ns === 274);
-	const ghiaUserData = ghiaData[`U:${user}`];
+	const key = `U:${user}`;
+	const summaries = ghiaData.users as Record<string, GhiaSummary> | undefined;
+	const summary = summaries?.[key];
+	const ghiaUserData = ghiaData[key];
 	const ghiaEntries = Array.isArray(ghiaUserData) ? (ghiaUserData as GhiaEntry[]) : [];
-	const ghiaContribsCount = ghiaEntries
-		.filter((item) => item.datetime !== undefined && Date.parse(item.datetime) > Date.parse(maintainerTime[180]))
-		.reduce((total, item) => total + (item.changedFiles || 0), 0);
+	const ghiaContribsCount = summaries
+		? (summary?.interface?.['180d'] ?? 0) + (summary?.widget?.['180d'] ?? 0)
+		: ghiaEntries
+			.filter((item) => item.datetime !== undefined && Date.parse(item.datetime) > Date.parse(maintainerTime[180]))
+			.reduce((total, item) => total + (item.changedFiles || 0), 0);
 
 	const count = formatContribCount(contribsData.length + ghiaContribsCount, 3);
 	let latestTimestamp: number | null;
 
-	if (nsContribsData.length || ghiaContribsCount) {
+	if (nsContribsData.length || !summaries && ghiaContribsCount) {
 		latestTimestamp = maxTimestamp([
 			maxTimestamp(nsContribsData.map((item) => item.timestamp)),
 			maxTimestamp(ghiaEntries.map((item) => item.datetime)),
@@ -205,6 +215,6 @@ export const renderInterfaceAdminRow = async (
 		]);
 	}
 
-	const timestamp = latestTimestamp !== null ? timestampCST(latestTimestamp) : NO_EDIT_HTML;
+	const timestamp = latestTimestamp !== null ? timestampCST(latestTimestamp) : summaries && ghiaContribsCount ? '无相关站内编辑' : NO_EDIT_HTML;
 	return `|-\n| ${userInfo(user)} || ${count} || ${timestamp}\n`;
 };
