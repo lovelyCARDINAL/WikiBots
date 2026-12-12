@@ -1,18 +1,27 @@
 {
-  "generatedAt": "2026-12-12T08:21:42Z",
-  "buildStartedAt": "2026-12-12T08:21:33Z",
+  "generatedAt": "2026-12-12T08:32:43Z",
+  "buildStartedAt": "2026-12-12T08:32:34Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 48950981828,
-    "workflow": "qiuwen.yaml",
-    "runName": "[qiuwen:daily] 00:10 category-redirect-fix",
-    "plannedAt": "2026-12-11T16:10:00Z",
-    "startedAt": "2026-12-12T08:12:24Z",
-    "delaySeconds": 57744,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48950981828"
+    "runId": 48952358087,
+    "workflow": "moegirl-daily.yaml",
+    "runName": "[moegirl:daily] 00:50 invisible-character-cm / watch / delete-draft",
+    "plannedAt": "2026-12-11T16:50:00Z",
+    "startedAt": "2026-12-12T08:27:52Z",
+    "delaySeconds": 56272,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48952358087"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 48952358087,
+      "workflow": "moegirl-daily.yaml",
+      "runName": "[moegirl:daily] 00:50 invisible-character-cm / watch / delete-draft",
+      "plannedAt": "2026-12-11T16:50:00Z",
+      "startedAt": "2026-12-12T08:27:52Z",
+      "delaySeconds": 56272,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48952358087"
+    },
     {
       "runId": 48950981828,
       "workflow": "qiuwen.yaml",
@@ -30,15 +39,6 @@
       "startedAt": "2026-12-12T07:35:55Z",
       "delaySeconds": 59695,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48947783589"
-    },
-    {
-      "runId": 48945321844,
-      "workflow": "moegirl-scheduled.yaml",
-      "runName": "[moegirl:semimonthly] 22:20 activity-group-member",
-      "plannedAt": "2026-12-11T14:20:00Z",
-      "startedAt": "2026-12-12T07:08:28Z",
-      "delaySeconds": 60508,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48945321844"
     }
   ],
   "sites": {
@@ -646,12 +646,12 @@
         },
         "delete-draft": {
           "status": "success",
-          "timestamp": "2026-12-11T08:15:11Z",
-          "startedAt": "2026-12-11T08:15:09Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48743064302/job/149840067164",
+          "timestamp": "2026-12-12T08:28:40Z",
+          "startedAt": "2026-12-12T08:28:37Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48952358087/job/150562499101",
           "precision": "Step 精确",
           "detail": "delete-draft → Run delete-draft",
-          "runId": 48743064302
+          "runId": 48952358087
         },
         "delete-redirect": {
           "status": "success",
@@ -727,12 +727,12 @@
         },
         "invisible-character-cm": {
           "status": "success",
-          "timestamp": "2026-12-11T08:14:43Z",
-          "startedAt": "2026-12-11T08:14:41Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48743064302/job/149839823814",
+          "timestamp": "2026-12-12T08:28:05Z",
+          "startedAt": "2026-12-12T08:28:03Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48952358087/job/150562340096",
           "precision": "Step 精确",
           "detail": "invisible-character-cm → Run invisible-character-cm",
-          "runId": 48743064302
+          "runId": 48952358087
         },
         "language-conversion": {
           "status": "success",
@@ -925,12 +925,12 @@
         },
         "watch": {
           "status": "success",
-          "timestamp": "2026-12-11T08:14:58Z",
-          "startedAt": "2026-12-11T08:14:54Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48743064302/job/149839940697",
+          "timestamp": "2026-12-12T08:28:24Z",
+          "startedAt": "2026-12-12T08:28:20Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48952358087/job/150562410272",
           "precision": "Step 精确",
           "detail": "watch → Run watch",
-          "runId": 48743064302
+          "runId": 48952358087
         }
       }
     },
