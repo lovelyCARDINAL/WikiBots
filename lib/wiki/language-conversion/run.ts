@@ -324,9 +324,7 @@ export async function runLanguageConversionInspection(
 		return;
 	}
 	if (handoff?.mode === 'report') {
-		if (!await handoff.send(activeNoteTAPages)) {
-			throw new Error(`${activeNoteTAPages.length} NoteTA pages exceed the job output size limit; no repair job`);
-		}
+		await handoff.send(activeNoteTAPages);
 		console.info(`Passed ${activeNoteTAPages.length} NoteTA pages to the repair job.`);
 		return;
 	}
@@ -376,9 +374,8 @@ export async function runLanguageConversionInspection(
 	}
 	if (handoff.mode === 'resume') {
 		console.warn(`NoteTA follow-up reached the budget with ${pending.length} pages remaining; no second handoff.`);
-	} else if (await handoff.send(pending)) {
-		console.info(`Passed ${pending.length} pending NoteTA pages to the follow-up job.`);
 	} else {
-		throw new Error(`${pending.length} pending NoteTA pages exceed the job output size limit; no follow-up job`);
+		await handoff.send(pending);
+		console.info(`Passed ${pending.length} pending NoteTA pages to the follow-up job.`);
 	}
 }
