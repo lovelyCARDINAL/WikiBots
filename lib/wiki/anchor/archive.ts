@@ -4,7 +4,7 @@ import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { queryTemplateTransclusions } from '#lib/wiki/transcludedIn.ts';
-import { extractAnchors, rewriteAnchorLinks, type ExtractAnchorsOptions, type FixAnchorConfig } from './index.ts';
+import { extractAnchors, rewriteAnchorLinks, type FixAnchorConfig } from './index.ts';
 import { createAnchorPageRun, type AnchorPageRun } from './pageRun.ts';
 import {
 	fetchPageContent, fetchPageRevision, getBacklinks, getTargetLinks, isAnchorScanAllowed, isEditableAnchorPage, type AnchorTaskOptions,
@@ -79,13 +79,52 @@ async function listArchiveSubpages(
 	return subpages;
 }
 
+interface ArchiveRepairOptions extends AnchorTaskOptions {
+	getAdditionalArchiveRoot?: (boardTitle: string) => { title: string; category: string } | undefined;
+}
+
+async function listCategorizedArchives(
+	api: MediaWikiApi,
+	root: { title: string; category: string },
+	ignoredPages: ReadonlySet<string>,
+	signal: AbortSignal,
+): Promise<string[]> {
+	const parsed = Parser.normalizeTitle(root.title);
+	const category = Parser.normalizeTitle(root.category).title;
+	const prefix = `${parsed.title}/`;
+	const found: string[] = [];
+	for await (const data of paginate<{
+		query?: { pages?: Record<string, { title: string; categories?: { title: string }[] }> };
+	}>(api, {
+		action: 'query',
+		generator: 'allpages',
+		gapprefix: `${parsed.main}/`,
+		gapnamespace: String(parsed.ns),
+		gapfilterredir: 'nonredirects',
+		gaplimit: 'max',
+		prop: 'categories',
+		clcategories: root.category,
+	}, { retry: 10, signal })) {
+		if (data.warnings) {throw new Error('无法确认额外存档目录的分类');}
+		for (const page of Object.values(data.query?.pages ?? {})) {
+			const { title } = Parser.normalizeTitle(page.title);
+			if (title.startsWith(prefix) && !ignoredPages.has(title)
+				&& isArchiveSubpagePath(title.slice(prefix.length))
+				&& page.categories?.some(({ title: entry }) => Parser.normalizeTitle(entry).title === category)) {
+				found.push(title);
+			}
+		}
+	}
+	return found;
+}
+
 async function buildArchiveMap(
 	api: MediaWikiApi,
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
 	pageRun: AnchorPageRun,
-	anchorOptions?: ExtractAnchorsOptions,
+	{ anchorOptions, getAdditionalArchiveRoot }: ArchiveRepairOptions,
 ): Promise<Map<string, { title: string; anchor: string }> | undefined> {
 	const boardContent = await fetchPageContent(api, boardTitle);
 	if (!boardContent) {
@@ -93,12 +132,18 @@ async function buildArchiveMap(
 	}
 
 	const currentAnchors = extractAnchors(boardContent, anchorOptions).all;
-	const subpages = await listArchiveSubpages(api, boardTitle, configuredSubpages, ignoredPages);
-	if (!subpages.length) {
+	const subpages = new Set(await listArchiveSubpages(api, boardTitle, configuredSubpages, ignoredPages));
+	const extraRoot = getAdditionalArchiveRoot?.(boardTitle);
+	if (extraRoot) {
+		for (const title of await listCategorizedArchives(api, extraRoot, ignoredPages, pageRun.signal)) {
+			subpages.add(title);
+		}
+	}
+	if (!subpages.size) {
 		return new Map();
 	}
 
-	const archives = await mapLimit(subpages, 5, (subTitle) => pageRun.attempt(subTitle, async () => {
+	const archives = await mapLimit([...subpages], 5, (subTitle) => pageRun.attempt(subTitle, async () => {
 		const subContent = await fetchPageContent(api, subTitle);
 		if (subContent === undefined) {
 			throw new Error('无法读取存档子页内容');
@@ -137,12 +182,14 @@ async function processArchiveBoard(
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
-	options: AnchorTaskOptions,
+	options: ArchiveRepairOptions,
 	pageRun: AnchorPageRun,
 	force = false,
 ): Promise<void> {
-	const { anchorOptions, sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
-	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, anchorOptions);
+	const { sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
+	const extraRoot = options.getAdditionalArchiveRoot?.(boardTitle);
+	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).title}/`;
+	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, options);
 	if (!archiveMap?.size) {
 		return;
 	}
@@ -152,7 +199,8 @@ async function processArchiveBoard(
 		const normalized = Parser.normalizeTitle(title).title;
 		return isEditableAnchorPage(title, skipNamespaces)
 			&& !ignoredPages.has(normalized)
-			&& !normalized.startsWith(`${boardTitle}/`);
+			&& !normalized.startsWith(`${boardTitle}/`)
+			&& (!extraPrefix || !normalized.startsWith(extraPrefix));
 	};
 	const redirectCandidates = [...sectionRedirects].filter(includeTitle);
 	const remainingBudget = MAX_LINK_FROM - redirectCandidates.length;
@@ -184,7 +232,7 @@ async function processArchiveBoard(
 		}
 
 		const currentArchive = retry
-			? await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, anchorOptions)
+			? await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, options)
 			: archiveMap;
 		if (!currentArchive?.size) {
 			return;
@@ -223,7 +271,7 @@ export async function runArchiveAnchorRepair(
 	api: MediaWikiApi,
 	requestedTitle: string | undefined,
 	botConfig: FixAnchorConfig,
-	options: AnchorTaskOptions,
+	options: ArchiveRepairOptions,
 ): Promise<void> {
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
 	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));

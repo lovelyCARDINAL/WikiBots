@@ -49,6 +49,7 @@ interface AnchorRepairOptions extends AnchorTaskOptions {
 	checkpointSite?: CheckpointSite;
 	maxBacklinks?: number;
 	removeNoticeTemplate?: string;
+	skipLinkSourceNamespaces?: ReadonlySet<number>;
 }
 
 function pageHasLinkTo(
@@ -267,8 +268,12 @@ async function processTargetPage(
 ): Promise<void> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle, options.skipNamespaces);
-	const includeTitle = (title: string): boolean => isEditableAnchorPage(title, options.skipNamespaces)
-		&& !ignoredPages.has(Parser.normalizeTitle(title).title);
+	const includeTitle = (title: string): boolean => {
+		const parsed = Parser.normalizeTitle(title);
+		return isEditableAnchorPage(title, options.skipNamespaces)
+			&& !options.skipLinkSourceNamespaces?.has(parsed.ns)
+			&& !ignoredPages.has(parsed.title);
+	};
 	const maxBacklinks = options.maxBacklinks ?? DEFAULT_MAX_BACKLINKS;
 	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, {
 		maxBacklinks: force ? undefined : maxBacklinks,
