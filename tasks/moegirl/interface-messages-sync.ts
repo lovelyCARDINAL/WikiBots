@@ -6,6 +6,7 @@ import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
+import { fetchInterfaceMessagePages } from './lib/interface-messages.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
 type Site = (typeof SITE_LIST)[number];
@@ -17,12 +18,6 @@ const SUMMARY: Record<string, string> = {
 	Gadget: '同步小工具界面消息',
 	Widget: '同步微件页面',
 };
-
-interface RevisionPage {
-	title: string;
-	missing?: boolean;
-	revisions?: Array<{ timestamp?: string; content: string }>;
-}
 
 /**
  * 从指定站点的 MediaWiki:Gadgets-definition 解析所有 gadget 名称。
@@ -58,24 +53,6 @@ async function parseGadgetNames(siteApi: MediaWikiApi): Promise<string[]> {
 		process.exitCode = 1;
 		return [];
 	}
-}
-
-/**
- * 将 MediaWiki query.pages 转换为按标题索引的 Map（兼容 normalized 标题）。
- */
-function buildPageMap(data: { query?: { normalized?: Array<{ from: string; to: string }>; pages?: RevisionPage[] } }): Map<string, RevisionPage> {
-	const pageMap = new Map<string, RevisionPage>();
-	const normalizedMap = new Map<string, string>(
-		(data?.query?.normalized ?? []).map(({ from, to }) => [to, from]),
-	);
-	for (const page of data?.query?.pages ?? []) {
-		pageMap.set(page.title, page);
-		const originalTitle = normalizedMap.get(page.title);
-		if (originalTitle) {
-			pageMap.set(originalTitle, page);
-		}
-	}
-	return pageMap;
 }
 
 await runTask('Interface/messages', async () => {
@@ -133,16 +110,7 @@ await runTask('Interface/messages', async () => {
 	const cutoff = Date.now() - 16 * DAY_MS;
 
 	const pagelist: Array<[string, string, Site[], string]> = await (async () => {
-		const { data: zhData } = await api.zh.post<{
-			query?: { normalized?: Array<{ from: string; to: string }>; pages?: RevisionPage[] };
-		}>({
-			prop: 'revisions',
-			titles: pageGroup.map(([title]) => title),
-			rvprop: 'timestamp|content',
-		}, {
-			retry: 15,
-		});
-		const zhPages = buildPageMap(zhData);
+		const zhPages = await fetchInterfaceMessagePages(api.zh, pageGroup.map(([title]) => title), 'timestamp|content');
 
 		// 对于 16 天内未编辑的 Gadget 页面，检查目标站点是否缺失或内容过期，避免新启用小工具的消息被跳过
 		const staleGadgetCandidates = pageGroup.filter(([title, key]) => {
@@ -154,7 +122,7 @@ await runTask('Interface/messages', async () => {
 			return Boolean(page && !page.missing && rev?.timestamp && Date.parse(rev.timestamp) <= cutoff);
 		});
 
-		const targetPageMaps = new Map<Site, Map<string, RevisionPage>>();
+		const targetPageMaps = new Map<Site, Awaited<ReturnType<typeof fetchInterfaceMessagePages>>>();
 		if (staleGadgetCandidates.length > 0) {
 			const targetSites = [...new Set(staleGadgetCandidates.flatMap(([, , sites]) => sites))]
 				.filter((site) => api[site]);
@@ -162,16 +130,7 @@ await runTask('Interface/messages', async () => {
 				const siteTitles = staleGadgetCandidates
 					.filter(([, , sites]) => sites.includes(site))
 					.map(([title]) => title);
-				const { data: targetData } = await api[site].post<{
-					query?: { normalized?: Array<{ from: string; to: string }>; pages?: RevisionPage[] };
-				}>({
-					prop: 'revisions',
-					titles: siteTitles,
-					rvprop: 'content',
-				}, {
-					retry: 15,
-				});
-				targetPageMaps.set(site, buildPageMap(targetData));
+				targetPageMaps.set(site, await fetchInterfaceMessagePages(api[site], siteTitles, 'content'));
 			}));
 		}
 
