@@ -22,7 +22,7 @@ test('interface message reads batch unique titles and preserve continued revisio
 			}
 			return Promise.resolve({
 				data: {
-					continue: { continue: '||', rvcontinue: 'next' },
+					'continue': { 'continue': '||', rvcontinue: 'next' },
 					query: {
 						normalized: [{ from: titles[0], to: normalizedTitle }],
 						pages: [{ title: normalizedTitle }],
