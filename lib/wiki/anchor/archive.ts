@@ -3,6 +3,7 @@ import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import logger from '#lib/runtime/logger.ts';
 import { queryTemplateTransclusions } from '#lib/wiki/transcludedIn.ts';
 import { extractAnchors, rewriteAnchorLinks, type FixAnchorConfig } from './index.ts';
 import { createAnchorPageRun, type AnchorPageRun } from './pageRun.ts';
@@ -49,12 +50,32 @@ async function collectArchiveBoards(
 	return [...boards];
 }
 
+function hasIncompleteArchiveWarning(warnings: unknown): boolean {
+	function affectsResult(module: string, detail: string): boolean {
+		// Truncation can be reported by the top-level module, not just by the generator.
+		if (/truncat|partial[-_ ]result|result[-_ ]size/i.test(detail)) {
+			return true;
+		}
+		if (/deprecat/i.test(detail)) {
+			return false;
+		}
+		return /(?:^|\+)allpages$|(?:^|\+)categories$/i.test(module)
+			|| /\b(?:gap(?:prefix|namespace|filterredir|limit)|ap(?:prefix|namespace|filterredir|limit)|cl(?:categories|limit))\b/i.test(detail);
+	}
+
+	if (Array.isArray(warnings)) {
+		return warnings.some((warning: { module?: string; code?: string; text?: string; html?: string } | null) => warning && affectsResult(warning.module ?? '', [warning.code, warning.text, warning.html].join(' ')));
+	}
+	return !!warnings && typeof warnings === 'object'
+		&& Object.entries(warnings).some(([module, warning]) => affectsResult(module, JSON.stringify(warning)));
+}
+
 async function listArchiveSubpages(
 	api: MediaWikiApi,
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
-): Promise<string[]> {
+): Promise<string[] | undefined> {
 	const parsed = Parser.normalizeTitle(boardTitle);
 	const prefix = `${parsed.title}/`;
 	const subpages: string[] = [];
@@ -65,6 +86,10 @@ async function listArchiveSubpages(
 		apfilterredir: 'nonredirects',
 		aplimit: 'max',
 	}, { retry: 10 })) {
+		if (hasIncompleteArchiveWarning(data.warnings)) {
+			logger.warn(`[[${boardTitle}]]：存档目录可能不完整，跳过本版面的存档改链。`);
+			return;
+		}
 		for (const page of data?.query?.allpages || []) {
 			const title = page.title && Parser.normalizeTitle(page.title).title;
 			if (!title || !title.startsWith(prefix) || ignoredPages.has(title)) {
@@ -95,7 +120,7 @@ async function listCategorizedArchives(
 	root: { title: string; category: string },
 	ignoredPages: ReadonlySet<string>,
 	signal: AbortSignal,
-): Promise<string[]> {
+): Promise<string[] | undefined> {
 	const parsed = Parser.normalizeTitle(root.title);
 	const category = Parser.normalizeTitle(root.category).title;
 	const prefix = `${parsed.title}/`;
@@ -111,8 +136,12 @@ async function listCategorizedArchives(
 		gaplimit: 'max',
 		prop: 'categories',
 		clcategories: root.category,
+		cllimit: 'max',
 	}, { retry: 10, signal })) {
-		if (data.warnings) {throw new Error('无法确认额外存档目录的分类');}
+		if (hasIncompleteArchiveWarning(data.warnings)) {
+			logger.warn(`[[${root.title}]]：存档目录分类结果可能不完整，跳过本版面的存档改链。`);
+			return;
+		}
 		for (const page of Object.values(data.query?.pages ?? {})) {
 			const { title } = Parser.normalizeTitle(page.title);
 			if (title.startsWith(prefix) && !ignoredPages.has(title)
@@ -142,12 +171,21 @@ export async function buildArchiveMap(
 		}
 		currentAnchors = extractAnchors(boardContent, anchorOptions).all;
 	}
-	const subpages = new Set(await listArchiveSubpages(api, boardTitle, configuredSubpages, ignoredPages));
-	const extraRoot = getAdditionalArchiveRoot?.(boardTitle);
-	if (extraRoot) {
-		for (const title of await listCategorizedArchives(api, extraRoot, ignoredPages, pageRun.signal)) {
-			subpages.add(title);
+	// A shared lookup records a directory failure once, not once for each backlink.
+	const subpages = await pageRun.attempt(boardTitle, async () => {
+		const standard = await listArchiveSubpages(api, boardTitle, configuredSubpages, ignoredPages);
+		if (!standard) {
+			return;
 		}
+		const extraRoot = getAdditionalArchiveRoot?.(boardTitle);
+		const extra = extraRoot && await listCategorizedArchives(api, extraRoot, ignoredPages, pageRun.signal);
+		if (extraRoot && !extra) {
+			return;
+		}
+		return new Set([...standard, ...extra ?? []]);
+	}, { retryStaleWrite: false });
+	if (!subpages) {
+		return;
 	}
 	if (!subpages.size) {
 		return { unique: new Map(), ambiguous: new Set() };

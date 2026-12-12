@@ -139,7 +139,7 @@ async function rewriteCandidatePage({
 			}
 		}
 	}
-	if (unresolved.size) {
+	if (unresolved.size && finalAnchors.size) {
 		const historicalRenames = await getHistoricalRenames();
 		for (const anchor of unresolved) {
 			const replacement = historicalRenames.get(anchor);
@@ -159,7 +159,10 @@ async function rewriteCandidatePage({
 	}
 
 	const { changed, content: latestContent, replacements } = rewriteAnchorLinks(
-		content, targetTitles, resolved, isSelf, historyTruncated ? undefined : finalAnchors, sectionLinkTemplates && { templateNames: sectionLinkTemplates },
+		content, targetTitles, resolved, isSelf, historyTruncated ? undefined : finalAnchors, sectionLinkTemplates && {
+			templateNames: sectionLinkTemplates,
+			onMixedArchiveTargets: (template) => logger.warn(`[[${pageTitle}]]：章节链接指向多个页面，跳过 ${template}`),
+		},
 	);
 	if (changed) {
 		const summary = `修复指向[[${targetTitle}]]的失效章节锚点（${replacements.length}处）`;

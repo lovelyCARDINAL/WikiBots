@@ -499,6 +499,7 @@ test('Qiuwen teahouse archives use the matching categorized directory only', asy
 				assert.equal(params.gapprefix, '茶馆/存档/方针/');
 				assert.equal(params.gapnamespace, '5');
 				assert.equal(params.clcategories, 'Category:讨论页存档');
+				assert.equal(params.cllimit, 'max');
 				return Promise.resolve({ data: { query: { pages: [
 					{ title: archive, categories }, { title: sibling, categories }, { title: uncategorized },
 				] } } });
@@ -552,9 +553,15 @@ test('Qiuwen daily repair lazily shares the teahouse archive map and prefers uni
 			if (params.generator === 'allpages') {
 				archiveQueries++;
 				assert.equal(params.gapprefix, '茶馆/存档/方针/');
-				return Promise.resolve({ data: { query: { pages: [archive, nextArchive].map((title) => ({
-					title, categories: [{ title: 'Category:讨论页存档' }],
-				})) } } });
+				return Promise.resolve({ data: {
+					warnings: [
+						{ module: 'other', code: 'unrelated', text: 'An unrelated warning' },
+						{ module: 'categories', code: 'deprecated-parameter', text: 'Deprecated parameter' },
+					],
+					query: { pages: [archive, nextArchive].map((title) => ({
+						title, categories: [{ title: 'Category:讨论页存档' }],
+					})) },
+				} });
 			}
 			if (params.list === 'backlinks') {
 				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }, { title: 'Another' }] } } });
@@ -586,6 +593,68 @@ test('Qiuwen daily repair lazily shares the teahouse archive map and prefers uni
 		assert.equal(unchanged, `[[${board}#Same]]`);
 	}
 });
+
+for (const mode of ['error', 'legacy warning', 'modern warning'] as const) {
+	test(`Qiuwen daily repair keeps verified renames after an archive catalog ${mode}`, async (t) => {
+		const originalConfig = Parser.config;
+		const previousExit = process.exitCode;
+		useQiuwenParser();
+		t.after(() => {
+			Parser.config = originalConfig;
+			process.exitCode = previousExit;
+		});
+		const warn = t.mock.method(logger, 'warn', () => {});
+		const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').title;
+		const recent = new Date().toISOString();
+		const writes: MwApiParams[] = [];
+		let archiveQueries = 0;
+		const input = `[[${board}#Old title]] [[${board}#Topic]]`;
+		const api = {
+			post: (params: MwApiParams) => {
+				if (params.list === 'allpages') {
+					return Promise.resolve({ data: { query: { allpages: [] } } });
+				}
+				if (params.generator === 'allpages') {
+					archiveQueries++;
+					if (mode === 'error') {
+						return Promise.reject(new Error('archive catalog offline'));
+					}
+					const warnings = mode === 'legacy warning' ? { categories: { '*': 'Categories query incomplete' } }
+						: [{ module: 'main', code: 'result-truncated', text: 'Result truncated' }];
+					return Promise.resolve({ data: { warnings, query: { pages: [] } } });
+				}
+				if (params.list === 'backlinks') {
+					return Promise.resolve({ data: { query: { backlinks: [{ title: 'Talk:One' }, { title: 'Talk:Two' }] } } });
+				}
+				if (params.prop === 'redirects') {
+					return Promise.resolve({ data: { query: { pages: [{ title: board }] } } });
+				}
+				assert.equal(params.prop, 'revisions');
+				const title = String(params.titles);
+				const revisions = title === board ? [
+					{ revid: 2, content: '== New title ==\n== Topic! ==', timestamp: recent },
+					{ revid: 1, content: '== Old title ==\n== Topic! ==', timestamp: recent },
+				] : [{ revid: 3, content: input, timestamp: recent }];
+				return Promise.resolve({ data: { query: { pages: [{ title, revisions }] } } });
+			},
+			postWithToken: (_token: string, params: MwApiParams) => {
+				writes.push(params);
+				return Promise.resolve({ data: { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+		await runAnchorRepair(api, board, { ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [] }, {
+			deniesEdit: () => false, getAdditionalArchiveRoot: getQiuwenTeahouseArchiveRoot,
+		});
+		assert.equal(archiveQueries, 1);
+		const warning = mode === 'error' ? /archive catalog offline/ : /存档目录分类结果可能不完整/;
+		assert.equal(warn.mock.calls.filter(({ arguments: [message] }) => warning.test(String(message))).length, 1);
+		assert.equal(process.exitCode, mode === 'error' ? 1 : previousExit);
+		assert.deepEqual(writes.map(({ title }) => title).sort(), ['Talk:One', 'Talk:Two']);
+		for (const { text } of writes) {
+			assert.equal(text, `[[${board}#New_title]] [[${board}#Topic]]`);
+		}
+	});
+}
 
 test('Qiuwen daily repair checks User targets without rewriting User backlinks', async () => {
 	const writes: MwApiParams[] = [];
