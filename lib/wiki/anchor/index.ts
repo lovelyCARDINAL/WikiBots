@@ -205,6 +205,45 @@ function resolveAnchorMapping(
 	return null;
 }
 
+function withOriginalNamespace(page: string, destination: string, sourcePage = page): string {
+	if (!page) {
+		return destination;
+	}
+	const sourceTitle = Parser.normalizeTitle(sourcePage);
+	const targetTitle = Parser.normalizeTitle(destination);
+	if (!sourceTitle.valid || !targetTitle.valid || sourceTitle.interwiki || targetTitle.interwiki) {
+		return destination;
+	}
+	if (sourceTitle.title === targetTitle.title) {
+		return page;
+	}
+	if (sourceTitle.ns <= 0 || sourceTitle.ns !== targetTitle.ns) {
+		return destination;
+	}
+	const namespacePrefix = /^\s*:?\s*[^:]+:/u;
+	const prefix = namespacePrefix.exec(page)?.[0];
+	if (!prefix) {
+		return destination;
+	}
+	const spelledDestination = destination.replace(namespacePrefix, () => prefix);
+	return Parser.normalizeTitle(spelledDestination).title === targetTitle.title ? spelledDestination : destination;
+}
+
+function originalLinkPage(link: SectionLinkToken): string {
+	// link.name is normalized by the parser. Keep the source spelling, skipping any
+	// fragment-looking text inside comments and accepting encoded fragment separators.
+	let page = '';
+	for (const child of link.firstChild.childNodes) {
+		const source = child.toString();
+		const fragmentStart = child.type === 'text' ? source.search(/(?:&#0*35;|&#x0*23;|&num;|%23|#)/iu) : -1;
+		if (fragmentStart >= 0) {
+			return page + source.slice(0, fragmentStart);
+		}
+		page += source;
+	}
+	return link.name;
+}
+
 function resolveLinkRewriteTarget(
 	link: SectionLinkToken,
 	normalizedTargetTitles: Set<string>,
@@ -225,10 +264,11 @@ function resolveLinkRewriteTarget(
 	if (!mapping) {
 		return null;
 	}
+	const page = originalLinkPage(link);
 	if (typeof mapping === 'string') {
-		return link.name ? `${link.name}#${mapping}` : `#${mapping}`;
+		return `${page}#${mapping}`;
 	}
-	return `${mapping.title}#${mapping.anchor}`;
+	return `${withOriginalNamespace(page, mapping.title, link.name)}#${mapping.anchor}`;
 }
 
 function sectionLinkParameter(value: string): string {
@@ -310,7 +350,7 @@ function rewriteSectionTemplates(
 				parameter,
 				fragment,
 				anchor: typeof mapping === 'string' ? mapping : mapping?.anchor ?? fragment,
-				page: typeof mapping === 'object' && mapping ? mapping.title : page,
+				page: typeof mapping === 'object' && mapping ? withOriginalNamespace(page, mapping.title) : page,
 			};
 		});
 		if (new Set(targets.map(({ page: destination }) => destination)).size > 1) {

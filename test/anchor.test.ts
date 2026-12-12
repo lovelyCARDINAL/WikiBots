@@ -194,6 +194,15 @@ test('section redirects are editable candidates and can follow renamed and archi
 	assert.equal(rewriteAnchorLinks('#REDIRECT [[Target]]', titles, new Map([ ['Old', 'New'] ])).changed, false);
 });
 
+test('anchor repairs keep the original Moegirl page spelling and namespace alias', () => {
+	const titles = new Set(['Project_talk:讨论_版', 'Example_page']);
+	const input = '[[萌娘百科讨论:讨论 版#Old]] [[example page#Old]] [[#Old]]';
+	assert.equal(rewriteAnchorLinks(input, titles, new Map([ ['Old', 'New'] ]), true).content,
+		'[[萌娘百科讨论:讨论 版#New]] [[example page#New]] [[#New]]');
+	assert.equal(rewriteAnchorLinks('[[萌娘百科讨论:讨论 版#Old]]', titles, new Map([ ['Old', { title: 'Project_talk:讨论版/存档', anchor: 'New' }] ])).content,
+		'[[萌娘百科讨论:讨论版/存档#New]]');
+});
+
 test('computePageAnchorState paginates beyond 15 revisions to cover the full sinceIso window', async () => {
 	const sinceIso = '2026-11-29T00:00:00Z';
 	const totalRevs = 25;
