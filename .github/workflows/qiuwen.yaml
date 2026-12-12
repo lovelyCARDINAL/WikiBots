@@ -275,7 +275,7 @@ jobs:
       )
     runs-on: ubuntu-latest
     outputs:
-      pending: ${{ steps.language-conversion.outputs.pending }}
+      pending-artifact: ${{ steps.pending.outputs.artifact-id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -287,47 +287,79 @@ jobs:
         id: language-conversion
         env:
           LANGUAGE_CONVERSION_MODE: report
+          NOTE_TA_PENDING_OUTPUT: ${{ runner.temp }}/noteta-pending.json
         run: npm run bot -- qiuwen:language-conversion
+      - name: Save NoteTA pages for the next job
+        if: steps.language-conversion.outputs.pending-count != ''
+        id: pending
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: noteta-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noteta-pending.json
+          if-no-files-found: error
+          retention-days: 3
 
   language-conversion-repair:
     needs: language-conversion-report
     if: >-
       github.ref == 'refs/heads/main' &&
-      needs.language-conversion-report.outputs.pending != ''
+      needs.language-conversion-report.outputs.pending-artifact != ''
     runs-on: ubuntu-latest
     outputs:
-      pending: ${{ steps.language-conversion.outputs.pending }}
+      pending-artifact: ${{ steps.pending.outputs.artifact-id }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Restore NoteTA pages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.language-conversion-report.outputs.pending-artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/noteta-input
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Repair NoteTA
         id: language-conversion
         env:
           LANGUAGE_CONVERSION_MODE: repair
-          NOTE_TA_PENDING: ${{ needs.language-conversion-report.outputs.pending }}
+          NOTE_TA_PENDING_OUTPUT: ${{ runner.temp }}/noteta-pending.json
+          NOTE_TA_PENDING_INPUT: ${{ runner.temp }}/noteta-input/noteta-pending.json
         run: npm run bot -- qiuwen:language-conversion
+      - name: Save NoteTA pages for the next job
+        if: steps.language-conversion.outputs.pending-count != ''
+        id: pending
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: noteta-repair-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/noteta-pending.json
+          if-no-files-found: error
+          retention-days: 3
 
   language-conversion-resume:
     needs: language-conversion-repair
     if: >-
       github.ref == 'refs/heads/main' &&
-      needs.language-conversion-repair.outputs.pending != ''
+      needs.language-conversion-repair.outputs.pending-artifact != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Restore NoteTA pages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          artifact-ids: ${{ needs.language-conversion-repair.outputs.pending-artifact }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/noteta-input
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Resume NoteTA
         env:
           LANGUAGE_CONVERSION_MODE: resume
-          NOTE_TA_PENDING: ${{ needs.language-conversion-repair.outputs.pending }}
+          NOTE_TA_PENDING_INPUT: ${{ runner.temp }}/noteta-input/noteta-pending.json
         run: npm run bot -- qiuwen:language-conversion
 
   update-navbox-wrappers:

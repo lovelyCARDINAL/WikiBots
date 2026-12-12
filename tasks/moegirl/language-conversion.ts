@@ -8,10 +8,11 @@ import { runLanguageConversionInspection } from '#lib/wiki/language-conversion/r
 Parser.config = 'moegirl';
 
 await runTask('Report/checkLanguageConversion', async () => {
+	const handoff = await getNoteTAJobHandoff();
 	const api = await createAndLogin('zh', 'abot');
 
 	await runLanguageConversionInspection(api, {
-		handoff: getNoteTAJobHandoff(),
+		handoff,
 		conversionListPage: '萌娘百科:字词转换处理报告/各页面包含字词',
 		duplicatedReportPage: '萌娘百科:字词转换处理报告/重复字词报告',
 		reportOptions: {
