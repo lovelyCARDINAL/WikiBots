@@ -12,6 +12,7 @@ import {
 	QIUWEN_ARCHIVE_TEMPLATES,
 	QIUWEN_SECTION_LINK_TEMPLATES,
 	QIUWEN_SKIP_NAMESPACES,
+	getQiuwenTeahouseArchiveRoot,
 } from './lib/anchor-config.ts';
 
 if (import.meta.main) {
@@ -27,6 +28,7 @@ if (import.meta.main) {
 			anchorOptions: QIUWEN_ANCHOR_OPTIONS,
 			sectionLinkTemplates: QIUWEN_SECTION_LINK_TEMPLATES,
 			skipNamespaces: QIUWEN_SKIP_NAMESPACES,
+			getAdditionalArchiveRoot: getQiuwenTeahouseArchiveRoot,
 			deniesEdit: deniesBotEdit,
 			formatSummary: withBotSummary,
 		});

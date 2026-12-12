@@ -3,8 +3,9 @@ import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import { assertEditSuccess } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import logger from '#lib/runtime/logger.ts';
 import { queryTemplateTransclusions } from '#lib/wiki/transcludedIn.ts';
-import { extractAnchors, rewriteAnchorLinks, type ExtractAnchorsOptions, type FixAnchorConfig } from './index.ts';
+import { extractAnchors, rewriteAnchorLinks, type FixAnchorConfig } from './index.ts';
 import { createAnchorPageRun, type AnchorPageRun } from './pageRun.ts';
 import {
 	fetchPageContent, fetchPageRevision, getBacklinks, getTargetLinks, isAnchorScanAllowed, isEditableAnchorPage, type AnchorTaskOptions,
@@ -49,12 +50,32 @@ async function collectArchiveBoards(
 	return [...boards];
 }
 
+function hasIncompleteArchiveWarning(warnings: unknown): boolean {
+	function affectsResult(module: string, detail: string): boolean {
+		// Truncation can be reported by the top-level module, not just by the generator.
+		if (/truncat|partial[-_ ]result|result[-_ ]size/i.test(detail)) {
+			return true;
+		}
+		if (/deprecat/i.test(detail)) {
+			return false;
+		}
+		return /(?:^|\+)allpages$|(?:^|\+)categories$/i.test(module)
+			|| /\b(?:gap(?:prefix|namespace|filterredir|limit)|ap(?:prefix|namespace|filterredir|limit)|cl(?:categories|limit))\b/i.test(detail);
+	}
+
+	if (Array.isArray(warnings)) {
+		return warnings.some((warning: { module?: string; code?: string; text?: string; html?: string } | null) => warning && affectsResult(warning.module ?? '', [warning.code, warning.text, warning.html].join(' ')));
+	}
+	return !!warnings && typeof warnings === 'object'
+		&& Object.entries(warnings).some(([module, warning]) => affectsResult(module, JSON.stringify(warning)));
+}
+
 async function listArchiveSubpages(
 	api: MediaWikiApi,
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
-): Promise<string[]> {
+): Promise<string[] | undefined> {
 	const parsed = Parser.normalizeTitle(boardTitle);
 	const prefix = `${parsed.title}/`;
 	const subpages: string[] = [];
@@ -65,6 +86,10 @@ async function listArchiveSubpages(
 		apfilterredir: 'nonredirects',
 		aplimit: 'max',
 	}, { retry: 10 })) {
+		if (hasIncompleteArchiveWarning(data.warnings)) {
+			logger.warn(`[[${boardTitle}]]：存档目录可能不完整，跳过本版面的存档改链。`);
+			return;
+		}
 		for (const page of data?.query?.allpages || []) {
 			const title = page.title && Parser.normalizeTitle(page.title).title;
 			if (!title || !title.startsWith(prefix) || ignoredPages.has(title)) {
@@ -79,26 +104,94 @@ async function listArchiveSubpages(
 	return subpages;
 }
 
-async function buildArchiveMap(
+export type ArchiveRootResolver = (boardTitle: string) => { title: string; category: string } | undefined;
+
+interface ArchiveRepairOptions extends AnchorTaskOptions {
+	getAdditionalArchiveRoot?: ArchiveRootResolver;
+}
+
+export interface ArchiveMatches {
+	unique: Map<string, { title: string; anchor: string }>;
+	ambiguous: Set<string>;
+}
+
+async function listCategorizedArchives(
+	api: MediaWikiApi,
+	root: { title: string; category: string },
+	ignoredPages: ReadonlySet<string>,
+	signal: AbortSignal,
+): Promise<string[] | undefined> {
+	const parsed = Parser.normalizeTitle(root.title);
+	const category = Parser.normalizeTitle(root.category).title;
+	const prefix = `${parsed.title}/`;
+	const found: string[] = [];
+	for await (const data of paginate<{
+		query?: { pages?: Record<string, { title: string; categories?: { title: string }[] }> };
+	}>(api, {
+		action: 'query',
+		generator: 'allpages',
+		gapprefix: `${parsed.main}/`,
+		gapnamespace: String(parsed.ns),
+		gapfilterredir: 'nonredirects',
+		gaplimit: 'max',
+		prop: 'categories',
+		clcategories: root.category,
+		cllimit: 'max',
+	}, { retry: 10, signal })) {
+		if (hasIncompleteArchiveWarning(data.warnings)) {
+			logger.warn(`[[${root.title}]]：存档目录分类结果可能不完整，跳过本版面的存档改链。`);
+			return;
+		}
+		for (const page of Object.values(data.query?.pages ?? {})) {
+			const { title } = Parser.normalizeTitle(page.title);
+			if (title.startsWith(prefix) && !ignoredPages.has(title)
+				&& isArchiveSubpagePath(title.slice(prefix.length))
+				&& page.categories?.some(({ title: entry }) => Parser.normalizeTitle(entry).title === category)) {
+				found.push(title);
+			}
+		}
+	}
+	return found;
+}
+
+export async function buildArchiveMap(
 	api: MediaWikiApi,
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
 	pageRun: AnchorPageRun,
-	anchorOptions?: ExtractAnchorsOptions,
-): Promise<Map<string, { title: string; anchor: string }> | undefined> {
-	const boardContent = await fetchPageContent(api, boardTitle);
-	if (!boardContent) {
-		return new Map();
+	{ anchorOptions, getAdditionalArchiveRoot }: ArchiveRepairOptions,
+	knownCurrentAnchors?: ReadonlySet<string>,
+): Promise<ArchiveMatches | undefined> {
+	let currentAnchors = knownCurrentAnchors;
+	if (!currentAnchors) {
+		const boardContent = await fetchPageContent(api, boardTitle);
+		if (!boardContent) {
+			return { unique: new Map(), ambiguous: new Set() };
+		}
+		currentAnchors = extractAnchors(boardContent, anchorOptions).all;
+	}
+	// A shared lookup records a directory failure once, not once for each backlink.
+	const subpages = await pageRun.attempt(boardTitle, async () => {
+		const standard = await listArchiveSubpages(api, boardTitle, configuredSubpages, ignoredPages);
+		if (!standard) {
+			return;
+		}
+		const extraRoot = getAdditionalArchiveRoot?.(boardTitle);
+		const extra = extraRoot && await listCategorizedArchives(api, extraRoot, ignoredPages, pageRun.signal);
+		if (extraRoot && !extra) {
+			return;
+		}
+		return new Set([...standard, ...extra ?? []]);
+	}, { retryStaleWrite: false });
+	if (!subpages) {
+		return;
+	}
+	if (!subpages.size) {
+		return { unique: new Map(), ambiguous: new Set() };
 	}
 
-	const currentAnchors = extractAnchors(boardContent, anchorOptions).all;
-	const subpages = await listArchiveSubpages(api, boardTitle, configuredSubpages, ignoredPages);
-	if (!subpages.length) {
-		return new Map();
-	}
-
-	const archives = await mapLimit(subpages, 5, (subTitle) => pageRun.attempt(subTitle, async () => {
+	const archives = await mapLimit([...subpages], 5, (subTitle) => pageRun.attempt(subTitle, async () => {
 		const subContent = await fetchPageContent(api, subTitle);
 		if (subContent === undefined) {
 			throw new Error('无法读取存档子页内容');
@@ -122,14 +215,17 @@ async function buildArchiveMap(
 		}
 	}
 
-	const archiveMap = new Map<string, { title: string; anchor: string }>();
+	const unique = new Map<string, { title: string; anchor: string }>();
+	const ambiguous = new Set<string>();
 	for (const [anchor, owners] of anchorOwners) {
 		if (owners.size === 1) {
 			const [subTitle] = owners;
-			archiveMap.set(anchor, { title: subTitle, anchor });
+			unique.set(anchor, { title: subTitle, anchor });
+		} else {
+			ambiguous.add(anchor);
 		}
 	}
-	return archiveMap;
+	return { unique, ambiguous };
 }
 
 async function processArchiveBoard(
@@ -137,13 +233,15 @@ async function processArchiveBoard(
 	boardTitle: string,
 	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
-	options: AnchorTaskOptions,
+	options: ArchiveRepairOptions,
 	pageRun: AnchorPageRun,
 	force = false,
 ): Promise<void> {
-	const { anchorOptions, sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
-	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, anchorOptions);
-	if (!archiveMap?.size) {
+	const { sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
+	const extraRoot = options.getAdditionalArchiveRoot?.(boardTitle);
+	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).title}/`;
+	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, options);
+	if (!archiveMap?.unique.size) {
 		return;
 	}
 
@@ -152,7 +250,8 @@ async function processArchiveBoard(
 		const normalized = Parser.normalizeTitle(title).title;
 		return isEditableAnchorPage(title, skipNamespaces)
 			&& !ignoredPages.has(normalized)
-			&& !normalized.startsWith(`${boardTitle}/`);
+			&& !normalized.startsWith(`${boardTitle}/`)
+			&& (!extraPrefix || !normalized.startsWith(extraPrefix));
 	};
 	const redirectCandidates = [...sectionRedirects].filter(includeTitle);
 	const remainingBudget = MAX_LINK_FROM - redirectCandidates.length;
@@ -174,7 +273,7 @@ async function processArchiveBoard(
 		candidates.add(boardTitle);
 	}
 
-	console.log(`[[${boardTitle}]]: ${archiveMap.size} archived anchor(s), checking ${candidates.size} page(s)...`);
+	console.log(`[[${boardTitle}]]: ${archiveMap.unique.size} archived anchor(s), checking ${candidates.size} page(s)...`);
 
 	await mapLimit([...candidates], 5, (pageTitle) => pageRun.attempt(pageTitle, async (retry) => {
 		const revision = await fetchPageRevision(api, pageTitle);
@@ -184,14 +283,14 @@ async function processArchiveBoard(
 		}
 
 		const currentArchive = retry
-			? await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, anchorOptions)
+			? await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, options)
 			: archiveMap;
-		if (!currentArchive?.size) {
+		if (!currentArchive?.unique.size) {
 			return;
 		}
 		const currentTitles = retry ? (await getTargetLinks(api, boardTitle, skipNamespaces)).titles : targetTitles;
 		const result = rewriteAnchorLinks(
-			content, currentTitles, currentArchive, Parser.normalizeTitle(pageTitle).title === boardTitle, undefined, sectionLinkTemplates && {
+			content, currentTitles, currentArchive.unique, Parser.normalizeTitle(pageTitle).title === boardTitle, undefined, sectionLinkTemplates && {
 				templateNames: sectionLinkTemplates,
 				onMixedArchiveTargets: (template) => console.warn(`[[${pageTitle}]]：章节链接指向多个页面，跳过 ${template}`),
 			},
@@ -223,7 +322,7 @@ export async function runArchiveAnchorRepair(
 	api: MediaWikiApi,
 	requestedTitle: string | undefined,
 	botConfig: FixAnchorConfig,
-	options: AnchorTaskOptions,
+	options: ArchiveRepairOptions,
 ): Promise<void> {
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
 	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));

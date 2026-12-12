@@ -8,6 +8,7 @@ import mapLimit from '#lib/runtime/concurrency.ts';
 import { editTimeData, getTimeData, type CheckpointSite } from '#lib/runtime/lastTime.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
 import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
+import { buildArchiveMap, type ArchiveMatches, type ArchiveRootResolver } from './archive.ts';
 import {
 	buildFuzzyAnchorMap,
 	extractAnchors,
@@ -49,6 +50,8 @@ interface AnchorRepairOptions extends AnchorTaskOptions {
 	checkpointSite?: CheckpointSite;
 	maxBacklinks?: number;
 	removeNoticeTemplate?: string;
+	skipLinkSourceNamespaces?: ReadonlySet<number>;
+	getAdditionalArchiveRoot?: ArchiveRootResolver;
 }
 
 function pageHasLinkTo(
@@ -71,9 +74,10 @@ function collectUnresolvedAnchors(
 	renameMap: ReadonlyMap<string, string>,
 	pageTitle: string,
 	sectionLinkTemplates?: RegExp,
+	checkArchives = false,
 ): Set<string> {
 	const unresolved = new Set<string>();
-	if (!finalAnchors.size) {
+	if (!finalAnchors.size && !checkArchives) {
 		return unresolved;
 	}
 	for (const { title, anchor } of scanSectionLinks(content, pageTitle, sectionLinkTemplates)) {
@@ -94,6 +98,7 @@ interface ProcessCandidateOptions {
 	fuzzyMap: Map<string, string>;
 	resolveVariantRenames: ResolveVariantRenames;
 	getHistoricalRenames: () => Promise<Map<string, string>>;
+	getArchiveMatches?: () => Promise<ArchiveMatches | undefined>;
 	options: AnchorRepairOptions;
 }
 
@@ -107,6 +112,7 @@ async function rewriteCandidatePage({
 	fuzzyMap,
 	resolveVariantRenames,
 	getHistoricalRenames,
+	getArchiveMatches,
 	options,
 }: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string } | undefined> {
 	const { sectionLinkTemplates, deniesEdit, formatSummary, tags } = options;
@@ -120,9 +126,20 @@ async function rewriteCandidatePage({
 	// An incomplete window still proves the explicit renames it contains. Do not
 	// infer additional renames from older history, variants or fuzzy matches.
 	const unresolved = historyTruncated ? new Set<string>()
-		: collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates);
-	const resolved = new Map(renameMap);
-	if (unresolved.size) {
+		: collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates, !!getArchiveMatches);
+	const resolved = new Map<string, string | { title: string; anchor: string } | null>(renameMap);
+	if (getArchiveMatches && unresolved.size) {
+		const archives = await getArchiveMatches();
+		for (const anchor of unresolved) {
+			const match = archives?.unique.get(anchor);
+			if (match || !archives || archives.ambiguous.has(anchor)) {
+				// An ambiguous or incomplete archive lookup must not fall through to a guess.
+				resolved.set(anchor, match ?? null);
+				unresolved.delete(anchor);
+			}
+		}
+	}
+	if (unresolved.size && finalAnchors.size) {
 		const historicalRenames = await getHistoricalRenames();
 		for (const anchor of unresolved) {
 			const replacement = historicalRenames.get(anchor);
@@ -142,7 +159,10 @@ async function rewriteCandidatePage({
 	}
 
 	const { changed, content: latestContent, replacements } = rewriteAnchorLinks(
-		content, targetTitles, resolved, isSelf, historyTruncated ? undefined : finalAnchors, sectionLinkTemplates && { templateNames: sectionLinkTemplates },
+		content, targetTitles, resolved, isSelf, historyTruncated ? undefined : finalAnchors, sectionLinkTemplates && {
+			templateNames: sectionLinkTemplates,
+			onMixedArchiveTargets: (template) => logger.warn(`[[${pageTitle}]]：章节链接指向多个页面，跳过 ${template}`),
+		},
 	);
 	if (changed) {
 		const summary = `修复指向[[${targetTitle}]]的失效章节锚点（${replacements.length}处）`;
@@ -232,7 +252,7 @@ async function processCandidatePage(
 	});
 }
 
-type TargetSnapshot = Pick<ProcessCandidateOptions, 'state' | 'targetTitles' | 'fuzzyMap' | 'getHistoricalRenames'>;
+type TargetSnapshot = Pick<ProcessCandidateOptions, 'state' | 'targetTitles' | 'fuzzyMap' | 'getHistoricalRenames' | 'getArchiveMatches'>;
 
 function targetSnapshot(
 	api: MediaWikiApi,
@@ -241,12 +261,15 @@ function targetSnapshot(
 	targetTitles: Set<string>,
 	options: AnchorRepairOptions,
 	force: boolean,
+	lookupArchives?: (anchors: ReadonlySet<string>) => Promise<ArchiveMatches | undefined>,
 ): TargetSnapshot {
 	let historicalPromise: Promise<Map<string, string>> | undefined;
+	let archivesPromise: Promise<ArchiveMatches | undefined> | undefined;
 	return {
 		state,
 		targetTitles,
 		fuzzyMap: buildFuzzyAnchorMap(state.finalAnchors),
+		getArchiveMatches: lookupArchives && (() => archivesPromise ??= lookupArchives(state.finalAnchors)),
 		getHistoricalRenames: () => historicalPromise ??= resolveHistoricalRenames(
 			api, targetTitle, undefined, state.finalAnchors, force ? Infinity : undefined, options.anchorOptions,
 		),
@@ -264,11 +287,20 @@ async function processTargetPage(
 	sinceIso: string,
 	force = false,
 	canStart?: () => boolean,
+	configuredSubpages = new Set<string>(),
 ): Promise<void> {
 	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
+	const extraRoot = options.getAdditionalArchiveRoot?.(normalizedTarget);
+	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).title}/`;
+	const lookupArchives = extraRoot && ((anchors: ReadonlySet<string>) => buildArchiveMap(api, normalizedTarget, configuredSubpages, ignoredPages, pageRun, options, anchors));
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle, options.skipNamespaces);
-	const includeTitle = (title: string): boolean => isEditableAnchorPage(title, options.skipNamespaces)
-		&& !ignoredPages.has(Parser.normalizeTitle(title).title);
+	const includeTitle = (title: string): boolean => {
+		const parsed = Parser.normalizeTitle(title);
+		return isEditableAnchorPage(title, options.skipNamespaces)
+			&& !options.skipLinkSourceNamespaces?.has(parsed.ns)
+			&& !ignoredPages.has(parsed.title)
+			&& (!extraPrefix || !parsed.title.startsWith(extraPrefix));
+	};
 	const maxBacklinks = options.maxBacklinks ?? DEFAULT_MAX_BACKLINKS;
 	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, {
 		maxBacklinks: force ? undefined : maxBacklinks,
@@ -280,7 +312,7 @@ async function processTargetPage(
 		logger.info(`${c.page(targetTitle)} has ${c.num(backlinks.length)} backlinks to scan (trial limit: ${c.num(maxBacklinks)}).`);
 	}
 	const candidates = new Set([normalizedTarget, ...sectionRedirects, ...backlinks]);
-	const snapshot = targetSnapshot(api, targetTitle, state, targetTitles, options, force);
+	const snapshot = targetSnapshot(api, targetTitle, state, targetTitles, options, force, lookupArchives);
 	let warnedAboutHistoryLimit = state.historyTruncated;
 	const refreshTarget = async () => {
 		if (canStart && !canStart()) {
@@ -300,7 +332,7 @@ async function processTargetPage(
 				logger.warn(`${historyLimitMessage(targetTitle, sinceIso)}仅处理已确认的变更。`);
 			}
 		}
-		return targetSnapshot(api, targetTitle, freshState, links.titles, options, force);
+		return targetSnapshot(api, targetTitle, freshState, links.titles, options, force, lookupArchives);
 	};
 
 	await mapLimit([...candidates].filter(includeTitle), 5, (pageTitle) => {
@@ -427,11 +459,12 @@ function logAnchorChanges(pageTitle: string, state: PageAnchorState): void {
 
 async function repairAnchorWindows(
 	api: MediaWikiApi,
-	{ options, pageRun, ignoredPages, resolveVariantRenames }: {
+	{ options, pageRun, ignoredPages, resolveVariantRenames, configuredSubpages }: {
 		options: AnchorRepairOptions;
 		pageRun: AnchorPageRun;
 		ignoredPages: Set<string>;
 		resolveVariantRenames: ResolveVariantRenames;
+		configuredSubpages: Set<string>;
 	},
 	site: CheckpointSite,
 	from: number,
@@ -482,7 +515,7 @@ async function repairAnchorWindows(
 							if ((state.renameMap.size || state.brokenAnchors.size) && withinBudget()) {
 								logAnchorChanges(title, state);
 								await processTargetPage(
-									api, title, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, false, withinBudget,
+									api, title, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, false, withinBudget, configuredSubpages,
 								);
 							}
 						}, { retryStaleWrite: false });
@@ -523,6 +556,7 @@ async function repairAnchors(
 	pageRun: AnchorPageRun,
 ): Promise<void> {
 	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
+	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));
 	const resolveVariantRenames = createVariantRenameResolver(api);
 	const nowMs = Date.now();
 	const minSinceMs = nowMs - MAX_LOOKBACK_MS;
@@ -541,7 +575,7 @@ async function repairAnchors(
 			logger.warn(`${historyLimitMessage(targetTitle, sinceIso)}仅处理已确认的变更。`);
 		}
 		if (state.finalAnchors.size || state.brokenAnchors.size) {
-			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, true);
+			await processTargetPage(api, targetTitle, state, ignoredPages, resolveVariantRenames, options, pageRun, sinceIso, true, undefined, configuredSubpages);
 		}
 		return;
 	}
@@ -554,7 +588,7 @@ async function repairAnchors(
 	const seconds = (time: number): number => Math.floor(time / 1000) * 1000;
 	await repairAnchorWindows(
 		api,
-		{ options, pageRun, ignoredPages, resolveVariantRenames },
+		{ options, pageRun, ignoredPages, resolveVariantRenames, configuredSubpages },
 		site,
 		seconds(Number.isFinite(lastMs) ? lastMs : minSinceMs),
 		seconds(nowMs - 2 * 60 * 1000),

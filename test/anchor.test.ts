@@ -16,6 +16,8 @@ import {
 	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, saveTalkPage,
 } from '#lib/wiki/anchor/wiki.ts';
 import { MOEGIRL_SKIP_NAMESPACES } from '#moegirl/lib/anchor-config.ts';
+import { QIUWEN_SKIP_LINK_SOURCE_NAMESPACES, getQiuwenTeahouseArchiveRoot } from '#qiuwen/lib/anchor-config.ts';
+import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 
 Parser.config = 'moegirl';
 
@@ -482,6 +484,221 @@ test('an explicitly disabled parse action degrades without repeated conversion r
 	assert.equal((await resolve(new Set(['繁體']), new Set(['繁体']))).size, 0);
 	assert.equal((await resolve(new Set(['樂曲']), new Set(['乐曲']))).size, 0);
 	assert.equal(attempts, 1);
+});
+
+test('Qiuwen teahouse archives use the matching categorized directory only', async (t) => {
+	const originalConfig = Parser.config;
+	useQiuwenParser();
+	t.after(() => {
+		Parser.config = originalConfig;
+	});
+	const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').title;
+	const archive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年08月').title;
+	const sibling = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/技术/2022年08月').title;
+	const uncategorized = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年09月').title;
+	const categories = [{ title: 'Category:讨论页存档' }];
+	const reads: string[] = [];
+	const writes: MwApiParams[] = [];
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.list === 'allpages') {
+				return Promise.resolve({ data: { query: { allpages: [] } } });
+			}
+			if (params.generator === 'allpages') {
+				assert.equal(params.gapprefix, '茶馆/存档/方针/');
+				assert.equal(params.gapnamespace, '5');
+				assert.equal(params.clcategories, 'Category:讨论页存档');
+				assert.equal(params.cllimit, 'max');
+				return Promise.resolve({ data: { query: { pages: [
+					{ title: archive, categories }, { title: sibling, categories }, { title: uncategorized },
+				] } } });
+			}
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }, { title: archive }] } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: board }] } } });
+			}
+			const title = String(params.titles);
+			reads.push(title);
+			const content = title === board ? '== Current ==' : title === archive ? '== Old ==' : `[[${board}#Old]]`;
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions: [{ revid: 1, content }] }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+
+	assert.equal(getQiuwenTeahouseArchiveRoot('Talk:茶馆/方针'), undefined);
+	assert.equal(getQiuwenTeahouseArchiveRoot(archive), undefined);
+	await runArchiveAnchorRepair(api, board, {
+		ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [],
+	}, { deniesEdit: () => false, getAdditionalArchiveRoot: getQiuwenTeahouseArchiveRoot });
+	assert.deepEqual(reads.filter((title) => title !== board), [archive, 'Linker']);
+	assert.equal(writes.length, 1);
+	assert.equal(writes[0]?.title, 'Linker');
+	assert.equal(Parser.normalizeTitle(String(writes[0]?.text).slice(2, -2)).title, archive);
+	assert.match(String(writes[0]?.text), /#Old\]\]$/);
+});
+
+test('Qiuwen daily repair lazily shares the teahouse archive map and prefers unique matches to fuzzy matches', async (t) => {
+	const originalConfig = Parser.config;
+	useQiuwenParser();
+	t.after(() => {
+		Parser.config = originalConfig;
+	});
+	const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').title;
+	const archive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年08月').title;
+	const nextArchive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年09月').title;
+	const writes: MwApiParams[] = [];
+	let archiveQueries = 0;
+	const recent = new Date().toISOString();
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.list === 'allpages') {
+				return Promise.resolve({ data: { query: { allpages: [] } } });
+			}
+			if (params.generator === 'allpages') {
+				archiveQueries++;
+				assert.equal(params.gapprefix, '茶馆/存档/方针/');
+				return Promise.resolve({ data: {
+					warnings: [
+						{ module: 'other', code: 'unrelated', text: 'An unrelated warning' },
+						{ module: 'categories', code: 'deprecated-parameter', text: 'Deprecated parameter' },
+					],
+					query: { pages: [archive, nextArchive].map((title) => ({
+						title, categories: [{ title: 'Category:讨论页存档' }],
+					})) },
+				} });
+			}
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }, { title: 'Another' }] } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: board }] } } });
+			}
+			assert.equal(params.prop, 'revisions');
+			const title = String(params.titles);
+			const content = title === board ? '== Topic! ==\n== Same! =='
+				: title === archive ? '== Topic ==\n== Same =='
+					: title === nextArchive ? '== Same ==' : `[[${board}#Topic]] [[${board}#Same]]`;
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions: [{ revid: 1, content, timestamp: recent }] }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	await runAnchorRepair(api, board, { ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [] }, {
+		deniesEdit: () => false, getAdditionalArchiveRoot: getQiuwenTeahouseArchiveRoot,
+	});
+	assert.equal(archiveQueries, 1);
+	assert.deepEqual(writes.map(({ title }) => title).sort(), ['Another', 'Linker']);
+	for (const { text } of writes) {
+		const [moved, unchanged] = String(text).match(/\[\[.*?\]\]/g) ?? [];
+		assert.equal(Parser.normalizeTitle(moved!.slice(2, -2)).title, archive);
+		assert.match(moved!, /#Topic\]\]$/);
+		assert.equal(unchanged, `[[${board}#Same]]`);
+	}
+});
+
+for (const mode of ['error', 'legacy warning', 'modern warning'] as const) {
+	test(`Qiuwen daily repair keeps verified renames after an archive catalog ${mode}`, async (t) => {
+		const originalConfig = Parser.config;
+		const previousExit = process.exitCode;
+		useQiuwenParser();
+		t.after(() => {
+			Parser.config = originalConfig;
+			process.exitCode = previousExit;
+		});
+		const warn = t.mock.method(logger, 'warn', () => {});
+		const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').title;
+		const recent = new Date().toISOString();
+		const writes: MwApiParams[] = [];
+		let archiveQueries = 0;
+		const input = `[[${board}#Old title]] [[${board}#Topic]]`;
+		const api = {
+			post: (params: MwApiParams) => {
+				if (params.list === 'allpages') {
+					return Promise.resolve({ data: { query: { allpages: [] } } });
+				}
+				if (params.generator === 'allpages') {
+					archiveQueries++;
+					if (mode === 'error') {
+						return Promise.reject(new Error('archive catalog offline'));
+					}
+					const warnings = mode === 'legacy warning' ? { categories: { '*': 'Categories query incomplete' } }
+						: [{ module: 'main', code: 'result-truncated', text: 'Result truncated' }];
+					return Promise.resolve({ data: { warnings, query: { pages: [] } } });
+				}
+				if (params.list === 'backlinks') {
+					return Promise.resolve({ data: { query: { backlinks: [{ title: 'Talk:One' }, { title: 'Talk:Two' }] } } });
+				}
+				if (params.prop === 'redirects') {
+					return Promise.resolve({ data: { query: { pages: [{ title: board }] } } });
+				}
+				assert.equal(params.prop, 'revisions');
+				const title = String(params.titles);
+				const revisions = title === board ? [
+					{ revid: 2, content: '== New title ==\n== Topic! ==', timestamp: recent },
+					{ revid: 1, content: '== Old title ==\n== Topic! ==', timestamp: recent },
+				] : [{ revid: 3, content: input, timestamp: recent }];
+				return Promise.resolve({ data: { query: { pages: [{ title, revisions }] } } });
+			},
+			postWithToken: (_token: string, params: MwApiParams) => {
+				writes.push(params);
+				return Promise.resolve({ data: { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+		await runAnchorRepair(api, board, { ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [] }, {
+			deniesEdit: () => false, getAdditionalArchiveRoot: getQiuwenTeahouseArchiveRoot,
+		});
+		assert.equal(archiveQueries, 1);
+		const warning = mode === 'error' ? /archive catalog offline/ : /存档目录分类结果可能不完整/;
+		assert.equal(warn.mock.calls.filter(({ arguments: [message] }) => warning.test(String(message))).length, 1);
+		assert.equal(process.exitCode, mode === 'error' ? 1 : previousExit);
+		assert.deepEqual(writes.map(({ title }) => title).sort(), ['Talk:One', 'Talk:Two']);
+		for (const { text } of writes) {
+			assert.equal(text, `[[${board}#New_title]] [[${board}#Topic]]`);
+		}
+	});
+}
+
+test('Qiuwen daily repair checks User targets without rewriting User backlinks', async () => {
+	const writes: MwApiParams[] = [];
+	const reads: string[] = [];
+	const target = 'User:Example';
+	const recent = new Date().toISOString();
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }, { title: 'User:Linker' }] } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: target }] } } });
+			}
+			const title = String(params.titles);
+			reads.push(title);
+			const revisions = title === target ? [
+				{ revid: 2, timestamp: recent, content: '== New title ==' },
+				{ revid: 1, timestamp: recent, content: '== Old title ==' },
+			] : [{ revid: 3, content: `[[${target}#Old title]]` }];
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	await runAnchorRepair(api, target, { ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [] }, {
+		deniesEdit: () => false, skipLinkSourceNamespaces: QIUWEN_SKIP_LINK_SOURCE_NAMESPACES,
+	});
+	assert.ok(reads.includes(target));
+	assert.ok(!reads.includes('User:Linker'));
+	assert.deepEqual(writes.map(({ title, text }) => [title, text]), [
+		['Linker', '[[User:Example#New_title]]'],
+	]);
 });
 
 test('archive anchor repair continues after a protected backlink and recomputes a conflict on the fresh revision', async (t) => {
