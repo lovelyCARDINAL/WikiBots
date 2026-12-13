@@ -11,8 +11,8 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import { recordWriteFailure, markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 import { createInterfaceCommitReader, formatInterfaceConfigurationSummary } from '#moegirl/lib/interface-commit.ts';
 import {
-	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, findInterfaceSource, formatInterfaceUnusedAt, gadgetsDefinitionTitle, hasInterfaceUnusedMarker, type InterfacePage,
-	type InterfaceSite, isInterfaceResourceTitle,
+	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, findInterfaceSource, findInterfaceWidgetSource, formatInterfaceUnusedAt, gadgetsDefinitionTitle, hasInterfaceUnusedMarker, type InterfacePage,
+	type InterfaceSite, isInterfaceResourceTitle, isInterfaceWidgetTitle,
 	normalizeInterfacePage, type PlannedInterfaceEdit, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaDeploymentCommit, readGhiaOriginalLink, readInterfaceProvenance, readRetiredInterfacePaths, retiredInterfaceTitle, selectInterfaceSites,
 } from '#moegirl/lib/interface-deploy.ts';
 import { definitionChangePaths, definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '#moegirl/lib/interface-gadgets-definition.ts';
@@ -260,6 +260,13 @@ async function createPlan(repo: string, commit: string, filename: string) {
 					text: formatGadgetsDefinition(definitionBody, commit, commits),
 					summary: formatInterfaceConfigurationSummary(commits),
 				});
+			} else if (isInterfaceWidgetTitle(page.title)) {
+				const { file, paths } = await findInterfaceWidgetSource(repo, page, provenance);
+				const change = await readCommit(paths);
+				if (!change) {
+					throw new Error(`${site} 无法确认 ${page.title} 的源提交和主作者`);
+				}
+				pending.push(prepareInterfaceWrite(edit, currentPage, commit, change, provenance, file));
 			} else {
 				const { file, pkg } = findInterfaceSource(edit, currentPage, provenance);
 				const paths = file ? [file] : pkg ? await interfaceArtifactSourcePaths(repo, page.title, pkg) : [];
@@ -465,7 +472,7 @@ async function applyPlan(filename: string) {
 		|| new Set([...edits, ...retiredEdits].map(({ site, title }) => `${site}/${canonicalInterfaceTitle(title)}`)).size !== edits.length + retiredEdits.length) {
 		throw new Error('退役标记计划无效或与发布清单重叠，拒绝写入。');
 	}
-	if (edits.some((edit) => !isInterfaceResourceTitle(edit.title) && edit.title !== gadgetsDefinitionTitle
+	if (edits.some((edit) => !isInterfaceResourceTitle(edit.title) && !isInterfaceWidgetTitle(edit.title) && edit.title !== gadgetsDefinitionTitle
 			|| !selectedSites.includes(edit.site)
 			|| !!requestedPage && canonicalInterfaceTitle(requestedPage) !== canonicalInterfaceTitle(edit.title) || !edit.text.trim()
 			|| typeof edit.summary !== 'string' || !edit.summary.trim() || Buffer.byteLength(edit.summary) > 500

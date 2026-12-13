@@ -31,7 +31,7 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	const newCode = prepareInterfaceWrite({ site: 'zh', title: 'MediaWiki:Gadget-Demo.js', text: 'run();', baseRevision: null }, undefined, 'b'.repeat(40), commit);
 	assert.match(newCode.text, /user=\[\[U:作者\]\]\|co-authors=\[\[U:共同作者\]\]、GH:github-actions\[bot\]/);
 	assert.match(newCode.text, /longId=a{40}\|shortId=aaaaaaaa\|summary=fix: 示例/);
-	assert.match(newCode.text, /\/\* <pre> \*\/\n\nrun\(\);\n\n\/\* <\/pre> \*\//);
+	assert.match(newCode.text, /\/\* <pre> \*\/\n\nrun\(\); \n\n\/\* <\/pre> \*\//);
 	assert.doesNotMatch(newCode.text, /example\.test/);
 });
 
