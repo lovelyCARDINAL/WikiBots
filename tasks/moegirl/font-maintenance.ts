@@ -27,7 +27,7 @@ export function referencedFonts(source: string): string[] {
 	return [...names];
 }
 
-function widgetSources(checkout: string): string[] {
+export function interfaceSources(checkout: string): string[] {
 	const git = (args: string[]) => execFileSync('git', ['-C', checkout, ...args], {
 		encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
 	});
@@ -36,12 +36,8 @@ function widgetSources(checkout: string): string[] {
 	}
 	const revision = git(['rev-parse', 'HEAD']).trim();
 	console.log(`界管库版本：${revision}`);
-	const paths = git(['ls-tree', '-r', '--name-only', '-z', revision, '--', 'widgets/zh', 'widgets/commons'])
-		.split('\0').filter((path) => /\.(?:wiki|wikitext|css|[cm]?js|[cm]?ts|html)$/i.test(path));
-	if (!paths.length) {
-		throw new Error('The interface checkout has no Widget sources');
-	}
-	return paths.map((path) => git(['show', `${revision}:${path}`]));
+	const sources = git(['grep', '-I', '-l', '-z', '-i', '-E', '\\.(ttf|woff2)', revision, '--']).split('\0').filter(Boolean);
+	return sources.map((source) => git(['show', source]));
 }
 
 interface Protection {
@@ -164,7 +160,7 @@ async function main(): Promise<void> {
 	if (!checkout || extra.length) {
 		throw new Error('Usage: npm run bot -- font-maintenance <interface-code-checkout>');
 	}
-	const approved = new Set(widgetSources(checkout).flatMap(referencedFonts));
+	const approved = new Set(interfaceSources(checkout).flatMap(referencedFonts));
 	const [zh, cm] = await Promise.all(sites.map((site) => createAndLogin(site, 'abot')));
 	const [zhStyles, cmStyles, fonts] = await Promise.all([readFontStyles(zh), readFontStyles(cm), readCommonsFonts(cm)]);
 	const styles = [...zhStyles, ...cmStyles];
@@ -197,7 +193,7 @@ async function main(): Promise<void> {
 	for (const title of remove) {
 		console.log(`删除：${title}`);
 		const result = await safePostWithToken<{ delete?: { title?: string } }>(cm, 'csrf', {
-			action: 'delete', title, reason: '字体不在站内 font.css 或界管库 Widget 的授权清单中', watchlist: 'nochange',
+			action: 'delete', title, reason: '字体不在站内 font.css 或界管库的授权清单中', watchlist: 'nochange',
 		}, { retry: 1 });
 		if (!result?.data.delete?.title) {
 			throw new Error(`Deletion not confirmed: ${title}`);

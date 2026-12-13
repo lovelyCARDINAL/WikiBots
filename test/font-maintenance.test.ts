@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
-import { partitionFonts, protectionUpdate, referencedFonts } from '#moegirl/font-maintenance.ts';
+import { interfaceSources, partitionFonts, protectionUpdate, referencedFonts } from '#moegirl/font-maintenance.ts';
 
 test('collects Commons fonts from encoded storage URLs and wiki references', () => {
 	assert.deepEqual(referencedFonts(`
@@ -30,4 +34,23 @@ test('sets different movement and upload levels without removing unrelated edit 
 		{ type: 'move', level: 'sysop', expiry: 'infinity' },
 		{ type: 'upload', level: 'extendedconfirmed', expiry: 'infinity' },
 	], levels), undefined);
+});
+
+test('reads committed font references from widgets and gadgets', () => {
+	const dir = mkdtempSync(join(tmpdir(), 'font-maintenance-'));
+	const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { stdio: 'pipe' });
+	try {
+		git('init');
+		git('remote', 'add', 'origin', 'https://github.com/MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes.git');
+		mkdirSync(join(dir, 'widgets'));
+		mkdirSync(join(dir, 'gadgets'));
+		writeFileSync(join(dir, 'widgets/Example.wiki'), '{{filepath:widget.ttf}}');
+		writeFileSync(join(dir, 'gadgets/Example.css'), 'url(//img.moegirl.org.cn/common/1/12/Gadget.WOFF2)');
+		git('add', '.');
+		git('-c', 'user.name=Font Test', '-c', 'user.email=font-test@example.invalid', '-c', 'commit.gpgSign=false', 'commit', '-m', 'fixture');
+		writeFileSync(join(dir, 'gadgets/Uncommitted.css'), '{{filepath:uncommitted.ttf}}');
+		assert.deepEqual(interfaceSources(dir).flatMap(referencedFonts).sort(), ['Gadget.WOFF2', 'Widget.ttf']);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
