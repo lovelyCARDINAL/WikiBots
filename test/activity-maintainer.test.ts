@@ -38,13 +38,11 @@ test('activity does not mistake the generation time for an edit or skip the olde
 	assert.ok(noSiteEdit.includes(timestampCST(daysAgo(210))));
 });
 
-test('activity counts legacy GHIA rows without assuming their edits qualify for the 365-day check', async () => {
-	const datetime = daysAgo(10);
-	const row = await renderInterfaceAdminRow(user, [], {
-		'U:Example': [{ datetime, changedFiles: 3 }, { datetime: daysAgo(200), changedFiles: 20 }],
-	}, stubApi(), stubApi());
-	assert.match(row, /data-sort-value="3"\|3次/);
-	assert.match(row, /未查到专项编辑/);
+test('activity continues with site edits when GHIA data is unavailable', async () => {
+	const timestamp = daysAgo(2);
+	const row = await renderInterfaceAdminRow(user, [{ user, title: 'Widget:Test', ns: 274, timestamp }], {}, stubApi(), stubApi());
+	assert.match(row, /data-sort-value="1"/);
+	assert.ok(row.includes(timestampCST(timestamp)));
 });
 
 test('365-day activity uses the latest qualifying edit, not newer JSON or 180-day counts', async () => {
