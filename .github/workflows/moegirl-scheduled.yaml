@@ -1,10 +1,10 @@
 name: "[moegirl] Scheduled"
-# Weekly crons end with a weekday. Semimonthly crons end with a wildcard weekday.
+# Weekly crons end with a weekday. Semimonthly crons end with wildcards.
 run-name: >-
   ${{
     (inputs.task && format('[moegirl] {0}', inputs.task))
     || format('[moegirl:{0}] {1}',
-      (endsWith(github.event.schedule, ' *') && 'semimonthly') || 'weekly',
+      (endsWith(github.event.schedule, ' * *') && 'semimonthly') || 'weekly',
       (github.event.schedule == '50 20 * * 0' && '04:50 report-most-transcluded-pages / report-bad-file-name')
       || (github.event.schedule == '50 20 * * 1' && '04:50 report-short-pages / report-broken-file-links')
       || (github.event.schedule == '50 20 * * 2' && '04:50 report-need-improve / report-need-improve-welcome')
@@ -32,7 +32,7 @@ run-name: >-
       || (github.event.schedule == '20 14 12,27 * *' && '22:20 abuse-filter-sync')
       || (github.event.schedule == '20 14 13,28 * *' && '22:20 report-need-improve-vtuber')
       || (github.event.schedule == '20 14 14,29 * *' && '22:20 report-bot-use-warning')
-      || ((github.event.schedule == '20 14 15,30 * *' || github.event.schedule == '20 14 28 2 *') && '22:20 font-maintenance')
+      || (github.event.schedule == '20 14 15,30 * *' && '22:20 font-maintenance')
       || github.event_name
     )
   }}
@@ -67,7 +67,6 @@ on:
     - cron: "20 14 13,28 * *" # report-need-improve-vtuber (days 13 and 28 at 22:20 UTC+8)
     - cron: "20 14 14,29 * *" # report-bot-use-warning (days 14 and 29 at 22:20 UTC+8)
     - cron: "20 14 15,30 * *" # font-maintenance (days 15 and 30 at 22:20 UTC+8)
-    - cron: "20 14 28 2 *" # font-maintenance (February second run at 22:20 UTC+8)
   workflow_dispatch:
     inputs:
       task:
@@ -862,7 +861,7 @@ jobs:
       cancel-in-progress: false
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event.schedule == '20 14 15,30 * *' || github.event.schedule == '20 14 28 2 *')
+      github.event.schedule == '20 14 15,30 * *'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

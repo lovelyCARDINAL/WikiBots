@@ -222,7 +222,7 @@ async function main(): Promise<void> {
 	console.log(`${apply ? '执行' : '预览'}：样式页 ${styles.length}，保留字体 ${keep.length}，删除字体 ${remove.length}`);
 	for (const [api, pages] of [ [zh, zhStyles], [cm, cmStyles] ] as const) {
 		for (const page of pages) {
-			await protect(api, page, { edit: 'sysop' }, apply);
+			await protect(api, page, { edit: 'sysop', move: 'sysop' }, apply);
 		}
 	}
 	for (const page of keptPages) {
