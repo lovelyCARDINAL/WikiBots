@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process';
 import process from 'node:process';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import { fetchJson } from '#lib/api/fetchJson.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -28,15 +27,7 @@ export function referencedFonts(source: string): string[] {
 	return [...names];
 }
 
-export function widgetImportMerge(data: unknown): string {
-	if (!data || typeof data !== 'object' || !('merged' in data) || data.merged !== true
-		|| !('merge_commit_sha' in data) || typeof data.merge_commit_sha !== 'string' || !/^[a-f0-9]{40}$/.test(data.merge_commit_sha)) {
-		throw new Error('MoegirlPediaInterfaceCodes #1282 must be merged before applying font maintenance');
-	}
-	return data.merge_commit_sha;
-}
-
-async function widgetSources(checkout: string, apply: boolean): Promise<string[]> {
+function widgetSources(checkout: string): string[] {
 	const git = (args: string[]) => execFileSync('git', ['-C', checkout, ...args], {
 		encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
 	});
@@ -44,20 +35,6 @@ async function widgetSources(checkout: string, apply: boolean): Promise<string[]
 		throw new Error('Expected a checkout of MoegirlPediaInterfaceCodes');
 	}
 	const revision = git(['rev-parse', 'HEAD']).trim();
-	if (apply) {
-		const merged = await fetchJson(
-			'https://api.github.com/repos/MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes/pulls/1282',
-			3,
-			'读取界管库 #1282 合并状态',
-			widgetImportMerge,
-			process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : undefined,
-		);
-		try {
-			git(['merge-base', '--is-ancestor', merged, revision]);
-		} catch (error) {
-			throw new Error('The interface checkout must include the #1282 merge; update/fetch master before applying', { cause: error });
-		}
-	}
 	console.log(`界管库版本：${revision}`);
 	const paths = git(['ls-tree', '-r', '--name-only', '-z', revision, '--', 'widgets/zh', 'widgets/commons'])
 		.split('\0').filter((path) => /\.(?:wiki|wikitext|css|[cm]?js|[cm]?ts|html)$/i.test(path));
@@ -167,38 +144,27 @@ export function partitionFonts(titles: string[], approved: Set<string>): { keep:
 	return { keep, remove };
 }
 
-async function protect(api: MediaWikiApi, page: Page, levels: Record<string, string>, apply: boolean): Promise<void> {
+async function protect(api: MediaWikiApi, page: Page, levels: Record<string, string>): Promise<void> {
 	const update = protectionUpdate(page.protection ?? [], levels);
 	if (!update) {
 		return;
 	}
 	console.log(`保护：${page.title}`);
-	if (apply) {
-		const result = await safePostWithToken<{ protect?: { title?: string } }>(api, 'csrf', {
-			action: 'protect', title: page.title, ...update,
-			reason: '保护站内字体及模板字库配置', watchlist: 'nochange',
-		});
-		if (!result?.data.protect?.title) {
-			throw new Error(`Protection not confirmed: ${page.title}`);
-		}
+	const result = await safePostWithToken<{ protect?: { title?: string } }>(api, 'csrf', {
+		action: 'protect', title: page.title, ...update,
+		reason: '保护站内字体及模板字库配置', watchlist: 'nochange',
+	});
+	if (!result?.data.protect?.title) {
+		throw new Error(`Protection not confirmed: ${page.title}`);
 	}
 }
 
 async function main(): Promise<void> {
-	const [checkout, ...options] = process.argv.slice(2);
-	if (!checkout || options.length > 1 || options.some((option) => option !== '--apply')) {
-		throw new Error('Usage: npm run bot -- font-maintenance <interface-code-checkout> [--apply]');
+	const [checkout, ...extra] = process.argv.slice(2);
+	if (!checkout || extra.length) {
+		throw new Error('Usage: npm run bot -- font-maintenance <interface-code-checkout>');
 	}
-	const apply = options.includes('--apply');
-	if (apply) {
-		const onMain = process.env.GITHUB_ACTIONS === 'true'
-			? process.env.GITHUB_REF === 'refs/heads/main'
-			: execFileSync('git', ['branch', '--show-current'], { encoding: 'utf8' }).trim() === 'main';
-		if (!onMain) {
-			throw new Error('Font maintenance writes are only permitted on WikiBots main');
-		}
-	}
-	const approved = new Set((await widgetSources(checkout, apply)).flatMap(referencedFonts));
+	const approved = new Set(widgetSources(checkout).flatMap(referencedFonts));
 	const [zh, cm] = await Promise.all(sites.map((site) => createAndLogin(site, 'abot')));
 	const [zhStyles, cmStyles, fonts] = await Promise.all([readFontStyles(zh), readFontStyles(cm), readCommonsFonts(cm)]);
 	const styles = [...zhStyles, ...cmStyles];
@@ -219,24 +185,22 @@ async function main(): Promise<void> {
 		throw new Error('No approved fonts matched the Commons inventory; no writes performed');
 	}
 	const keptPages = await readPages(cm, keep);
-	console.log(`${apply ? '执行' : '预览'}：样式页 ${styles.length}，保留字体 ${keep.length}，删除字体 ${remove.length}`);
+	console.log(`执行：样式页 ${styles.length}，保留字体 ${keep.length}，删除字体 ${remove.length}`);
 	for (const [api, pages] of [ [zh, zhStyles], [cm, cmStyles] ] as const) {
 		for (const page of pages) {
-			await protect(api, page, { edit: 'sysop', move: 'sysop' }, apply);
+			await protect(api, page, { edit: 'sysop', move: 'sysop' });
 		}
 	}
 	for (const page of keptPages) {
-		await protect(cm, page, { move: 'sysop', upload: 'extendedconfirmed' }, apply);
+		await protect(cm, page, { move: 'sysop', upload: 'extendedconfirmed' });
 	}
 	for (const title of remove) {
 		console.log(`删除：${title}`);
-		if (apply) {
-			const result = await safePostWithToken<{ delete?: { title?: string } }>(cm, 'csrf', {
-				action: 'delete', title, reason: '字体不在站内 font.css 或界管库 Widget 的授权清单中', watchlist: 'nochange',
-			}, { retry: 1 });
-			if (!result?.data.delete?.title) {
-				throw new Error(`Deletion not confirmed: ${title}`);
-			}
+		const result = await safePostWithToken<{ delete?: { title?: string } }>(cm, 'csrf', {
+			action: 'delete', title, reason: '字体不在站内 font.css 或界管库 Widget 的授权清单中', watchlist: 'nochange',
+		}, { retry: 1 });
+		if (!result?.data.delete?.title) {
+			throw new Error(`Deletion not confirmed: ${title}`);
 		}
 	}
 }

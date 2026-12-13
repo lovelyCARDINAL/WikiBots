@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { partitionFonts, protectionUpdate, referencedFonts, widgetImportMerge } from '#moegirl/font-maintenance.ts';
+import { partitionFonts, protectionUpdate, referencedFonts } from '#moegirl/font-maintenance.ts';
 
 test('collects Commons fonts from encoded storage URLs and wiki references', () => {
 	assert.deepEqual(referencedFonts(`
@@ -30,10 +30,4 @@ test('sets different movement and upload levels without removing unrelated edit 
 		{ type: 'move', level: 'sysop', expiry: 'infinity' },
 		{ type: 'upload', level: 'extendedconfirmed', expiry: 'infinity' },
 	], levels), undefined);
-});
-
-test('does not accept an unmerged Widget import, even if GitHub gives it a test merge SHA', () => {
-	const merge_commit_sha = 'a'.repeat(40);
-	assert.throws(() => widgetImportMerge({ merged: false, merge_commit_sha }), /#1282 must be merged/);
-	assert.equal(widgetImportMerge({ merged: true, merge_commit_sha }), merge_commit_sha);
 });

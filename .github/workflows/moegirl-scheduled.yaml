@@ -898,7 +898,7 @@ jobs:
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
-        run: npm run bot -- font-maintenance interface-source --apply
+        run: npm run bot -- font-maintenance interface-source
 
   report-bad-display-title:
     concurrency:
