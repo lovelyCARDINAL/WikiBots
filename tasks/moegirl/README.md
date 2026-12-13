@@ -80,7 +80,3 @@ Archive tasks previously listed at 06:55: 🔴 `log-archive` and 🔴 `talk-arch
 | Manual | 🔵 [interface-deploy](./interface-deploy.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | 🟢 [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | 🟢 [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
-
-### 字体维护：手动预览
-
-`npm run bot -- font-maintenance <界管库 checkout 路径> [--apply]`：读取界管库已提交的 Widget 源码和中文站、共享站项目／系统消息／模板空间的 `font.css`，以此作为共享站 `.ttf`／`.woff2` 的保留清单。依赖[界管库 #1282](https://github.com/MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes/pull/1282)合并。默认只预览；加 `--apply`（需从 WikiBots `main` 运行，且界管库 checkout 包含该合并提交）才会对样式页设仅管理员编辑及移动，对保留字体设仅管理员移动、延伸确认用户及以上可覆盖上传（均不限期），并删除清单外的字体文件。不查其他引用。定时任务按上表自动执行保护与删除；界管库 #1282 未合并时跳过。需要中文站和共享站管理员机器人账号。
