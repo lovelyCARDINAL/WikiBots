@@ -865,36 +865,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Check Widget import dependency
-        id: widget-import
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          merged="$(gh api repos/MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes/pulls/1282 --jq '.merged')"
-          case "$merged" in
-            true) echo "ready=true" >> "$GITHUB_OUTPUT" ;;
-            false) echo '跳过字体维护：界管库 #1282 尚未合并。' >> "$GITHUB_STEP_SUMMARY" ;;
-            *) echo "Unexpected Widget import status" >&2; exit 1 ;;
-          esac
       - name: Checkout WikiBots
-        if: steps.widget-import.outputs.ready == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - name: Checkout interface code from master
-        if: steps.widget-import.outputs.ready == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes
           ref: refs/heads/master
           path: interface-source
-          fetch-depth: 0
           persist-credentials: false
       - name: Setup Bot
-        if: steps.widget-import.outputs.ready == 'true'
         uses: ./.github/actions/setup-bot
       - name: Protect and remove fonts according to the allowlist
-        if: steps.widget-import.outputs.ready == 'true'
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
