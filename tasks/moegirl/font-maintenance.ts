@@ -11,15 +11,23 @@ const sites = ['zh', 'cm'] as const;
 const interfaceRepo = /^(?:https:\/\/github\.com\/|git@github\.com:)MoegirlPediaInterfaceAdmins\/MoegirlPediaInterfaceCodes(?:\.git)?$/i;
 
 function fontName(name: string): string {
-	const normalized = name.replaceAll('_', ' ').normalize('NFC');
+	const normalized = name.replace(/[_\s]+/g, ' ').trim().normalize('NFC');
 	return normalized.slice(0, 1).toUpperCase() + normalized.slice(1);
 }
 
 export function referencedFonts(source: string): string[] {
 	const names = new Set<string>();
-	const pattern = /(?:https?:)?\/\/(?:storage|img)\.moegirl\.org\.cn\/(?:moegirl\/commons|common)\/[\da-f]\/\w{2}\/([^"'\s?&#)]+)|(?:\{\{\s*filepath\s*:|\[\[\s*:?\s*(?:File|Image|文件|檔案|档案|圖像|图像)\s*:)\s*([^|}\]\r\n]+)/gi;
+	const pattern = /(?:https?:)?\/\/(?:storage|img)\.moegirl\.org\.cn\/(?:moegirl\/commons|common)\/[\da-f]\/\w{2}\/([^"'\\`<>\s?&#)]+)|(?:\{\{\s*filepath\s*:|\[\[\s*:?\s*(?:File|Image|文件|檔案|档案|圖像|图像)\s*:)\s*([^|}\]\r\n]+)/gi;
 	for (const [, urlName, wikiName] of source.matchAll(pattern)) {
-		const name = (urlName ? decodeURIComponent(urlName) : wikiName).trim();
+		let name = wikiName;
+		if (urlName) {
+			try {
+				name = decodeURIComponent(urlName);
+			} catch (error) {
+				throw new Error(`Invalid encoded Commons filename in font scan: ${urlName}`, { cause: error });
+			}
+		}
+		name = name.trim();
 		if (fontSuffix.test(name)) {
 			names.add(fontName(name));
 		}

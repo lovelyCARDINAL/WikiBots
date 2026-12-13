@@ -17,6 +17,21 @@ test('collects Commons fonts from encoded storage URLs and wiki references', () 
 	`), ['字体 A.ttf', 'Icon.woff2', 'Another font.TTF']);
 });
 
+test('handles source delimiters and normalizes repeated title whitespace', () => {
+	const prefix = 'https://storage.moegirl.org.cn/moegirl/commons/a/ab/';
+	assert.deepEqual(referencedFonts([
+		`${prefix}first__font.woff2` + '\\"',
+		`${prefix}second%20%20font.ttf` + '`',
+		`<${prefix}third.ttf>`,
+		'[[File:first  font.woff2]]',
+	].join('\n')), ['First font.woff2', 'Second font.ttf', 'Third.ttf']);
+});
+
+test('fails closed if a Commons filename cannot be decoded', () => {
+	assert.throws(() => referencedFonts('https://storage.moegirl.org.cn/moegirl/commons/a/ab/bad%ZZ.woff2'),
+		/Invalid encoded Commons filename in font scan: bad%ZZ\.woff2/);
+});
+
 test('partitions only font titles according to the explicit allowlist', () => {
 	assert.deepEqual(partitionFonts(['File:Keep.ttf', 'File:Other.woff2', 'File:Keep.ttf'], new Set(['Keep.ttf'])), {
 		keep: ['File:Keep.ttf'], remove: ['File:Other.woff2'],
