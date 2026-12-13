@@ -75,3 +75,13 @@ test('GHIA activity from days 181–365 qualifies even with no site edit and a z
 	assert.match(row, /data-sort-value="0"/);
 	assert.ok(row.includes(timestampCST(datetime)));
 });
+
+test('GHIA accepts the producer’s Beijing timestamp on the inclusive 365-day boundary', async () => {
+	const render = (lastInterfaceAdminEdit: string) => renderInterfaceAdminRow(user, [], {
+		users: { 'U:Example': { lastInterfaceAdminEdit } },
+	}, stubApi(), stubApi());
+	const atCutoff = Math.ceil(Date.parse(maintainerTime[365]) / 1000) * 1000;
+	const boundary = new Date(atCutoff + 8 * 60 * 60 * 1000).toISOString().replace('.000Z', '+08:00');
+	assert.ok((await render(boundary)).includes(timestampCST(atCutoff)));
+	assert.match(await render(new Date(Date.parse(boundary) - 1000).toISOString()), /未查到专项编辑/);
+});

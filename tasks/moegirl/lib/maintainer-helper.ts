@@ -65,6 +65,7 @@ export const queryContribs = async (
 	return chunkResults.flat();
 };
 
+// GHIA 仓库侧对应 scripts/generateCommitsHistory/pathValidators.js 的 interfaceAdminPathValidator。
 const isInterfaceAdminEdit = ({ ns, title }: { ns?: number; title: string }): boolean => ns === 274 || ns === 8 && /\.(?:css|js)$/i.test(title);
 
 const queryLatestInterfaceAdminEdit = async (api: MediaWikiApi, user: string): Promise<string | undefined> => {
@@ -178,6 +179,7 @@ interface GhiaEntry {
 interface GhiaSummary {
 	'interface'?: { '180d'?: number };
 	widget?: { '180d'?: number };
+	// 由界管库 scripts/generateCommitsHistory/summarizeHistory.js 输出；字段或格式变更须同步。
 	lastInterfaceAdminEdit?: string | null;
 }
 
