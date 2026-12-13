@@ -33,7 +33,7 @@ on:
           - zh
           - commons
       page:
-        description: "interface-deploy: exact MediaWiki resource title (blank = all)"
+        description: "interface-deploy: exact MediaWiki resource or Widget title (blank = all)"
         type: string
         required: false
 

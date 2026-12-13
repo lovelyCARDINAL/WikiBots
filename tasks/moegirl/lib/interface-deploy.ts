@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, readlink } from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
 import { Script } from 'node:vm';
@@ -33,6 +33,12 @@ export function isInterfaceResourceTitle(title: string): boolean {
 	return title.startsWith('MediaWiki:') && resourceName.test(title.slice('MediaWiki:'.length));
 }
 
+const widgetName = /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+export function isInterfaceWidgetTitle(title: string): boolean {
+	return title.startsWith('Widget:') && widgetName.test(title.slice('Widget:'.length));
+}
+
 export function selectInterfaceSites(input: string): readonly InterfaceSite[] {
 	if (!input || input === 'all') {
 		return interfaceSites;
@@ -47,6 +53,13 @@ export function normalizeInterfacePage(input: string): string {
 	const value = input.trim();
 	if (!value) {
 		return '';
+	}
+	if (/^(?:Widget|微件):/i.test(value)) {
+		const title = `Widget:${value.slice(value.indexOf(':') + 1)}`;
+		if (!isInterfaceWidgetTitle(title)) {
+			throw new Error('请填写有效的 Widget 页面名');
+		}
+		return title;
 	}
 	const title = /^(?:MediaWiki|媒體維基|媒体维基):/i.test(value)
 		? `MediaWiki:${value.slice(value.indexOf(':') + 1)}`
@@ -84,9 +97,8 @@ export async function collectInterfacePages(
 	const matches = new Map<string, InterfacePage>();
 	const matchFiles = new Map<string, string>();
 	const requestedPage = normalizeInterfacePage(page);
-	const add = async (site: InterfaceSite, filename: string, file: string) => {
-		const title = `MediaWiki:${filename}`;
-		if (!isInterfaceResourceTitle(title)) {
+	const add = async (site: InterfaceSite, title: string, file: string) => {
+		if (!isInterfaceResourceTitle(title) && !isInterfaceWidgetTitle(title)) {
 			throw new Error(`无法安全映射文件：${file}`);
 		}
 		if (requestedPage && canonicalInterfaceTitle(requestedPage) !== canonicalInterfaceTitle(title)) {
@@ -156,12 +168,19 @@ export async function collectInterfacePages(
 				throw new Error(`找不到小工具产物：${gadget.name}/${filename}`);
 			}
 			for (const site of targetSites) {
-				await add(site, filename, file);
+				await add(site, `MediaWiki:${filename}`, file);
 			}
 		}
 	}
 
 	for (const site of sites) {
+		const widgetDist = path.join(dist, 'widgets', site);
+		const widgetFiles = await readdir(widgetDist, { withFileTypes: true });
+		for (const entry of widgetFiles) {
+			if (entry.isFile() && entry.name.endsWith('.wiki') && widgetName.test(entry.name.slice(0, -5))) {
+				await add(site, `Widget:${entry.name.slice(0, -5)}`, path.join(widgetDist, entry.name));
+			}
+		}
 		for (const scope of ['global', 'groups']) {
 			const base = path.join(dist, scope, site);
 			const files = (await listFiles(base)).filter((file) => !file.endsWith('.json'));
@@ -174,7 +193,7 @@ export async function collectInterfacePages(
 				if (scope === 'groups' && !filename.startsWith('Group-')) {
 					throw new Error(`无法映射用户组文件：${file}`);
 				}
-				await add(site, filename, file);
+				await add(site, `MediaWiki:${filename}`, file);
 			}
 		}
 	}
@@ -255,7 +274,7 @@ interface InterfaceProvenance {
 /** Use package manifest ownership when a deployed file is build output, not Git source. */
 export async function readInterfaceProvenance(repo: string): Promise<InterfaceProvenance> {
 	const git = promisify(execFile);
-	const { stdout } = await git('git', ['ls-files', '-z', '--', 'src', 'packages'], { cwd: repo });
+	const { stdout } = await git('git', ['ls-files', '-z', '--', 'src', 'packages', 'widgets'], { cwd: repo });
 	const tracked = new Set(stdout.split('\0').filter(Boolean));
 	const packageArtifacts = new Map<string, string>();
 	for (const manifest of [...tracked].filter((file) => /^packages\/[\w.-]+\/artifacts\.yaml$/.test(file))) {
@@ -376,15 +395,62 @@ export function findInterfaceSource(
 	return matched.length === 1 ? { file: matched[0] } : {};
 }
 
+export async function findInterfaceWidgetSource(
+	repo: string,
+	page: Pick<InterfacePage, 'site' | 'title'>,
+	provenance: InterfaceProvenance,
+): Promise<{ file: string; paths: string[] }> {
+	if (!isInterfaceWidgetTitle(page.title)) {
+		throw new Error('不是可部署的 Widget 标题');
+	}
+	const name = page.title.slice('Widget:'.length);
+	const candidate = `widgets/${page.site}/${name}`;
+	const paths = [candidate];
+	if ([...provenance.tracked].some((file) => file.startsWith(`${candidate}/`))) {
+		// Commons directories may borrow zh assets but keep a local description.
+		const zh = `widgets/zh/${name}`;
+		if (page.site === 'commons'
+			&& ![...provenance.tracked].some((file) => file.startsWith(`${candidate}/`) && /\.(?:m?js|css)$/.test(file))
+			&& [...provenance.tracked].some((file) => file.startsWith(`${zh}/`))) {
+			paths.push(zh);
+		}
+		return { file: candidate, paths };
+	}
+	if (page.site === 'commons' && provenance.tracked.has(candidate)) {
+		const filename = path.join(repo, candidate);
+		const target = await readlink(filename).catch((error: { code?: string }) => {
+			if (error.code === 'EINVAL') {
+				return readFile(filename, 'utf8').then((text) => text.trim());
+			}
+			throw error;
+		});
+		const linked = /^\.\.\/zh\/([A-Za-z][A-Za-z0-9_-]*)$/.exec(target)?.[1];
+		const file = linked && `widgets/zh/${linked}`;
+		if (file && [...provenance.tracked].some((entry) => entry.startsWith(`${file}/`))) {
+			return { file, paths: [...paths, file] };
+		}
+	}
+	throw new Error(`无法确认 ${page.site} ${page.title} 的构建来源`);
+}
+
+const widgetAttribution = /^<noinclude>\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/master\/widgets\/(?:zh|commons)\/[A-Za-z][A-Za-z0-9_-]*\|[^\r\n]*\}\}(?:<\/noinclude>\n|\n)/;
+
+function stripWidgetAttribution(text: string): string {
+	return text.replace(widgetAttribution, (header) => header.endsWith('</noinclude>\n') ? '' : '<noinclude>');
+}
+
 function refreshGhiaAttribution(
 	snapshot: string,
 	{ file, pkg }: ReturnType<typeof findInterfaceSource>,
 	change: InterfaceCommit,
+	dbot = false,
 ): string {
 	const link = file ? `blob/${snapshot}/${file}` : `tree/${snapshot}${pkg ? `/${pkg}` : ''}`;
 	const subject = change.subject || '界管库部署';
+	const message = dbot ? '' : `|message=${subject}`;
+	const body = change.body ? `|body=${dbot ? `<nowiki>${change.body}</nowiki>` : change.body}` : '';
 	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|user=${change.author}|co-authors=${change.coAuthors.join('、')}`
-		+ `|longId=${change.sha}|shortId=${change.sha.slice(0, 8)}|summary=${subject}|message=${subject}${change.body ? `|body=${change.body}` : ''}}}`;
+		+ `|longId=${change.sha}|shortId=${change.sha.slice(0, 8)}|summary=${subject}${message}${body}}}`;
 }
 
 const defaultGhiaWarning = '/**\n * -------------------------------------------------------------------------\n'
@@ -405,6 +471,17 @@ export function prepareInterfaceWrite(
 	const existing = current?.revisions?.[0]?.slots?.main?.content?.replaceAll('\r\n', '\n');
 	const model = edit.title.slice(edit.title.lastIndexOf('.') + 1);
 	const withSummary = { ...edit, summary: formatInterfaceEditSummary(change) };
+	if (isInterfaceWidgetTitle(edit.title)) {
+		if (!generatedManifest) {
+			throw new Error(`缺少 ${edit.title} 的 Widget 来源`);
+		}
+		const metadata = refreshGhiaAttribution('master', { file: generatedManifest }, change, true);
+		const source = stripWidgetAttribution(edit.text.replaceAll('\r\n', '\n')).replace(/\n$/, '');
+		const text = source.startsWith('<noinclude>')
+			? source.replace('<noinclude>', () => `<noinclude>${metadata}\n`)
+			: `<noinclude>${metadata}</noinclude>\n${source}`;
+		return { ...withSummary, text };
+	}
 	const sourceLink = () => generatedManifest ? { file: generatedManifest } : findInterfaceSource(edit, current, provenance);
 	if (model === 'js' || model === 'css') {
 		const envelope = existing === undefined ? undefined : readGhiaInterfaceEnvelope(existing, model);
@@ -413,9 +490,18 @@ export function prepareInterfaceWrite(
 		}
 		const source = edit.text.replaceAll('\r\n', '\n');
 		const body = readGhiaInterfaceEnvelope(source, model)?.body ?? source.trim();
+		if (model === 'js') {
+			const sourceInfo = sourceLink();
+			const prior = current && readGhiaOriginalPath(edit.title, current);
+			const filename = edit.title.slice('MediaWiki:'.length);
+			const link = sourceInfo.pkg && prior && /^src\/gadgets\/[\w.-]+\/[\w.-]+\.js$/.test(prior)
+				&& path.posix.basename(prior) === filename ? { file: prior } : sourceInfo;
+			const metadata = JSON.stringify(refreshGhiaAttribution(generatedManifest ? commit : 'master', link, change, true)).slice(1, -1)
+				.replaceAll('\\"', '"').replaceAll("'", "\\'");
+			return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}var _addText = '${metadata}'; \n\n/* <pre> */\n\n${body} \n\n/* </pre> */` };
+		}
 		const metadata = JSON.stringify(refreshGhiaAttribution(commit, sourceLink(), change));
-		const declaration = model === 'js' ? `var _addText = ${metadata};` : `._addText { content: ${metadata} }`;
-		return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}${declaration}\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };
+		return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}._addText { content: ${metadata} }\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };
 	}
 	if (model === 'json') {
 		const old = existing === undefined ? undefined : jsonRecord(existing);
@@ -538,6 +624,9 @@ function sameInterfaceBody(model: string, left: string, right: string): boolean 
 	if (left === right) {
 		return true;
 	}
+	if (model === 'wikitext') {
+		return stripWidgetAttribution(left).replace(/\n$/, '') === stripWidgetAttribution(right).replace(/\n$/, '');
+	}
 	if (model === 'js' || model === 'css') {
 		const leftUnwrapped = readGhiaInterfaceEnvelope(left, model)?.body;
 		const rightUnwrapped = readGhiaInterfaceEnvelope(right, model)?.body;
@@ -571,20 +660,21 @@ function sameInterfaceContent(model: string, proposed: string, stored: string): 
 }
 
 export function planInterfaceEdit(page: InterfacePage, current: CurrentInterfacePage | undefined): PlannedInterfaceEdit | undefined {
-	if (!current || current.ns !== 8 || current.invalid || current.redirect) {
+	const widget = isInterfaceWidgetTitle(page.title);
+	if (!current || current.ns !== (widget ? 274 : 8) || current.invalid || current.redirect) {
 		throw new Error(`无法安全读取 ${page.site} ${page.title}`);
 	}
 	if (current.missing) {
 		return page.text.trim() ? { ...page, baseRevision: null } : undefined;
 	}
 	const rev = current.revisions?.[0];
-	const model = page.title.slice(page.title.lastIndexOf('.') + 1);
+	const model = widget ? 'wikitext' : page.title.slice(page.title.lastIndexOf('.') + 1);
 	if (!rev?.revid || typeof rev.slots?.main?.content !== 'string'
 		|| rev.slots.main.contentmodel !== (model === 'js' ? 'javascript' : model)) {
 		throw new Error(`缺少当前版本或页面内容模型不符：${page.site} ${page.title}`);
 	}
 	if (!page.text.trim() || sameInterfaceContent(model, page.text, rev.slots.main.content)) {
-		const text = withoutInterfaceUnusedMarker(page.title, current);
+		const text = widget ? undefined : withoutInterfaceUnusedMarker(page.title, current);
 		return text === undefined ? undefined : {
 			...page, text, baseRevision: rev.revid, reactivation: true, summary: '界管库部署：撤销停用标记',
 		};

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-	collectInterfacePages, formatInterfaceUnusedAt, interfaceSites, normalizeInterfaceEditText, normalizeInterfacePage, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaOriginalPath, retiredInterfaceTitle, selectInterfaceSites,
+	collectInterfacePages, findInterfaceWidgetSource, formatInterfaceUnusedAt, interfaceSites, normalizeInterfaceEditText, normalizeInterfacePage, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaOriginalPath, retiredInterfaceTitle, selectInterfaceSites,
 } from '../tasks/moegirl/lib/interface-deploy.ts';
 import { definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
 
@@ -19,7 +19,9 @@ test('interface fallback defaults to both sites and accepts explicitly selected 
 	assert.throws(() => selectInterfaceSites('en'), /站点/);
 	assert.equal(normalizeInterfacePage('Common.js'), 'MediaWiki:Common.js');
 	assert.equal(normalizeInterfacePage('媒体维基:Common.js'), 'MediaWiki:Common.js');
-	assert.throws(() => normalizeInterfacePage('Widget:BatchEdit'), /MediaWiki/);
+	assert.equal(normalizeInterfacePage('Widget:BatchEdit'), 'Widget:BatchEdit');
+	assert.equal(normalizeInterfacePage('微件:BatchEdit'), 'Widget:BatchEdit');
+	assert.throws(() => normalizeInterfacePage('Widget:BatchEdit/doc'), /有效的 Widget/);
 	assert.equal(normalizeInterfacePage('mediawiki:gadgets-definition'), 'MediaWiki:Gadgets-definition');
 	assert.equal(normalizeInterfacePage('MediaWiki:Example file.js'), 'MediaWiki:Example_file.js');
 });
@@ -44,8 +46,22 @@ test('interface fallback maps shared gadget assets, site globals, user groups an
 			await mkdir(path.dirname(target), { recursive: true });
 			await writeFile(target, content);
 		}
+		await mkdir(path.join(dir, 'dist/widgets/zh'), { recursive: true });
+		await mkdir(path.join(dir, 'dist/widgets/commons'), { recursive: true });
+		await writeFile(path.join(dir, 'dist/widgets/zh/BatchEdit.wiki'), 'zh widget');
+		await writeFile(path.join(dir, 'dist/widgets/commons/BatchEdit.wiki'), 'shared widget');
+		await writeFile(path.join(dir, 'dist/widgets/zh/Not an output.wiki'), 'invalid title');
+		await writeFile(path.join(dir, 'dist/widgets/zh/Old.wikitext'), 'obsolete extension');
 		const pages = await collectInterfacePages(dir, interfaceSites, '');
-		assert.equal(pages.length, 8);
+		assert.equal(pages.length, 10);
+		assert.deepEqual(await collectInterfacePages(dir, ['commons'], 'Widget:BatchEdit'), [
+			{ site: 'commons', title: 'Widget:BatchEdit', text: 'shared widget' },
+		]);
+		await mkdir(path.join(dir, 'widgets/commons'), { recursive: true });
+		await symlink('../zh/BatchEdit', path.join(dir, 'widgets/commons/BatchEdit'));
+		assert.deepEqual(await findInterfaceWidgetSource(dir, { site: 'commons', title: 'Widget:BatchEdit' }, {
+			tracked: new Set(['widgets/commons/BatchEdit', 'widgets/zh/BatchEdit/readme.wiki']), packageArtifacts: new Map(),
+		}), { file: 'widgets/zh/BatchEdit', paths: ['widgets/commons/BatchEdit', 'widgets/zh/BatchEdit'] });
 		assert.deepEqual(pages.filter(({ title }) => title === 'MediaWiki:Gadget-a.js').map(({ site }) => site), ['commons', 'zh']);
 		assert.deepEqual(await collectInterfacePages(dir, ['commons'], 'Common.js'), [
 			{ site: 'commons', title: 'MediaWiki:Common.js', text: 'cm();' },
@@ -183,7 +199,7 @@ test('Gadgets-definition ignores only the GHIA header, delimiter spaces and opti
 	assert.throws(() => planGadgetsDefinition(page, { title: page.title, ns: 8, missing: true }), /无法安全读取/);
 });
 
-test('real resource writes preserve GHIA envelopes and pin their references to the new commit', () => {
+test('resource writes preserve GHIA envelopes and match dbot JS formatting', () => {
 	const commit = 'a'.repeat(40);
 	const oldAttribution = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.js|user=OLD|longId=old}}';
 	const banner = "/**\n * ----\n * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n * ----\n */\n";
@@ -197,10 +213,16 @@ test('real resource writes preserve GHIA envelopes and pin their references to t
 		const current = (content: string) => ({ title, ns: 8, revisions: [{ revid: 22, slots: { main: { content: content.replace('Gadget-Example.js|user=OLD', `Gadget-Example.${ext}|user=OLD`), contentmodel } } }] });
 		const change = { site: 'zh' as const, title, text, baseRevision: 22 };
 		const planned = prepareInterfaceWrite(change, current(old), commit, sampleCommit(commit));
-		assert.match(planned.text, new RegExp(`blob/${commit}/src/gadgets/Example/`));
+		assert.match(planned.text, new RegExp(`blob/${ext === 'js' ? 'master' : commit}/src/gadgets/Example/`));
 		assert.doesNotMatch(planned.text, /user=OLD|longId=old/);
 		assert.match(planned.text, /user=\[\[U:示例作者\]\]/);
-		assert.match(planned.text, /summary=界管库部署\|message=界管库部署/);
+		if (ext === 'js') {
+			assert.match(planned.text, /summary=界管库部署\}\}'; \n/);
+			assert.match(planned.text, /\nnewVersion\(\); \n/);
+			assert.doesNotMatch(planned.text, /\|message=/);
+		} else {
+			assert.match(planned.text, /summary=界管库部署\|message=界管库部署/);
+		}
 		assert.equal(planInterfaceEdit(change, current(planned.text)), undefined);
 		if (ext !== 'json') {
 			assert.ok(planned.text.startsWith(banner));
@@ -213,9 +235,28 @@ test('real resource writes preserve GHIA envelopes and pin their references to t
 			tracked: new Set(),
 			packageArtifacts: new Map([ [`Gadget-Example.${ext}`, 'packages/Example'] ]),
 		});
-		assert.ok(packageSource.text.includes(`tree/${commit}/packages/Example|`));
+		assert.ok(packageSource.text.includes(ext === 'js' ? 'blob/master/src/gadgets/Example/Gadget-Example.js|' : `tree/${commit}/packages/Example|`));
 		assert.doesNotMatch(packageSource.text, new RegExp(`blob/${commit}/src/gadgets/`));
 	}
+});
+
+test('Widget updates preserve contents and ignore only generated noinclude attribution', () => {
+	const sha = 'a'.repeat(40);
+	const title = 'Widget:BatchEdit';
+	const text = '<noinclude>description</noinclude><includeonly><script>run();</script></includeonly>\n';
+	const page = { site: 'commons' as const, title, text };
+	const source = { title, ns: 274, revisions: [{ revid: 12, slots: { main: { contentmodel: 'wikitext', content: text } } }] };
+	const plan = planInterfaceEdit(page, { title, ns: 274, missing: true });
+	assert.ok(plan);
+	const written = prepareInterfaceWrite(plan, undefined, sha, sampleCommit(sha), undefined, 'widgets/zh/BatchEdit');
+	assert.match(written.text, /^<noinclude>\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/master\/widgets\/zh\/BatchEdit\|/);
+	assert.match(written.text, /\ndescription<\/noinclude><includeonly><script>run\(\);<\/script><\/includeonly>$/);
+	source.revisions[0].slots.main.content = written.text;
+	assert.equal(planInterfaceEdit(page, source), undefined);
+	assert.equal(planInterfaceEdit({ ...page, text: text.replace('run()', 'changed()') }, source)?.baseRevision, 12);
+	assert.equal(planInterfaceEdit({ ...page, text: text.replace('description', 'new description') }, source)?.baseRevision, 12);
+	assert.throws(() => planInterfaceEdit(page, { ...source, ns: 8 }), /无法安全读取/);
+	assert.throws(() => planInterfaceEdit(page, { ...source, redirect: true }), /无法安全读取/);
 });
 
 test('definition dependencies include shared files once, in order, and reject unverified titles', () => {
