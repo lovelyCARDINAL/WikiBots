@@ -50,6 +50,7 @@ async function widgetSources(checkout: string, apply: boolean): Promise<string[]
 			3,
 			'读取界管库 #1282 合并状态',
 			widgetImportMerge,
+			process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : undefined,
 		);
 		try {
 			git(['merge-base', '--is-ancestor', merged, revision]);
