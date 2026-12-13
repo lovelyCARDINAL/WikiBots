@@ -122,13 +122,14 @@ export const queryLatestEvents = async (api: MediaWikiApi, user: string, end: st
 	}
 };
 
-export const fetchGhiaHistory = async (): Promise<Record<string, unknown>> => {
+export const fetchGhiaHistory = async (): Promise<GhiaHistory> => {
 	try {
 		const data = await fetchJson(GHIA_HISTORY_URL, 6, 'fetchGhiaHistory', (payload) => payload);
-		if (!data || typeof data !== 'object' || Array.isArray(data)) {
-			throw new Error('Expected a GHIA history object');
+		if (!data || typeof data !== 'object' || !('users' in data)
+			|| !data.users || typeof data.users !== 'object' || Array.isArray(data.users)) {
+			throw new Error('Expected a GHIA history summary with a users object');
 		}
-		return data as Record<string, unknown>;
+		return { users: data.users as Record<string, GhiaSummary> };
 	} catch (err) {
 		console.warn('Failed to fetch GHIAHistory.json, continuing without GHIA data:', err instanceof Error ? err.message : String(err));
 		return {};
@@ -171,9 +172,8 @@ export const renderContribRows = (
 	return `|-\n| ${userInfo(user)} || ${count} || ${timestamp}\n`;
 }).join('');
 
-interface GhiaEntry {
-	datetime?: string;
-	changedFiles?: number;
+interface GhiaHistory {
+	users?: Record<string, GhiaSummary>;
 }
 
 interface GhiaSummary {
@@ -186,22 +186,14 @@ interface GhiaSummary {
 export const renderInterfaceAdminRow = async (
 	user: string,
 	contribsList: Array<{ user: string; title: string; timestamp: string; ns?: number }>,
-	ghiaData: Record<string, unknown>,
+	ghiaData: GhiaHistory,
 	zhapi: MediaWikiApi,
 	cmapi: MediaWikiApi,
 ): Promise<string> => {
 	const contribsData = contribsList.filter((item) => item.user === user);
 	const nsContribsData = contribsData.filter(isInterfaceAdminEdit);
-	const key = `U:${user}`;
-	const summaries = ghiaData.users as Record<string, GhiaSummary> | undefined;
-	const summary = summaries?.[key];
-	const ghiaUserData = ghiaData[key];
-	const ghiaEntries = Array.isArray(ghiaUserData) ? (ghiaUserData as GhiaEntry[]) : [];
-	const ghiaContribsCount = summaries
-		? (summary?.interface?.['180d'] ?? 0) + (summary?.widget?.['180d'] ?? 0)
-		: ghiaEntries
-			.filter((item) => item.datetime !== undefined && Date.parse(item.datetime) > Date.parse(maintainerTime[180]))
-			.reduce((total, item) => total + (item.changedFiles || 0), 0);
+	const summary = ghiaData.users?.[`U:${user}`];
+	const ghiaContribsCount = (summary?.interface?.['180d'] ?? 0) + (summary?.widget?.['180d'] ?? 0);
 
 	const count = formatContribCount(contribsData.length + ghiaContribsCount, 3);
 	const siteEdits = nsContribsData.length
