@@ -91,7 +91,7 @@ async function readPages(api: MediaWikiApi, titles: string[], params: MwApiParam
 async function readFontStyles(api: MediaWikiApi): Promise<Page[]> {
 	const titles: string[] = [];
 	// Site-maintained styles only; user CSS must not grant upload exemptions.
-	for (const ns of [4, 8, 10]) {
+	for (const ns of [4, 8, 10, 828]) {
 		for await (const data of paginate<{ query?: { allpages?: { title: string }[] } }>(api, {
 			action: 'query', list: 'allpages', apnamespace: ns, aplimit: 'max', apfilterredir: 'nonredirects',
 		})) {

@@ -83,6 +83,7 @@ on:
           - blocked-remove-userrights
           - category-redirect-add-template
           - file-revision-delete
+          - font-maintenance
           - interface-messages-sync
           - interface-protection
           - interface-visibility
@@ -859,9 +860,11 @@ jobs:
       queue: max
       group: moegirl-scheduled-font-maintenance
       cancel-in-progress: false
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      github.event.schedule == '20 14 15,30 * *'
+    if: |
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 14 15,30 * *' ||
+        github.event.inputs.task == 'font-maintenance'
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
