@@ -5,6 +5,9 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { type Protection, protectionUpdate } from './lib/protection-update.ts';
+
+export { protectionUpdate } from './lib/protection-update.ts';
 
 const fontSuffix = /\.(?:ttf|woff2)$/i;
 const sites = ['zh', 'cm'] as const;
@@ -48,14 +51,6 @@ export function interfaceSources(checkout: string): string[] {
 	return sources.map((source) => git(['show', source]));
 }
 
-interface Protection {
-	type: string;
-	level: string;
-	expiry: string;
-	source?: string;
-	cascade?: boolean;
-}
-
 interface Page {
 	title: string;
 	missing?: boolean;
@@ -63,21 +58,6 @@ interface Page {
 	contentmodel?: string;
 	protection?: Protection[];
 	revisions?: { slots?: { main?: { content?: string } } }[];
-}
-
-export function protectionUpdate(current: Protection[], levels: Record<string, string>): MwApiParams | undefined {
-	const direct = current.filter((rule) => !rule.source);
-	if (Object.entries(levels).every(([type, level]) => direct.some((rule) => rule.type === type
-		&& rule.level === level && ['infinity', 'infinite'].includes(rule.expiry)))) {
-		return;
-	}
-	const rules = [...direct.filter((rule) => !Object.hasOwn(levels, rule.type)),
-		...Object.entries(levels).map(([type, level]) => ({ type, level, expiry: 'infinite' }))];
-	return {
-		protections: rules.map(({ type, level }) => `${type}=${level}`).join('|'),
-		expiry: rules.map(({ expiry }) => expiry).join('|'),
-		...direct.some((rule) => rule.cascade) ? { cascade: true } : {},
-	};
 }
 
 async function readPages(api: MediaWikiApi, titles: string[], params: MwApiParams = {}): Promise<Page[]> {
