@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import process from 'node:process';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { runAnchorWindows, windowTargets } from '#lib/wiki/anchor/windows.ts';
+import { finishIncompleteAnchorScan, runAnchorWindows, windowTargets } from '#lib/wiki/anchor/windows.ts';
 
 const MINUTE = 60_000;
 const WINDOW = 6 * 60 * MINUTE;
@@ -155,4 +156,21 @@ test('the final anchor segment keeps scanning past 320 minutes without another h
 	assert.deepEqual(saved, [2 * WINDOW]);
 	assert.ok(result.caughtUp && result.canStartWork());
 	assert.equal(result.shouldContinue, false);
+});
+
+test('an unfinished anchor scan succeeds only when it can signal a durable handoff', async (t) => {
+	const previous = process.exitCode;
+	t.after(() => {
+		process.exitCode = previous;
+	});
+	const emit = t.mock.fn(() => Promise.resolve());
+	await finishIncompleteAnchorScan(true, emit);
+	assert.equal(emit.mock.callCount(), 1);
+	assert.equal(process.exitCode, previous);
+	await finishIncompleteAnchorScan(false, emit);
+	assert.equal(emit.mock.callCount(), 1, 'no checkpoint means no continuation');
+	assert.equal(process.exitCode, 1);
+	process.exitCode = previous;
+	await finishIncompleteAnchorScan(true);
+	assert.equal(process.exitCode, 1, 'a checkpoint alone does not start the follow-up job');
 });
