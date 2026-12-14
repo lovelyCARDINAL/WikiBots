@@ -25,8 +25,8 @@ test('archive protection paginates, normalizes managed rules and preserves unrel
 						{ type: 'upload', level: 'sysop', expiry: '2027-02-01T00:00:00Z' },
 						{ ...edit, source: 'Elsewhere' }]),
 				];
-			const next = reads.length === 1 ? { continue: 'gapcontinue||', gapcontinue: 'next' } : undefined;
-			return Promise.resolve({ data: { query: { pages }, continue: next } });
+			const next = reads.length === 1 ? { 'continue': 'gapcontinue||', gapcontinue: 'next' } : undefined;
+			return Promise.resolve({ data: { query: { pages }, 'continue': next } });
 		},
 		postWithToken: (_token: string, params: MwApiParams) => {
 			writes.push(params);
