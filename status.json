@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T16:49:26Z",
-  "buildStartedAt": "2026-12-14T16:49:13Z",
+  "generatedAt": "2026-12-14T16:50:28Z",
+  "buildStartedAt": "2026-12-14T16:50:17Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
@@ -467,7 +467,7 @@
             "script": "./navbox-fix-name.ts",
             "freq": "monthly",
             "schedules": [
-              "每月 4、18 日 22:20"
+              "每月 5、19 日 22:20"
             ]
           },
           {
