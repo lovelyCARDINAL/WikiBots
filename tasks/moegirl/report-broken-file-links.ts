@@ -20,6 +20,7 @@ import {
 import {
 	buildIndexText,
 	CATEGORY,
+	countDistinctBrokenFiles,
 	groupByType,
 	packVolumes,
 	renderBlock,
@@ -172,8 +173,10 @@ await runTask('Report/brokenFileLinks', async () => {
 	const pageData = await collect(zhapi, imgData, cache);
 
 	const payload: Record<string, CacheEntry> = {};
-	for (const [title, status] of Object.entries(imgData)) {
-		payload[title] = { status, time: cache[title]?.status === status ? cache[title].time ?? new Date().toISOString() : new Date().toISOString() };
+	for (const title of Object.keys(imgData)) {
+		if (cache[title]) {
+			payload[title] = cache[title];
+		}
 	}
 
 	try {
@@ -196,11 +199,12 @@ await runTask('Report/brokenFileLinks', async () => {
 	const capacity = SIZE_LIMIT - PER_PAGE_OVERHEAD;
 	const plan: PlanItem[] = [];
 	const stats: VolumeStat[] = [];
+	// File titles partition by extension, so distinct per-type totals can be summed.
 	let totalFiles = 0;
 
 	for (const type of TYPE_ORDER) {
 		const rows = groups.get(type)!;
-		const files = rows.reduce((n, row) => n + row.files.length, 0);
+		const files = countDistinctBrokenFiles(rows);
 		if (!rows.length) {
 			stats.push({ type, files: 0, pages: 0, volumes: [] });
 			continue;

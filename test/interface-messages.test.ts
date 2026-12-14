@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { buildInterfaceMessagePageGroup, fetchInterfaceMessagePages, readGadgetNamesBySite, readSharedGadgetNames } from '#moegirl/lib/interface-messages.ts';
+import { buildInterfaceMessagePageGroup, fetchInterfaceMessagePages, planInterfaceMessageSync, readGadgetNamesBySite, readSharedGadgetNames } from '#moegirl/lib/interface-messages.ts';
 
 test('interface message reads batch unique titles and preserve continued revisions and normalized aliases', async () => {
 	const titles = ['MediaWiki:With_underscore', ...Array.from({ length: 500 }, (_, i) => `MediaWiki:Gadget-test-${i}`)];
@@ -91,4 +91,44 @@ test('both jobs can use the same definition snapshot without a local checkout', 
 	assert.deepEqual((await readGadgetNamesBySite(repo, snapshot)).commons, ['shared', 'commons-only']);
 	await assert.rejects(readGadgetNamesBySite(repo, ''), SyntaxError);
 	await assert.rejects(readGadgetNamesBySite(repo, '{"zh":["shared"],"commons":[]}'), /无效的小工具定义清单/);
+});
+
+test('sync only plans missing or unequal messages, preserving eligibility by age and type', async () => {
+	const cutoff = Date.parse('2026-12-01T00:00:00Z');
+	const recent = '2026-12-02T00:00:00Z';
+	const old = '2026-11-30T00:00:00Z';
+	const groups: Parameters<typeof planInterfaceMessageSync>[2] = [
+		['MediaWiki:Abusefilter-same', 'Abusefilter', ['cm'] ],
+		['MediaWiki:Titleblacklist-new', 'Titleblacklist', ['cm'] ],
+		['MediaWiki:Abusefilter-old', 'Abusefilter', ['cm'] ],
+		['MediaWiki:Gadget-old', 'Gadget', ['cm'] ],
+		['MediaWiki:Gadget-recent', 'Gadget', ['cm'] ],
+		['MediaWiki:Gadget-empty', 'Gadget', ['cm'] ],
+		['MediaWiki:Abusefilter-unconfigured', 'Abusefilter', ['zh'] ],
+	];
+	const calls: string[][] = [];
+	const source = {
+		post: ({ titles }: { titles: string[] }) => Promise.resolve({ data: { query: { pages: titles.map((title) => ({
+			title, revisions: [{ timestamp: title.endsWith('-old') ? old : recent, content: title.endsWith('-empty') ? '' : title }],
+		})) } } }),
+	} as unknown as MediaWikiApi;
+	const target = {
+		post: ({ titles }: { titles: string[] }) => {
+			calls.push(titles);
+			return Promise.resolve({ data: { query: { pages: titles.map((title) => title.endsWith('-new') ? { title, missing: true } : {
+				title,
+				revisions: [{ content: title.endsWith('-old') ? 'previous' : title.endsWith('-empty') ? '' : title }],
+			}) } } });
+		},
+	} as unknown as MediaWikiApi;
+	assert.deepEqual(await planInterfaceMessageSync(source, target, groups, cutoff), [
+		{ title: 'MediaWiki:Titleblacklist-new', key: 'Titleblacklist', text: 'MediaWiki:Titleblacklist-new' },
+		{ title: 'MediaWiki:Gadget-old', key: 'Gadget', text: 'MediaWiki:Gadget-old' },
+	]);
+	assert.equal(calls.length, 1);
+	assert.deepEqual(calls[0], groups.filter(([title]) => !['MediaWiki:Abusefilter-old', 'MediaWiki:Abusefilter-unconfigured'].includes(title)).map(([title]) => title));
+	const incomplete = {
+		post: () => Promise.resolve({ data: { query: { pages: [] } } }),
+	} as unknown as MediaWikiApi;
+	await assert.rejects(planInterfaceMessageSync(source, incomplete, [groups[0]], cutoff), /无法确认共享站/);
 });

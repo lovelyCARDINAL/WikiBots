@@ -7,6 +7,7 @@ import Parser from 'wikiparser-node';
 import { parse } from 'yaml';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 import { formatInterfaceEditSummary, type InterfaceCommit } from './interface-commit.ts';
+import { isInterfaceVendorManifest } from './interface-vendor.ts';
 
 export const interfaceSites = ['zh', 'commons'] as const;
 export type InterfaceSite = (typeof interfaceSites)[number];
@@ -444,11 +445,13 @@ function refreshGhiaAttribution(
 	{ file, pkg }: ReturnType<typeof findInterfaceSource>,
 	change: InterfaceCommit,
 	dbot = false,
+	dbotJavaScriptBody = false,
 ): string {
 	const link = file ? `blob/${snapshot}/${file}` : `tree/${snapshot}${pkg ? `/${pkg}` : ''}`;
 	const subject = change.subject || '界管库部署';
 	const message = dbot ? '' : `|message=${subject}`;
-	const body = change.body ? `|body=${dbot ? `<nowiki>${change.body}</nowiki>` : change.body}` : '';
+	const commitBody = dbotJavaScriptBody ? change.dbotBody ?? change.body : change.body;
+	const body = commitBody ? `|body=${dbot ? `<nowiki>${commitBody}</nowiki>` : commitBody}` : '';
 	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|user=${change.author}|co-authors=${change.coAuthors.join('、')}`
 		+ `|longId=${change.sha}|shortId=${change.sha.slice(0, 8)}|summary=${subject}${message}${body}}}`;
 }
@@ -490,15 +493,13 @@ export function prepareInterfaceWrite(
 		}
 		const source = edit.text.replaceAll('\r\n', '\n');
 		const body = readGhiaInterfaceEnvelope(source, model)?.body ?? source.trim();
-		if (model === 'js') {
-			const sourceInfo = sourceLink();
-			const prior = current && readGhiaOriginalPath(edit.title, current);
-			const filename = edit.title.slice('MediaWiki:'.length);
-			const link = sourceInfo.pkg && prior && /^src\/gadgets\/[\w.-]+\/[\w.-]+\.js$/.test(prior)
-				&& path.posix.basename(prior) === filename ? { file: prior } : sourceInfo;
-			const metadata = JSON.stringify(refreshGhiaAttribution(generatedManifest ? commit : 'master', link, change, true)).slice(1, -1)
+		const attributionSource = generatedManifest && isInterfaceVendorManifest(generatedManifest)
+			? { pkg: path.posix.dirname(generatedManifest) } : sourceLink();
+		if (model === 'js' || attributionSource.pkg) {
+			const metadata = JSON.stringify(refreshGhiaAttribution('master', attributionSource, change, true, model === 'js')).slice(1, -1)
 				.replaceAll('\\"', '"').replaceAll("'", "\\'");
-			return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}var _addText = '${metadata}'; \n\n/* <pre> */\n\n${body} \n\n/* </pre> */` };
+			const header = model === 'js' ? `var _addText = '${metadata}'; ` : `._addText { content: '${metadata}'; }`;
+			return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}${header}\n\n/* <pre> */\n\n${body}${model === 'js' ? ' ' : ''}\n\n/* </pre> */` };
 		}
 		const metadata = JSON.stringify(refreshGhiaAttribution(commit, sourceLink(), change));
 		return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}._addText { content: ${metadata} }\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };
@@ -516,11 +517,13 @@ export function prepareInterfaceWrite(
 			throw new Error(`不能覆盖 ${edit.site} ${edit.title} 的自定义 _addText 字段`);
 		}
 		delete incoming._addText;
+		const source = sourceLink();
+		const history = source.file === 'src/global/zh/GHIAHistory.json';
 		return {
 			...withSummary,
 			text: JSON.stringify({
 				__WARNING__: ghiaJsonWarning,
-				_addText: refreshGhiaAttribution(commit, sourceLink(), change),
+				_addText: refreshGhiaAttribution(history ? 'master' : commit, source, change, history),
 				...incoming,
 			}, null, '\t'),
 		};

@@ -15,6 +15,7 @@ import {
 } from 'wiki-saikou';
 import { getWikiSiteLabel } from '#lib/config/index.ts';
 import logger from '#lib/runtime/logger.ts';
+import { hasPrivateWikiLogs, privateWikiError, wikiLogError } from '#lib/runtime/wikiLogPolicy.ts';
 import { markRestrictedPageRead } from './pageReadProtection.ts';
 import { exposeMainRevisionContent, requestMainRevisionSlot } from './revisionSlots.ts';
 
@@ -478,7 +479,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 						if (isLoginServerError(error)) {
 							loginServerRetries++;
 							const site = getWikiSiteLabel(this.baseURL);
-							logger.warn(`[${site}] 登录重试（${loginServerRetries}/${LOGIN_5XX_MAX_RETRIES}）`, describeLoginFailure(error));
+							logger.warn(`[${site}] 登录重试（${loginServerRetries}/${LOGIN_5XX_MAX_RETRIES}）`, hasPrivateWikiLogs() ? privateWikiError(error) : describeLoginFailure(error));
 						}
 						(options?.onRetry ?? this.config.onRetry)?.(error, attempt);
 					},
@@ -506,7 +507,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			retryDelay: options?.retryDelay ?? readRetryDelay,
 			onRetry: options?.onRetry ?? ((error: Error, retryCount: number) => {
 				if (retryCount === 0 || (retryCount + 1) % 5 === 0) {
-					console.warn(`API request failed (attempt ${retryCount + 1}), retrying: ${error.message}`);
+					console.warn(`API request failed (attempt ${retryCount + 1}), retrying: ${wikiLogError(error)}`);
 				}
 			}),
 		};

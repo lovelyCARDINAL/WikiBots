@@ -17,7 +17,7 @@ import {
 } from '#moegirl/lib/interface-deploy.ts';
 import { definitionChangePaths, definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '#moegirl/lib/interface-gadgets-definition.ts';
 import { readHistoricalGadgetPublications, verifyHistoricalInterfaceSource } from '#moegirl/lib/interface-retirement.ts';
-import { interfaceArtifactSourcePaths, interfaceHistoryContributor } from '#moegirl/lib/interface-source-commit.ts';
+import { interfaceArtifactSourcePaths } from '#moegirl/lib/interface-source-commit.ts';
 import { createInterfaceVendorReader } from '#moegirl/lib/interface-vendor.ts';
 
 interface InterfaceCheck {
@@ -164,6 +164,7 @@ async function planUnusedPages(repo: string, commit: string, active: InterfacePa
 			const link = page && readGhiaOriginalLink(title, page);
 			const ownSitePath = link && new RegExp(`^blob/[^/]+/src/(?:global|groups)/${site}/`).test(link);
 			const gadgetLink = link && (/^tree\/[^/]+\/packages\//.test(link)
+				|| /^tree\/master\/scripts\/(?:vendor|browserify)$/.test(link)
 				|| /^blob\/[^/]+\/(?:src\/gadgets\/|scripts\/(?:vendor|browserify)\/targets\.yaml$)/.test(link));
 			if (!page || !link || !ownSitePath && !(gadgetLink && historicallyPublished.has(title))
 				|| !await verifyHistoricalInterfaceSource(repo, commit, link, title, legacyPaths, readGhiaDeploymentCommit(title, page))) {
@@ -271,12 +272,9 @@ async function createPlan(repo: string, commit: string, filename: string) {
 				const { file, pkg } = findInterfaceSource(edit, currentPage, provenance);
 				const paths = file ? [file] : pkg ? await interfaceArtifactSourcePaths(repo, page.title, pkg) : [];
 				const vendor = !file && !pkg ? await readVendor(page.title) : undefined;
-				const existing = currentPage?.revisions?.[0]?.slots?.main?.content;
-				const contribution = file === 'src/global/zh/GHIAHistory.json'
-					? await interfaceHistoryContributor(repo, commit, page.text, existing)
-					: vendor?.commit;
-				const change = contribution ? await readCommit([], contribution)
-					: file === 'src/global/zh/GHIAHistory.json' ? undefined : paths.length && await readCommit(paths);
+				// dbot credits GHIAHistory.json to the commit that wrote the generated file,
+				// not to a person inferred from contribution counts inside it.
+				const change = vendor?.commit ? await readCommit([], vendor.commit) : paths.length && await readCommit(paths);
 				if (!change) {
 					throw new Error(`${site} 无法确认 ${page.title} 的源提交和主作者`);
 				}

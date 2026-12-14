@@ -6,6 +6,8 @@ import {
 	brokenFileVolumeMarker,
 	brokenFileVolumePrefix,
 	buildIndexText,
+	countDistinctBrokenFiles,
+	groupByType,
 	legacyBrokenFileVolumeHeader,
 	volumeText,
 	volumeTitle,
@@ -90,4 +92,15 @@ test('A partial obsolete volume listing cannot cause a deletion', async () => {
 	} as unknown as MediaWikiApi;
 	await assert.rejects(deleteObsoleteBrokenFileVolumes(api, new Set(), bot, formerBot), /未确认旧受损文件报告分卷列表/u);
 	assert.equal(requests, 2);
+});
+
+test('broken file totals deduplicate titles across pages without dropping reference rows', () => {
+	const groups = groupByType({
+		1: { title: 'A', ns: 0, images: { 'File:Same.png': 'missing', 'File:Sound.ogg': 'missing' } },
+		2: { title: 'B', ns: 0, images: { 'File:Same.png': 'missing', 'File:Other.png': 'missing' } },
+	});
+	const images = groups.get('图像')!;
+	assert.equal(countDistinctBrokenFiles(images), 2);
+	assert.equal(images.flatMap(({ files }) => files).length, 3);
+	assert.equal([...groups.values()].reduce((total, rows) => total + countDistinctBrokenFiles(rows), 0), 3);
 });

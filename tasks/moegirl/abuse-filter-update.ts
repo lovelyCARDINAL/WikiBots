@@ -20,11 +20,12 @@ async function getAbuseFilter(id: number) {
 		abfprop: 'pattern|lastedittime',
 	}, {
 		retry: 15,
+		onRetry: () => {},
 	});
 	return abusefilters[0];
 }
 
-await runTask('AbuseFilter/update', async () => {
+async function updateFilter(): Promise<void> {
 	await clientLogin(api, config.moegirl.sites.zh.abot.account, config.moegirl.password);
 
 	const { pattern: af70, lastedittime: time70 } = await getAbuseFilter(70);
@@ -66,10 +67,17 @@ await runTask('AbuseFilter/update', async () => {
 
 	try {
 		await submitAbuseFilterForm(api, 18, action, formSnippet);
-	} catch (error) {
+	} catch {
 		console.error('Failed to update AbuseFilter 18!');
-		console.error(error instanceof Error ? error.message : String(error));
 		process.exitCode = 1;
 	}
 
+}
+
+await runTask('AbuseFilter/update', async () => {
+	try {
+		await updateFilter();
+	} catch {
+		throw new Error('AbuseFilter 70 → 18 update failed before submission');
+	}
 });

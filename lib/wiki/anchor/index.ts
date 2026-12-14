@@ -311,8 +311,8 @@ function* getSectionTemplateLinks(root: WikiToken, templateNames: RegExp) {
 	}
 }
 
-function* scanSectionLinks(content: string, pageTitle: string, templateNames?: RegExp) {
-	const root = Parser.parse(content);
+function* scanSectionLinks(content: string | WikiToken, pageTitle: string, templateNames?: RegExp) {
+	const root = typeof content === 'string' ? Parser.parse(content) : content;
 	const selfTitle = Parser.normalizeTitle(pageTitle).title;
 	for (const link of root.querySelectorAll<SectionLinkToken>(SECTION_LINK_SELECTOR)) {
 		if (link.fragment && (link.name || link.type === 'link')) {
@@ -391,13 +391,14 @@ function rewriteAnchorLinks(
 	isTargetPage = false,
 	finalAnchors?: Set<string>,
 	sectionLinks?: SectionLinkOptions,
+	parsed?: WikiToken,
 ): { changed: boolean; content: string; replacements: Array<{ from: string; to: string }> } {
 	if (!renameMap.size && !finalAnchors?.size) {
 		return { changed: false, content, replacements: [] };
 	}
 
 	const fuzzyMap = finalAnchors?.size ? buildFuzzyAnchorMap(finalAnchors) : undefined;
-	const root = Parser.parse(content);
+	const root = parsed ?? Parser.parse(content);
 	const replacements: Array<{ from: string; to: string }> = [];
 
 	for (const link of root.querySelectorAll<SectionLinkToken>(SECTION_LINK_SELECTOR)) {
@@ -446,7 +447,7 @@ function recordBrokenAnchorEntry(
  * in `brokenAnchors`, and format them for `{{Broken anchors}}` talk-page notices.
  */
 function findBrokenAnchorLinks(
-	content: string,
+	content: string | WikiToken,
 	normalizedTargetTitles: Set<string>,
 	brokenAnchors: Map<string, number | undefined> | Set<string>,
 	isTargetPage = false,
@@ -455,7 +456,7 @@ function findBrokenAnchorLinks(
 	if (!brokenAnchors.size) {
 		return [];
 	}
-	const root = Parser.parse(content);
+	const root = typeof content === 'string' ? Parser.parse(content) : content;
 	const found = new Map<string, string>();
 	const primaryTitle = [...normalizedTargetTitles][0] || '';
 

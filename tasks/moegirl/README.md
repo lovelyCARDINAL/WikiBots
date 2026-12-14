@@ -47,27 +47,24 @@ All times are China Standard Time (UTC+8) and refer to planned trigger times. Gi
 
 ## Monthly Schedule
 
-All monthly tasks are scheduled at 22:20.
+All monthly slots start at 22:20. Tasks connected by an arrow run in order.
 
 | First run (day of month) | Second run (day of month) | Task |
 | --- | --- | --- |
-| 1 | 16 | 🟢 [news-subscriber](./news-subscriber.ts) |
-| 2 | 17 | 🔴 [update-override-category](./internal/update-override-category.ts) |
-| 3 | 18 | 🔴 [interface-visibility](./interface-visibility.ts) → 🔴 [interface-titlelist-sync](./interface-titlelist-sync.ts) |
-| 4 | 19 | 🔵 [navbox-fix-name](./navbox-fix-name.ts) |
-| 5 | 20 | 🔵 [navbox-in-article](./navbox-in-article.ts) |
-| 6 | 21 | 🔴 [report-bad-display-title](./report-bad-display-title.ts) |
-| 7 | 22 | 🔴 [report-tentative-title](./report-tentative-title.ts) |
-| 8 | 23 | 🔴 [news-protection](./news-protection.ts) |
-| 9 | 24 | 🔴 [report-language-tags](./report-language-tags.ts) |
-| 10 | 25 | 🔵 [interface-messages-sync](./interface-messages-sync.ts) → 🔴 [interface-messages-maintenance](./interface-messages-maintenance.ts) |
-| 11 | 26 | 🔴 [activity-group-member](./activity-group-member.ts) |
-| 12 | 27 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
-| 13 | 28 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
-| 14 | 29 | 🟢 [report-bot-use-warning](./report-bot-use-warning.ts) |
-| 15 | 30 | 🔴 [font-maintenance](./font-maintenance.ts) |
-
-The second Bot-use warning update is skipped in February in non-leap years.
+| 1 | 15 | 🟢 [news-subscriber](./news-subscriber.ts) → 🟢 [report-bot-use-warning](./report-bot-use-warning.ts) |
+| 2 | 16 | 🔴 [update-override-category](./internal/update-override-category.ts) |
+| 3 | 17 | 🔴 [interface-visibility](./interface-visibility.ts) → 🔴 [interface-titlelist-sync](./interface-titlelist-sync.ts) |
+| 4 | 18 | 🔵 [navbox-fix-name](./navbox-fix-name.ts) |
+| 5 | 19 | 🔵 [navbox-in-article](./navbox-in-article.ts) |
+| 6 | 20 | 🔴 [report-bad-display-title](./report-bad-display-title.ts) |
+| 7 | 21 | 🔴 [report-tentative-title](./report-tentative-title.ts) |
+| 8 | 22 | 🔴 [news-protection](./news-protection.ts) |
+| 9 | 23 | 🔴 [report-language-tags](./report-language-tags.ts) |
+| 10 | 24 | 🔵 [interface-messages-sync](./interface-messages-sync.ts) → 🔴 [interface-messages-maintenance](./interface-messages-maintenance.ts) |
+| 11 | 25 | 🔴 [activity-group-member](./activity-group-member.ts) |
+| 12 | 26 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
+| 13 | 27 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
+| 14 | 28 | 🔴 [font-maintenance](./font-maintenance.ts) |
 
 Archive tasks previously listed at 06:55: 🔴 `log-archive` and 🔴 `talk-archive`. Their scheduling source and frequency are unconfirmed.
 

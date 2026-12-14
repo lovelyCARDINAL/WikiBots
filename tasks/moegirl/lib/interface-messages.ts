@@ -106,3 +106,35 @@ export async function fetchInterfaceMessagePages(
 	}
 	return pages;
 }
+
+/** Batch-check both recent messages and older gadget messages before issuing any edits. */
+export async function planInterfaceMessageSync(
+	source: MediaWikiApi,
+	target: MediaWikiApi,
+	groups: MessageGroup[],
+	cutoff: number,
+): Promise<Array<{ title: string; key: string; text: string }>> {
+	const targetGroups = groups.filter(([, , sites]) => sites.includes('cm'));
+	const sourcePages = await fetchInterfaceMessagePages(source, targetGroups.map(([title]) => title), 'timestamp|content');
+	const candidates = targetGroups.flatMap(([title, key]) => {
+		const page = sourcePages.get(title);
+		const revision = page?.revisions?.[0];
+		const timestamp = Date.parse(revision?.timestamp ?? '');
+		return !page?.missing && typeof revision?.content === 'string' && Number.isFinite(timestamp)
+			&& (timestamp > cutoff || key === 'Gadget')
+			? [{ title, key, text: revision.content }]
+			: [];
+	});
+	const targetPages = await fetchInterfaceMessagePages(target, candidates.map(({ title }) => title), 'content');
+	return candidates.filter(({ title, text }) => {
+		const page = targetPages.get(title);
+		const content = page?.revisions?.[0]?.content;
+		if (page?.missing === true) {
+			return true;
+		}
+		if (typeof content !== 'string') {
+			throw new Error(`无法确认共享站界面消息的当前内容：${title}`);
+		}
+		return content !== text;
+	});
+}

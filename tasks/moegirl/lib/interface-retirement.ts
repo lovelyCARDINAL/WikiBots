@@ -112,17 +112,20 @@ export async function verifyHistoricalInterfaceSource(
 	}
 	const file = title.slice('MediaWiki:'.length);
 	const generated = /^blob\/([a-f0-9]{40})\/(scripts\/(?:vendor|browserify)\/targets\.yaml)$/.exec(link);
-	if (generated && isInterfaceVendorManifest(generated[2]) && await isUpstreamAncestor(repo, generated[1], snapshot)) {
-		const manifest = await readGitFile(repo, generated[1], generated[2]);
+	const generatedTree = /^tree\/master\/(scripts\/(?:vendor|browserify))$/.exec(link);
+	const manifestPath = generated?.[2] ?? (generatedTree && `${generatedTree[1]}/targets.yaml`);
+	const manifestCommit = generated?.[1] ?? legacyCommit;
+	if (manifestPath && isInterfaceVendorManifest(manifestPath) && manifestCommit && await isUpstreamAncestor(repo, manifestCommit, snapshot)) {
+		const manifest = await readGitFile(repo, manifestCommit, manifestPath);
 		try {
-			return manifest !== undefined && vendorManifestContains(manifest, generated[2], file);
+			return manifest !== undefined && vendorManifestContains(manifest, manifestPath, file);
 		} catch {
 			return false;
 		}
 	}
 	const blob = /^blob\/(master|[a-f0-9]{40})\/(src\/(?:gadgets|global|groups)\/[\w@./-]+)$/.exec(link);
-	const tree = /^tree\/([a-f0-9]{40})\/(packages\/[\w.-]+)$/.exec(link);
-	const ref = blob?.[1] ?? tree?.[1];
+	const tree = /^tree\/(master|[a-f0-9]{40})\/(packages\/[\w.-]+)$/.exec(link);
+	const ref = blob?.[1] ?? (tree?.[1] === 'master' ? legacyCommit : tree?.[1]);
 	const source = blob?.[2] ?? tree?.[2];
 	if (!ref || !source || source.split('/').some((part) => !part || part === '.' || part === '..')
 		|| blob && !source.endsWith(`/${file}`)) {

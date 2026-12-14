@@ -60,11 +60,6 @@ on:
         required: false
         default: ""
 
-env:
-  QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
-  QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
-  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
 permissions:
   contents: read
 
@@ -97,11 +92,6 @@ jobs:
     outputs:
       checkpoint: ${{ steps.segment.outputs.checkpoint }}
       write-failed: ${{ steps.segment.outputs.write-failed }}
-    # Do not pass caller-level credentials to setup or artifact steps.
-    env: &nulledit-env
-      GITHUB_TOKEN: ''
-      QIUWEN_BOT: ''
-      QIUWEN_API_USER_AGENT: ''
     steps:
       - &nulledit-checkout
         name: Checkout
@@ -126,7 +116,6 @@ jobs:
     outputs:
       checkpoint: ${{ steps.segment.outputs.checkpoint }}
       write-failed: ${{ steps.segment.outputs.write-failed }}
-    env: *nulledit-env
     steps:
       - *nulledit-checkout
       - name: Run category null edit segment
@@ -146,7 +135,6 @@ jobs:
     needs: nulledit-in-category-2
     if: github.ref == 'refs/heads/main' && needs.nulledit-in-category-2.outputs.checkpoint != ''
     runs-on: ubuntu-latest
-    env: *nulledit-env
     steps:
       - *nulledit-checkout
       - name: Run category null edit segment
@@ -180,6 +168,9 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run category-redirect-fix
+        env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
         run: npm run bot -- qiuwen:category-redirect-fix
 
   anchor-fix-1:
@@ -207,6 +198,9 @@ jobs:
       - name: Run anchor-fix
         id: anchor
         env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_PAGE: ${{ inputs.target_page }}
         run: |
           if [ -n "$TARGET_PAGE" ]; then
@@ -235,6 +229,9 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run nulledit-by-template
+        env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
         run: npm run bot -- qiuwen:nulledit-by-template
 
   anchor-fix-archive:
@@ -257,6 +254,8 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run anchor-fix-archive
         env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
           TARGET_PAGE: ${{ inputs.target_page }}
         run: |
           if [ -n "$TARGET_PAGE" ]; then
@@ -286,6 +285,8 @@ jobs:
       - name: Publish language-conversion reports
         id: language-conversion
         env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
           LANGUAGE_CONVERSION_MODE: report
           NOTE_TA_PENDING_OUTPUT: ${{ runner.temp }}/noteta-pending.json
         run: npm run bot -- qiuwen:language-conversion
@@ -323,6 +324,8 @@ jobs:
       - name: Repair NoteTA
         id: language-conversion
         env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
           LANGUAGE_CONVERSION_MODE: repair
           NOTE_TA_PENDING_OUTPUT: ${{ runner.temp }}/noteta-pending.json
           NOTE_TA_PENDING_INPUT: ${{ runner.temp }}/noteta-input/noteta-pending.json
@@ -358,6 +361,8 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Resume NoteTA
         env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
           LANGUAGE_CONVERSION_MODE: resume
           NOTE_TA_PENDING_INPUT: ${{ runner.temp }}/noteta-input/noteta-pending.json
         run: npm run bot -- qiuwen:language-conversion
@@ -383,6 +388,10 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Update Navbox wrapper registry and index
+        env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npm run bot -- qiuwen:internal/update-navbox-wrappers
 
   navbox-fix-name:
@@ -408,6 +417,8 @@ jobs:
       - name: Run navbox-fix-name
         id: navbox
         env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
           NAVBOX_NAME_MODE: initial
         run: npm run bot -- qiuwen:navbox-fix-name
 
@@ -430,6 +441,8 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Run navbox-fix-name
         env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
           NAVBOX_NAME_MODE: resume
           NAVBOX_NAME_PENDING: ${{ needs.navbox-fix-name.outputs.pending }}
         run: npm run bot -- qiuwen:navbox-fix-name
@@ -457,5 +470,8 @@ jobs:
         uses: ./.github/actions/setup-bot
       - name: Continue incremental anchor-fix from the saved checkpoint
         env:
+          QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
+          QIUWEN_BOT: ${{ secrets.QIUWEN_BOT }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ANCHOR_FIX_FINAL_SEGMENT: "true"
         run: npm run bot -- qiuwen:anchor-fix

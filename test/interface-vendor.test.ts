@@ -79,10 +79,25 @@ test('dependency attribution uses the matching recipe and locked packages, not u
 			undefined,
 			script.manifest,
 		);
-		assert.ok(planned.text.includes(`blob/${snapshot}/${vendor}|user=[[U:映射作者]]`));
+		assert.ok(planned.text.includes('tree/master/scripts/vendor|user=[[U:映射作者]]'));
 		assert.ok(planned.summary?.includes(`/commit/${prism}|`));
+		for (const [title, source] of [ ['Gadget-Prism.css', vendor], ['Gadget-Bundle.js', browserify] ] as const) {
+			const result = prepareInterfaceWrite(
+				{ site: 'zh', title: `MediaWiki:${title}`, baseRevision: null, text: title.endsWith('.css') ? 'a{color:red}' : 'run();' },
+				undefined,
+				snapshot,
+				author,
+				undefined,
+				source,
+			);
+			assert.ok(result.text.includes(`tree/master/${source.replace('/targets.yaml', '')}|user=[[U:映射作者]]`));
+			assert.doesNotMatch(result.text, /\|message=/);
+		}
 		assert.equal(await verifyHistoricalInterfaceSource(repo, snapshot, `blob/${snapshot}/${vendor}`, planned.title, new Set()), true);
 		assert.equal(await verifyHistoricalInterfaceSource(repo, snapshot, `blob/${snapshot}/${browserify}`, planned.title, new Set()), false);
+		assert.equal(await verifyHistoricalInterfaceSource(repo, snapshot, 'tree/master/scripts/vendor', planned.title, new Set(), prism), true);
+		assert.equal(await verifyHistoricalInterfaceSource(repo, snapshot, 'tree/master/scripts/browserify', planned.title, new Set(), prism), false);
+		assert.equal(await verifyHistoricalInterfaceSource(repo, snapshot, 'tree/master/scripts/vendor', planned.title, new Set()), false);
 	} finally {
 		await rm(repo, { recursive: true, force: true });
 	}

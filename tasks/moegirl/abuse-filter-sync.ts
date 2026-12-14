@@ -24,11 +24,12 @@ async function getAbuseFilter(api: MediaWikiApi): Promise<AbuseFilterEntry[]> {
 		abfprop: 'id|pattern|lastedittime',
 	}, {
 		retry: 50,
+		onRetry: () => {},
 	});
 	return abusefilters;
 }
 
-await runTask('AbuseFilter/global', async () => {
+async function synchronize(): Promise<void> {
 	await clientLogin(zhapi, config.moegirl.sites.zh.abot.account, config.moegirl.password);
 
 	const setData = await (async () => {
@@ -38,6 +39,7 @@ await runTask('AbuseFilter/global', async () => {
 			rvprop: 'content',
 		}, {
 			retry: 20,
+			onRetry: () => {},
 		});
 		return JSON.parse(content) as Record<string, Record<string, number>>;
 	})();
@@ -101,9 +103,9 @@ await runTask('AbuseFilter/global', async () => {
 
 			const failures = await syncAbuseFilterRules(api, site, data);
 			failedFilters += failures;
-		} catch (error) {
+		} catch {
 			// Avoid outputting detailed rules for filters.
-			console.error(`Error: ${site} abuse filter update failed!`, error instanceof Error ? error.message : String(error));
+			console.error(`Error: ${site} abuse filter update failed!`);
 			failedSites++;
 		}
 	}));
@@ -111,4 +113,12 @@ await runTask('AbuseFilter/global', async () => {
 		console.log(`Abuse filter synchronization encountered ${failedSites} site error(s) and ${failedFilters} filter error(s).`);
 	}
 
+}
+
+await runTask('AbuseFilter/global', async () => {
+	try {
+		await synchronize();
+	} catch {
+		throw new Error('Unable to read the source abuse-filter configuration or rules');
+	}
 });

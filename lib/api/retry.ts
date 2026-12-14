@@ -1,5 +1,6 @@
 import process from 'node:process';
 import { MediaWikiApiError, WikiSaikouError, type MediaWikiApi, type MwApiParams, type MwTokenName } from 'wiki-saikou';
+import { hasPrivateWikiLogs, wikiLogError } from '#lib/runtime/wikiLogPolicy.ts';
 import { logProtectedWrite, markTaskIncomplete, recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import { QUERY_VALIDATION_KEY, readRetryDelay } from './mediaWikiApi.ts';
 
@@ -13,6 +14,7 @@ async function withRetry<T>(
 	attempts: number,
 	label: string,
 	shouldRetry: (err: unknown) => boolean,
+	logDetails = true,
 ): Promise<T> {
 	if (!Number.isSafeInteger(attempts) || attempts < 1) {
 		throw new RangeError('attempts must be a positive integer');
@@ -27,7 +29,7 @@ async function withRetry<T>(
 			const error = err instanceof Error ? err : new Error(String(err));
 			const delay = readRetryDelay(error, attempt - 1);
 			if (attempt === 1 || attempt % 5 === 0) {
-				console.warn(`${label} failed (attempt ${attempt}/${attempts}), retrying in ${delay}ms: ${error.message}`);
+				console.warn(`${hasPrivateWikiLogs() ? 'Wiki request' : label} failed (attempt ${attempt}/${attempts}), retrying in ${delay}ms${logDetails ? `: ${wikiLogError(error)}` : ''}`);
 			}
 			await sleep(delay);
 		}
@@ -119,6 +121,9 @@ function warnPageProtection(error: unknown, label: string): boolean {
 }
 
 function writeLabel(tokenType: MwTokenName, params: MwApiParams): string {
+	if (hasPrivateWikiLogs()) {
+		return 'Wiki 写入';
+	}
 	const target = params.title ?? (params.pageid !== undefined ? `pageid=${String(params.pageid)}` : params.user ?? '');
 	return `${String(params.action || tokenType)}${target ? `(${String(target)})` : ''}`;
 }
@@ -139,7 +144,9 @@ async function postWithTokenOrSkipProtected<T = unknown>(
 			throwWriteApiErrors(res.data);
 		}
 		confirm?.(res.data);
-		console.log(JSON.stringify(res.data));
+		if (!hasPrivateWikiLogs()) {
+			console.log(JSON.stringify(res.data));
+		}
 		return res;
 	} catch (error) {
 		if (skipEditConflict && params.action === 'edit' && isEditConflict(error)) {
@@ -149,14 +156,14 @@ async function postWithTokenOrSkipProtected<T = unknown>(
 		if (warnPageProtection(error, label)) {
 			return undefined;
 		}
-		recordWriteFailure(label, error instanceof Error ? error.message : String(error));
+		recordWriteFailure(label, wikiLogError(error));
 		throw error;
 	}
 }
 
 /**
  * Execute a token-authenticated MediaWiki write action without aborting sibling tasks.
- * Logs the response JSON and checks `edit.result` when applicable.
+ * Logs non-private response JSON and checks `edit.result` when applicable.
  * Page protection and opted-in edit conflicts are warnings. A skipped required
  * write also marks the task incomplete without aborting sibling operations.
  * Other failures set `process.exitCode = 1` so remaining items still run before exiting.
@@ -175,7 +182,7 @@ async function safePostWithToken<T = unknown>(
 		return result;
 	} catch (error) {
 		const label = writeLabel(tokenType, params);
-		const msg = error instanceof Error ? error.message : String(error);
+		const msg = wikiLogError(error);
 		console.error(`${label} 执行失败:`, msg);
 		process.exitCode = 1;
 		onFailure?.();
