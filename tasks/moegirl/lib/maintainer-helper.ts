@@ -123,17 +123,23 @@ export const queryLatestEvents = async (api: MediaWikiApi, user: string, end: st
 };
 
 export const fetchGhiaHistory = async (): Promise<GhiaHistory> => {
-	try {
-		const data = await fetchJson(GHIA_HISTORY_URL, 6, 'fetchGhiaHistory', (payload) => payload);
-		if (!data || typeof data !== 'object' || !('users' in data)
-			|| !data.users || typeof data.users !== 'object' || Array.isArray(data.users)) {
-			throw new Error('Expected a GHIA history summary with a users object');
-		}
-		return { users: data.users as Record<string, GhiaSummary> };
-	} catch (err) {
-		console.warn('Failed to fetch GHIAHistory.json, continuing without GHIA data:', err instanceof Error ? err.message : String(err));
-		return {};
+	const data = await fetchJson(GHIA_HISTORY_URL, 6, 'fetchGhiaHistory', (payload) => payload);
+	if (!data || typeof data !== 'object' || !('users' in data)
+		|| !data.users || typeof data.users !== 'object' || Array.isArray(data.users)) {
+		throw new Error('Expected a GHIA history summary with a users object');
 	}
+	const validCount = (value: unknown): boolean => Boolean(value && typeof value === 'object'
+		&& '180d' in value && typeof value['180d'] === 'number'
+		&& Number.isSafeInteger(value['180d']) && value['180d'] >= 0);
+	for (const summary of Object.values(data.users) as unknown[]) {
+		if (!summary || typeof summary !== 'object' || !('interface' in summary) || !validCount(summary.interface)
+			|| !('widget' in summary) || !validCount(summary.widget) || !('lastInterfaceAdminEdit' in summary)
+			|| summary.lastInterfaceAdminEdit !== null && (typeof summary.lastInterfaceAdminEdit !== 'string'
+				|| !Number.isFinite(Date.parse(summary.lastInterfaceAdminEdit)))) {
+			throw new Error('Invalid GHIA history user summary');
+		}
+	}
+	return { users: data.users as Record<string, GhiaSummary> };
 };
 
 export const updateMaintainerPage = async (zhapi: MediaWikiApi, pageid: string, text: string): Promise<void> => {

@@ -78,6 +78,10 @@ export function groupByType(pageData: Record<number, PageFileEntry>): Map<string
 	return sorted;
 }
 
+export function countDistinctBrokenFiles(rows: readonly BrokenFileRow[]): number {
+	return new Set(rows.flatMap(({ files }) => files.map(({ name }) => name))).size;
+}
+
 export function renderBlock({ title, ns, files }: BrokenFileRow): string {
 	const rowspan = files.length;
 	const namespace = `data-sort-value="${ns}"|${ns === 0 ? '（主）' : `{{ns:${ns}}}`}`;

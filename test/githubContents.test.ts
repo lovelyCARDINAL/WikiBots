@@ -97,7 +97,7 @@ test('broken-file snapshot does not fetch a newer SHA or replay after a conflict
 
 test('valid JSON with the wrong GHIA history schema is not fetched again', async (t) => {
 	const mock = t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json([])));
-	assert.deepEqual(await fetchGhiaHistory(), {});
+	await assert.rejects(fetchGhiaHistory(), /users object/);
 	assert.equal(mock.mock.callCount(), 1);
 });
 
@@ -158,4 +158,17 @@ test('Large files are read by their exact blob SHA if inline content is unavaila
 		'https://api.github.com/repos/lovelyCARDINAL/WikiBots/contents/data/report.json',
 		`https://api.github.com/repos/lovelyCARDINAL/WikiBots/git/blobs/${sha}`,
 	]);
+});
+
+test('GHIA accepts an empty user map, but rejects invalid user counts and HTTP failures', async (t) => {
+	const valid = t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json({ users: {} })));
+	assert.deepEqual(await fetchGhiaHistory(), { users: {} });
+	valid.mock.restore();
+	const invalid = t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json({
+		users: { 'U:Test': { 'interface': { '180d': -1 }, widget: { '180d': 0 }, lastInterfaceAdminEdit: null } },
+	})));
+	await assert.rejects(fetchGhiaHistory(), /Invalid GHIA history user summary/);
+	invalid.mock.restore();
+	t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response('Forbidden', { status: 403 })));
+	await assert.rejects(fetchGhiaHistory());
 });
