@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T16:27:26Z",
-  "buildStartedAt": "2026-12-14T16:27:14Z",
+  "generatedAt": "2026-12-14T16:34:52Z",
+  "buildStartedAt": "2026-12-14T16:34:41Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
@@ -422,124 +422,7 @@
             "script": "./news-subscriber.ts",
             "freq": "monthly",
             "schedules": [
-              "每月 1、16 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "update-override-category",
-            "script": "./internal/update-override-category.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 2、17 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "interface-visibility",
-            "script": "./interface-visibility.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 3、18 日 22:20"
-            ]
-          },
-          {
-            "role": "🔵",
-            "id": "navbox-fix-name",
-            "script": "./navbox-fix-name.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 4、19 日 22:20"
-            ]
-          },
-          {
-            "role": "🔵",
-            "id": "navbox-in-article",
-            "script": "./navbox-in-article.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 5、20 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "report-bad-display-title",
-            "script": "./report-bad-display-title.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 6、21 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "report-tentative-title",
-            "script": "./report-tentative-title.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 7、22 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "news-protection",
-            "script": "./news-protection.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 8、23 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "report-language-tags",
-            "script": "./report-language-tags.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 9、24 日 22:20"
-            ]
-          },
-          {
-            "role": "🔵",
-            "id": "interface-messages-sync",
-            "script": "./interface-messages-sync.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 10、25 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "interface-messages-maintenance",
-            "script": "./interface-messages-maintenance.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 10、25 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "activity-group-member",
-            "script": "./activity-group-member.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 11、26 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "abuse-filter-sync",
-            "script": "./abuse-filter-sync.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 12、27 日 22:20"
-            ]
-          },
-          {
-            "role": "🔴",
-            "id": "report-need-improve-vtuber",
-            "script": "./report-need-improve-vtuber.ts",
-            "freq": "monthly",
-            "schedules": [
-              "每月 13、28 日 22:20"
+              "每月 1、15 日 22:20"
             ]
           },
           {
@@ -548,7 +431,124 @@
             "script": "./report-bot-use-warning.ts",
             "freq": "monthly",
             "schedules": [
-              "每月 14、29 日 22:20"
+              "每月 1、15 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "update-override-category",
+            "script": "./internal/update-override-category.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 2、16 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "interface-visibility",
+            "script": "./interface-visibility.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 3、17 日 22:20"
+            ]
+          },
+          {
+            "role": "🔵",
+            "id": "navbox-fix-name",
+            "script": "./navbox-fix-name.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 4、18 日 22:20"
+            ]
+          },
+          {
+            "role": "🔵",
+            "id": "navbox-in-article",
+            "script": "./navbox-in-article.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 5、19 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-bad-display-title",
+            "script": "./report-bad-display-title.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 6、20 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-tentative-title",
+            "script": "./report-tentative-title.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 7、21 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "news-protection",
+            "script": "./news-protection.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 8、22 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-language-tags",
+            "script": "./report-language-tags.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 9、23 日 22:20"
+            ]
+          },
+          {
+            "role": "🔵",
+            "id": "interface-messages-sync",
+            "script": "./interface-messages-sync.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 10、24 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "interface-messages-maintenance",
+            "script": "./interface-messages-maintenance.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 10、24 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "activity-group-member",
+            "script": "./activity-group-member.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 11、25 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "abuse-filter-sync",
+            "script": "./abuse-filter-sync.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 12、26 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "report-need-improve-vtuber",
+            "script": "./report-need-improve-vtuber.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 13、27 日 22:20"
             ]
           },
           {
@@ -557,7 +557,7 @@
             "script": "./font-maintenance.ts",
             "freq": "monthly",
             "schedules": [
-              "每月 15、30 日 22:20"
+              "每月 14、28 日 22:20"
             ]
           }
         ]
