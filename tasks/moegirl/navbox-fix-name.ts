@@ -42,7 +42,7 @@ await runTask('Navbox/fixName', async () => {
 					bot: true,
 					tags: 'Bot',
 					watchlist: 'nochange',
-					summary: `修复Navbox模板name参数：${plan.name} → ${plan.titleValue}`,
+					summary: `修复Navbox模板name参数：共${plan.count}个导航模板`,
 				}, {
 					retry: 50,
 				});

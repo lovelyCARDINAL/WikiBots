@@ -7,8 +7,7 @@ test('edits only the selected Navbox name and preserves spacing and comments', (
 	const content = '{{Infobox|name=OldName}}{{Navbox| name = OldName <!--keep--> \n|title=Demo}}';
 	assert.deepEqual(planMoegirlNavboxName(content, 'Template:NewName'), {
 		text: '{{Infobox|name=OldName}}{{Navbox| name = NewName <!--keep--> \n|title=Demo}}',
-		name: 'OldName',
-		titleValue: 'NewName',
+		count: 1,
 	});
 	assert.equal(planMoegirlNavboxName('{{#invoke:Nav|render|name=OldName}}', 'Template:NewName')?.text,
 		'{{#invoke:Nav|render|name=NewName}}');
@@ -16,10 +15,8 @@ test('edits only the selected Navbox name and preserves spacing and comments', (
 		'{{大家族模板|name=NewName}}');
 });
 
-test('does not rewrite dynamic or ambiguous names or a matching normalized title', () => {
+test('does not rewrite dynamic names or a matching normalized title', () => {
 	for (const content of [
-		'{{Navbox|name=Old|name=Other}}',
-		'{{Navbox|name=Old}}{{Navbox|name=Other}}',
 		'{{Navbox|name={{{name|Old}}}}}',
 		'{{Navbox|name={{PAGENAME}}}}',
 		'{{Navbox|name=[[Old]]}}',
@@ -27,6 +24,23 @@ test('does not rewrite dynamic or ambiguous names or a matching normalized title
 	]) {
 		assert.equal(planMoegirlNavboxName(content, 'Template:New name'), undefined, content);
 	}
+});
+
+test('fixes all Navboxes on a template page in one edit', () => {
+	const content = '{{Navbox|name=Old}}{{Infobox|name=Keep}}{{Navbox|name=Other}}{{Navbox|name={{PAGENAME}}}}';
+	assert.deepEqual(planMoegirlNavboxName(content, 'Template:NewName'), {
+		text: '{{Navbox|name=NewName}}{{Infobox|name=Keep}}{{Navbox|name=NewName}}{{Navbox|name={{PAGENAME}}}}',
+		count: 2,
+	});
+});
+
+test('removes earlier names and fixes only the last effective literal', () => {
+	assert.equal(planMoegirlNavboxName('{{Navbox|name=First|title=Keep|name=Second| name = Third <!--keep-->}}', 'Template:NewName')?.text,
+		'{{Navbox|title=Keep| name = NewName <!--keep-->}}');
+	assert.equal(planMoegirlNavboxName('{{Navbox|name=Old|name=NewName}}', 'Template:NewName')?.text, '{{Navbox|name=NewName}}');
+	assert.equal(planMoegirlNavboxName('{{Navbox|name=Old|name={{{name|Other}}}}}', 'Template:NewName')?.text,
+		'{{Navbox|name={{{name|Other}}}}}');
+	assert.equal(planMoegirlNavboxName('{{Navbox|name=Old|name=}}', 'Template:NewName')?.text, '{{Navbox|name=}}');
 });
 
 test('paginates every search, forwards all continuation fields and deduplicates page IDs', async () => {

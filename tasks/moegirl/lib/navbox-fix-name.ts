@@ -12,7 +12,7 @@ const searchQueries = [
 	'hastemplate:"大家族" insource:"name" insource:"大家族"',
 ];
 
-export function planMoegirlNavboxName(content: string, title: string): { text: string; name: string; titleValue: string } | undefined {
+export function planMoegirlNavboxName(content: string, title: string): { text: string; count: number } | undefined {
 	Parser.config = 'moegirl';
 	if (!title.startsWith('Template:')) {
 		return;
@@ -25,28 +25,38 @@ export function planMoegirlNavboxName(content: string, title: string): { text: s
 	if (wikitext.toString() !== content) {
 		return;
 	}
-	const navboxes = wikitext.querySelectorAll<TranscludeToken>(navSelector);
-	if (navboxes.length !== 1) {
-		return;
+	const normalizedTitle = Parser.normalizeTitle(title).title;
+	let count = 0;
+	for (const navbox of wikitext.querySelectorAll<TranscludeToken>(navSelector)) {
+		if (navbox.getRootNode() !== wikitext) {
+			continue;
+		}
+		const args = navbox.getAllArgs().filter((arg) => !arg.anon && arg.name === 'name');
+		// Only the last occurrence of a named parameter takes effect in MediaWiki.
+		const arg = args.pop();
+		if (!arg) {
+			continue;
+		}
+		for (const duplicate of args) {
+			duplicate.remove();
+		}
+		const [field] = readParameterFields(arg);
+		const original = literalFieldValue(field);
+		const name = original?.trim();
+		if (original !== undefined && name) {
+			const oldTitle = Parser.normalizeTitle(`Template:${name}`);
+			if (oldTitle.valid && oldTitle.fragment === undefined && oldTitle.title !== normalizedTitle) {
+				arg.setValue(replaceLiteralField(field, original, titleValue, false));
+				count++;
+				continue;
+			}
+		}
+		if (args.length) {
+			count++;
+		}
 	}
-	const args = [...navboxes[0].getArgs('name')];
-	if (args.length !== 1 || args[0].anon) {
-		return;
-	}
-	const [arg] = args;
-	const [field] = readParameterFields(arg);
-	const original = literalFieldValue(field);
-	const name = original?.trim();
-	if (original === undefined || !name) {
-		return;
-	}
-	const oldTitle = Parser.normalizeTitle(`Template:${name}`);
-	if (!oldTitle.valid || oldTitle.fragment !== undefined || oldTitle.title === Parser.normalizeTitle(title).title) {
-		return;
-	}
-	arg.setValue(replaceLiteralField(field, original, titleValue, false));
 	const text = wikitext.toString();
-	return text === content ? undefined : { text, name, titleValue };
+	return text === content ? undefined : { text, count };
 }
 
 export async function discoverMoegirlNavboxPages(api: MediaWikiApi): Promise<number[]> {
