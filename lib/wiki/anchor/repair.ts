@@ -36,7 +36,7 @@ import {
 	type AnchorTaskOptions,
 	type PageAnchorState,
 } from './wiki.ts';
-import { oldestRecentChange, runAnchorWindows, windowTargets } from './windows.ts';
+import { finishIncompleteAnchorScan, oldestRecentChange, runAnchorWindows, windowTargets } from './windows.ts';
 
 const TIME_KEY = 'fix-anchor';
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
@@ -534,10 +534,7 @@ async function repairAnchorWindows(
 	});
 	if (!caughtUp) {
 		const output = process.env.GITHUB_OUTPUT;
-		if (shouldContinue && !process.exitCode && output) {
-			await appendFile(output, 'anchor_continue=true\n');
-		}
-		warnWriteDependency('清理讨论页锚点提示', '仍有未完成的扫描区间，已完成区间的进度已保存；下次从断点续跑。');
+		await finishIncompleteAnchorScan(shouldContinue, output ? () => appendFile(output, 'anchor_continue=true\n') : undefined);
 	} else if (!canStartWork()) {
 		warnWriteDependency('清理讨论页锚点提示', '全部扫描区间已完成，进度已保存；已到本轮运行时限，清理留到下次。');
 	} else if (!process.exitCode) {

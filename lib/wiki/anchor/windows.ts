@@ -1,7 +1,9 @@
 import { performance } from 'node:perf_hooks';
+import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { READ_MAX_ATTEMPTS } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
+import { markTaskIncomplete, warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 
 const MINUTE = 60_000;
 const WINDOW_MS = 6 * 60 * MINUTE;
@@ -142,4 +144,16 @@ async function runAnchorWindows({
 	};
 }
 
-export { oldestRecentChange, runAnchorWindows, windowTargets };
+/** Only hand off an unfinished scan after a checkpoint has been durably advanced. */
+async function finishIncompleteAnchorScan(shouldContinue: boolean, emit?: () => Promise<void>): Promise<void> {
+	const step = '清理讨论页锚点提示';
+	const reason = '仍有未完成的扫描区间，已完成区间的进度已保存；下次从断点续跑。';
+	if (shouldContinue && !process.exitCode && emit) {
+		await emit();
+		warnWriteDependency(step, reason);
+	} else {
+		markTaskIncomplete(step, reason);
+	}
+}
+
+export { finishIncompleteAnchorScan, oldestRecentChange, runAnchorWindows, windowTargets };
