@@ -81,10 +81,14 @@ test('dependency attribution uses the matching recipe and locked packages, not u
 		);
 		assert.ok(planned.text.includes('tree/master/scripts/vendor|user=[[U:映射作者]]'));
 		assert.ok(planned.summary?.includes(`/commit/${prism}|`));
-		for (const [title, source] of [['Gadget-Prism.css', vendor], ['Gadget-Bundle.js', browserify]] as const) {
+		for (const [title, source] of [ ['Gadget-Prism.css', vendor], ['Gadget-Bundle.js', browserify] ] as const) {
 			const result = prepareInterfaceWrite(
 				{ site: 'zh', title: `MediaWiki:${title}`, baseRevision: null, text: title.endsWith('.css') ? 'a{color:red}' : 'run();' },
-				undefined, snapshot, author, undefined, source,
+				undefined,
+				snapshot,
+				author,
+				undefined,
+				source,
 			);
 			assert.ok(result.text.includes(`tree/master/${source.replace('/targets.yaml', '')}|user=[[U:映射作者]]`));
 			assert.doesNotMatch(result.text, /\|message=/);
