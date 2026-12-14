@@ -1,32 +1,11 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import paginate from '#lib/api/paginate.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 import { deletePageById, removeDeletionTemplate } from '#lib/wiki/deletePage.ts';
-
-async function ruleTest(api: MediaWikiApi, pageid: number, maintainlist: string[]): Promise<boolean> {
-	const { data } = await api.post<MwQueryResponse<{
-		pages?: Array<{ revisions?: Array<{ user: string }> }>;
-	}>>({
-		prop: 'revisions',
-		pageids: pageid,
-		rvprop: 'user',
-		rvlimit: 'max',
-		rvdir: 'newer',
-	}, {
-		retry: 15,
-	});
-	const revisions = data?.query?.pages?.[0]?.revisions;
-	if (!revisions?.length) {
-		return false;
-	}
-	const editlist: string[] = revisions.map((item) => item.user);
-	const creator = editlist[0];
-	const exuserlist = editlist.filter((element) => !maintainlist.includes(element) && element !== creator);
-
-	return exuserlist.length === 0;
-}
+import { checkDeletionAuthors, isCurrentDeletionRevision } from '#lib/wiki/deletionEvidence.ts';
 
 async function pageDelete(api: MediaWikiApi, pageid: number) {
 	await deletePageById(api, pageid, '自动删除悬挂{{[[Template:nsdd|nsdd]]}}的草稿页面');
@@ -43,16 +22,19 @@ async function cannotDelete(api: MediaWikiApi, pageid: number) {
 await runTask('Clean/draftDelete', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
-	const maintainlist = await (async () => {
-		const { data } = await api.post<MwQueryResponse<{ allusers?: MwAllUser[] }>>({
-			list: 'allusers',
-			augroup: ['bot'],
-			aulimit: 'max',
-		}, {
-			retry: 15,
-		});
-		return (data?.query?.allusers ?? []).map(({ name }) => name);
-	})();
+	const maintainlist = new Set<string>();
+	for await (const data of paginate<MwQueryResponse<{ allusers?: MwAllUser[] }>>(api, {
+		list: 'allusers',
+		augroup: ['bot'],
+		aulimit: 'max',
+	}, { retry: 15 })) {
+		if (data.error || data.errors?.length || !data.query?.allusers) {
+			throw new Error('Could not read deletion allowlist');
+		}
+		for (const { name } of data.query.allusers) {
+			maintainlist.add(name);
+		}
+	}
 
 	const { data } = await api.post<MwQueryResponse<{
 		pages?: Array<{ transcludedin?: Array<{ pageid: number }> }>;
@@ -72,9 +54,10 @@ await runTask('Clean/draftDelete', async () => {
 			5,
 			async (page) => {
 				const { pageid } = page;
-				if (await ruleTest(api, pageid, maintainlist)) {
+				const result = await checkDeletionAuthors(api, pageid, 118, maintainlist);
+				if (result.status === 'eligible' && await isCurrentDeletionRevision(api, pageid, 118, result.title, result.revid)) {
 					await pageDelete(api, pageid);
-				} else {
+				} else if (result.status === 'ineligible') {
 					await cannotDelete(api, pageid);
 				}
 			},

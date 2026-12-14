@@ -5,6 +5,8 @@ import { throwWriteApiErrors, warnPageProtection } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
+import { checkOwnerNomination, isCurrentDeletionRevision } from '#lib/wiki/deletionEvidence.ts';
+import { findNs2dNomination } from './lib/deleteNomination.ts';
 
 await runTask('bwiki/valorant/userpageDelete', async () => {
 	const api = await createAndLogin('bwiki:valorant', 'bot');
@@ -44,6 +46,10 @@ await runTask('bwiki/valorant/userpageDelete', async () => {
 	} else {
 		await mapLimit([...pageids], 3, async (pageid) => {
 			try {
+				const proof = await checkOwnerNomination(api, pageid, findNs2dNomination);
+				if (!proof || !await isCurrentDeletionRevision(api, pageid, 2, proof.title, proof.revid)) {
+					return;
+				}
 				await pageDelete(pageid);
 			} catch (error) {
 				if (warnPageProtection(error, `删除页面 ${pageid}`)) {
