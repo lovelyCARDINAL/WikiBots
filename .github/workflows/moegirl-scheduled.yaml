@@ -19,7 +19,7 @@ run-name: >-
       || (github.event.schedule == '50 7 * * 2,6' && '15:50 suppress-revoke-user')
       || (github.event.schedule == '50 7 * * 3,0' && '15:50 suppress-user-log')
       || (github.event.schedule == '20 14 1,15 * *' && '22:20 news-subscriber / report-bot-use-warning')
-      || (github.event.schedule == '20 14 2,16 * *' && '22:20 update-override-category')
+      || (github.event.schedule == '20 14 2,16 * *' && '22:20 update-override-category → file-info-archive')
       || (github.event.schedule == '20 14 3,17 * *' && '22:20 interface-visibility → interface-titlelist-sync')
       || (github.event.schedule == '20 14 5,19 * *' && '22:20 navbox-fix-name / navbox-in-article')
       || (github.event.schedule == '20 14 6,20 * *' && '22:20 report-bad-display-title')
@@ -51,7 +51,7 @@ on:
     - cron: "50 7 * * 2,6" # suppress-revoke-user (Tue, Sat 15:50 UTC+8)
     - cron: "50 7 * * 3,0" # suppress-user-log (Wed, Sun 15:50 UTC+8)
     - cron: "20 14 1,15 * *" # news-subscriber / report-bot-use-warning (days 1 and 15 at 22:20 UTC+8)
-    - cron: "20 14 2,16 * *" # update-override-category (days 2 and 16 at 22:20 UTC+8)
+    - cron: "20 14 2,16 * *" # update-override-category → file-info-archive (days 2 and 16 at 22:20 UTC+8)
     - cron: "20 14 3,17 * *" # interface-visibility → interface-titlelist-sync (days 3 and 17 at 22:20 UTC+8)
     - cron: "20 14 5,19 * *" # navbox-fix-name / navbox-in-article (days 5 and 19 at 22:20 UTC+8)
     - cron: "20 14 6,20 * *" # report-bad-display-title (days 6 and 20 at 22:20 UTC+8)
@@ -78,6 +78,7 @@ on:
           - blocked-mark-abuser-status
           - blocked-remove-userrights
           - category-redirect-add-template
+          - file-info-archive
           - file-revision-delete
           - font-maintenance
           - interface-messages-maintenance
@@ -561,6 +562,30 @@ jobs:
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
         run: npm run bot -- internal/update-override-category
+
+  file-info-archive:
+    needs: update-override-category
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-file-info-archive
+      cancel-in-progress: false
+    if: |
+      !cancelled() && github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 14 2,16 * *' ||
+        github.event.inputs.task == 'file-info-archive'
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run file-info-archive
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- file-info-archive
 
   navbox-fix-name:
     concurrency:
