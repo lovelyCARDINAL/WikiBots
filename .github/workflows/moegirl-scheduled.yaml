@@ -419,7 +419,7 @@ jobs:
       cancel-in-progress: false
     if: |
       github.ref == 'refs/heads/main' && !cancelled() && (
-        (github.event.schedule == '20 14 3,17 * *' && needs.interface-visibility.result == 'success') ||
+        (github.event_name == 'schedule' && github.event.schedule == '20 14 3,17 * *') ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'interface-titlelist-sync')
       )
     runs-on: ubuntu-latest
