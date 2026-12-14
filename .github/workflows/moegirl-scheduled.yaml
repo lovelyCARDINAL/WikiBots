@@ -20,7 +20,7 @@ run-name: >-
       || (github.event.schedule == '50 7 * * 3,0' && '15:50 suppress-user-log')
       || (github.event.schedule == '20 14 1,15 * *' && '22:20 news-subscriber / report-bot-use-warning')
       || (github.event.schedule == '20 14 2,16 * *' && '22:20 update-override-category')
-      || (github.event.schedule == '20 14 3,17 * *' && '22:20 interface-visibility')
+      || (github.event.schedule == '20 14 3,17 * *' && '22:20 interface-visibility → interface-titlelist-sync')
       || (github.event.schedule == '20 14 5,19 * *' && '22:20 navbox-fix-name / navbox-in-article')
       || (github.event.schedule == '20 14 6,20 * *' && '22:20 report-bad-display-title')
       || (github.event.schedule == '20 14 7,21 * *' && '22:20 report-tentative-title')
@@ -52,7 +52,7 @@ on:
     - cron: "50 7 * * 3,0" # suppress-user-log (Wed, Sun 15:50 UTC+8)
     - cron: "20 14 1,15 * *" # news-subscriber / report-bot-use-warning (days 1 and 15 at 22:20 UTC+8)
     - cron: "20 14 2,16 * *" # update-override-category (days 2 and 16 at 22:20 UTC+8)
-    - cron: "20 14 3,17 * *" # interface-visibility (days 3 and 17 at 22:20 UTC+8)
+    - cron: "20 14 3,17 * *" # interface-visibility → interface-titlelist-sync (days 3 and 17 at 22:20 UTC+8)
     - cron: "20 14 5,19 * *" # navbox-fix-name / navbox-in-article (days 5 and 19 at 22:20 UTC+8)
     - cron: "20 14 6,20 * *" # report-bad-display-title (days 6 and 20 at 22:20 UTC+8)
     - cron: "20 14 7,21 * *" # report-tentative-title (days 7 and 21 at 22:20 UTC+8)
@@ -83,6 +83,7 @@ on:
           - interface-messages-maintenance
           - interface-messages-sync
           - interface-protection
+          - interface-titlelist-sync
           - interface-visibility
           - language-conversion
           - navbox-fix-name
@@ -407,6 +408,31 @@ jobs:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- interface-protection
+
+  interface-titlelist-sync:
+    needs: interface-visibility
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-interface-titlelist-sync
+      cancel-in-progress: false
+    if: |
+      github.ref == 'refs/heads/main' && !cancelled() && (
+        (github.event_name == 'schedule' && github.event.schedule == '20 14 3,17 * *') ||
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'interface-titlelist-sync')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run interface-titlelist-sync
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- interface-titlelist-sync
 
   interface-visibility:
     concurrency:
