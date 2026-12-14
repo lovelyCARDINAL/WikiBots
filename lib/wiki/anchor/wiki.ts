@@ -118,7 +118,7 @@ export async function getBacklinks(
 }
 
 export interface PageAnchorState {
-	renameMap: Map<string, string>;
+	renameMap: Map<string, string | null>;
 	brokenAnchors: Map<string, number | undefined>;
 	finalAnchors: Set<string>;
 	historyTruncated: boolean;
@@ -195,7 +195,7 @@ export async function computePageAnchorState(
 	const chronological = snapshots.reverse();
 	const firstInWindowIdx = chronological.findIndex((r) => Date.parse(r.timestamp) >= sinceMs);
 	const relevant = firstInWindowIdx < 0 ? [] : chronological.slice(Math.max(0, firstInWindowIdx - 1));
-	const stepRenames: Array<Map<string, string>> = [];
+	const stepRenames: Array<Map<string, string | null>> = [];
 	const removedCandidates = new Map<string, number | undefined>();
 	for (let i = 1; i < relevant.length; i++) {
 		const { renames, removed } = detectSectionChanges(relevant[i - 1].anchors, relevant[i].anchors);
@@ -210,8 +210,13 @@ export async function computePageAnchorState(
 	const renameMap = buildRenameMap(stepRenames, finalAnchors);
 	const brokenAnchors = new Map<string, number | undefined>();
 	for (const [anchor, revid] of removedCandidates) {
-		if (!finalAnchors.has(anchor) && !renameMap.has(anchor)) {
+		if (!finalAnchors.has(anchor) && (!renameMap.has(anchor) || renameMap.get(anchor) === null)) {
 			brokenAnchors.set(anchor, revid);
+		}
+	}
+	for (const [anchor, replacement] of renameMap) {
+		if (replacement === null && !brokenAnchors.has(anchor)) {
+			brokenAnchors.set(anchor, undefined);
 		}
 	}
 	return { renameMap, brokenAnchors, finalAnchors, historyTruncated };
@@ -228,11 +233,11 @@ export async function resolveHistoricalRenames(
 	finalAnchors: Set<string>,
 	maxRevisions = MAX_REVISIONS_SCAN,
 	anchorOptions?: ExtractAnchorsOptions,
-): Promise<Map<string, string>> {
+): Promise<Map<string, string | null>> {
 	if (missingAnchors && !missingAnchors.size || !finalAnchors.size) {
 		return new Map();
 	}
-	const stepRenames: Array<Map<string, string>> = [];
+	const stepRenames: Array<Map<string, string | null>> = [];
 	let newer: ReturnType<typeof extractAnchors> | undefined;
 	for await (const revision of fetchPageRevisions(api, title, maxRevisions)) {
 		const older = extractAnchors(revision.content, anchorOptions);
@@ -248,10 +253,10 @@ export async function resolveHistoricalRenames(
 	if (!missingAnchors) {
 		return fullMap;
 	}
-	const resolved = new Map<string, string>();
+	const resolved = new Map<string, string | null>();
 	for (const anchor of missingAnchors) {
 		const target = fullMap.get(anchor);
-		if (target) {
+		if (target !== undefined) {
 			resolved.set(anchor, target);
 		}
 	}
