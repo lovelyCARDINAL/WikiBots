@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { buildInterfaceMessagePageGroup, fetchInterfaceMessagePages, readSharedGadgetNames } from '#moegirl/lib/interface-messages.ts';
+import { buildInterfaceMessagePageGroup, fetchInterfaceMessagePages, readGadgetNamesBySite, readSharedGadgetNames } from '#moegirl/lib/interface-messages.ts';
 
 test('interface message reads batch unique titles and preserve continued revisions and normalized aliases', async () => {
 	const titles = ['MediaWiki:With_underscore', ...Array.from({ length: 500 }, (_, i) => `MediaWiki:Gadget-test-${i}`)];
@@ -82,4 +82,13 @@ test('only gadgets defined on both sites supply gadget message titles, ignoring 
 	assert.deepEqual(groups[5], ['MediaWiki:Gadget-shared/zh-hk', 'Gadget', ['cm'] ]);
 	assert.deepEqual(groups[6], ['MediaWiki:Abusefilter-warning-example', 'Abusefilter', ['cm'] ]);
 	assert.deepEqual(groups[12], ['MediaWiki:Titleblacklist-example', 'Titleblacklist', ['cm'] ]);
+});
+
+test('both jobs can use the same definition snapshot without a local checkout', async () => {
+	const repo = '/nonexistent-interface-source';
+	const snapshot = JSON.stringify({ zh: ['shared', 'zh-only'], commons: ['shared', 'commons-only'] });
+	assert.deepEqual(await readSharedGadgetNames(repo, snapshot), ['shared']);
+	assert.deepEqual((await readGadgetNamesBySite(repo, snapshot)).commons, ['shared', 'commons-only']);
+	await assert.rejects(readGadgetNamesBySite(repo, ''), SyntaxError);
+	await assert.rejects(readGadgetNamesBySite(repo, '{"zh":["shared"],"commons":[]}'), /无效的小工具定义清单/);
 });

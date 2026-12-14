@@ -60,7 +60,7 @@ All monthly tasks are scheduled at 22:20.
 | 7 | 22 | 🔴 [report-tentative-title](./report-tentative-title.ts) |
 | 8 | 23 | 🔴 [news-protection](./news-protection.ts) |
 | 9 | 24 | 🔴 [report-language-tags](./report-language-tags.ts) |
-| 10 | 25 | 🔵 [interface-messages-sync](./interface-messages-sync.ts) |
+| 10 | 25 | 🔵 [interface-messages-sync](./interface-messages-sync.ts) → [interface-messages-maintenance](./interface-messages-maintenance.ts) |
 | 11 | 26 | 🔴 [activity-group-member](./activity-group-member.ts) |
 | 12 | 27 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
 | 13 | 28 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |

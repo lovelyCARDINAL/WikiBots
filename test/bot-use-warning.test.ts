@@ -63,7 +63,7 @@ test('Repository scan attributes direct dependencies and shared helpers to the r
 		['Template:Bots', ['abot', 'bot'] ], ['Template:NoteTA', ['abot'] ],
 		['Template:欢迎编辑/有填写改进方向', ['abot'] ],
 		['420215', ['abot'] ], ['Template:Furigana', ['abot'] ], ['Template:MultiAnchor', ['abot'] ],
-		['Module:Nav', ['ibot'] ], ['Template:GHIACode', ['ibot'] ], ['Template:GHIAGadgetsDefinition', ['ibot'] ],
+		['Template:Missing message', ['abot'] ], ['Module:Nav', ['ibot'] ], ['Template:GHIACode', ['ibot'] ], ['Template:GHIAGadgetsDefinition', ['ibot'] ],
 	] as const) {
 		assert.deepEqual([...roles.get(name) ?? []].sort(), expected, name);
 	}

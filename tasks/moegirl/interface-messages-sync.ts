@@ -17,7 +17,7 @@ const SUMMARY: Record<string, string> = {
 };
 
 await runTask('Interface/messages', async () => {
-	const gadgetNames = await readSharedGadgetNames(process.argv[2] || 'interface-source');
+	const gadgetNames = await readSharedGadgetNames(process.argv[2] || 'interface-source', process.env.INTERFACE_GADGET_NAMES);
 	console.groupCollapsed('LOGIN');
 	await Promise.all(SITE_LIST.map(async (site) => {
 		api[site] = await createAndLogin(site, 'ibot');

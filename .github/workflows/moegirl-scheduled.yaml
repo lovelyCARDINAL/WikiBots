@@ -84,6 +84,7 @@ on:
           - category-redirect-add-template
           - file-revision-delete
           - font-maintenance
+          - interface-messages-maintenance
           - interface-messages-sync
           - interface-protection
           - interface-visibility
@@ -435,17 +436,16 @@ jobs:
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- interface-visibility
 
-  interface-messages-sync:
-    concurrency:
-      queue: max
-      group: moegirl-scheduled-interface-messages
-      cancel-in-progress: false
+  interface-gadget-snapshot:
     if: |
       github.ref == 'refs/heads/main' && (
         github.event.schedule == '20 14 10,25 * *' ||
-        github.event.inputs.task == 'interface-messages-sync'
+        inputs.task == 'interface-messages-sync' ||
+        inputs.task == 'interface-messages-maintenance'
       )
     runs-on: ubuntu-latest
+    outputs:
+      gadget-names: ${{ steps.interface-source.outputs.gadget-names }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -455,11 +455,65 @@ jobs:
         uses: ./.github/actions/checkout-interface-source
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
+      - name: Read gadget definitions
+        id: interface-source
+        run: |
+          node --input-type=module <<'NODE' >> "$GITHUB_OUTPUT"
+          import { readGadgetNamesBySite } from './tasks/moegirl/lib/interface-messages.ts';
+          console.log('gadget-names=' + JSON.stringify(await readGadgetNamesBySite('interface-source')));
+          NODE
+
+  interface-messages-sync:
+    needs: interface-gadget-snapshot
+    if: |
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 14 10,25 * *' ||
+        inputs.task == 'interface-messages-sync'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-interface-messages
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
       - name: Run interface-messages-sync
         env:
+          INTERFACE_GADGET_NAMES: ${{ needs.interface-gadget-snapshot.outputs.gadget-names }}
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- interface-messages-sync
+
+  interface-messages-maintenance:
+    needs: [interface-gadget-snapshot, interface-messages-sync]
+    if: |
+      github.ref == 'refs/heads/main' && !cancelled() && needs.interface-gadget-snapshot.result == 'success' && (
+        (github.event_name == 'schedule' && needs.interface-messages-sync.result == 'success') ||
+        inputs.task == 'interface-messages-maintenance'
+      )
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-interface-messages
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout WikiBots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Maintain gadget messages
+        env:
+          INTERFACE_GADGET_NAMES: ${{ needs.interface-gadget-snapshot.outputs.gadget-names }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- interface-messages-maintenance
 
   update-override-category:
     concurrency:

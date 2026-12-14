@@ -8,29 +8,55 @@ import { REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
 type Site = 'zh' | 'cm';
 type MessageGroup = [title: string, key: string, sites: Site[]];
 type MessageConfig = Record<string, { title?: string[]; site?: Site[] }>;
-const suffixes = ['', '/zh-hans', '/zh-cn', '/zh-hant', '/zh-tw', '/zh-hk'];
+export const interfaceMessageSuffixes = ['', '/zh-hans', '/zh-cn', '/zh-hant', '/zh-tw', '/zh-hk'];
 
-export async function readSharedGadgetNames(repo: string): Promise<string[]> {
+type GadgetNamesBySite = Record<'zh' | 'commons', string[]>;
+
+export async function readGadgetNamesBySite(repo: string, snapshot?: string): Promise<GadgetNamesBySite> {
+	if (snapshot !== undefined) {
+		const names = JSON.parse(snapshot) as Partial<GadgetNamesBySite> | null;
+		const valid = (list: unknown): list is string[] => Array.isArray(list)
+			&& list.length > 0 && list.every((name) => typeof name === 'string' && /^[\w.-]+$/.test(name));
+		if (!valid(names?.zh) || !valid(names.commons)) {
+			throw new Error('无效的小工具定义清单');
+		}
+		return { zh: names.zh, commons: names.commons };
+	}
 	const root = path.join(repo, 'src', 'gadgets');
-	const names: string[] = [];
+	const names = { zh: [] as string[], commons: [] as string[] };
 	for await (const file of glob('*/definition.yaml', { cwd: root })) {
 		const config = parse(await readFile(path.join(root, file), 'utf8')) as { _sites?: unknown } | null;
-		if (Array.isArray(config?._sites) && config._sites.includes('zh') && config._sites.includes('commons')) {
-			names.push(path.dirname(file));
+		if (!Array.isArray(config?._sites)) {
+			throw new Error(`小工具定义缺少 _sites：${file}`);
+		}
+		for (const site of ['zh', 'commons'] as const) {
+			if (config._sites.includes(site)) {
+				names[site].push(path.dirname(file));
+			}
 		}
 	}
-	if (!names.length) {
+	for (const list of Object.values(names)) {
+		list.sort();
+	}
+	return names;
+}
+
+export async function readSharedGadgetNames(repo: string, snapshot?: string): Promise<string[]> {
+	const { zh, commons } = await readGadgetNamesBySite(repo, snapshot);
+	const onCommons = new Set(commons);
+	const shared = zh.filter((name) => onCommons.has(name));
+	if (!shared.length) {
 		throw new Error('界管库没有同时定义于中文站和共享站的小工具，请检查界管库检出路径及 _sites。');
 	}
-	return names.sort();
+	return shared;
 }
 
 export function buildInterfaceMessagePageGroup(gadgetNames: string[], config: MessageConfig): MessageGroup[] {
-	const gadgetPages = gadgetNames.flatMap((name) => suffixes
+	const gadgetPages = gadgetNames.flatMap((name) => interfaceMessageSuffixes
 		.map((suffix): MessageGroup => [`MediaWiki:Gadget-${name}${suffix}`, 'Gadget', ['cm'] ]));
 	const configPages = Object.entries(config)
 		.filter(([key]) => key !== 'Gadget' && key !== 'Widget')
-		.flatMap(([key, { title = [], site = [] }]) => title.flatMap((name) => suffixes
+		.flatMap(([key, { title = [], site = [] }]) => title.flatMap((name) => interfaceMessageSuffixes
 			.map((suffix): MessageGroup => [`MediaWiki:${name}${suffix}`, key, site])));
 	return [...gadgetPages, ...configPages];
 }
