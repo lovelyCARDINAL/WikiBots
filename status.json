@@ -1,18 +1,27 @@
 {
-  "generatedAt": "2026-12-14T12:35:02Z",
-  "buildStartedAt": "2026-12-14T12:34:49Z",
+  "generatedAt": "2026-12-14T15:36:48Z",
+  "buildStartedAt": "2026-12-14T15:36:34Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 49114482846,
+    "runId": 49302745055,
     "workflow": "qiuwen.yaml",
     "runName": "[qiuwen:daily] 08:10 anchor-fix",
     "plannedAt": "2026-12-14T00:10:00Z",
-    "startedAt": "2026-12-14T12:12:02Z",
-    "delaySeconds": 43322,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49114482846"
+    "startedAt": "2026-12-14T13:56:31Z",
+    "delaySeconds": 49591,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49302745055"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 49302745055,
+      "workflow": "qiuwen.yaml",
+      "runName": "[qiuwen:daily] 08:10 anchor-fix",
+      "plannedAt": "2026-12-14T00:10:00Z",
+      "startedAt": "2026-12-14T13:56:31Z",
+      "delaySeconds": 49591,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49302745055"
+    },
     {
       "runId": 49114482846,
       "workflow": "qiuwen.yaml",
@@ -30,15 +39,6 @@
       "startedAt": "2026-12-14T11:28:10Z",
       "delaySeconds": 41230,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49275764137"
-    },
-    {
-      "runId": 49271209943,
-      "workflow": "moegirl-daily.yaml",
-      "runName": "[moegirl:daily] 07:50 category-redirect-fix",
-      "plannedAt": "2026-12-13T23:50:00Z",
-      "startedAt": "2026-12-14T11:02:21Z",
-      "delaySeconds": 40341,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49271209943"
     }
   ],
   "sites": {
@@ -1089,13 +1089,13 @@
       },
       "tasks": {
         "anchor-fix": {
-          "status": "in_progress",
-          "timestamp": "2026-12-14T12:12:12Z",
-          "startedAt": "2026-12-13T13:18:47Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49114482846/job/151631465290",
-          "precision": "Step 精确",
-          "detail": "2 个 Step",
-          "runId": 49114482846
+          "status": "queued",
+          "timestamp": "2026-12-14T13:56:33Z",
+          "startedAt": "2026-12-14T13:56:31Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49302745055",
+          "precision": "单任务 Run",
+          "detail": "[qiuwen:daily] 08:10 anchor-fix",
+          "runId": 49302745055
         },
         "anchor-fix-archive": {
           "status": "success",
