@@ -1,12 +1,10 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import { warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { DAY_MS } from '#lib/runtime/date.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
-import { fetchInterfaceMessagePages } from './lib/interface-messages.ts';
+import { buildInterfaceMessagePageGroup, fetchInterfaceMessagePages, readSharedGadgetNames } from './lib/interface-messages.ts';
 
 const SITE_LIST = ['zh', 'cm'] as const;
 type Site = (typeof SITE_LIST)[number];
@@ -16,46 +14,10 @@ const SUMMARY: Record<string, string> = {
 	Abusefilter: '同步滥用过滤器消息',
 	Titleblacklist: '同步标题黑名单警告消息',
 	Gadget: '同步小工具界面消息',
-	Widget: '同步微件页面',
 };
 
-/**
- * 从指定站点的 MediaWiki:Gadgets-definition 解析所有 gadget 名称。
- */
-async function parseGadgetNames(siteApi: MediaWikiApi): Promise<string[]> {
-	try {
-		const { data } = await siteApi.post<{
-			query?: { pages?: Array<{ revisions?: Array<{ content?: string }> }> };
-		}>({
-			prop: 'revisions',
-			titles: 'MediaWiki:Gadgets-definition',
-			rvprop: 'content',
-		}, {
-			retry: 15,
-		});
-		const content = data?.query?.pages?.[0]?.revisions?.[0]?.content;
-		if (!content) {
-			console.warn('MediaWiki:Gadgets-definition 未找到有效内容，跳过 Gadget 同步');
-			process.exitCode = 1;
-			return [];
-		}
-		return content
-			.split('\n')
-			.filter((line) => line.startsWith('*'))
-			.map((line) => line.replace(/^\*\s*/, '').split(/[|[]/)[0].trim())
-			.filter(Boolean);
-	} catch (error) {
-		if (warnRestrictedPageRead(error, 'MediaWiki:Gadgets-definition')) {
-			markTaskIncomplete('同步 Gadget 界面消息', '共享站的 Gadgets-definition 无法读取。');
-			return [];
-		}
-		console.error('读取 MediaWiki:Gadgets-definition 失败，跳过 Gadget 同步:', error);
-		process.exitCode = 1;
-		return [];
-	}
-}
-
 await runTask('Interface/messages', async () => {
+	const gadgetNames = await readSharedGadgetNames(process.argv[2] || 'interface-source');
 	console.groupCollapsed('LOGIN');
 	await Promise.all(SITE_LIST.map(async (site) => {
 		api[site] = await createAndLogin(site, 'ibot');
@@ -72,39 +34,7 @@ await runTask('Interface/messages', async () => {
 		}, {
 			retry: 15,
 		});
-		const setData = JSON.parse(content) as Record<string, { title?: string[]; exclude?: string[]; site?: Site[] }>;
-		const suffixes = ['', '/zh-hans', '/zh-cn', '/zh-hant', '/zh-tw', '/zh-hk'];
-
-		// 从 cm 站 Gadgets-definition 解析 gadget 列表，排除 JSON 配置中的黑名单
-		const gadgetExclude = new Set<string>(setData.Gadget?.exclude ?? []);
-		const gadgetSite: Site[] = setData.Gadget?.site ?? ['cm'];
-		const gadgetNames = await parseGadgetNames(api.cm);
-		const gadgetPages: Array<[string, string, Site[]]> = gadgetNames
-			.filter((name) => !gadgetExclude.has(name))
-			.flatMap((name) => suffixes
-				.map((suffix): [string, string, Site[]] => [`MediaWiki:Gadget-${name}${suffix}`, 'Gadget', gadgetSite]),
-			);
-
-		// 从 JSON 配置读取其余分组（Abusefilter、Titleblacklist、Widget）
-		const configPages: Array<[string, string, Site[]]> = Object.entries(setData)
-			.filter(([key]) => key !== 'Gadget')
-			.flatMap(([key, value]) => {
-				const titles = value.title ?? [];
-				const sites = value.site ?? [];
-				// Widget 命名空间不需要拼接 /zh-hans 等语言后缀，且 title 应包含或自动补全 Widget: 前缀
-				if (key === 'Widget') {
-					return titles.map((title): [string, string, Site[]] => [
-						title.startsWith('Widget:') ? title : `Widget:${title}`,
-						key,
-						sites,
-					]);
-				}
-				return titles.flatMap((title) => suffixes
-					.map((suffix): [string, string, Site[]] => [`MediaWiki:${title}${suffix}`, key, sites]),
-				);
-			});
-
-		return [...gadgetPages, ...configPages];
+		return buildInterfaceMessagePageGroup(gadgetNames, JSON.parse(content));
 	})();
 
 	const cutoff = Date.now() - 16 * DAY_MS;
