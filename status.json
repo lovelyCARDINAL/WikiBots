@@ -1,18 +1,27 @@
 {
-  "generatedAt": "2026-12-14T16:20:54Z",
-  "buildStartedAt": "2026-12-14T16:20:42Z",
+  "generatedAt": "2026-12-14T16:21:56Z",
+  "buildStartedAt": "2026-12-14T16:21:44Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 49326161069,
-    "workflow": "moegirl-daily.yaml",
-    "runName": "[moegirl:daily] 09:20 song-counter / url-unquote",
-    "plannedAt": "2026-12-14T01:20:00Z",
-    "startedAt": "2026-12-14T15:47:01Z",
-    "delaySeconds": 52021,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49326161069"
+    "runId": 49333603322,
+    "workflow": "bwiki.yaml",
+    "runName": "[bwiki:valorant:daily] 09:40 userpage-delete",
+    "plannedAt": "2026-12-14T01:40:00Z",
+    "startedAt": "2026-12-14T16:21:14Z",
+    "delaySeconds": 52874,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49333603322"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 49333603322,
+      "workflow": "bwiki.yaml",
+      "runName": "[bwiki:valorant:daily] 09:40 userpage-delete",
+      "plannedAt": "2026-12-14T01:40:00Z",
+      "startedAt": "2026-12-14T16:21:14Z",
+      "delaySeconds": 52874,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49333603322"
+    },
     {
       "runId": 49326161069,
       "workflow": "moegirl-daily.yaml",
@@ -30,15 +39,6 @@
       "startedAt": "2026-12-14T13:56:31Z",
       "delaySeconds": 49591,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49302745055"
-    },
-    {
-      "runId": 49114482846,
-      "workflow": "qiuwen.yaml",
-      "runName": "[qiuwen:daily] 08:10 anchor-fix",
-      "plannedAt": "2026-12-14T00:10:00Z",
-      "startedAt": "2026-12-14T12:12:02Z",
-      "delaySeconds": 43322,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49114482846"
     }
   ],
   "sites": {
@@ -64,12 +64,12 @@
       "tasks": {
         "valorant-userpage-delete": {
           "status": "success",
-          "timestamp": "2026-12-14T08:44:25Z",
-          "startedAt": "2026-12-14T08:44:22Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49246976345/job/151507242306",
+          "timestamp": "2026-12-14T16:21:27Z",
+          "startedAt": "2026-12-14T16:21:24Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49333603322/job/151809204398",
           "precision": "Step 精确",
           "detail": "valorant-userpage-delete → Run valorant-userpage-delete",
-          "runId": 49246976345
+          "runId": 49333603322
         }
       }
     },
