@@ -12,6 +12,7 @@ export interface InterfaceCommit {
 	author: string;
 	coAuthors: string[];
 	body?: string;
+	dbotBody?: string;
 }
 
 export function parseInterfaceMailmap(text: string): Map<string, string> {
@@ -53,6 +54,25 @@ function wikiCommitBody(value: string): string {
 	return chars.length > 500 ? `${body}[...&#93;` : body;
 }
 
+// dbot preserves commit-message line breaks and trailers in its nowiki body.
+// Do not publish personal addresses: only the public GitHub service-bot address
+// form observed in dbot output is rendered with its mail icon.
+export function formatDbotCommitBody(value: string): string {
+	const body = value.trim()
+		.replace(/\r\n?|\n/g, '↩')
+		.replaceAll("'", '✌')
+		.replace(/[\w.!#$%&*+/=?^_{}[\]~-]+@[\w.-]+\.[a-z]{2,}/gi, (email) => {
+			return /^(?:\d+\+)?[a-z0-9][a-z0-9-]*\[bot\]@users\.noreply\.github\.com$/i.test(email)
+				? email.replace('@', '📧')
+				: '[email]';
+		})
+		// A commit message must not close the surrounding nowiki or an outer
+		// widget wrapper; retain the text with non-markup angle brackets.
+		.replace(/<\/?(?:nowiki|noinclude|includeonly|onlyinclude|script|style)\b[^>]*>/gi, (tag) => tag.replaceAll('<', '＜').replaceAll('>', '＞'));
+	const chars = Array.from(body);
+	return chars.length > 500 ? `${chars.slice(0, 500).join('')}[...]` : body;
+}
+
 function mappedInterfaceAuthor(map: ReadonlyMap<string, string>, email: string): string | undefined {
 	const wiki = map.get(email.toLowerCase());
 	if (wiki && !/[@[\]{}<>|\r\n#]/.test(wiki) && Buffer.byteLength(wiki) <= 95) {
@@ -86,7 +106,7 @@ export function interfaceCommitFromGit(raw: string, map: ReadonlyMap<string, str
 		return match ? [formatCoAuthor(map, match[1].trim(), match[2].trim())] : [];
 	});
 	const body = wikiCommitBody(rawBody.split(/\r?\n/).filter((line) => !/^co-authored-by\s*:/i.test(line)).join('\n').trim().replaceAll('\n', '↩'));
-	return { sha, subject: wikiText(subject), author: by, coAuthors: [...new Set(coAuthors)].filter((name) => name !== by), body };
+	return { sha, subject: wikiText(subject), author: by, coAuthors: [...new Set(coAuthors)].filter((name) => name !== by), body, dbotBody: formatDbotCommitBody(rawBody) };
 }
 
 export async function createInterfaceCommitReader(repo: string, snapshot: string) {

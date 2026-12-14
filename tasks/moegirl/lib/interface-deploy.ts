@@ -445,11 +445,13 @@ function refreshGhiaAttribution(
 	{ file, pkg }: ReturnType<typeof findInterfaceSource>,
 	change: InterfaceCommit,
 	dbot = false,
+	dbotJavaScriptBody = false,
 ): string {
 	const link = file ? `blob/${snapshot}/${file}` : `tree/${snapshot}${pkg ? `/${pkg}` : ''}`;
 	const subject = change.subject || '界管库部署';
 	const message = dbot ? '' : `|message=${subject}`;
-	const body = change.body ? `|body=${dbot ? `<nowiki>${change.body}</nowiki>` : change.body}` : '';
+	const commitBody = dbotJavaScriptBody ? change.dbotBody ?? change.body : change.body;
+	const body = commitBody ? `|body=${dbot ? `<nowiki>${commitBody}</nowiki>` : commitBody}` : '';
 	return `{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/${link}|user=${change.author}|co-authors=${change.coAuthors.join('、')}`
 		+ `|longId=${change.sha}|shortId=${change.sha.slice(0, 8)}|summary=${subject}${message}${body}}}`;
 }
@@ -494,7 +496,7 @@ export function prepareInterfaceWrite(
 		const attributionSource = generatedManifest && isInterfaceVendorManifest(generatedManifest)
 			? { pkg: path.posix.dirname(generatedManifest) } : sourceLink();
 		if (model === 'js' || attributionSource.pkg) {
-			const metadata = JSON.stringify(refreshGhiaAttribution('master', attributionSource, change, true)).slice(1, -1)
+			const metadata = JSON.stringify(refreshGhiaAttribution('master', attributionSource, change, true, model === 'js')).slice(1, -1)
 				.replaceAll('\\"', '"').replaceAll("'", "\\'");
 			const header = model === 'js' ? `var _addText = '${metadata}'; ` : `._addText { content: '${metadata}'; }`;
 			return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}${header}\n\n/* <pre> */\n\n${body}${model === 'js' ? ' ' : ''}\n\n/* </pre> */` };
