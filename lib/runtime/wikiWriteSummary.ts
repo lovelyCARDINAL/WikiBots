@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { appendFile } from 'node:fs/promises';
 import process from 'node:process';
 import { stripVTControlCharacters } from 'node:util';
+import { hasPrivateWikiLogs } from './wikiLogPolicy.ts';
 
 const sections = {
 	protection: '页面保护跳过',
@@ -24,7 +25,7 @@ function codeSpan(value: string): string {
 }
 
 function record(section: Section, ...text: string[]): void {
-	summaries.getStore()?.[section].push(text.map(singleLine));
+	summaries.getStore()?.[section].push(hasPrivateWikiLogs() ? [] : text.map(singleLine));
 }
 
 export function recordWriteFailure(target: string, reason: string): void {
@@ -33,7 +34,7 @@ export function recordWriteFailure(target: string, reason: string): void {
 
 export function warnWriteDependency(step: string, reason: string): void {
 	record('dependency', step, reason);
-	console.warn(`${step}未执行：${reason}`);
+	console.warn(hasPrivateWikiLogs() ? '必要步骤未执行。' : `${step}未执行：${reason}`);
 }
 
 /** The individual refusal remains a warning, but an incomplete task cannot succeed. */
@@ -44,12 +45,12 @@ export function markTaskIncomplete(step: string, reason: string): void {
 
 export function logProtectedWrite(target: string, codes: string, reason: string): void {
 	record('protection', target, codes, reason);
-	console.warn(`${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面受保护（${codes}）: ${singleLine(reason)}`);
+	console.warn(hasPrivateWikiLogs() ? `${PROTECTION_WARNING_PREFIX}跳过: 页面受保护` : `${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面受保护（${codes}）: ${singleLine(reason)}`);
 }
 
 export function logProtectedRead(target: string, code: string, reason: string): void {
 	record('protection', target, code, reason);
-	console.warn(`${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面限制访问（${code}）: ${singleLine(reason)}`);
+	console.warn(hasPrivateWikiLogs() ? `${PROTECTION_WARNING_PREFIX}跳过: 页面限制访问` : `${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面限制访问（${code}）: ${singleLine(reason)}`);
 }
 
 export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>): Promise<T> {
@@ -65,6 +66,9 @@ export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>): Promise
 					continue;
 				}
 				lines.push(`\n### ${sections[kind]}（${rows.length} 次）\n\n`);
+				if (hasPrivateWikiLogs()) {
+					continue;
+				}
 				let bytes = 0;
 				for (const [i, fields] of rows.entries()) {
 					const row = `- ${fields.map(codeSpan).join(' · ')}\n`;

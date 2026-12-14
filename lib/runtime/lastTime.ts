@@ -1,6 +1,7 @@
 import process from 'node:process';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import logger, { c } from './logger.ts';
+import { hasPrivateWikiLogs, privateWikiError } from './wikiLogPolicy.ts';
 
 const timeBranch = { branch: 'time' };
 
@@ -25,7 +26,7 @@ async function getTimeData(type: string, site: CheckpointSite = 'moegirl'): Prom
 		const { timestamp } = await fetchTimeData(type, site);
 		return { [type]: timestamp };
 	} catch (err) {
-		console.error(err);
+		console.error(hasPrivateWikiLogs() ? privateWikiError(err) : err);
 		process.exit(6);
 	}
 }
@@ -61,7 +62,7 @@ async function editTimeData(type: string, value: string, site: CheckpointSite = 
 			}
 		}
 	} catch (err) {
-		logger.error(`Failed to update ${timePath}`, err);
+		logger.error(`Failed to update ${timePath}`, hasPrivateWikiLogs() ? privateWikiError(err) : err);
 		process.exit(1);
 	}
 }
