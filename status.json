@@ -1,18 +1,36 @@
 {
-  "generatedAt": "2026-12-14T09:03:41Z",
-  "buildStartedAt": "2026-12-14T09:03:26Z",
+  "generatedAt": "2026-12-14T09:20:11Z",
+  "buildStartedAt": "2026-12-14T09:20:01Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 49249583828,
-    "workflow": "moegirl-daily.yaml",
-    "runName": "[moegirl:daily] 04:20 invisible-character / sandbox-clean",
-    "plannedAt": "2026-12-13T20:20:00Z",
-    "startedAt": "2026-12-14T09:00:04Z",
-    "delaySeconds": 45604,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49249583828"
+    "runId": 49252951037,
+    "workflow": "deploy-status.yaml",
+    "runName": "[status] 05:01 Build \u0026 Deploy Status Page",
+    "plannedAt": "2026-12-13T21:01:00Z",
+    "startedAt": "2026-12-14T09:19:37Z",
+    "delaySeconds": 44317,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49252951037"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 49252951037,
+      "workflow": "deploy-status.yaml",
+      "runName": "[status] 05:01 Build \u0026 Deploy Status Page",
+      "plannedAt": "2026-12-13T21:01:00Z",
+      "startedAt": "2026-12-14T09:19:37Z",
+      "delaySeconds": 44317,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49252951037"
+    },
+    {
+      "runId": 49251779312,
+      "workflow": "moegirl-scheduled.yaml",
+      "runName": "[moegirl:weekly] 04:50 report-most-transcluded-pages / report-bad-file-name",
+      "plannedAt": "2026-12-13T20:50:00Z",
+      "startedAt": "2026-12-14T09:12:54Z",
+      "delaySeconds": 44574,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49251779312"
+    },
     {
       "runId": 49249583828,
       "workflow": "moegirl-daily.yaml",
@@ -21,24 +39,6 @@
       "startedAt": "2026-12-14T09:00:04Z",
       "delaySeconds": 45604,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49249583828"
-    },
-    {
-      "runId": 49246976345,
-      "workflow": "bwiki.yaml",
-      "runName": "[bwiki:valorant:daily] 03:40 userpage-delete",
-      "plannedAt": "2026-12-13T19:40:00Z",
-      "startedAt": "2026-12-14T08:44:10Z",
-      "delaySeconds": 47050,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49246976345"
-    },
-    {
-      "runId": 49246134197,
-      "workflow": "moegirl-daily.yaml",
-      "runName": "[moegirl:daily] 03:20 file-info / nulledit-in-category",
-      "plannedAt": "2026-12-13T19:20:00Z",
-      "startedAt": "2026-12-14T08:39:00Z",
-      "delaySeconds": 47940,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49246134197"
     }
   ],
   "sites": {
@@ -853,12 +853,12 @@
         },
         "report-bad-file-name": {
           "status": "success",
-          "timestamp": "2026-12-07T02:55:26Z",
-          "startedAt": "2026-12-07T02:55:05Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47738743161/job/146364802042",
-          "precision": "Step 精确",
-          "detail": "mon-0555 → Run report-bad-file-name",
-          "runId": 47738743161
+          "timestamp": "2026-12-14T09:13:56Z",
+          "startedAt": "2026-12-14T09:12:54Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49251779312",
+          "precision": "Run 级",
+          "detail": "[moegirl:weekly] 04:50 report-most-transcluded-pages / report-bad-file-name",
+          "runId": 49251779312
         },
         "report-broken-file-links": {
           "status": "success",
@@ -880,12 +880,12 @@
         },
         "report-most-transcluded-pages": {
           "status": "success",
-          "timestamp": "2026-12-07T02:55:05Z",
-          "startedAt": "2026-12-07T02:55:00Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47738743161/job/146364802042",
+          "timestamp": "2026-12-14T09:13:08Z",
+          "startedAt": "2026-12-14T09:13:03Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49251779312/job/151523396685",
           "precision": "Step 精确",
-          "detail": "mon-0555 → Run report-most-transcluded-pages",
-          "runId": 47738743161
+          "detail": "report-most-transcluded-pages → Run report-most-transcluded-pages",
+          "runId": 49251779312
         },
         "report-need-improve": {
           "status": "success",
