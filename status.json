@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T02:48:45Z",
-  "buildStartedAt": "2026-12-14T02:48:36Z",
+  "generatedAt": "2026-12-14T03:29:58Z",
+  "buildStartedAt": "2026-12-14T03:29:47Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
@@ -501,6 +501,15 @@
             "role": "🔵",
             "id": "interface-messages-sync",
             "script": "./interface-messages-sync.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 10、25 日 22:20"
+            ]
+          },
+          {
+            "role": "",
+            "id": "interface-messages-maintenance",
+            "script": "./interface-messages-maintenance.ts",
             "freq": "monthly",
             "schedules": [
               "每月 10、25 日 22:20"
