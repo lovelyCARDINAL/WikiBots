@@ -1,18 +1,27 @@
 {
-  "generatedAt": "2026-12-14T16:50:28Z",
-  "buildStartedAt": "2026-12-14T16:50:17Z",
+  "generatedAt": "2026-12-14T17:37:08Z",
+  "buildStartedAt": "2026-12-14T17:36:57Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 49333603322,
-    "workflow": "bwiki.yaml",
-    "runName": "[bwiki:valorant:daily] 09:40 userpage-delete",
-    "plannedAt": "2026-12-14T01:40:00Z",
-    "startedAt": "2026-12-14T16:21:14Z",
-    "delaySeconds": 52874,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49333603322"
+    "runId": 49349591458,
+    "workflow": "moegirl-scheduled.yaml",
+    "runName": "[moegirl:weekly] 10:20 interface-protection",
+    "plannedAt": "2026-12-14T02:20:00Z",
+    "startedAt": "2026-12-14T17:35:27Z",
+    "delaySeconds": 54927,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49349591458"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 49349591458,
+      "workflow": "moegirl-scheduled.yaml",
+      "runName": "[moegirl:weekly] 10:20 interface-protection",
+      "plannedAt": "2026-12-14T02:20:00Z",
+      "startedAt": "2026-12-14T17:35:27Z",
+      "delaySeconds": 54927,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49349591458"
+    },
     {
       "runId": 49333603322,
       "workflow": "bwiki.yaml",
@@ -30,15 +39,6 @@
       "startedAt": "2026-12-14T15:47:01Z",
       "delaySeconds": 52021,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49326161069"
-    },
-    {
-      "runId": 49302745055,
-      "workflow": "qiuwen.yaml",
-      "runName": "[qiuwen:daily] 08:10 anchor-fix",
-      "plannedAt": "2026-12-14T00:10:00Z",
-      "startedAt": "2026-12-14T13:56:31Z",
-      "delaySeconds": 49591,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49302745055"
     }
   ],
   "sites": {
@@ -445,6 +445,15 @@
           },
           {
             "role": "🔴",
+            "id": "file-info-archive",
+            "script": "./file-info-archive.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 2、16 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
             "id": "interface-visibility",
             "script": "./interface-visibility.ts",
             "freq": "monthly",
@@ -763,12 +772,12 @@
         },
         "interface-protection": {
           "status": "success",
-          "timestamp": "2026-12-11T18:19:21Z",
-          "startedAt": "2026-12-11T18:19:17Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48845944174/job/150198236629",
+          "timestamp": "2026-12-14T17:35:45Z",
+          "startedAt": "2026-12-14T17:35:40Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49349591458/job/151866838957",
           "precision": "Step 精确",
           "detail": "interface-protection → Run interface-protection",
-          "runId": 48845944174
+          "runId": 49349591458
         },
         "interface-visibility": {
           "status": "success",
