@@ -2,12 +2,12 @@ import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
-import mapLimit from '#lib/runtime/concurrency.ts';
 import { formatCST } from '#lib/runtime/date.ts';
 import readData from '#lib/runtime/readData.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
+import { discoverVtuberReportPages } from './lib/report-candidates.ts';
 
 Parser.config = 'moegirl';
 
@@ -51,35 +51,7 @@ await runTask('Report/needImproveVtuber', async () => {
 		return new Set<string>([...data.page, ...data.temp, ...data.cat, ...data.vtuber]);
 	})();
 
-	const cats = await api.post<{
-		query?: { categorymembers?: Array<{ title: string }> };
-	}>({
-		list: 'categorymembers',
-		cmtitle: 'Category:各语言虚拟UP主',
-		cmtype: 'subcat',
-		cmlimit: 'max',
-	}, {
-		retry: 15,
-	}).then(({ data }) => {
-		return [...(data?.query?.categorymembers ?? []).map(({ title }) => title), 'Category:虚拟UP主']; // TODO: remove 'Category:虚拟UP主' future
-	});
-
-	const idslist = await mapLimit(cats, 5, async (cat) => {
-		return await api.post<{
-			query?: { categorymembers?: Array<{ pageid: number }> };
-		}>({
-			list: 'categorymembers',
-			cmtitle: cat,
-			cmprop: 'ids',
-			cmnamespace: '0',
-			cmtype: 'page',
-			cmlimit: 'max',
-		}, {
-			retry: 15,
-		}).then(({ data }) => {
-			return (data?.query?.categorymembers ?? []).map(({ pageid }) => pageid);
-		});
-	}).then((result) => splitAndJoin([...new Set(result.flat())], 500));
+	const idslist = splitAndJoin(await discoverVtuberReportPages(api), 500);
 
 	let text = '* 本页面为[[U:星海-interfacebot|机器人]]生成的填写了改进方向的[[虚拟UP主]]条目。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n\n{| class="wikitable sortable" width=100%\n|-\n! 序号 || 条目名 || 改进方向 || style="width:30%"|部分所属分类 || style="min-width:50px"|代码长度 || style="min-width:80px"|最后版本\n';
 	let count = 1;

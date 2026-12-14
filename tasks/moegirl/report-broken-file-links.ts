@@ -172,8 +172,10 @@ await runTask('Report/brokenFileLinks', async () => {
 	const pageData = await collect(zhapi, imgData, cache);
 
 	const payload: Record<string, CacheEntry> = {};
-	for (const [title, status] of Object.entries(imgData)) {
-		payload[title] = { status, time: cache[title]?.status === status ? cache[title].time ?? new Date().toISOString() : new Date().toISOString() };
+	for (const title of Object.keys(imgData)) {
+		if (cache[title]) {
+			payload[title] = cache[title];
+		}
 	}
 
 	try {

@@ -49,10 +49,10 @@ function anchorDistanceScore(from: string, to: string): number {
 function detectSectionChanges(
 	oldAnchors: AnchorSet,
 	newAnchors: AnchorSet,
-): { renames: Map<string, string>; removed: string[] } {
+): { renames: Map<string, string | null>; removed: string[] } {
 	const removedList = oldAnchors.headings.filter((h) => !newAnchors.all.has(h));
 	const addedList = newAnchors.headings.filter((h) => !oldAnchors.all.has(h));
-	const renames = new Map<string, string>();
+	const renames = new Map<string, string | null>();
 
 	if (!removedList.length || !addedList.length) {
 		return { renames, removed: removedList };
@@ -72,26 +72,56 @@ function detectSectionChanges(
 
 	const usedFrom = new Set<string>();
 	const usedTo = new Set<string>();
-	for (const { from, to } of candidates) {
-		if (!usedFrom.has(from) && !usedTo.has(to)) {
-			usedFrom.add(from);
-			usedTo.add(to);
-			renames.set(from, to);
+	for (let start = 0; start < candidates.length;) {
+		let end = start + 1;
+		while (end < candidates.length && candidates[end].score === candidates[start].score) {
+			end++;
 		}
+		// Consider an equal-score group together, before claiming any of its endpoints.
+		const unsettled = candidates.slice(start, end).filter(({ from }) => !usedFrom.has(from));
+		const fromCount = new Map<string, number>();
+		for (const { from } of unsettled) {
+			fromCount.set(from, (fromCount.get(from) ?? 0) + 1);
+		}
+		for (const [from, count] of fromCount) {
+			if (count > 1) {
+				// Null is an explicit veto, not an invitation to try a weaker candidate.
+				usedFrom.add(from);
+				renames.set(from, null);
+			}
+		}
+		const group = unsettled.filter(({ to }) => !usedTo.has(to));
+		const toCount = new Map<string, number>();
+		for (const { to } of group) {
+			toCount.set(to, (toCount.get(to) ?? 0) + 1);
+		}
+		for (const { from, to } of group) {
+			if (toCount.get(to) !== 1) {
+				usedFrom.add(from);
+				usedTo.add(to);
+				renames.set(from, null);
+			} else if (!usedFrom.has(from)) {
+				usedFrom.add(from);
+				usedTo.add(to);
+				renames.set(from, to);
+			}
+		}
+		start = end;
 	}
 
-	return { renames, removed: removedList.filter((h) => !usedFrom.has(h)) };
+	return { renames, removed: removedList.filter((h) => !usedFrom.has(h) || renames.get(h) === null) };
 }
 
 function detectSectionRenames(oldAnchors: AnchorSet, newAnchors: AnchorSet): Map<string, string> {
-	return detectSectionChanges(oldAnchors, newAnchors).renames;
+	return new Map([...detectSectionChanges(oldAnchors, newAnchors).renames]
+		.filter((entry): entry is [string, string] => entry[1] !== null));
 }
 
 function buildRenameMap(
-	stepRenames: Array<Map<string, string>>,
+	stepRenames: Array<Map<string, string | null>>,
 	finalAnchors: Set<string>,
-): Map<string, string> {
-	const combined = new Map<string, string>();
+): Map<string, string | null> {
+	const combined = new Map<string, string | null>();
 	for (const step of stepRenames) {
 		for (const [oldA, newA] of step) {
 			for (const [k, v] of combined) {
@@ -106,7 +136,7 @@ function buildRenameMap(
 	}
 
 	for (const [oldA, newA] of [...combined]) {
-		if (oldA === newA || finalAnchors.has(oldA) || !finalAnchors.has(newA)) {
+		if (oldA === newA || finalAnchors.has(oldA) || newA !== null && !finalAnchors.has(newA)) {
 			combined.delete(oldA);
 		}
 	}

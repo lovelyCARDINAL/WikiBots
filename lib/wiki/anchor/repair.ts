@@ -37,7 +37,7 @@ import {
 	type AnchorTaskOptions,
 	type PageAnchorState,
 } from './wiki.ts';
-import { oldestRecentChange, runAnchorWindows, windowTargets } from './windows.ts';
+import { finishIncompleteAnchorScan, oldestRecentChange, runAnchorWindows, windowTargets } from './windows.ts';
 
 const TIME_KEY = 'fix-anchor';
 const MAX_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
@@ -72,7 +72,7 @@ function collectUnresolvedAnchors(
 	content: WikiToken,
 	normalizedTargetTitles: Set<string>,
 	finalAnchors: Set<string>,
-	renameMap: ReadonlyMap<string, string>,
+	renameMap: ReadonlyMap<string, string | null>,
 	pageTitle: string,
 	sectionLinkTemplates?: RegExp,
 	checkArchives = false,
@@ -98,7 +98,7 @@ interface ProcessCandidateOptions {
 	state: PageAnchorState;
 	fuzzyMap: Map<string, string>;
 	resolveVariantRenames: ResolveVariantRenames;
-	getHistoricalRenames: () => Promise<Map<string, string>>;
+	getHistoricalRenames: () => Promise<Map<string, string | null>>;
 	getArchiveMatches?: () => Promise<ArchiveMatches | undefined>;
 	options: AnchorRepairOptions;
 }
@@ -115,7 +115,7 @@ async function rewriteCandidatePage({
 	getHistoricalRenames,
 	getArchiveMatches,
 	options,
-}: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string; unchangedRoot?: WikiToken } | undefined> {
+}: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string; unchangedRoot?: WikiToken; historicalAmbiguity: Set<string> } | undefined> {
 	const { sectionLinkTemplates, deniesEdit, formatSummary, tags } = options;
 	const revision = await fetchPageRevision(api, pageTitle);
 	const content = revision?.content;
@@ -130,6 +130,15 @@ async function rewriteCandidatePage({
 	const unresolved = historyTruncated ? new Set<string>()
 		: collectUnresolvedAnchors(originalRoot, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates, !!getArchiveMatches);
 	const resolved = new Map<string, string | { title: string; anchor: string } | null>(renameMap);
+	const historicalAmbiguity = new Set<string>();
+	const historicalRenames = unresolved.size && finalAnchors.size ? await getHistoricalRenames() : new Map<string, string | null>();
+	for (const anchor of unresolved) {
+		if (historicalRenames.get(anchor) === null) {
+			historicalAmbiguity.add(anchor);
+			resolved.set(anchor, null);
+			unresolved.delete(anchor);
+		}
+	}
 	if (getArchiveMatches && unresolved.size) {
 		const archives = await getArchiveMatches();
 		for (const anchor of unresolved) {
@@ -142,7 +151,6 @@ async function rewriteCandidatePage({
 		}
 	}
 	if (unresolved.size && finalAnchors.size) {
-		const historicalRenames = await getHistoricalRenames();
 		for (const anchor of unresolved) {
 			const replacement = historicalRenames.get(anchor);
 			if (replacement) {
@@ -185,7 +193,7 @@ async function rewriteCandidatePage({
 		console.log(JSON.stringify(data));
 	}
 
-	return { changed, latestContent, unchangedRoot: changed ? undefined : originalRoot };
+	return { changed, latestContent, unchangedRoot: changed ? undefined : originalRoot, historicalAmbiguity };
 }
 
 async function processCandidatePage(
@@ -230,7 +238,13 @@ async function processCandidatePage(
 		// Reparse fresh revisions and serialized rewrites; the mutated tree can have
 		// different structure than the saved wikitext would parse to.
 		const latestRoot = (retry ? undefined : rewritten.unchangedRoot) ?? Parser.parse(latestContent);
-		const remainingBroken = findBrokenAnchorLinks(latestRoot, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
+		const noticeAnchors = new Map(brokenAnchors);
+		for (const anchor of rewritten.historicalAmbiguity) {
+			if (!finalAnchors.has(anchor) && !noticeAnchors.has(anchor)) {
+				noticeAnchors.set(anchor, undefined);
+			}
+		}
+		const remainingBroken = findBrokenAnchorLinks(latestRoot, targetTitles, noticeAnchors, isSelf, sectionLinkTemplates);
 		if (!remainingBroken.length && !rewritten.changed) {
 			return;
 		}
@@ -268,7 +282,7 @@ function targetSnapshot(
 	force: boolean,
 	lookupArchives?: (anchors: ReadonlySet<string>) => Promise<ArchiveMatches | undefined>,
 ): TargetSnapshot {
-	let historicalPromise: Promise<Map<string, string>> | undefined;
+	let historicalPromise: Promise<Map<string, string | null>> | undefined;
 	let archivesPromise: Promise<ArchiveMatches | undefined> | undefined;
 	return {
 		state,
@@ -539,10 +553,7 @@ async function repairAnchorWindows(
 	});
 	if (!caughtUp) {
 		const output = process.env.GITHUB_OUTPUT;
-		if (shouldContinue && !process.exitCode && output) {
-			await appendFile(output, 'anchor_continue=true\n');
-		}
-		warnWriteDependency('清理讨论页锚点提示', '仍有未完成的扫描区间，已完成区间的进度已保存；下次从断点续跑。');
+		await finishIncompleteAnchorScan(shouldContinue, output ? () => appendFile(output, 'anchor_continue=true\n') : undefined);
 	} else if (!canStartWork()) {
 		warnWriteDependency('清理讨论页锚点提示', '全部扫描区间已完成，进度已保存；已到本轮运行时限，清理留到下次。');
 	} else if (!process.exitCode) {

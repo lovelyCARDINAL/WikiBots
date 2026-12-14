@@ -974,3 +974,12 @@ test('CirrusSearch does not retry invalid query syntax, denied access, or mixed 
 		assert.equal(requests, 1);
 	}
 });
+
+test('abuse filter form failures never include rule text from server HTML', async () => {
+	const api = {
+		config: { baseURL: 'https://wiki.example.test/api.php' },
+		request: { post: () => Promise.resolve({ response: { status: 403, data: '<title>PRIVATE_TITLE</title><div class="errorbox">PRIVATE_RULE</div>' } }) },
+	} as unknown as Parameters<typeof submitAbuseFilterForm>[0];
+	await assert.rejects(() => submitAbuseFilterForm(api, 7, '/index.php', { wpFilterRules: 'PRIVATE_RULE' }),
+		{ message: 'Failed to confirm save for AbuseFilter 7 (HTTP 403): server rejected the save or returned the editing form' });
+});

@@ -6,13 +6,16 @@ import { assertRevisionDeleteSuccess, warnPageProtection } from '#lib/api/retry.
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { editTimeData, getTimeData } from '#lib/runtime/lastTime.ts';
+import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
+import { privateWikiError } from '#lib/runtime/wikiLogPolicy.ts';
 import { recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import {
 	deleteAvatar,
 	hideAbuseLog,
 	hidePages,
+	logRevisionSuppressionCounts,
 	queryLogs,
 } from './lib/suppress-helper.ts';
 
@@ -36,19 +39,25 @@ await runTask('Suppress/userLog', async () => {
 		.filter((title): title is string => typeof title === 'string')
 		.map((title) => title.replace(/^User:/, '')))]);
 
-	await mapLimit(userlist, 3, async (user) => {
+	const operations = ['用户页监督', '滥用日志隐藏', '头像处理'] as const;
+	const batches = await mapLimit(userlist, 3, async (user) => {
 		const results = await Promise.allSettled([
 			hidePages(zhapi, user),
 			hideAbuseLog(zhapi, user),
 			deleteAvatar(cmapi, user),
 		]);
-		for (const result of results) {
+		for (const [index, result] of results.entries()) {
 			if (result.status === 'rejected') {
-				console.error(`Failed to suppress records for ${user}:`, result.reason instanceof Error ? result.reason.message : String(result.reason));
+				logger.error(`${operations[index]}失败`, privateWikiError(result.reason));
 				process.exitCode = 1;
 			}
 		}
+		return results;
 	});
+	for (const [index, label] of operations.entries()) {
+		const succeeded = batches.filter((results) => results[index]?.status === 'fulfilled').length;
+		logger.info(`${label}：批次成功 ${succeeded}，失败 ${batches.length - succeeded}`);
+	}
 
 	const idlist = await Promise.all([
 		mapLimit(userlist, 3, async (user) => {
@@ -74,7 +83,7 @@ await runTask('Suppress/userLog', async () => {
 	await mapLimit(splitAndJoin(idlist, 500), 3, async (ids) => {
 		try {
 			const { data } = await cmapi.postWithToken<{
-				revisiondelete?: { status?: string; items?: Array<{ status: string; id: number; action: string; type: string }> };
+				revisiondelete?: { status?: string; items?: Array<{ status: string }> };
 			}>('csrf', {
 				action: 'revisiondelete',
 				type: 'logging',
@@ -84,14 +93,13 @@ await runTask('Suppress/userLog', async () => {
 				reason: 'test',
 				tags: 'Bot',
 			}, { retry: 50 });
-			console.log(JSON.stringify(data.revisiondelete?.items
-				?.map(({ status, id, action, type }) => ({ status, id, action, type }))));
+			logRevisionSuppressionCounts(data, ids.split('|').length);
 			assertRevisionDeleteSuccess(data, ids.split('|').length);
 		} catch (error) {
 			if (warnPageProtection(error, 'revisiondelete(logging)')) {
 				return;
 			}
-			const reason = error instanceof Error ? error.message : String(error);
+			const reason = privateWikiError(error);
 			recordWriteFailure(`revisiondelete(logging: ${ids.split('|').length} 条)`, reason);
 			console.error('revisiondelete(logging) 执行失败:', reason);
 			process.exitCode = 1;
@@ -102,4 +110,4 @@ await runTask('Suppress/userLog', async () => {
 		await editTimeData('hide-user-log', lestart);
 	}
 
-});
+}, { privateLogs: true });
