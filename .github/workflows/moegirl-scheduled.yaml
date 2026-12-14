@@ -107,6 +107,7 @@ on:
           - suppress-page-log
           - suppress-revoke-user
           - suppress-user-log
+          - titleblacklist-sync
           - update-override-category
       target_page:
         description: "Archive board to check (for anchor-fix-archive). Leave blank to run normally."
@@ -1105,3 +1106,23 @@ jobs:
         env:
           MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
         run: npm run bot -- suppress-user-log
+
+  titleblacklist-sync:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-titleblacklist-sync
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'titleblacklist-sync'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run titleblacklist-sync
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- titleblacklist-sync
