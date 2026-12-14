@@ -75,4 +75,4 @@ await runTask('Suppress/pageLog', async () => {
 	} else {
 		await editTimeData('hide-page-log', lestart);
 	}
-});
+}, { privateLogs: true });
