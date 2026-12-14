@@ -30,8 +30,8 @@ export function planInterfaceTransclusionGuard(content: string): { status: 'unch
 	if (!Parser.parse(content, true).text().trim()) {
 		return { status: 'unchanged' };
 	}
-	// Only touch an existing configuration comment, never append to a live rule.
-	const comment = /^#[\t ][^\r\n]*/mu.exec(content);
+	// Keep the preformatted wrapper intact and only append to a configuration comment.
+	const comment = /^[\t ]*#(?![^\r\n]*<\/?pre\b)[^\r\n]*/imu.exec(content);
 	if (!comment) {
 		return { status: 'unsafe' };
 	}

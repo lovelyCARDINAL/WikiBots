@@ -17,3 +17,17 @@ test('interface transclusion guard skips unrecognized formats and leaves guarded
 		assert.equal(planInterfaceTransclusionGuard(content).status, 'unchanged');
 	}
 });
+
+test('interface transclusion guard uses the first indented configuration comment', () => {
+	const before = ' # Synced from zh\n# Syntax\nexample\\.org';
+	const after = ' # Synced from zh<onlyinclude></onlyinclude>\n# Syntax\nexample\\.org';
+	assert.deepEqual(planInterfaceTransclusionGuard(before), { status: 'edit', text: after });
+	assert.deepEqual(planInterfaceTransclusionGuard(after), { status: 'unchanged' });
+});
+
+test('interface transclusion guard accepts comments without spaces and preserves the pre wrapper', () => {
+	const before = ' #请保留本行<pre>\n#请在下面填写正则\n^https://example\\.org/\n#请保留本行</pre>';
+	const after = ' #请保留本行<pre>\n#请在下面填写正则<onlyinclude></onlyinclude>\n^https://example\\.org/\n#请保留本行</pre>';
+	assert.deepEqual(planInterfaceTransclusionGuard(before), { status: 'edit', text: after });
+	assert.deepEqual(planInterfaceTransclusionGuard(after), { status: 'unchanged' });
+});
