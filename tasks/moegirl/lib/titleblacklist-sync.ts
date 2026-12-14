@@ -5,7 +5,7 @@ function splitAtMarker(content: string, marker: string, site: string): [string, 
 	const lines = content.split('\n');
 	const matches = lines.flatMap((line, i) => line.trim() === marker ? [i] : []);
 	if (matches.length !== 1) {
-		throw new Error('Expected exactly one Titleblacklist sync marker on ' + site);
+		throw new Error(`Expected exactly one Titleblacklist sync marker on ${site}`);
 	}
 	const boundary = matches[0] + 1;
 	const global = lines.slice(boundary);
@@ -13,9 +13,9 @@ function splitAtMarker(content: string, marker: string, site: string): [string, 
 	const usernames = globalLines.indexOf('#{{color|red|GLOBAL USERNAMEBLACKLIST}}');
 	const titles = globalLines.indexOf('#{{color|red|GLOBAL TITLEBLACKLIST}}');
 	if (usernames < 0 || titles <= usernames || !globalLines.some((line) => line && !line.startsWith('#'))) {
-		throw new Error('Missing Titleblacklist global sections on ' + site);
+		throw new Error(`Missing Titleblacklist global sections on ${site}`);
 	}
-	return [lines.slice(0, boundary).join('\n') + '\n', global.join('\n')];
+	return [`${lines.slice(0, boundary).join('\n')}\n`, global.join('\n')];
 }
 
 export function buildTitleblacklistSync(source: string, target: string): string {
