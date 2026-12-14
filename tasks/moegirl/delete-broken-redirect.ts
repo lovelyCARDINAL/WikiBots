@@ -19,7 +19,7 @@ await runTask('Clean/brokenRedirectDelete', async () => {
 	const results = data?.query?.querypage?.results ?? [];
 	if (results.length) {
 		await mapLimit(results, 5, async (item) => {
-			if (item.ns === 2 || Number(item.title) % 2 === 1) {
+			if (item.ns === 2 || item.ns % 2 === 1) {
 				await safePostWithToken(api, 'csrf', {
 					action: 'delete',
 					title: item.title,
