@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T00:21:48Z",
-  "buildStartedAt": "2026-12-14T00:21:36Z",
+  "generatedAt": "2026-12-14T01:49:04Z",
+  "buildStartedAt": "2026-12-14T01:48:52Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
@@ -1026,8 +1026,8 @@
       },
       "tasks": {
         "anchor-fix": {
-          "status": "in_progress",
-          "timestamp": "2026-12-13T18:39:11Z",
+          "status": "timed_out",
+          "timestamp": "2026-12-14T00:39:11Z",
           "startedAt": "2026-12-13T13:18:47Z",
           "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49114482846/job/151188491828",
           "precision": "Step 精确",
