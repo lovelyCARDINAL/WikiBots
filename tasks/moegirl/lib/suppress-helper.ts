@@ -6,25 +6,50 @@ import { withRetry } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
 
-export const queryLogs = async (api: MediaWikiApi, leaction: string, leend: string, lestart?: string): Promise<Array<number | string>> => {
-	const result: Array<{ logid?: number; title?: string; comment?: string; suppressed?: boolean }> = [];
-	for await (const data of paginate(api, {
-		list: 'logevents',
-		leprop: leaction === 'avatar/delete' ? 'ids|comment' : 'title',
-		leaction,
-		lestart,
-		leend,
-		lelimit: 'max',
-		...leaction === 'avatar/delete' && { leuser: '星海-adminbot' },
-	})) {
-		if (data?.query?.logevents) {
-			result.push(...data.query.logevents);
+const avatarDeletionReason = '被隐藏的用户';
+
+export async function queryLogs(api: MediaWikiApi, leaction: string, leend: string, lestart: string): Promise<string[]> {
+	const titles = new Set<string>();
+	for await (const data of paginate(api, { list: 'logevents', leprop: 'title', leaction, lestart, leend, lelimit: 'max' })) {
+		for (const { title } of data.query?.logevents ?? []) {
+			if (typeof title === 'string') {
+				titles.add(title);
+			}
 		}
 	}
-	return leaction === 'avatar/delete'
-		? [...new Set(result.filter(({ comment, suppressed }) => !suppressed && comment === '被隐藏的用户').map(({ logid }) => logid).filter((id): id is number => typeof id === 'number'))]
-		: [...new Set(result.map(({ title }) => title).filter((title): title is string => typeof title === 'string'))];
-};
+	return [...titles];
+}
+
+export async function queryAvatarDeletionLogs(api: MediaWikiApi, actor: string, leend: string, lestart: string): Promise<number[]> {
+	const ids = new Set<number>();
+	for await (const data of paginate(api, {
+		list: 'logevents', leprop: 'ids|comment', leaction: 'avatar/delete', leuser: actor, lestart, leend, lelimit: 'max',
+	})) {
+		if (!Array.isArray(data.query?.logevents)) {
+			throw new Error('Unconfirmed avatar log query response');
+		}
+		for (const { logid, comment, suppressed } of data.query.logevents) {
+			if (!suppressed && comment === avatarDeletionReason) {
+				if (typeof logid !== 'number' || !Number.isSafeInteger(logid) || logid <= 0) {
+					throw new Error('Missing avatar deletion log ID');
+				}
+				ids.add(logid);
+			}
+		}
+	}
+	return [...ids];
+}
+
+export function assertSuppressedLogIds(
+	data: { revisiondelete?: { items?: Array<{ id: number }> } },
+	requestedIds: string,
+): void {
+	const expected = new Set(requestedIds.split('|').map(Number));
+	const returned = new Set(data.revisiondelete?.items?.map(({ id }) => id));
+	if (returned.size !== expected.size || [...expected].some((id) => !returned.has(id))) {
+		throw new Error('Suppression response did not confirm the requested log set');
+	}
+}
 
 const queryPages = async (zhapi: MediaWikiApi, apprefix: string, apnamespace: string): Promise<string[]> => {
 	const user = apprefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -170,7 +195,7 @@ export const deleteAvatar = async (cmapi: MediaWikiApi, username: string): Promi
 		await cmapi.post({
 			action: 'avatardelete',
 			username,
-			reason: '被隐藏的用户',
+			reason: avatarDeletionReason,
 		}, { retry: 50 });
 	} catch (error) {
 		if (MediaWikiApiError.is(error) && error.errors.every(({ code }) => code === 'viewavatar-noavatar')) {
