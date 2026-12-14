@@ -78,13 +78,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Checkout interface code from master
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        uses: ./.github/actions/checkout-interface-source
         with:
-          repository: MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes
-          ref: refs/heads/master
-          path: interface-source
           fetch-depth: 0
-          persist-credentials: false
       - name: Set Node.js from interface repository
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:

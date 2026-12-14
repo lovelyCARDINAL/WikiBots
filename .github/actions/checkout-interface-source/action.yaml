@@ -1,0 +1,19 @@
+name: Checkout Interface Source
+description: Check out the MoegirlPedia interface repository from master
+
+inputs:
+  fetch-depth:
+    description: Number of commits to fetch (0 for full history)
+    default: "1"
+
+runs:
+  using: composite
+  steps:
+    - name: Checkout interface code from master
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        repository: MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes
+        ref: refs/heads/master
+        path: interface-source
+        fetch-depth: ${{ inputs.fetch-depth }}
+        persist-credentials: false

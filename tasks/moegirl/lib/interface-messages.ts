@@ -1,6 +1,39 @@
+import { glob, readFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { MediaWikiApi } from 'wiki-saikou';
+import { parse } from 'yaml';
 import paginate from '#lib/api/paginate.ts';
 import { REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
+
+type Site = 'zh' | 'cm';
+type MessageGroup = [title: string, key: string, sites: Site[]];
+type MessageConfig = Record<string, { title?: string[]; site?: Site[] }>;
+const suffixes = ['', '/zh-hans', '/zh-cn', '/zh-hant', '/zh-tw', '/zh-hk'];
+
+export async function readSharedGadgetNames(repo: string): Promise<string[]> {
+	const root = path.join(repo, 'src', 'gadgets');
+	const names: string[] = [];
+	for await (const file of glob('*/definition.yaml', { cwd: root })) {
+		const config = parse(await readFile(path.join(root, file), 'utf8')) as { _sites?: unknown } | null;
+		if (Array.isArray(config?._sites) && config._sites.includes('zh') && config._sites.includes('commons')) {
+			names.push(path.dirname(file));
+		}
+	}
+	if (!names.length) {
+		throw new Error('界管库没有同时定义于中文站和共享站的小工具，请检查界管库检出路径及 _sites。');
+	}
+	return names.sort();
+}
+
+export function buildInterfaceMessagePageGroup(gadgetNames: string[], config: MessageConfig): MessageGroup[] {
+	const gadgetPages = gadgetNames.flatMap((name) => suffixes
+		.map((suffix): MessageGroup => [`MediaWiki:Gadget-${name}${suffix}`, 'Gadget', ['cm'] ]));
+	const configPages = Object.entries(config)
+		.filter(([key]) => key !== 'Gadget' && key !== 'Widget')
+		.flatMap(([key, { title = [], site = [] }]) => title.flatMap((name) => suffixes
+			.map((suffix): MessageGroup => [`MediaWiki:${name}${suffix}`, key, site])));
+	return [...gadgetPages, ...configPages];
+}
 
 interface RevisionPage {
 	title: string;

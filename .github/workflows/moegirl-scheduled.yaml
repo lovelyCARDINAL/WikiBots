@@ -378,12 +378,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Checkout interface code from master
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes
-          ref: refs/heads/master
-          path: interface-source
-          persist-credentials: false
+        uses: ./.github/actions/checkout-interface-source
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Protect and remove fonts according to the allowlist
@@ -456,6 +451,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - name: Checkout interface code from master
+        uses: ./.github/actions/checkout-interface-source
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run interface-messages-sync
