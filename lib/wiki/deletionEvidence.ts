@@ -22,7 +22,7 @@ interface Page {
 	contentmodel?: string;
 }
 
-type PageQuery = { query?: { pages?: Page[] } };
+type PageQuery = { warnings?: unknown; query?: { pages?: Page[] } };
 
 function readPage(data: PageQuery, pageid: number, ns: number): Page | undefined {
 	const pages = data.query?.pages;
@@ -62,13 +62,16 @@ export async function checkDeletionAuthors(
 		action: 'query', prop: 'revisions', pageids: pageid, rvprop: 'ids|user', rvlimit: 'max', rvdir: 'newer',
 	}, { retry: 15 })) {
 		const page = readPage(data, pageid, ns);
-		if (data.error || data.errors?.length || !page?.revisions?.length || title && title !== page.title) {
+		if (data.error || data.errors?.length || data.warnings || !page || title && title !== page.title) {
 			return { status: 'unknown' };
 		}
 		({ title } = page);
+		if (!page.revisions?.length) {
+			return { status: 'ineligible' };
+		}
 		for (const revision of page.revisions) {
 			if (!validRevision(revision) || revision.parentid !== latest) {
-				return { status: 'unknown' };
+				return { status: 'ineligible' };
 			}
 			const user = revision.user!;
 			if (latest === 0) {
@@ -101,49 +104,24 @@ type FindNomination = (source: string) => string | null | undefined;
 export async function checkOwnerNomination(
 	api: MediaWikiApi, pageid: number, findNomination: FindNomination,
 ): Promise<{ title: string; revid: number } | undefined> {
-	const current = await readCurrentPage(api, pageid, 2);
-	if (current?.contentmodel !== 'wikitext' || !current.lastrevid || !Number.isSafeInteger(current.lastrevid)) {
+	const { data } = await api.post<PageQuery>({
+		action: 'query', prop: 'info|revisions', pageids: pageid, rvprop: 'ids|user|userid|content', rvlimit: 1,
+	}, { retry: 15 });
+	if (!data || data.error || data.errors?.length || data.warnings) {
+		return undefined;
+	}
+	const current = readPage(data, pageid, 2);
+	const revision = current?.revisions?.[0];
+	if (current?.contentmodel !== 'wikitext' || current.revisions?.length !== 1 || !revision
+		|| !Number.isSafeInteger(revision.revid) || revision.revid <= 0 || revision.revid !== current.lastrevid) {
 		return undefined;
 	}
 	const owner = userPageOwner(current.title);
-	if (!owner) {
+	const source = revision.slots?.main?.content ?? revision.content;
+	if (!owner || revision.userhidden || revision.user !== owner || !revision.userid || revision.userid <= 0
+		|| revision.texthidden || revision.slots?.main?.texthidden || typeof source !== 'string') {
 		return undefined;
 	}
-	const revid = current.lastrevid;
-	let expected = revid;
-	let nomination: string | undefined;
-	let addedBy: Revision | undefined;
-	for await (const data of paginate<PageQuery>(api, {
-		action: 'query', prop: 'revisions', pageids: pageid, rvprop: 'ids|user|userid|content', rvlimit: 10, rvdir: 'older',
-	}, { retry: 15 })) {
-		const page = readPage(data, pageid, 2);
-		if (data.error || data.errors?.length || page?.title !== current.title || !page.revisions?.length) {
-			return undefined;
-		}
-		for (const revision of page.revisions) {
-			if (!validRevision(revision) || revision.revid !== expected) {
-				return undefined;
-			}
-			const source = revision.slots?.main?.content ?? revision.content;
-			if (revision.texthidden || revision.slots?.main?.texthidden || typeof source !== 'string') {
-				return undefined;
-			}
-			const found = findNomination(source);
-			if (found === undefined || nomination === undefined && found === null) {
-				return undefined;
-			}
-			if (found === null) {
-				return addedBy?.user === owner && (addedBy.userid ?? 0) > 0 ? { title: current.title, revid } : undefined;
-			}
-			if (nomination !== undefined && found !== nomination) {
-				return undefined;
-			}
-			nomination = found;
-			addedBy = revision;
-			expected = revision.parentid;
-			if (expected === 0) {
-				return addedBy.user === owner && (addedBy.userid ?? 0) > 0 ? { title: current.title, revid } : undefined;
-			}
-		}
-	}
+	const marker = findNomination(source);
+	return typeof marker === 'string' ? { title: current.title, revid: revision.revid } : undefined;
 }

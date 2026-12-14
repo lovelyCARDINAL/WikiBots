@@ -45,12 +45,18 @@ test('Moegirl follows continuation and stops on the first unapproved author', as
 	assert.equal(requests[1].continue, '||');
 });
 
-test('Moegirl fails closed for incomplete/hidden history and rejects changed or moved pages', async () => {
+test('Moegirl rejects incomplete or hidden history, but leaves a failed query undecided', async () => {
 	const maintainers = new Set([maintainer]);
 	const { api } = mockApi(page([revision(1, owner)], 'next'), page([revision(3, owner)]));
-	assert.deepEqual(await checkDeletionAuthors(api, 1, 2, maintainers), { status: 'unknown' });
+	assert.deepEqual(await checkDeletionAuthors(api, 1, 2, maintainers), { status: 'ineligible' });
 	const hidden = mockApi(page([{ ...revision(1, owner), userhidden: true }]));
-	assert.deepEqual(await checkDeletionAuthors(hidden.api, 1, 2, maintainers), { status: 'unknown' });
+	assert.deepEqual(await checkDeletionAuthors(hidden.api, 1, 2, maintainers), { status: 'ineligible' });
+	const missing = mockApi(page([]));
+	assert.deepEqual(await checkDeletionAuthors(missing.api, 1, 2, maintainers), { status: 'ineligible' });
+	const failed = mockApi({ error: { code: 'internal_api_error' } });
+	assert.deepEqual(await checkDeletionAuthors(failed.api, 1, 2, maintainers), { status: 'unknown' });
+	const unconfirmed = mockApi({});
+	assert.deepEqual(await checkDeletionAuthors(unconfirmed.api, 1, 2, maintainers), { status: 'unknown' });
 	const latest = mockApi(page([], undefined, { lastrevid: 4 }));
 	assert.equal(await isCurrentDeletionRevision(latest.api, 1, 2, 'User:Example/Sandbox', 3), false);
 	const moved = mockApi(page([], undefined, { title: 'User:Other/Sandbox' }));
@@ -77,28 +83,25 @@ test('BWIKI only recognizes direct live nominations', () => {
 	assert.equal(findNs2dNomination('{{ns2d}}\n{{ns2d}}'), undefined);
 });
 
-test('BWIKI checks who added the current marker, not the last editor', async () => {
-	const marker = '{{ns2d}}';
-	const proven = mockApi(
-		page([]),
-		page([revision(3, 'Other', `${marker }\nCopyedit`)], 'next'),
-		page([revision(2, owner, marker), revision(1, 'Other')]),
-	);
+test('BWIKI reads only the current revision and accepts a direct nomination from its owner', async () => {
+	const proven = mockApi(page([revision(3, owner, '{{ns2d}}', 1)], 'older'));
 	assert.deepEqual(await checkOwnerNomination(proven.api, 1, findNs2dNomination), { title: 'User:Example/Sandbox', revid: 3 });
-	assert.equal(proven.requests[2].rvcontinue, 'next');
-	const notProven = mockApi(page([]), page([revision(3, owner, marker), revision(2, 'Other', marker), revision(1, owner)]));
-	assert.equal(await checkOwnerNomination(notProven.api, 1, findNs2dNomination), undefined);
+	assert.equal(proven.requests.length, 1);
+	assert.equal(proven.requests[0].rvlimit, 1);
+	assert.equal(proven.requests[0].rvcontinue, undefined);
 });
 
-test('BWIKI rejects missing parents, hidden content and changed markers', async () => {
+test('BWIKI requires the current revision, owner, and direct nomination to be visible', async () => {
 	const marker = '{{ns2d}}';
-	for (const revisions of [
-		[revision(3, owner, marker), revision(1, owner)],
-		[revision(3, owner, marker), { ...revision(2, owner), texthidden: true }],
-		[revision(3, owner, marker), revision(2, owner, '{{ns2d|changed}}'), revision(1, owner)],
-		[revision(3, owner, marker)],
+	for (const response of [
+		page([revision(3, 'Other', marker)]),
+		page([{ ...revision(3, owner, marker), userhidden: true }]),
+		page([{ ...revision(3, owner, marker), texthidden: true }]),
+		page([revision(3, owner, '{{other|{{ns2d}}}}')]),
+		page([revision(3, owner, marker)], undefined, { lastrevid: 4 }),
+		page([]),
 	]) {
-		const { api } = mockApi(page([]), page(revisions));
+		const { api } = mockApi(response);
 		assert.equal(await checkOwnerNomination(api, 1, findNs2dNomination), undefined);
 	}
 });
