@@ -16,3 +16,7 @@ updates:
       timezone: Asia/Shanghai
     reviewers:
       - lovelyCARDINAL
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
