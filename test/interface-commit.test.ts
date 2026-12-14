@@ -35,6 +35,20 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	assert.doesNotMatch(newCode.text, /example\.test/);
 });
 
+test('GHIA body keeps 500 characters before escaping and adds the dbot truncation marker', () => {
+	const sha = 'a'.repeat(40);
+	const email = 'author@example.test';
+	const format = (body: string) => interfaceCommitFromGit(
+		[sha, 'Author', email, 'fix: example', body].join('\0'),
+		new Map([ [email, '作者'] ]),
+	)?.body;
+	const prefix = `${'字'.repeat(497)}\n|😀`;
+	const escaped = `${'字'.repeat(497)}↩&#124;😀`;
+
+	assert.equal(format(prefix), escaped);
+	assert.equal(format(`${prefix}尾`), `${escaped}[...&#93;`);
+});
+
 test('GitHub service accounts can use their own bot login when absent from mailmap', () => {
 	const sha = 'a'.repeat(40);
 	const raw = (name: string, email: string) => [sha, name, email, 'chore: update dependency'].join('\0');

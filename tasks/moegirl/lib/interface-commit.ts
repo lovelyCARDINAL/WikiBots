@@ -25,18 +25,32 @@ export function parseInterfaceMailmap(text: string): Map<string, string> {
 	return entries;
 }
 
-function wikiText(value: string, limit = 180): string {
-	const clean = value.replace(/[\w.!#$%&*+/=?^_{}~-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
+function cleanWikiText(value: string): string {
+	return value.replace(/[\w.!#$%&*+/=?^_{}~-]+@[\w.-]+\.[a-z]{2,}/gi, '[email]')
 		.replace(/[\r\n\s]+/g, ' ').trim();
+}
+
+function escapeWikiCharacter(char: string): string {
+	return /[&<>[\]{}|'=~]/.test(char) ? `&#${char.codePointAt(0)};` : char;
+}
+
+function wikiText(value: string, limit = 180): string {
 	let text = '';
-	for (const char of clean) {
-		const escaped = /[&<>[\]{}|'=~]/.test(char) ? `&#${char.codePointAt(0)};` : char;
+	for (const char of cleanWikiText(value)) {
+		const escaped = escapeWikiCharacter(char);
 		if (Buffer.byteLength(text + escaped) > limit) {
 			return `${text}…`;
 		}
 		text += escaped;
 	}
 	return text;
+}
+
+function wikiCommitBody(value: string): string {
+	const chars = Array.from(cleanWikiText(value));
+	const body = chars.slice(0, 500).map(escapeWikiCharacter).join('');
+	// Match dbot's body preview without counting wikitext entities as multiple characters.
+	return chars.length > 500 ? `${body}[...&#93;` : body;
 }
 
 function mappedInterfaceAuthor(map: ReadonlyMap<string, string>, email: string): string | undefined {
@@ -71,7 +85,7 @@ export function interfaceCommitFromGit(raw: string, map: ReadonlyMap<string, str
 		const match = /^([^<>]+)\s+<([^<>]+)>\s*$/.exec(line);
 		return match ? [formatCoAuthor(map, match[1].trim(), match[2].trim())] : [];
 	});
-	const body = wikiText(rawBody.split(/\r?\n/).filter((line) => !/^co-authored-by\s*:/i.test(line)).join('\n').trim().replaceAll('\n', '↩'), 380);
+	const body = wikiCommitBody(rawBody.split(/\r?\n/).filter((line) => !/^co-authored-by\s*:/i.test(line)).join('\n').trim().replaceAll('\n', '↩'));
 	return { sha, subject: wikiText(subject), author: by, coAuthors: [...new Set(coAuthors)].filter((name) => name !== by), body };
 }
 
