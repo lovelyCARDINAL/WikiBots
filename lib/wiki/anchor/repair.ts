@@ -71,7 +71,7 @@ function collectUnresolvedAnchors(
 	content: string,
 	normalizedTargetTitles: Set<string>,
 	finalAnchors: Set<string>,
-	renameMap: ReadonlyMap<string, string>,
+	renameMap: ReadonlyMap<string, string | null>,
 	pageTitle: string,
 	sectionLinkTemplates?: RegExp,
 	checkArchives = false,
@@ -97,7 +97,7 @@ interface ProcessCandidateOptions {
 	state: PageAnchorState;
 	fuzzyMap: Map<string, string>;
 	resolveVariantRenames: ResolveVariantRenames;
-	getHistoricalRenames: () => Promise<Map<string, string>>;
+	getHistoricalRenames: () => Promise<Map<string, string | null>>;
 	getArchiveMatches?: () => Promise<ArchiveMatches | undefined>;
 	options: AnchorRepairOptions;
 }
@@ -114,7 +114,7 @@ async function rewriteCandidatePage({
 	getHistoricalRenames,
 	getArchiveMatches,
 	options,
-}: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string } | undefined> {
+}: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string; historicalAmbiguity: Set<string> } | undefined> {
 	const { sectionLinkTemplates, deniesEdit, formatSummary, tags } = options;
 	const revision = await fetchPageRevision(api, pageTitle);
 	const content = revision?.content;
@@ -128,6 +128,15 @@ async function rewriteCandidatePage({
 	const unresolved = historyTruncated ? new Set<string>()
 		: collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates, !!getArchiveMatches);
 	const resolved = new Map<string, string | { title: string; anchor: string } | null>(renameMap);
+	const historicalAmbiguity = new Set<string>();
+	const historicalRenames = unresolved.size && finalAnchors.size ? await getHistoricalRenames() : new Map<string, string | null>();
+	for (const anchor of unresolved) {
+		if (historicalRenames.get(anchor) === null) {
+			historicalAmbiguity.add(anchor);
+			resolved.set(anchor, null);
+			unresolved.delete(anchor);
+		}
+	}
 	if (getArchiveMatches && unresolved.size) {
 		const archives = await getArchiveMatches();
 		for (const anchor of unresolved) {
@@ -140,7 +149,6 @@ async function rewriteCandidatePage({
 		}
 	}
 	if (unresolved.size && finalAnchors.size) {
-		const historicalRenames = await getHistoricalRenames();
 		for (const anchor of unresolved) {
 			const replacement = historicalRenames.get(anchor);
 			if (replacement) {
@@ -183,7 +191,7 @@ async function rewriteCandidatePage({
 		console.log(JSON.stringify(data));
 	}
 
-	return { changed, latestContent };
+	return { changed, latestContent, historicalAmbiguity };
 }
 
 async function processCandidatePage(
@@ -225,7 +233,13 @@ async function processCandidatePage(
 		}
 		const { targetTitles, state: { brokenAnchors, finalAnchors } } = refreshed;
 		const isSelf = parsedPageTitle.title === normalizedTarget;
-		const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
+		const noticeAnchors = new Map(brokenAnchors);
+		for (const anchor of rewritten.historicalAmbiguity) {
+			if (!finalAnchors.has(anchor) && !noticeAnchors.has(anchor)) {
+				noticeAnchors.set(anchor, undefined);
+			}
+		}
+		const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, noticeAnchors, isSelf, sectionLinkTemplates);
 		if (!remainingBroken.length && !rewritten.changed) {
 			return;
 		}
@@ -263,7 +277,7 @@ function targetSnapshot(
 	force: boolean,
 	lookupArchives?: (anchors: ReadonlySet<string>) => Promise<ArchiveMatches | undefined>,
 ): TargetSnapshot {
-	let historicalPromise: Promise<Map<string, string>> | undefined;
+	let historicalPromise: Promise<Map<string, string | null>> | undefined;
 	let archivesPromise: Promise<ArchiveMatches | undefined> | undefined;
 	return {
 		state,

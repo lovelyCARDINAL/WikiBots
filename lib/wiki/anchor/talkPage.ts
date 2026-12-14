@@ -1,6 +1,5 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { isRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import type { ExtToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { normalizeAnchor } from './index.ts';
 
@@ -181,7 +180,7 @@ const DEFAULT_ARCHIVE_TEMPLATES = [
 
 /**
  * Load external JSON configuration from a wiki config page (defaulting to
- * `User:星海子/BotConfig/fixArchiveAnchor.json`), falling back to defaults if missing or invalid.
+ * `User:星海子/BotConfig/fixArchiveAnchor.json`), falling back to defaults only when the configuration page is confirmed missing.
  */
 async function loadFixAnchorConfig(
 	api: MediaWikiApi,
@@ -196,35 +195,52 @@ async function loadFixAnchorConfig(
 		archiveSubpages: [],
 		ignorePages: [],
 	};
-	try {
-		const { data } = await api.post<{
-			query?: { pages?: Record<string, { missing?: boolean; revisions?: Array<{ content?: string }> }> };
-		}>({
-			prop: 'revisions',
-			titles: title,
-			rvprop: 'content',
-		}, { retry: 15 });
-		const page = Object.values(data?.query?.pages || {})[0];
-		const raw = page?.revisions?.[0]?.content;
-		if (!raw || page?.missing) {
-			return defaults;
-		}
-		const parsed = JSON.parse(raw) as Partial<FixAnchorConfig>;
-		return {
-			archiveTemplates: Array.isArray(parsed.archiveTemplates) ? parsed.archiveTemplates : defaults.archiveTemplates,
-			archivePages: Array.isArray(parsed.archivePages) ? parsed.archivePages : defaults.archivePages,
-			archiveSubpages: Array.isArray(parsed.archiveSubpages)
-				? parsed.archiveSubpages.filter((entry) => typeof entry === 'string' && entry.trim())
-				: defaults.archiveSubpages,
-			ignorePages: Array.isArray(parsed.ignorePages) ? parsed.ignorePages : defaults.ignorePages,
-		};
-	} catch (err) {
-		if (isRestrictedPageRead(err)) {
-			throw err;
-		}
-		console.warn(`Failed to load ${title}, using defaults:`, err instanceof Error ? err.message : String(err));
+	const { data } = await api.post<{
+		warnings?: unknown;
+		query?: { pages?: Record<string, { missing?: boolean; invalid?: boolean; revisions?: Array<{ content?: string }> }> };
+	}>({
+		prop: 'revisions',
+		titles: title,
+		rvprop: 'content',
+	}, { retry: 15 });
+	const pages = Object.values(data?.query?.pages ?? {});
+	const page = pages[0];
+	if (data?.warnings || pages.length !== 1 || !page || page.invalid) {
+		throw new Error(`无法确认锚点配置页：${title}`);
+	}
+	if (page.missing === true) {
 		return defaults;
 	}
+	const raw = page.revisions?.[0]?.content;
+	if (typeof raw !== 'string' || !raw.trim()) {
+		throw new Error(`无法读取锚点配置页：${title}`);
+	}
+	let config: unknown;
+	try {
+		config = JSON.parse(raw);
+	} catch {
+		throw new Error(`锚点配置不是有效的 JSON：${title}`);
+	}
+	if (!config || typeof config !== 'object' || Array.isArray(config)) {
+		throw new Error(`锚点配置必须是 JSON 对象：${title}`);
+	}
+	const parsed = config as Record<string, unknown>;
+	const readList = (key: keyof FixAnchorConfig): string[] => {
+		const value = parsed[key];
+		if (value === undefined) {
+			return defaults[key];
+		}
+		if (!Array.isArray(value) || !value.every((entry): entry is string => typeof entry === 'string')) {
+			throw new Error(`锚点配置的 ${key} 必须是字符串列表：${title}`);
+		}
+		return value;
+	};
+	return {
+		archiveTemplates: readList('archiveTemplates'),
+		archivePages: readList('archivePages'),
+		archiveSubpages: readList('archiveSubpages').filter((entry) => entry.trim()),
+		ignorePages: readList('ignorePages'),
+	};
 }
 
 export type {
