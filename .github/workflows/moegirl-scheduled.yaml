@@ -440,8 +440,8 @@ jobs:
     if: |
       github.ref == 'refs/heads/main' && (
         github.event.schedule == '20 14 10,25 * *' ||
-        github.event.inputs.task == 'interface-messages-sync' ||
-        github.event.inputs.task == 'interface-messages-maintenance'
+        inputs.task == 'interface-messages-sync' ||
+        inputs.task == 'interface-messages-maintenance'
       )
     runs-on: ubuntu-latest
     outputs:
@@ -465,15 +465,15 @@ jobs:
 
   interface-messages-sync:
     needs: interface-gadget-snapshot
+    if: |
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 14 10,25 * *' ||
+        inputs.task == 'interface-messages-sync'
+      )
     concurrency:
       queue: max
       group: moegirl-scheduled-interface-messages
       cancel-in-progress: false
-    if: |
-      (
-        github.event.schedule == '20 14 10,25 * *' ||
-        github.event.inputs.task == 'interface-messages-sync'
-      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -492,13 +492,13 @@ jobs:
   interface-messages-maintenance:
     needs: [interface-gadget-snapshot, interface-messages-sync]
     if: |
-      !cancelled() && needs.interface-gadget-snapshot.result == 'success' && (
-        (github.event.schedule == '20 14 10,25 * *' && needs.interface-messages-sync.result == 'success') ||
-        github.event.inputs.task == 'interface-messages-maintenance'
+      github.ref == 'refs/heads/main' && !cancelled() && needs.interface-gadget-snapshot.result == 'success' && (
+        (github.event_name == 'schedule' && needs.interface-messages-sync.result == 'success') ||
+        inputs.task == 'interface-messages-maintenance'
       )
     concurrency:
       queue: max
-      group: moegirl-interface-messages-maintenance
+      group: moegirl-scheduled-interface-messages
       cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
