@@ -34,6 +34,9 @@ test('retirement verifies old per-site manifests, exact package titles, and pinn
 		assert.deepEqual(history.get('zh'), new Set(['MediaWiki:Gadget-Example.js', 'MediaWiki:Gadget-generated.css']));
 		assert.deepEqual(history.get('commons'), new Set(['MediaWiki:Gadget-Example.js']));
 		assert.equal(await verifyHistoricalInterfaceSource(repo, current, `tree/${before}/packages/Example`, 'MediaWiki:Gadget-generated.css', new Set()), true);
+		assert.equal(await verifyHistoricalInterfaceSource(repo, current, 'tree/master/packages/Example', 'MediaWiki:Gadget-generated.css', new Set(), before), true);
+		assert.equal(await verifyHistoricalInterfaceSource(repo, current, 'tree/master/packages/Example', 'MediaWiki:Gadget-generated.css', new Set(), current), false);
+		assert.equal(await verifyHistoricalInterfaceSource(repo, current, 'tree/master/packages/Example', 'MediaWiki:Gadget-generated.css', new Set()), false);
 		assert.equal(await verifyHistoricalInterfaceSource(repo, current, `tree/${current}/packages/Example`, 'MediaWiki:Gadget-generated.css', new Set()), false);
 		assert.equal(await verifyHistoricalInterfaceSource(repo, current, `tree/${before}/packages/Example`, 'MediaWiki:Gadget-other.css', new Set()), false);
 		assert.equal(await verifyHistoricalInterfaceSource(repo, current, `tree/${before}`, 'MediaWiki:Gadget-generated.css', new Set()), false);
