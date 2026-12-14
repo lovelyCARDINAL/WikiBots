@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 
 export const archiveLimit = 750;
-const mainLimit = 500;
-export const retentionMs = 14 * 24 * 60 * 60 * 1000;
+const mainLimit = 200;
+export const retentionMs = 10 * 24 * 60 * 60 * 1000;
 const mainMarker = /^<!-- FileInfo first row: (\d+) -->\n/;
 const archiveMarker = /\n<!-- FileInfo archived: (\d+) (\d+) ([a-f0-9]{64}) -->$/;
 const rowStart = '\n|-\n';
@@ -42,7 +42,7 @@ export function cutoffRows(current: ReturnType<typeof readFileInfoMain>, histori
 		const skipped = first - oldFirst;
 		const overlap = older.slice(skipped);
 		if (!overlap.every((row, i) => rows[i] === row)) {
-			throw new Error('FileInfo rows changed since the 14-day cutoff');
+			throw new Error('FileInfo rows changed since the 10-day cutoff');
 		}
 		return overlap.length;
 	}
@@ -56,7 +56,7 @@ export function cutoffRows(current: ReturnType<typeof readFileInfoMain>, histori
 			return n;
 		}
 	}
-	throw new Error('Cannot match legacy FileInfo rows to the 14-day cutoff');
+	throw new Error('Cannot match legacy FileInfo rows to the 10-day cutoff');
 }
 
 export function archiveRowCount(total: number, expired: number) {

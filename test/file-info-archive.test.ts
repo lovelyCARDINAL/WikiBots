@@ -14,8 +14,10 @@ test('legacy cutoff keeps only the overlap after manual archiving', () => {
 	const current = oldMain(1401, 600);
 	const past = oldMain(1, 1600);
 	assert.equal(cutoffRows(current, past), 200);
-	assert.equal(archiveRowCount(600, 200), 200);
-	assert.equal(archiveRowCount(1100, 400), 600);
+	assert.equal(archiveRowCount(300, 200), 200);
+	assert.equal(archiveRowCount(600, 200), 400);
+	assert.equal(archiveRowCount(200, 0), 0);
+	assert.equal(archiveRowCount(201, 0), 1);
 	assert.throws(() => cutoffRows(current, oldMain(1, 10)), /Cannot match/);
 });
 
