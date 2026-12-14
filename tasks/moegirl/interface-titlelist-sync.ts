@@ -26,7 +26,7 @@ async function readTitleblacklist(api: MediaWikiApi) {
 	return { pageid: page.pageid, revid: rev.revid, content: rev.content };
 }
 
-await runTask('Interface/titleblacklist-sync', async () => {
+await runTask('Interface/interface-titlelist-sync', async () => {
 	const [zh, cm] = await Promise.all([createAndLogin('zh', 'abot'), createAndLogin('cm', 'abot')]);
 	const [source, target] = await Promise.all([readTitleblacklist(zh), readTitleblacklist(cm)]);
 	const text = buildTitleblacklistSync(source.content, target.content);

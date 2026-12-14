@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildTitleblacklistSync } from '../tasks/moegirl/lib/titleblacklist-sync.ts';
+import { buildTitleblacklistSync } from '#moegirl/lib/titleblacklist-sync.ts';
 
 const zh = "#'''''机器人识别处，请勿修改本行。'''''";
 const cm = " #'''''以下内容由机器人同步自[[zhmoe:MediaWiki:Titleblacklist]]，请勿修改本行和下文。'''''";
