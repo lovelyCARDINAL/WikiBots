@@ -3,8 +3,9 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { saveOrDeleteTalkPage } from '#lib/wiki/deletePage.ts';
 import {
-	gadgetMessageNoticeTemplate, gadgetMessageSites, hasGadgetNoticeCreationMarker, messagePrefix, planGadgetMessages, readGadgetMessagePages,
+	gadgetMessageNoticeTemplate, gadgetMessageSites, messagePrefix, planGadgetMessages, readGadgetMessagePages,
 	updateGadgetMessageNotice, type GadgetPage, type MissingGadgetMessages,
 } from './lib/interface-messages-maintenance.ts';
 import { readGadgetNamesBySite } from './lib/interface-messages.ts';
@@ -46,56 +47,33 @@ async function readNoticedRoots(zh: MediaWikiApi): Promise<string[]> {
 export async function notifyGadgetMessage(zh: MediaWikiApi, root: string, missing: MissingGadgetMessages): Promise<void> {
 	const title = root.replace(/^MediaWiki:/, 'MediaWiki talk:');
 	const { data } = await zh.post<{
-		query?: { userinfo?: { id: number; name: string }; pages: Array<{
-			pageid?: number;
-			title: string;
+		query?: { pages: Array<{
 			missing?: boolean;
 			redirect?: boolean;
 			lastrevid?: number;
-			revisions?: Array<{ revid: number; parentid?: number; user?: string; slots?: { main?: { content?: string } } }>;
+			revisions?: Array<{ slots?: { main?: { content?: string } } }>;
 		}> };
-	}>({ titles: title, prop: 'info|revisions', meta: 'userinfo', rvprop: 'ids|user|content', rvslots: 'main', formatversion: 2 });
+	}>({ titles: title, prop: 'info|revisions', rvprop: 'content', rvslots: 'main', formatversion: 2 });
 	const talk = data.query?.pages[0];
-	const revision = talk?.revisions?.[0];
-	const content = talk?.missing ? '' : revision?.slots?.main?.content;
+	const content = talk?.missing ? '' : talk?.revisions?.[0]?.slots?.main?.content;
 	if (!talk || talk.redirect || typeof content !== 'string' || !talk.missing && !talk.lastrevid) {
 		console.warn(`无法核对讨论页，跳过提醒：${title}`);
 		return;
 	}
-	const text = updateGadgetMessageNotice(content, missing, talk.missing);
+	const text = updateGadgetMessageNotice(content, missing);
 	if (text === content) {
 		return;
 	}
-	const account = data.query?.userinfo;
-	if (!text.trim() && talk.pageid && revision?.parentid === 0 && revision.revid === talk.lastrevid
-		&& account?.id && revision.user === account.name && hasGadgetNoticeCreationMarker(content)) {
-		// The delete API has no baserevid parameter. Recheck identity and latest revision first.
-		const { data: latest } = await zh.post<{
-			query?: { pages: Array<{ pageid?: number; title: string; lastrevid?: number }> };
-		}>({ pageids: talk.pageid, prop: 'info', formatversion: 2 });
-		const current = latest.query?.pages[0];
-		if (current?.pageid !== talk.pageid || current.title !== talk.title || current.lastrevid !== revision.revid) {
-			console.warn(`讨论页已变更，跳过删除：${title}`);
-			return;
-		}
-		await safePostWithToken(zh, 'csrf', {
-			action: 'delete',
-			pageid: talk.pageid,
-			reason: '界面消息已补齐，清理仅由机器人创建的空讨论页',
-			watchlist: 'nochange',
-		}, { required: true, retry: 1 });
-		return;
-	}
-	await safePostWithToken(zh, 'csrf', {
-		action: 'edit',
+	const resolved = Object.keys(missing).length === 0;
+	await saveOrDeleteTalkPage(zh, {
 		title,
-		summary: Object.keys(missing).length ? '更新缺失界面消息提醒' : '移除已处理的缺失界面消息提醒',
-		text,
-		...talk.missing ? { createonly: true } : { baserevid: talk.lastrevid, nocreate: true },
-		bot: true,
+		content: text,
+		baseRevisionId: talk.missing ? undefined : talk.lastrevid,
+		allowDelete: resolved,
+		summary: resolved ? '移除已处理的缺失界面消息提醒' : '更新缺失界面消息提醒',
+		deleteReason: '界面消息已补齐，移除提醒并删除空白讨论页',
 		tags: 'Bot',
-		watchlist: 'nochange',
-	}, { required: true, retry: 1 });
+	});
 }
 
 async function removeMessage(api: MediaWikiApi, { pageid, title }: GadgetPage): Promise<void> {
