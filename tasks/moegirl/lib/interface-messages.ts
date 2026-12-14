@@ -31,7 +31,7 @@ export function buildInterfaceMessagePageGroup(gadgetNames: string[], config: Me
 	const configPages = Object.entries(config)
 		.filter(([key]) => key !== 'Gadget' && key !== 'Widget')
 		.flatMap(([key, { title = [], site = [] }]) => title.flatMap((name) => suffixes
-			.map((suffix): MessageGroup => [`MediaWiki:${name}${suffix}`, key, site ])));
+			.map((suffix): MessageGroup => [`MediaWiki:${name}${suffix}`, key, site])));
 	return [...gadgetPages, ...configPages];
 }
 
