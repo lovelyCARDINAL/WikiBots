@@ -65,6 +65,7 @@ All monthly tasks are scheduled at 22:20.
 | 12 | 27 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
 | 13 | 28 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
 | 14 | 29 | 🟢 [report-bot-use-warning](./report-bot-use-warning.ts) |
+| 15 | 30 | 🔴 [font-maintenance](./font-maintenance.ts) |
 
 The second Bot-use warning update is skipped in February in non-leap years.
 

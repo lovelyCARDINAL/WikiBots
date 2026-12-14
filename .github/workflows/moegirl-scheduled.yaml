@@ -32,6 +32,7 @@ run-name: >-
       || (github.event.schedule == '20 14 12,27 * *' && '22:20 abuse-filter-sync')
       || (github.event.schedule == '20 14 13,28 * *' && '22:20 report-need-improve-vtuber')
       || (github.event.schedule == '20 14 14,29 * *' && '22:20 report-bot-use-warning')
+      || (github.event.schedule == '20 14 15,30 * *' && '22:20 font-maintenance')
       || github.event_name
     )
   }}
@@ -65,6 +66,7 @@ on:
     - cron: "20 14 12,27 * *" # abuse-filter-sync (days 12 and 27 at 22:20 UTC+8)
     - cron: "20 14 13,28 * *" # report-need-improve-vtuber (days 13 and 28 at 22:20 UTC+8)
     - cron: "20 14 14,29 * *" # report-bot-use-warning (days 14 and 29 at 22:20 UTC+8)
+    - cron: "20 14 15,30 * *" # font-maintenance (days 15 and 30 at 22:20 UTC+8)
   workflow_dispatch:
     inputs:
       task:
@@ -81,6 +83,7 @@ on:
           - blocked-remove-userrights
           - category-redirect-add-template
           - file-revision-delete
+          - font-maintenance
           - interface-messages-sync
           - interface-protection
           - interface-visibility
@@ -851,6 +854,38 @@ jobs:
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
         run: npm run bot -- report-bot-use-warning
+
+  font-maintenance:
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-font-maintenance
+      cancel-in-progress: false
+    if: |
+      github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 14 15,30 * *' ||
+        github.event.inputs.task == 'font-maintenance'
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout WikiBots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Checkout interface code from master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes
+          ref: refs/heads/master
+          path: interface-source
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Protect and remove fonts according to the allowlist
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- font-maintenance interface-source
 
   report-bad-display-title:
     concurrency:
