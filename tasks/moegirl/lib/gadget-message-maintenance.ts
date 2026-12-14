@@ -73,7 +73,7 @@ export function updateGadgetMessageNotice(content: string, missing: MissingGadge
 	});
 	const block = args.length ? `{{${gadgetMessageNoticeTemplate.slice('Template:'.length)}|bot=${gadgetNoticeOwner}${args.join('')}}}` : '';
 	const root = Parser.parse(content);
-	const [notice] = root.querySelectorAll<TranscludeToken>('template').filter((token) => token.parentNode === root && Parser.normalizeTitle(token.name, 10).title === gadgetMessageNoticeTemplate
+	const [notice] = root.querySelectorAll<TranscludeToken>('template').filter((token) => token.parentNode === root && Parser.normalizeTitle(token.name, 10).main === gadgetMessageNoticeTemplate.slice('Template:'.length)
 		&& token.getValue('bot')?.trim() === gadgetNoticeOwner);
 	if (!notice) {
 		return block && content ? `${block}\n${content}` : block || content;
