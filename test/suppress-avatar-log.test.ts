@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { assertSuppressedLogIds, queryAvatarDeletionLogs } from '../tasks/moegirl/lib/suppress-helper.ts';
 
-test('avatar log reconciliation uses the actual actor and full checkpoint window across pages', async () => {
+test('avatar log reconciliation uses the configured actor and full checkpoint window across pages', async () => {
 	const from = '2026-12-01T00:00:00Z';
 	const to = '2026-12-08T00:02:00Z';
 	const requests: unknown[] = [];
@@ -22,10 +22,10 @@ test('avatar log reconciliation uses the actual actor and full checkpoint window
 				] } } });
 		},
 	} as unknown as MediaWikiApi;
-	assert.deepEqual(await queryAvatarDeletionLogs(api, 'Actual supervisor', from, to), [5, 8]);
+	assert.deepEqual(await queryAvatarDeletionLogs(api, '星海-oversightbot', from, to), [5, 8]);
 	const first = {
 		list: 'logevents', leprop: 'ids|comment', leaction: 'avatar/delete',
-		leuser: 'Actual supervisor', lestart: to, leend: from, lelimit: 'max',
+		leuser: '星海-oversightbot', lestart: to, leend: from, lelimit: 'max',
 	};
 	assert.deepEqual(requests, [first, { ...first, lecontinue: 'next', 'continue': '-||' }]);
 });

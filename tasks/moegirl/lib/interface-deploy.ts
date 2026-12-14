@@ -515,11 +515,13 @@ export function prepareInterfaceWrite(
 			throw new Error(`不能覆盖 ${edit.site} ${edit.title} 的自定义 _addText 字段`);
 		}
 		delete incoming._addText;
+		const source = sourceLink();
+		const history = source.file === 'src/global/zh/GHIAHistory.json';
 		return {
 			...withSummary,
 			text: JSON.stringify({
 				__WARNING__: ghiaJsonWarning,
-				_addText: refreshGhiaAttribution(commit, sourceLink(), change),
+				_addText: refreshGhiaAttribution(history ? 'master' : commit, source, change, history),
 				...incoming,
 			}, null, '\t'),
 		};
