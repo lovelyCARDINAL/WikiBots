@@ -35,11 +35,11 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	assert.doesNotMatch(newCode.text, /example\.test/);
 });
 
-test('dbot attribution preserves line breaks and public bot trailers without publishing private email', () => {
+test('dbot attribution preserves line breaks and replaces @ in both bot and ordinary trailers', () => {
 	const trailer = 'Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>';
 	assert.equal(formatDbotCommitBody(trailer), trailer.replace('@', '📧'));
 	assert.equal(formatDbotCommitBody("first\nthis gadget's code\n\nlast"), 'first↩this gadget✌s code↩↩last');
-	assert.equal(formatDbotCommitBody('Co-authored-by: Example <private@example.test>'), 'Co-authored-by: Example <[email]>');
+	assert.equal(formatDbotCommitBody('Co-authored-by: Example <private@example.test>'), 'Co-authored-by: Example <private📧example.test>');
 	assert.equal(formatDbotCommitBody('</nowiki>{{Example}}</noinclude>'), '＜/nowiki＞{{Example}}＜/noinclude＞');
 	assert.equal(formatDbotCommitBody('字'.repeat(501)), `${'字'.repeat(500)}[...]`);
 });

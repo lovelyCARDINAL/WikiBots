@@ -55,17 +55,12 @@ function wikiCommitBody(value: string): string {
 }
 
 // dbot preserves commit-message line breaks and trailers in its nowiki body.
-// Do not publish personal addresses: only the public GitHub service-bot address
-// form observed in dbot output is rendered with its mail icon.
+// Its mail-icon substitution applies to ordinary addresses as well as bot trailers.
 export function formatDbotCommitBody(value: string): string {
 	const body = value.trim()
 		.replace(/\r\n?|\n/g, '↩')
 		.replaceAll("'", '✌')
-		.replace(/[\w.!#$%&*+/=?^_{}[\]~-]+@[\w.-]+\.[a-z]{2,}/gi, (email) => {
-			return /^(?:\d+\+)?[a-z0-9][a-z0-9-]*\[bot\]@users\.noreply\.github\.com$/i.test(email)
-				? email.replace('@', '📧')
-				: '[email]';
-		})
+		.replaceAll('@', '📧')
 		// A commit message must not close the surrounding nowiki or an outer
 		// widget wrapper; retain the text with non-markup angle brackets.
 		.replace(/<\/?(?:nowiki|noinclude|includeonly|onlyinclude|script|style)\b[^>]*>/gi, (tag) => tag.replaceAll('<', '＜').replaceAll('>', '＞'));
