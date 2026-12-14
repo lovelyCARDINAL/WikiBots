@@ -174,10 +174,6 @@ export function definitionChangePaths(previous: string, next: string, site: Inte
 	return paths;
 }
 
-export function definitionGadgetNames(text: string): string[] {
-	return [...normalizeGadgetsDefinition(text).names];
-}
-
 export function definitionResourceTitles(text: string): string[] {
 	return normalizeGadgetsDefinition(text).resources;
 }

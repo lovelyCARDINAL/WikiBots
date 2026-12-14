@@ -10,19 +10,34 @@ type MessageGroup = [title: string, key: string, sites: Site[]];
 type MessageConfig = Record<string, { title?: string[]; site?: Site[] }>;
 export const interfaceMessageSuffixes = ['', '/zh-hans', '/zh-cn', '/zh-hant', '/zh-tw', '/zh-hk'];
 
-export async function readSharedGadgetNames(repo: string): Promise<string[]> {
+export async function readGadgetNamesBySite(repo: string): Promise<Record<'zh' | 'commons', string[]>> {
 	const root = path.join(repo, 'src', 'gadgets');
-	const names: string[] = [];
+	const names = { zh: [] as string[], commons: [] as string[] };
 	for await (const file of glob('*/definition.yaml', { cwd: root })) {
 		const config = parse(await readFile(path.join(root, file), 'utf8')) as { _sites?: unknown } | null;
-		if (Array.isArray(config?._sites) && config._sites.includes('zh') && config._sites.includes('commons')) {
-			names.push(path.dirname(file));
+		if (!Array.isArray(config?._sites)) {
+			throw new Error(`小工具定义缺少 _sites：${file}`);
+		}
+		for (const site of ['zh', 'commons'] as const) {
+			if (config._sites.includes(site)) {
+				names[site].push(path.dirname(file));
+			}
 		}
 	}
-	if (!names.length) {
+	for (const list of Object.values(names)) {
+		list.sort();
+	}
+	return names;
+}
+
+export async function readSharedGadgetNames(repo: string): Promise<string[]> {
+	const { zh, commons } = await readGadgetNamesBySite(repo);
+	const onCommons = new Set(commons);
+	const shared = zh.filter((name) => onCommons.has(name));
+	if (!shared.length) {
 		throw new Error('界管库没有同时定义于中文站和共享站的小工具，请检查界管库检出路径及 _sites。');
 	}
-	return names.sort();
+	return shared;
 }
 
 export function buildInterfaceMessagePageGroup(gadgetNames: string[], config: MessageConfig): MessageGroup[] {

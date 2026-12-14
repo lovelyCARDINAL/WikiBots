@@ -2,7 +2,6 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
-import { canonicalInterfaceTitle } from './interface-deploy.ts';
 import { interfaceMessageSuffixes } from './interface-messages.ts';
 
 export interface GadgetPage {
@@ -10,13 +9,14 @@ export interface GadgetPage {
 	title: string;
 }
 
-export const gadgetMessageNoticeTemplate = 'Missing message';
+export const gadgetMessageNoticeTemplate = 'Template:Missing message';
 export const gadgetNoticeOwner = 'gadget-message-maintenance';
 export const gadgetMessageSites = ['zh', 'commons'] as const;
 export type GadgetMessageSite = (typeof gadgetMessageSites)[number];
 export type MissingGadgetMessages = Partial<Record<GadgetMessageSite, string[]>>;
 
 export const messagePrefix = 'MediaWiki:Gadget-';
+const canonicalTitle = (title: string) => title.replaceAll('_', ' ').replace(/ +/g, ' ');
 const messageTitlePattern = /^MediaWiki:Gadget-([\w. -]+)(\/[^/]+)?$/;
 
 export async function readGadgetMessagePages(api: MediaWikiApi): Promise<GadgetPage[]> {
@@ -40,10 +40,10 @@ export async function readGadgetMessagePages(api: MediaWikiApi): Promise<GadgetP
 export function planGadgetMessages(
 	definedNames: readonly string[], liveNames: readonly string[], pages: readonly GadgetPage[],
 ): { missing: Map<string, string[]>; unused: GadgetPage[] } {
-	const root = (name: string) => canonicalInterfaceTitle(messagePrefix + name);
+	const root = (name: string) => canonicalTitle(messagePrefix + name);
 	const defined = new Set(definedNames.map(root));
 	const active = new Set([...defined, ...liveNames.map(root)]);
-	const existing = new Set(pages.map(({ title }) => canonicalInterfaceTitle(title)));
+	const existing = new Set(pages.map(({ title }) => canonicalTitle(title)));
 	const missing = new Map<string, string[]>();
 	for (const title of defined) {
 		const absent = interfaceMessageSuffixes.map((suffix) => title + suffix).filter((name) => !existing.has(name));
@@ -71,9 +71,9 @@ export function updateGadgetMessageNotice(content: string, missing: MissingGadge
 		const links = pages.map((page) => `[[:${site === 'commons' ? 'cm:' : ''}${page}|${page}]]`);
 		return [`|${site}=${links.join('、')}`];
 	});
-	const block = args.length ? `{{${gadgetMessageNoticeTemplate}|bot=${gadgetNoticeOwner}${args.join('')}}}` : '';
+	const block = args.length ? `{{${gadgetMessageNoticeTemplate.slice('Template:'.length)}|bot=${gadgetNoticeOwner}${args.join('')}}}` : '';
 	const root = Parser.parse(content);
-	const [notice] = root.querySelectorAll<TranscludeToken>('template').filter((token) => token.parentNode === root && Parser.normalizeTitle(token.name, 10).main === gadgetMessageNoticeTemplate
+	const [notice] = root.querySelectorAll<TranscludeToken>('template').filter((token) => token.parentNode === root && Parser.normalizeTitle(token.name, 10).title === gadgetMessageNoticeTemplate
 		&& token.getValue('bot')?.trim() === gadgetNoticeOwner);
 	if (!notice) {
 		return block && content ? `${block}\n${content}` : block || content;

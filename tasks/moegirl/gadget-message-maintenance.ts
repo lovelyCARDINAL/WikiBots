@@ -7,7 +7,7 @@ import {
 	gadgetMessageNoticeTemplate, gadgetMessageSites, messagePrefix, planGadgetMessages, readGadgetMessagePages,
 	updateGadgetMessageNotice, type GadgetPage, type MissingGadgetMessages,
 } from './lib/gadget-message-maintenance.ts';
-import { definitionGadgetNames, generateGadgetsDefinition } from './lib/interface-gadgets-definition.ts';
+import { readGadgetNamesBySite } from './lib/interface-messages.ts';
 
 async function readActiveGadgets(api: MediaWikiApi): Promise<string[]> {
 	const { data } = await api.post<{ query?: { gadgets: Array<{ id: string }> } }>({
@@ -26,7 +26,7 @@ async function readNoticedRoots(zh: MediaWikiApi): Promise<string[]> {
 	const roots: string[] = [];
 	for await (const { query } of paginate<{ query?: { embeddedin: Array<{ title: string }> } }>(zh, {
 		list: 'embeddedin',
-		eititle: `Template:${gadgetMessageNoticeTemplate}`,
+		eititle: gadgetMessageNoticeTemplate,
 		einamespace: 9,
 		eilimit: 'max',
 	})) {
@@ -66,7 +66,7 @@ async function notify(zh: MediaWikiApi, root: string, missing: MissingGadgetMess
 	await safePostWithToken(zh, 'csrf', {
 		action: 'edit',
 		title,
-		summary: text.includes(`{{${gadgetMessageNoticeTemplate}|`) ? '更新缺失界面消息提醒' : '移除已处理的缺失界面消息提醒',
+		summary: Object.keys(missing).length ? '更新缺失界面消息提醒' : '移除已处理的缺失界面消息提醒',
 		text,
 		...talk.missing ? { createonly: true } : { baserevid: talk.lastrevid, nocreate: true },
 		bot: true,
@@ -93,11 +93,14 @@ async function removeMessage(api: MediaWikiApi, { pageid, title }: GadgetPage): 
 
 await runTask('Gadgets/messageMaintenance', async () => {
 	const repo = process.argv[2] || 'interface-source';
+	const defined = await readGadgetNamesBySite(repo);
+	if (gadgetMessageSites.some((site) => !defined[site].length)) {
+		throw new Error('界管库缺少中文站或共享站的小工具定义');
+	}
 	const plans = await Promise.all(gadgetMessageSites.map(async (site) => {
-		const names = definitionGadgetNames(await generateGadgetsDefinition(repo, site));
 		const api = await createAndLogin(site === 'zh' ? 'zh' : 'cm', 'abot');
 		const [pages, live] = await Promise.all([readGadgetMessagePages(api), readActiveGadgets(api)]);
-		return { site, api, ...planGadgetMessages(names, live, pages) };
+		return { site, api, ...planGadgetMessages(defined[site], live, pages) };
 	}));
 	const notices = new Map<string, MissingGadgetMessages>();
 	for (const { site, missing } of plans) {
