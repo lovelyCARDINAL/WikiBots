@@ -20,7 +20,7 @@ run-name: >-
       || (github.event.schedule == '50 7 * * 3,0' && '15:50 suppress-user-log')
       || (github.event.schedule == '20 14 1,16 * *' && '22:20 news-subscriber')
       || (github.event.schedule == '20 14 2,17 * *' && '22:20 update-override-category')
-      || (github.event.schedule == '20 14 3,18 * *' && '22:20 interface-visibility')
+      || (github.event.schedule == '20 14 3,18 * *' && '22:20 interface-visibility → interface-titlelist-sync')
       || (github.event.schedule == '20 14 4,19 * *' && '22:20 navbox-fix-name')
       || (github.event.schedule == '20 14 5,20 * *' && '22:20 navbox-in-article')
       || (github.event.schedule == '20 14 6,21 * *' && '22:20 report-bad-display-title')
@@ -54,7 +54,7 @@ on:
     - cron: "50 7 * * 3,0" # suppress-user-log (Wed, Sun 15:50 UTC+8)
     - cron: "20 14 1,16 * *" # news-subscriber (days 1 and 16 at 22:20 UTC+8)
     - cron: "20 14 2,17 * *" # update-override-category (days 2 and 17 at 22:20 UTC+8)
-    - cron: "20 14 3,18 * *" # interface-visibility (days 3 and 18 at 22:20 UTC+8)
+    - cron: "20 14 3,18 * *" # interface-visibility → interface-titlelist-sync (days 3 and 18 at 22:20 UTC+8)
     - cron: "20 14 4,19 * *" # navbox-fix-name (days 4 and 19 at 22:20 UTC+8)
     - cron: "20 14 5,20 * *" # navbox-in-article (days 5 and 20 at 22:20 UTC+8)
     - cron: "20 14 6,21 * *" # report-bad-display-title (days 6 and 21 at 22:20 UTC+8)
@@ -414,11 +414,16 @@ jobs:
         run: npm run bot -- interface-protection
 
   interface-titlelist-sync:
+    needs: interface-visibility
     concurrency:
       queue: max
       group: moegirl-scheduled-interface-titlelist-sync
       cancel-in-progress: false
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.task == 'interface-titlelist-sync'
+    if: |
+      github.ref == 'refs/heads/main' && !cancelled() && (
+        (github.event.schedule == '20 14 3,18 * *' && needs.interface-visibility.result == 'success') ||
+        (github.event_name == 'workflow_dispatch' && inputs.task == 'interface-titlelist-sync')
+      )
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

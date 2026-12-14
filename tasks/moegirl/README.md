@@ -53,7 +53,7 @@ All monthly tasks are scheduled at 22:20.
 | --- | --- | --- |
 | 1 | 16 | 🟢 [news-subscriber](./news-subscriber.ts) |
 | 2 | 17 | 🔴 [update-override-category](./internal/update-override-category.ts) |
-| 3 | 18 | 🔴 [interface-visibility](./interface-visibility.ts) |
+| 3 | 18 | 🔴 [interface-visibility](./interface-visibility.ts) → 🔴 [interface-titlelist-sync](./interface-titlelist-sync.ts) |
 | 4 | 19 | 🔵 [navbox-fix-name](./navbox-fix-name.ts) |
 | 5 | 20 | 🔵 [navbox-in-article](./navbox-in-article.ts) |
 | 6 | 21 | 🔴 [report-bad-display-title](./report-bad-display-title.ts) |
