@@ -10,7 +10,18 @@ type MessageGroup = [title: string, key: string, sites: Site[]];
 type MessageConfig = Record<string, { title?: string[]; site?: Site[] }>;
 export const interfaceMessageSuffixes = ['', '/zh-hans', '/zh-cn', '/zh-hant', '/zh-tw', '/zh-hk'];
 
-export async function readGadgetNamesBySite(repo: string): Promise<Record<'zh' | 'commons', string[]>> {
+type GadgetNamesBySite = Record<'zh' | 'commons', string[]>;
+
+export async function readGadgetNamesBySite(repo: string, snapshot?: string): Promise<GadgetNamesBySite> {
+	if (snapshot !== undefined) {
+		const names = JSON.parse(snapshot) as Partial<GadgetNamesBySite> | null;
+		const valid = (list: unknown): list is string[] => Array.isArray(list)
+			&& list.length > 0 && list.every((name) => typeof name === 'string' && /^[\w.-]+$/.test(name));
+		if (!valid(names?.zh) || !valid(names.commons)) {
+			throw new Error('无效的小工具定义清单');
+		}
+		return { zh: names.zh, commons: names.commons };
+	}
 	const root = path.join(repo, 'src', 'gadgets');
 	const names = { zh: [] as string[], commons: [] as string[] };
 	for await (const file of glob('*/definition.yaml', { cwd: root })) {
@@ -30,8 +41,8 @@ export async function readGadgetNamesBySite(repo: string): Promise<Record<'zh' |
 	return names;
 }
 
-export async function readSharedGadgetNames(repo: string): Promise<string[]> {
-	const { zh, commons } = await readGadgetNamesBySite(repo);
+export async function readSharedGadgetNames(repo: string, snapshot?: string): Promise<string[]> {
+	const { zh, commons } = await readGadgetNamesBySite(repo, snapshot);
 	const onCommons = new Set(commons);
 	const shared = zh.filter((name) => onCommons.has(name));
 	if (!shared.length) {

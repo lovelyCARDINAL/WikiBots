@@ -93,7 +93,7 @@ async function removeMessage(api: MediaWikiApi, { pageid, title }: GadgetPage): 
 
 await runTask('Gadgets/messageMaintenance', async () => {
 	const repo = process.argv[2] || 'interface-source';
-	const defined = await readGadgetNamesBySite(repo);
+	const defined = await readGadgetNamesBySite(repo, process.env.INTERFACE_GADGET_NAMES);
 	if (gadgetMessageSites.some((site) => !defined[site].length)) {
 		throw new Error('界管库缺少中文站或共享站的小工具定义');
 	}
