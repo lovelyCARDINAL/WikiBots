@@ -32,7 +32,8 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	assert.match(newCode.text, /user=\[\[U:作者\]\]\|co-authors=\[\[U:共同作者\]\]、GH:github-actions\[bot\]/);
 	assert.match(newCode.text, /longId=a{40}\|shortId=aaaaaaaa\|summary=fix: 示例/);
 	assert.match(newCode.text, /\/\* <pre> \*\/\n\nrun\(\); \n\n\/\* <\/pre> \*\//);
-	assert.doesNotMatch(newCode.text, /example\.test/);
+	assert.match(newCode.text, /private📧example\.test↩↩Co-authored-by: C <co📧example\.test>/);
+	assert.doesNotMatch(newCode.text, /@example\.test/);
 });
 
 test('dbot attribution preserves line breaks and replaces @ in both bot and ordinary trailers', () => {
