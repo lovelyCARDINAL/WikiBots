@@ -3,7 +3,9 @@ import { createApi } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
+import logger from '#lib/runtime/logger.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { logRevisionSuppressionCounts } from './lib/suppress-helper.ts';
 
 const api = createApi('zh');
 
@@ -26,12 +28,12 @@ await runTask('Suppress/revokeUser', async () => {
 	}, {
 		retry: 15,
 	}).then(({ data: { query: { logevents } } }) => logevents.filter(({ suppressed }) => !suppressed));
-	console.log(JSON.stringify(avatarLogs));
+	logger.info(`头像日志候选：${avatarLogs.length} 条`);
 	const avatarLogIds = avatarLogs.map(({ logid }) => logid);
 	const userList = avatarLogs.map(({ title }) => title.replace(/^User:(.+?)\/?$/, '$1'));
 
-	await mapLimit(userList, 5, async (user) => {
-		await safePostWithToken(api, 'userrights', {
+	const rightsResults = await mapLimit(userList, 5, async (user) => {
+		return await safePostWithToken(api, 'userrights', {
 			action: 'userrights',
 			user,
 			remove: 'goodeditor|honoredmaintainer|techeditor|manually-confirmed|file-maintainer|extendedconfirmed|flood', /*TODO: 可能需要行政员用户组移除Bot用户组 */
@@ -41,6 +43,8 @@ await runTask('Suppress/revokeUser', async () => {
 			retry: 50,
 		});
 	});
+	const rightsConfirmed = rightsResults.filter(Boolean).length;
+	logger.info(`权限移除：尝试 ${userList.length}，确认成功 ${rightsConfirmed}，未确认 ${userList.length - rightsConfirmed}`);
 
 	const rightLogIds = await api.post<{
 		query: { logevents: Array<{ logid: number; comment: string; suppressed?: boolean }> };
@@ -56,7 +60,7 @@ await runTask('Suppress/revokeUser', async () => {
 		retry: 15,
 	}).then(({ data: { query: { logevents } } }) => logevents.filter(({ suppressed, comment }) => !suppressed && comment === '用户注销').map(({ logid }) => logid));
 
-	await safePostWithToken(api, 'csrf', {
+	const result = await safePostWithToken<{ revisiondelete?: { items?: Array<{ status?: string }> } }>(api, 'csrf', {
 		action: 'revisiondelete',
 		type: 'logging',
 		ids: [...avatarLogIds, ...rightLogIds].map(String),
@@ -68,4 +72,5 @@ await runTask('Suppress/revokeUser', async () => {
 		retry: 50,
 	});
 
-});
+	logRevisionSuppressionCounts(result?.data, avatarLogIds.length + rightLogIds.length);
+}, { privateLogs: true });

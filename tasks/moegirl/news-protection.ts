@@ -1,63 +1,63 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
+import { fetchPaginatedPages } from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
+import { type Protection, protectionUpdate } from './lib/protection-update.ts';
 
-async function queryPages(api: MediaWikiApi, apprefix: string, apprtype?: string, apprlevel?: string): Promise<Array<{ pageid: number; title: string }>> {
-	const { data: { query: { allpages } } } = await api.post<MwQueryResponse<{
-		allpages: Array<{ pageid: number; title: string }>;
-	}>>({
-		list: 'allpages',
-		aplimit: 'max',
-		apnamespace: '4',
-		apprefix,
-		apprtype,
-		apprlevel,
-	}, {
-		retry: 15,
-	});
-	return allpages;
+const prefixes = ['萌娘百科月报/20', '萌娘百科月报/月饼/20'];
+const levels = { edit: 'patrolleredit', move: 'sysop' };
+interface ArchivePage {
+	pageid: number;
+	ns: number;
+	title: string;
+	missing?: boolean;
+	invalid?: boolean;
+	protection?: Protection[];
 }
 
-await runTask('News/protect', async () => {
-	const api = await createAndLogin('zh', 'abot');
+export async function protectNewsArchives(api: MediaWikiApi, now = new Date()): Promise<void> {
+	const month = `${now.getFullYear()}年${now.getMonth() + 1}月`;
+	const pages = (await Promise.all(prefixes.map((prefix) => fetchPaginatedPages<ArchivePage>(api, {
+		generator: 'allpages',
+		gapnamespace: 4,
+		gapprefix: prefix,
+		gaplimit: 'max',
+		prop: 'info',
+		inprop: 'protection',
+		formatversion: 2,
+	}, { retry: 15 })))).flat();
 
-	const prefixlist = ['萌娘百科月报/20', '萌娘百科月报/月饼/20'];
-	const now = new Date();
-	const currentDate = `${now.getFullYear()}年${now.getMonth() + 1}月`;
-	const filteredPagelist = (await Promise.all(
-		prefixlist.map(
-			async (prefix) => {
-				const pages = await queryPages(api, prefix);
-				const pagesWithPr = await queryPages(api, prefix, 'edit', 'patrolleredit');
-				const diff = pages.filter((itemA) => !pagesWithPr.some((itemB) => itemA.pageid === itemB.pageid));
-				return diff.map((item) => item.title);
-			},
-		),
-	)).flat().filter((item) => !item.includes(currentDate));
+	const candidates = new Map(pages.filter(({ pageid, ns, title, invalid, missing }) => ns === 4
+		&& Number.isSafeInteger(pageid) && pageid > 0 && typeof title === 'string' && !title.includes(month)
+		&& !invalid && !missing).map((page) => [page.pageid, page]));
 
-	if (filteredPagelist.length) {
-		await mapLimit(
-			filteredPagelist,
-			5,
-			async (title) => {
-				await safePostWithToken(api, 'csrf', {
-					action: 'protect',
-					title,
-					protections: 'edit=patrolleredit|move=sysop',
-					expiry: 'infinite',
-					reason: '月报存档',
-					tags: 'Bot',
-					watchlist: 'nochange',
-				}, {
-					retry: 50,
-				});
-			},
-		);
-	} else {
-		console.log('No page to protect.');
-	}
+	await mapLimit([...candidates.values()], 5, async ({ pageid, title, protection }) => {
+		if (!Array.isArray(protection)) {
+			throw new Error(`无法确认 ${title} 的现有保护`);
+		}
+		const update = protectionUpdate(protection, levels);
+		if (!update) {
+			return;
+		}
+		// MediaWiki only permits cascading protection at configured levels. Do not
+		// silently remove cascade when lowering an existing edit restriction.
+		if (protection.some((rule) => !rule.source && rule.cascade && rule.type === 'edit' && rule.level !== levels.edit)) {
+			console.warn(`跳过 ${title}：统一编辑保护可能移除现有级联保护，需人工处理。`);
+			return;
+		}
+		await safePostWithToken(api, 'csrf', {
+			action: 'protect',
+			pageid,
+			...update,
+			reason: '月报存档',
+			tags: 'Bot',
+			watchlist: 'nochange',
+		}, { retry: 50 });
+	});
+}
 
-});
+if (import.meta.main) {
+	await runTask('News/protect', async () => protectNewsArchives(await createAndLogin('zh', 'abot')));
+}

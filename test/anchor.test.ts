@@ -9,7 +9,7 @@ import Parser from 'wikiparser-node';
 import { BotMediaWikiApi, RateLimitBudgetExceededError } from '#lib/api/mediaWikiApi.ts';
 import logger from '#lib/runtime/logger.ts';
 import { isArchiveSubpagePath, runArchiveAnchorRepair } from '#lib/wiki/anchor/archive.ts';
-import { buildFuzzyAnchorMap, extractAnchors, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
+import { buildFuzzyAnchorMap, detectSectionChanges, extractAnchors, loadFixAnchorConfig, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
 import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
 import { createVariantRenameResolver } from '#lib/wiki/anchor/variant.ts';
 import {
@@ -1058,4 +1058,64 @@ test('a checkpointed target continues beyond 200 revisions unless the run budget
 		assert.equal(result.historyTruncated, stopAtFourPages);
 		assert.deepEqual(result.renameMap, new Map(stopAtFourPages ? [] : [ ['Test_old', 'Test_new'] ]));
 	}
+});
+
+test('equally close heading candidates stay unresolved independent of heading order', () => {
+	for (const headings of ['== 玩法一 ==\n== 玩法二 ==', '== 玩法二 ==\n== 玩法一 ==']) {
+		const changes = detectSectionChanges(extractAnchors('== 玩法 =='), extractAnchors(headings));
+		assert.deepEqual([...changes.renames], [ ['玩法', null] ]);
+		assert.deepEqual(changes.removed, ['玩法']);
+	}
+	const changes = detectSectionChanges(extractAnchors('== 玩法一 ==\n== 玩法二 =='), extractAnchors('== 玩法 =='));
+	assert.deepEqual([...changes.renames], [ ['玩法一', null], ['玩法二', null] ]);
+});
+
+test('a split at the end of a rename chain only adds a broken anchor notice', async () => {
+	const writes: MwApiParams[] = [];
+	const oldLink = '[[Target#旧章节]]';
+	const api = {
+		post: (params: MwApiParams) => {
+			if (params.list === 'backlinks') {
+				return Promise.resolve({ data: { query: { backlinks: [{ title: 'Linker' }] } } });
+			}
+			if (params.prop === 'redirects') {
+				return Promise.resolve({ data: { query: { pages: [{ title: params.titles }] } } });
+			}
+			assert.equal(params.prop, 'revisions');
+			const title = String(params.titles);
+			const timestamp = new Date().toISOString();
+			const revisions = title === 'Target' ? [
+				{ revid: 3, timestamp, content: '== 旧章节名一 ==\n== 旧章节名二 ==' },
+				{ revid: 2, timestamp, content: '== 旧章节名 ==' },
+				{ revid: 1, timestamp, content: '== 旧章节 ==' },
+			] : title === 'Linker' ? [{ revid: 4, content: oldLink }] : undefined;
+			return Promise.resolve({ data: { query: { pages: [{ title, revisions }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+
+	await runAnchorRepair(api, 'Target', { ignorePages: [], archivePages: [], archiveSubpages: [], archiveTemplates: [] }, { deniesEdit: () => false });
+	assert.deepEqual(writes.map(({ title }) => title), ['Talk:Linker']);
+	assert.ok(String(writes[0].text).includes(oldLink));
+});
+
+test('anchor config defaults only when the API confirms that its page is missing', async () => {
+	const mock = (data: object) => ({
+		post: () => Promise.resolve({ data }),
+	} as unknown as MediaWikiApi);
+	const options = { defaultArchiveTemplates: ['Template:Archive'] };
+	const page = (content?: string) => mock({ query: { pages: [{ revisions: [{ content }] }] } });
+	const missing = await loadFixAnchorConfig(mock({ query: { pages: [{ missing: true }] } }), options);
+	assert.deepEqual(missing, { archiveTemplates: ['Template:Archive'], archivePages: [], archiveSubpages: [], ignorePages: [] });
+	const valid = await loadFixAnchorConfig(page('{"ignorePages":["Keep"],"archiveSubpages":["","Archive"]}'), options);
+	assert.deepEqual(valid.ignorePages, ['Keep']);
+	assert.deepEqual(valid.archiveSubpages, ['Archive']);
+	for (const api of [mock({}), mock({ warnings: {}, query: { pages: [{ missing: true }] } }), page(), page(''), page('{'), page('null'), page('{"ignorePages":"Keep"}'), page('{"ignorePages":[42]}')]) {
+		await assert.rejects(loadFixAnchorConfig(api, options), /锚点配置/);
+	}
+	const transport = { post: () => Promise.reject(new Error('transport unavailable')) } as unknown as MediaWikiApi;
+	await assert.rejects(loadFixAnchorConfig(transport, options), /transport unavailable/);
 });

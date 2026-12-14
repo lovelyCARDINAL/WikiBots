@@ -47,7 +47,7 @@ const deleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<void>
 			responseType: 'text',
 		}),
 		10,
-		`deleteUserPage:get(${title})`,
+		'deleteUserPage:get',
 		isRetryableReadError,
 	);
 	const $ = load(htmlString);
@@ -57,7 +57,7 @@ const deleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<void>
 		if (data.query?.pages?.[0]?.missing === true) {
 			return;
 		}
-		throw new Error(`Missing delete form for ${title}`);
+		throw new Error('Missing delete form');
 	}
 	const wpConfirmationRevId = $('[name="wpConfirmationRevId"]').attr('value');
 	const { response: { status, data } } = await withRetry(
@@ -75,7 +75,7 @@ const deleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<void>
 			responseType: 'text',
 		}),
 		WRITE_MAX_ATTEMPTS,
-		`deleteUserPage:post(${title})`,
+		'deleteUserPage:post',
 		isRetryableWriteTransportError,
 	);
 	const resHtml = typeof data === 'string' ? data : '';
@@ -84,15 +84,10 @@ const deleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<void>
 			query?: { pages?: Record<string, { missing?: boolean }> | Array<{ missing?: boolean }> };
 		}>({ titles: title });
 		if (Object.values(checkData.query?.pages ?? {})[0]?.missing === true) {
-			logger.success(`Deleted ${c.page(title)}`);
 			return;
 		}
-		const $res = load(resHtml);
-		const pageTitle = $res('title').text().trim();
-		const errorMsg = $res('.cdx-message--error, .cdx-message--warning, .mw-message-box-error, .errorbox, .error').text().trim();
-		throw new Error(`Failed to confirm deletion of ${title} (HTTP ${status}, title="${pageTitle}"): ${errorMsg || 'unexpected response'}`);
+		throw Object.assign(new Error('Failed to confirm page suppression'), { status });
 	}
-	logger.success(`Deleted ${c.page(title)}`);
 };
 
 export const hidePages = async (zhapi: MediaWikiApi, user: string): Promise<void> => {
@@ -130,16 +125,15 @@ export const hideAbuseLogIds = async (api: MediaWikiApi, ids: number[], reason: 
 		});
 
 		const $ = load(typeof data === 'string' ? data : '');
-		const pageTitle = $('title').text().trim();
 		const successMsg = $('.cdx-message--success, .mw-message-box-success, .successbox').text().trim();
 		const errorMsg = $('.cdx-message--error, .mw-message-box-error, .errorbox, .error').text().trim();
 		if (errorMsg) {
-			throw new Error(`Failed to hide ${chunk.length} abuse log(s) (HTTP ${status}, title="${pageTitle}"): ${errorMsg}`);
+			throw Object.assign(new Error('Failed to hide abuse logs'), { status });
 		}
 		if (successMsg) {
-			logger.success(`Hid ${c.num(chunk.length)} abuse log(s) [${chunk.map((id) => c.id(id)).join(', ')}]: ${successMsg}`);
+			logger.success(`滥用日志隐藏：确认 ${c.num(chunk.length)} 条`);
 		} else {
-			logger.warn(`Unexpected response hiding [${chunk.map((id) => c.id(id)).join(', ')}] (HTTP ${status}, title="${pageTitle}"): no success message`);
+			logger.warn(`滥用日志隐藏：未确认 ${c.num(chunk.length)} 条（HTTP ${status}）`);
 		}
 	}
 };
@@ -163,7 +157,7 @@ export const hideAbuseLog = async (zhapi: MediaWikiApi, afluser: string): Promis
 			return;
 		}
 		if (attempt === maxAttempts) {
-			throw new Error(`Could not hide ${ids.length} abuse log(s) for ${afluser} after ${maxAttempts} attempts`);
+			throw new Error(`Could not hide ${ids.length} abuse log(s) after ${maxAttempts} attempts`);
 		}
 		logger.info(`Retry: ${c.num(attempt)}, ids: ${c.num(ids.length)}`);
 
@@ -173,12 +167,11 @@ export const hideAbuseLog = async (zhapi: MediaWikiApi, afluser: string): Promis
 
 export const deleteAvatar = async (cmapi: MediaWikiApi, username: string): Promise<void> => {
 	try {
-		const { data } = await cmapi.post({
+		await cmapi.post({
 			action: 'avatardelete',
 			username,
 			reason: '被隐藏的用户',
 		}, { retry: 50 });
-		console.log(JSON.stringify(data));
 	} catch (error) {
 		if (MediaWikiApiError.is(error) && error.errors.every(({ code }) => code === 'viewavatar-noavatar')) {
 			return;
@@ -186,3 +179,13 @@ export const deleteAvatar = async (cmapi: MediaWikiApi, username: string): Promi
 		throw error;
 	}
 };
+
+interface RevisionSuppressionResult {
+	revisiondelete?: { items?: Array<{ status?: string }> };
+}
+
+/** No target IDs: revisiondelete returns the IDs it acted on, not the new oversight log ID. */
+export function logRevisionSuppressionCounts(data: RevisionSuppressionResult | undefined, attempted: number): void {
+	const confirmed = data?.revisiondelete?.items?.filter(({ status }) => status === 'Success').length ?? 0;
+	logger.info(`监督日志隐藏：尝试 ${attempted} 条，确认成功 ${confirmed} 条，未确认 ${Math.max(0, attempted - confirmed)} 条`);
+}

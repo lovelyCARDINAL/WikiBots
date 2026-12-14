@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import config, { getWikiSiteLabel } from '#lib/config/index.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
+import { hasPrivateWikiLogs, wikiLogError } from '#lib/runtime/wikiLogPolicy.ts';
 
 async function clientLogin(
 	api: MediaWikiApi,
@@ -28,12 +29,16 @@ async function clientLogin(
 			},
 		);
 		if (data.clientlogin?.status === 'PASS') {
-			logger.success(`[${site}] 登录成功`, c.cyan(data.clientlogin.username || username));
+			if (hasPrivateWikiLogs()) {
+				logger.success(`[${site}] 登录成功`);
+			} else {
+				logger.success(`[${site}] 登录成功`, c.cyan(data.clientlogin.username || username));
+			}
 			return data;
 		}
 		throw new Error(data.clientlogin?.message || 'clientlogin failed');
 	} catch (err) {
-		logger.error(`[${site}] 登录失败`, err instanceof Error ? err.message : String(err));
+		logger.error(`[${site}] 登录失败`, wikiLogError(err));
 		throw err;
 	}
 }

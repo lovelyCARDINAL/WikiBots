@@ -51,7 +51,11 @@ test('Navbox continues batching after a page write fails and preserves the faili
 	assert.equal(process.exitCode, 1);
 });
 
-test('Navbox hands off known IDs when discovery uses the whole budget, but starts no discovery if already out of time', async () => {
+test('Navbox hands off known IDs when discovery uses the whole budget, but starts no discovery if already out of time', async (t) => {
+	const previous = process.exitCode;
+	t.after(() => {
+		process.exitCode = previous;
+	});
 	const outputs: string[] = [];
 	let budget = true;
 	const continuation = {
@@ -68,6 +72,7 @@ test('Navbox hands off known IDs when discovery uses the whole budget, but start
 	}, apply);
 	await processNavboxNameBatches(continuation, () => Promise.reject(new Error('must not start discovery after the deadline')), apply);
 	assert.deepEqual(outputs, ['[5,7]']);
+	assert.equal(process.exitCode, 1);
 });
 
 test('Navbox job outputs reject malformed, duplicate and unordered page IDs', () => {
@@ -93,4 +98,25 @@ test('only the initial Navbox segment stops starting work at 320 minutes', (t) =
 	assert.equal(resume?.canStart(), true);
 	assert.deepEqual(resume.pending, [1]);
 	assert.equal(resume.emit, undefined);
+});
+
+test('Navbox marks an oversized or unavailable handoff incomplete without emitting output', async (t) => {
+	const previous = process.exitCode;
+	t.after(() => {
+		process.exitCode = previous;
+	});
+	const emit = t.mock.fn(() => Promise.resolve());
+	for (const length of [2, 20_000]) {
+		process.exitCode = previous;
+		let budget = true;
+		await processNavboxNameBatches({
+			canStart: () => budget,
+			...length > 2 ? { emit } : {},
+		}, () => {
+			budget = false;
+			return Promise.resolve(Array.from({ length }, (_, i) => i + 1));
+		}, () => Promise.reject(new Error('do not apply a batch after the deadline')));
+		assert.equal(process.exitCode, 1);
+	}
+	assert.equal(emit.mock.callCount(), 0);
 });
