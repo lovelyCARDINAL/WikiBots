@@ -21,8 +21,7 @@ run-name: >-
       || (github.event.schedule == '20 14 1,15 * *' && '22:20 news-subscriber / report-bot-use-warning')
       || (github.event.schedule == '20 14 2,16 * *' && '22:20 update-override-category')
       || (github.event.schedule == '20 14 3,17 * *' && '22:20 interface-visibility → interface-titlelist-sync')
-      || (github.event.schedule == '20 14 4,18 * *' && '22:20 navbox-fix-name')
-      || (github.event.schedule == '20 14 5,19 * *' && '22:20 navbox-in-article')
+      || (github.event.schedule == '20 14 5,19 * *' && '22:20 navbox-fix-name / navbox-in-article')
       || (github.event.schedule == '20 14 6,20 * *' && '22:20 report-bad-display-title')
       || (github.event.schedule == '20 14 7,21 * *' && '22:20 report-tentative-title')
       || (github.event.schedule == '20 14 8,22 * *' && '22:20 news-protection')
@@ -54,8 +53,7 @@ on:
     - cron: "20 14 1,15 * *" # news-subscriber / report-bot-use-warning (days 1 and 15 at 22:20 UTC+8)
     - cron: "20 14 2,16 * *" # update-override-category (days 2 and 16 at 22:20 UTC+8)
     - cron: "20 14 3,17 * *" # interface-visibility → interface-titlelist-sync (days 3 and 17 at 22:20 UTC+8)
-    - cron: "20 14 4,18 * *" # navbox-fix-name (days 4 and 18 at 22:20 UTC+8)
-    - cron: "20 14 5,19 * *" # navbox-in-article (days 5 and 19 at 22:20 UTC+8)
+    - cron: "20 14 5,19 * *" # navbox-fix-name / navbox-in-article (days 5 and 19 at 22:20 UTC+8)
     - cron: "20 14 6,20 * *" # report-bad-display-title (days 6 and 20 at 22:20 UTC+8)
     - cron: "20 14 7,21 * *" # report-tentative-title (days 7 and 21 at 22:20 UTC+8)
     - cron: "20 14 8,22 * *" # news-protection (days 8 and 22 at 22:20 UTC+8)
@@ -571,7 +569,7 @@ jobs:
       cancel-in-progress: false
     if: |
       github.ref == 'refs/heads/main' && (
-        github.event.schedule == '20 14 4,18 * *' ||
+        github.event.schedule == '20 14 5,19 * *' ||
         github.event.inputs.task == 'navbox-fix-name'
       )
     runs-on: ubuntu-latest
@@ -616,13 +614,14 @@ jobs:
         run: npm run bot -- navbox-fix-name
 
   navbox-in-article:
+    needs: [navbox-fix-name, navbox-fix-name-resume]
     concurrency:
       queue: max
       group: moegirl-scheduled-navbox-article
       cancel-in-progress: false
     if: |
-      github.ref == 'refs/heads/main' && (
-        github.event.schedule == '20 14 5,19 * *' ||
+      github.ref == 'refs/heads/main' && !cancelled() && (
+        (github.event_name == 'schedule' && github.event.schedule == '20 14 5,19 * *') ||
         (github.event_name == 'workflow_dispatch' && inputs.task == 'navbox-in-article')
       )
     runs-on: ubuntu-latest
