@@ -1,29 +1,13 @@
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
-import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
+import { discoverShortReportPages } from './lib/report-candidates.ts';
 
 await runTask('Report/shortPages', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
-	const pages = await (async () => {
-		const NS_LIST = ['0', '1', '4', '5', '6', '7', '9', '10', '11', '12', '13', '14', '15', '114', '115', '116', '117', '119', '274', '275', '711', '828', '829'];
-		const result = await mapLimit(NS_LIST, 5, async (ns) => {
-			const { data: { query: { allpages } } } = await api.post<MwQueryResponse<{
-				allpages: Array<{ pageid: number; title: string }>;
-			}>>({
-				list: 'allpages',
-				apnamespace: ns,
-				apmaxsize: '15',
-				aplimit: 'max',
-			}, {
-				retry: 15,
-			});
-			return allpages;
-		});
-		return result.flat();
-	})();
+	const NS_LIST = ['0', '1', '4', '5', '6', '7', '9', '10', '11', '12', '13', '14', '15', '114', '115', '116', '117', '119', '274', '275', '711', '828', '829'];
+	const pages = await discoverShortReportPages(api, NS_LIST);
 	
 	let text = '* 本页面为[[U:星海-interfacebot|机器人]]生成的极短页面（不超过15字节），以供维护人员检查。\n* 不含{{ns:2}}、{{ns:3}}、{{ns:8}}命名空间的页面。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n\n{| class="wikitable sortable center plainlinks"\n|-\n! 序号 !! 页面ID !! 页面名 !! 操作\n';
 	const titleRegex = /^(?:模块|Help|Template|Module):(?:Sandbox|沙盒)/;
