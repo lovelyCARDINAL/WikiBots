@@ -83,6 +83,7 @@ export async function getAbuseFilterDetails(api: MediaWikiApi, id: number): Prom
 		10,
 		`getAbuseFilterDetails(${id})`,
 		isRetryableReadError,
+		false,
 	);
 	const form = parseAbuseFilterForm(typeof data === 'string' ? data : '');
 	if (!form.action || !Object.hasOwn(form.formSnippet, 'wpFilterRules')) {
@@ -116,13 +117,12 @@ export async function submitAbuseFilterForm(
 	const errorMsg = $('.cdx-message--error, .cdx-message--warning, .mw-message-box-error, .mw-message-box-warning, .errorbox, .warningbox, .error').text().trim();
 	const stillEditing = $('#mw-abusefilter-editing-form').length > 0;
 	const successMsg = $('.cdx-message--success, .mw-message-box-success, .successbox').text().trim();
-	const pageTitle = $('title').text().trim();
 
 	if (errorMsg || stillEditing) {
-		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}, title="${pageTitle}"): ${errorMsg || 'still on editing form'}`);
+		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}): server rejected the save or returned the editing form`);
 	}
 	if (successMsg) {
-		logger.success(`Updated ${label}: ${successMsg}`);
+		logger.success(`Updated ${label}.`);
 		return;
 	}
 
@@ -134,10 +134,10 @@ export async function submitAbuseFilterForm(
 		abfprop: 'id|pattern',
 		maxage: 0,
 		smaxage: 0,
-	});
+	}, { onRetry: () => {} });
 	const savedRules = saved.query?.abusefilters?.find((filter) => filter.id === id)?.pattern;
 	if (typeof savedRules !== 'string' || normalizeFilterRules(savedRules) !== normalizeFilterRules(expectedRules)) {
-		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}, title="${pageTitle}"): saved rules could not be verified`);
+		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}): saved rules could not be verified`);
 	}
 	logger.info(`Verified the saved rules for ${label}.`);
 }

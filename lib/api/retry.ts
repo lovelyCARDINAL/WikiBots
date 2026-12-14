@@ -14,6 +14,7 @@ async function withRetry<T>(
 	attempts: number,
 	label: string,
 	shouldRetry: (err: unknown) => boolean,
+	logDetails = true,
 ): Promise<T> {
 	if (!Number.isSafeInteger(attempts) || attempts < 1) {
 		throw new RangeError('attempts must be a positive integer');
@@ -28,7 +29,7 @@ async function withRetry<T>(
 			const error = err instanceof Error ? err : new Error(String(err));
 			const delay = readRetryDelay(error, attempt - 1);
 			if (attempt === 1 || attempt % 5 === 0) {
-				console.warn(`${hasPrivateWikiLogs() ? 'Wiki request' : label} failed (attempt ${attempt}/${attempts}), retrying in ${delay}ms: ${wikiLogError(error)}`);
+				console.warn(`${hasPrivateWikiLogs() ? 'Wiki request' : label} failed (attempt ${attempt}/${attempts}), retrying in ${delay}ms${logDetails ? `: ${wikiLogError(error)}` : ''}`);
 			}
 			await sleep(delay);
 		}
