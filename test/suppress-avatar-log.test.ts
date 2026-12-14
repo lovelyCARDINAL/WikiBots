@@ -11,7 +11,7 @@ test('avatar log reconciliation uses the actual actor and full checkpoint window
 		post(params: unknown) {
 			requests.push(params);
 			return Promise.resolve(requests.length === 1
-				? { data: { 'continue': { le'continue': 'next', 'continue': '-||' }, query: { logevents: [
+				? { data: { 'continue': { lecontinue: 'next', 'continue': '-||' }, query: { logevents: [
 					{ logid: 5, comment: '被隐藏的用户' },
 					{ logid: 6, comment: 'other' },
 				] } } }
@@ -27,7 +27,7 @@ test('avatar log reconciliation uses the actual actor and full checkpoint window
 		list: 'logevents', leprop: 'ids|comment', leaction: 'avatar/delete',
 		leuser: 'Actual supervisor', lestart: to, leend: from, lelimit: 'max',
 	};
-	assert.deepEqual(requests, [first, { ...first, le'continue': 'next', 'continue': '-||' }]);
+	assert.deepEqual(requests, [first, { ...first, lecontinue: 'next', 'continue': '-||' }]);
 });
 
 test('log suppression must confirm the exact requested IDs', () => {
