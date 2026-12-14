@@ -8,6 +8,7 @@ import mapLimit from '#lib/runtime/concurrency.ts';
 import { editTimeData, getTimeData, type CheckpointSite } from '#lib/runtime/lastTime.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
 import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
+import type { WikiToken } from '#lib/wiki/parserTypes.ts';
 import { buildArchiveMap, type ArchiveMatches, type ArchiveRootResolver } from './archive.ts';
 import {
 	buildFuzzyAnchorMap,
@@ -55,7 +56,7 @@ interface AnchorRepairOptions extends AnchorTaskOptions {
 }
 
 function pageHasLinkTo(
-	content: string, targetTitle: string, targetAnchor: string, pageTitle: string, sectionLinkTemplates?: RegExp,
+	content: string | WikiToken, targetTitle: string, targetAnchor: string, pageTitle: string, sectionLinkTemplates?: RegExp,
 ): boolean {
 	const normTarget = Parser.normalizeTitle(targetTitle).title;
 	const normAnchor = normalizeAnchor(targetAnchor);
@@ -68,7 +69,7 @@ function pageHasLinkTo(
 }
 
 function collectUnresolvedAnchors(
-	content: string,
+	content: WikiToken,
 	normalizedTargetTitles: Set<string>,
 	finalAnchors: Set<string>,
 	renameMap: ReadonlyMap<string, string>,
@@ -114,7 +115,7 @@ async function rewriteCandidatePage({
 	getHistoricalRenames,
 	getArchiveMatches,
 	options,
-}: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string } | undefined> {
+}: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string; unchangedRoot?: WikiToken } | undefined> {
 	const { sectionLinkTemplates, deniesEdit, formatSummary, tags } = options;
 	const revision = await fetchPageRevision(api, pageTitle);
 	const content = revision?.content;
@@ -122,11 +123,12 @@ async function rewriteCandidatePage({
 		return undefined;
 	}
 
+	const originalRoot = Parser.parse(content);
 	const isSelf = Parser.normalizeTitle(pageTitle).title === normalizedTarget;
 	// An incomplete window still proves the explicit renames it contains. Do not
 	// infer additional renames from older history, variants or fuzzy matches.
 	const unresolved = historyTruncated ? new Set<string>()
-		: collectUnresolvedAnchors(content, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates, !!getArchiveMatches);
+		: collectUnresolvedAnchors(originalRoot, targetTitles, finalAnchors, renameMap, pageTitle, sectionLinkTemplates, !!getArchiveMatches);
 	const resolved = new Map<string, string | { title: string; anchor: string } | null>(renameMap);
 	if (getArchiveMatches && unresolved.size) {
 		const archives = await getArchiveMatches();
@@ -162,7 +164,7 @@ async function rewriteCandidatePage({
 		content, targetTitles, resolved, isSelf, historyTruncated ? undefined : finalAnchors, sectionLinkTemplates && {
 			templateNames: sectionLinkTemplates,
 			onMixedArchiveTargets: (template) => logger.warn(`[[${pageTitle}]]：章节链接指向多个页面，跳过 ${template}`),
-		},
+		}, originalRoot,
 	);
 	if (changed) {
 		const summary = `修复指向[[${targetTitle}]]的失效章节锚点（${replacements.length}处）`;
@@ -183,7 +185,7 @@ async function rewriteCandidatePage({
 		console.log(JSON.stringify(data));
 	}
 
-	return { changed, latestContent };
+	return { changed, latestContent, unchangedRoot: changed ? undefined : originalRoot };
 }
 
 async function processCandidatePage(
@@ -225,7 +227,10 @@ async function processCandidatePage(
 		}
 		const { targetTitles, state: { brokenAnchors, finalAnchors } } = refreshed;
 		const isSelf = parsedPageTitle.title === normalizedTarget;
-		const remainingBroken = findBrokenAnchorLinks(latestContent, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
+		// Reparse fresh revisions and serialized rewrites; the mutated tree can have
+		// different structure than the saved wikitext would parse to.
+		const latestRoot = (retry ? undefined : rewritten.unchangedRoot) ?? Parser.parse(latestContent);
+		const remainingBroken = findBrokenAnchorLinks(latestRoot, targetTitles, brokenAnchors, isSelf, sectionLinkTemplates);
 		if (!remainingBroken.length && !rewritten.changed) {
 			return;
 		}
@@ -244,7 +249,7 @@ async function processCandidatePage(
 			removeTemplate: removeNoticeTemplate,
 			subjectTitle: pageTitle,
 			isStillBroken: (linkTitle, linkAnchor) => !targetTitles.has(linkTitle)
-				|| !finalAnchors.has(linkAnchor) && pageHasLinkTo(latestContent, linkTitle, linkAnchor, pageTitle, sectionLinkTemplates),
+				|| !finalAnchors.has(linkAnchor) && pageHasLinkTo(latestRoot, linkTitle, linkAnchor, pageTitle, sectionLinkTemplates),
 		});
 		if (talkResult.changed) {
 			await saveTalkPage(api, talkTitle, talkResult, talkRevision?.revid, { ...options, signal: pageRun.signal });

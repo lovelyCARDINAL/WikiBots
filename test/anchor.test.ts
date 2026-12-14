@@ -841,7 +841,17 @@ for (const unexpected of [false, true]) {
 	});
 }
 
-test('anchor notification creation conflict rereads the talk page without losing its new text', async () => {
+test('anchor notification reuses candidate parsing and reparses after a talk page conflict', async (t) => {
+	const oldLink = '[[Target#Removed|Original link]]';
+	const freshLink = '[[Target#Removed|Fresh link]]';
+	const originalParse = Parser.parse.bind(Parser);
+	const candidateParses: string[] = [];
+	t.mock.method(Parser, 'parse', (...args: Parameters<typeof Parser.parse>) => {
+		if (args[0] === oldLink || args[0] === freshLink) {
+			candidateParses.push(args[0]);
+		}
+		return originalParse(...args);
+	});
 	const writes: MwApiParams[] = [];
 	let created = false;
 	const newer = '== Kept ==\nA separate section.';
@@ -860,7 +870,7 @@ test('anchor notification creation conflict rereads the talk page without losing
 			const revisions = title === 'Target' ? [
 				{ revid: 2, content: newer, timestamp: recent },
 				{ revid: 1, content: older, timestamp: recent },
-			] : title === 'Linker' ? [{ revid: 3, content: '[[Target#Removed]]' }]
+			] : title === 'Linker' ? [{ revid: created ? 5 : 3, content: created ? freshLink : oldLink }]
 				: created ? [{ revid: 4, content: 'New discussion.' }] : undefined;
 			return Promise.resolve({ data: { query: { pages: [{ title, revisions }] } } });
 		},
@@ -878,7 +888,9 @@ test('anchor notification creation conflict rereads the talk page without losing
 	assert.deepEqual(writes.map(({ title, createonly, baserevid }) => [title, createonly, baserevid]), [
 		['Talk:Linker', true, undefined], ['Talk:Linker', undefined, 4],
 	]);
-	assert.match(String(writes.at(-1)?.text), /\[\[Target#Removed/);
+	assert.deepEqual(candidateParses, [oldLink, freshLink]);
+	assert.ok(String(writes[0]?.text).includes(oldLink));
+	assert.ok(String(writes.at(-1)?.text).includes(freshLink));
 	assert.match(String(writes.at(-1)?.text), /New discussion\./);
 });
 
