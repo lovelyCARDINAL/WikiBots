@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { createInterfaceCommitReader, formatInterfaceConfigurationSummary, formatInterfaceEditSummary, interfaceCommitFromGit, parseInterfaceMailmap } from '../tasks/moegirl/lib/interface-commit.ts';
+import { createInterfaceCommitReader, formatDbotCommitBody, formatInterfaceConfigurationSummary, formatInterfaceEditSummary, interfaceCommitFromGit, parseInterfaceMailmap } from '../tasks/moegirl/lib/interface-commit.ts';
 import { prepareInterfaceWrite } from '../tasks/moegirl/lib/interface-deploy.ts';
 import { definitionChangePaths, formatGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
 
@@ -32,7 +32,17 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	assert.match(newCode.text, /user=\[\[U:作者\]\]\|co-authors=\[\[U:共同作者\]\]、GH:github-actions\[bot\]/);
 	assert.match(newCode.text, /longId=a{40}\|shortId=aaaaaaaa\|summary=fix: 示例/);
 	assert.match(newCode.text, /\/\* <pre> \*\/\n\nrun\(\); \n\n\/\* <\/pre> \*\//);
-	assert.doesNotMatch(newCode.text, /example\.test/);
+	assert.match(newCode.text, /private📧example\.test↩↩Co-authored-by: C <co📧example\.test>/);
+	assert.doesNotMatch(newCode.text, /@example\.test/);
+});
+
+test('dbot attribution preserves line breaks and replaces @ in both bot and ordinary trailers', () => {
+	const trailer = 'Co-authored-by: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>';
+	assert.equal(formatDbotCommitBody(trailer), trailer.replace('@', '📧'));
+	assert.equal(formatDbotCommitBody("first\nthis gadget's code\n\nlast"), 'first↩this gadget✌s code↩↩last');
+	assert.equal(formatDbotCommitBody('Co-authored-by: Example <private@example.test>'), 'Co-authored-by: Example <private📧example.test>');
+	assert.equal(formatDbotCommitBody('</nowiki>{{Example}}</noinclude>'), '＜/nowiki＞{{Example}}＜/noinclude＞');
+	assert.equal(formatDbotCommitBody('字'.repeat(501)), `${'字'.repeat(500)}[...]`);
 });
 
 test('GHIA body keeps 500 characters before escaping and adds the dbot truncation marker', () => {
