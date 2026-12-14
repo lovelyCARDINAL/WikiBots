@@ -8,6 +8,9 @@ const archiveMarker = /\n<!-- FileInfo archived: (\d+) (\d+) ([a-f0-9]{64}) -->$
 const rowStart = '\n|-\n';
 
 export function readFileInfoMain(source: string) {
+	if (!source.trim()) {
+		return { first: null, header: '', rows: [] };
+	}
 	const first = Number(mainMarker.exec(source)?.[1]) || null;
 	const body = source.replace(mainMarker, '').trimEnd().replace(/\n\|\}$/, '');
 	const [header, ...rows] = body.split(/\n\|- *\n(?=\|\{\{user\|)/);
@@ -32,9 +35,23 @@ export function renderFileInfoMain(header: string, first: number, rows: string[]
 	return `<!-- FileInfo first row: ${first} -->\n${updatedHeader}${ rows.map((row) => rowStart + row).join('')}`;
 }
 
-export function cutoffRows(current: ReturnType<typeof readFileInfoMain>, historical: ReturnType<typeof readFileInfoMain>) {
-	const { rows, first } = current;
-	const { rows: older, first: oldFirst } = historical;
+type FileInfoMain = ReturnType<typeof readFileInfoMain>;
+
+function rowKey(row: string) {
+	let separators = 0;
+	for (const match of row.matchAll(/<nowiki>[\s\S]*?<\/nowiki>|\|\|/gi)) {
+		if (match[0] === '||' && ++separators === 4) {
+			return row.slice(0, match.index).trimEnd();
+		}
+	}
+	return row;
+}
+
+export function cutoffRows(current: FileInfoMain, historical: FileInfoMain) {
+	const { first } = current;
+	const { first: oldFirst } = historical;
+	const rows = current.rows.map(rowKey);
+	const older = historical.rows.map(rowKey);
 	if (first !== null && oldFirst !== null) {
 		if (first < oldFirst) {
 			throw new Error('FileInfo row numbering moved backward');
@@ -54,6 +71,33 @@ export function cutoffRows(current: ReturnType<typeof readFileInfoMain>, histori
 	for (let n = Math.min(rows.length, older.length); n > 0; n--) {
 		if (older.slice(-n).every((row, i) => rows[i] === row)) {
 			return n;
+		}
+	}
+	return undefined;
+}
+
+export async function resolveCutoffRows(
+	current: FileInfoMain,
+	historical: FileInfoMain,
+	recent: AsyncIterable<FileInfoMain>,
+) {
+	const direct = cutoffRows(current, historical);
+	if (direct !== undefined) {
+		return direct;
+	}
+	// Look for a confirmed reset or for a numbered snapshot that still overlaps the old table.
+	for await (const snapshot of recent) {
+		if (!snapshot.rows.length) {
+			return 0;
+		}
+		if (current.first !== null && snapshot.first !== null && snapshot.first <= current.first) {
+			const expired = cutoffRows(snapshot, historical);
+			if (expired !== undefined) {
+				const count = cutoffRows(current, { ...snapshot, rows: snapshot.rows.slice(0, expired) });
+				if (count !== undefined) {
+					return count;
+				}
+			}
 		}
 	}
 	throw new Error('Cannot match legacy FileInfo rows to the 10-day cutoff');

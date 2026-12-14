@@ -4,14 +4,15 @@ import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import {
-	alreadyArchived, appendFileInfoArchive, archiveLimit, archiveRowCount, cutoffRows,
-	readFileInfoArchive, readFileInfoMain, renderFileInfoMain, retentionMs,
+	alreadyArchived, appendFileInfoArchive, archiveLimit, archiveRowCount,
+	readFileInfoArchive, readFileInfoMain, renderFileInfoMain, resolveCutoffRows, retentionMs,
 } from './lib/file-info-archive.ts';
 
 const title = 'User:星海子/BotLog/FileInfo';
 
 interface Revision {
 	revid: number;
+	timestamp: string;
 	content?: string;
 	slots?: { main?: { content?: string } };
 }
@@ -21,17 +22,45 @@ async function readRevision(api: MediaWikiApi, name: string, cutoff?: string) {
 		action: 'query',
 		titles: name,
 		prop: 'revisions',
-		rvprop: 'ids|content',
+		rvprop: 'ids|content|timestamp',
 		rvslots: 'main',
 		rvlimit: 1,
 		...cutoff ? { rvstart: cutoff } : {},
 	});
 	const revision = data.query?.pages?.[0]?.revisions?.[0];
 	const text = revision?.slots?.main?.content ?? revision?.content;
-	if (!revision?.revid || typeof text !== 'string') {
+	if (!revision?.revid || !revision.timestamp || typeof text !== 'string') {
 		throw new Error(`Could not read FileInfo revision: ${name}`);
 	}
-	return { id: revision.revid, text };
+	return { id: revision.revid, text, timestamp: revision.timestamp };
+}
+
+async function* recentSnapshots(api: MediaWikiApi, cutoff: string, latest: Awaited<ReturnType<typeof readRevision>>) {
+	for await (const { query } of paginate<{ query?: { pages?: Array<{ revisions?: Revision[] }> } }>(api, {
+		titles: title,
+		prop: 'revisions',
+		rvprop: 'ids|content',
+		rvslots: 'main',
+		rvstart: cutoff,
+		rvend: latest.timestamp,
+		rvdir: 'newer',
+		rvlimit: 5,
+	})) {
+		const revisions = query?.pages?.[0]?.revisions;
+		if (!revisions) {
+			throw new Error('Could not read FileInfo revision history');
+		}
+		for (const revision of revisions) {
+			if (revision.revid >= latest.id) {
+				return;
+			}
+			const text = revision.slots?.main?.content ?? revision.content;
+			if (typeof text !== 'string') {
+				throw new Error('Could not read an intermediate FileInfo revision');
+			}
+			yield readFileInfoMain(text);
+		}
+	}
 }
 
 async function save(api: MediaWikiApi, name: string, text: string, base?: number) {
@@ -57,8 +86,10 @@ async function archiveFileInfo(api: MediaWikiApi, now = Date.now()) {
 	if (!current.rows.length) {
 		return;
 	}
-	const past = await readRevision(api, title, new Date(now - retentionMs).toISOString());
-	const count = archiveRowCount(current.rows.length, cutoffRows(current, readFileInfoMain(past.text)));
+	const cutoff = new Date(now - retentionMs).toISOString();
+	const past = await readRevision(api, title, cutoff);
+	const expired = await resolveCutoffRows(current, readFileInfoMain(past.text), recentSnapshots(api, cutoff, main));
+	const count = archiveRowCount(current.rows.length, expired);
 	if (!count) {
 		return;
 	}
