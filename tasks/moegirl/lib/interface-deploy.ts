@@ -7,6 +7,7 @@ import Parser from 'wikiparser-node';
 import { parse } from 'yaml';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 import { formatInterfaceEditSummary, type InterfaceCommit } from './interface-commit.ts';
+import { isInterfaceVendorManifest } from './interface-vendor.ts';
 
 export const interfaceSites = ['zh', 'commons'] as const;
 export type InterfaceSite = (typeof interfaceSites)[number];
@@ -490,15 +491,13 @@ export function prepareInterfaceWrite(
 		}
 		const source = edit.text.replaceAll('\r\n', '\n');
 		const body = readGhiaInterfaceEnvelope(source, model)?.body ?? source.trim();
-		if (model === 'js') {
-			const sourceInfo = sourceLink();
-			const prior = current && readGhiaOriginalPath(edit.title, current);
-			const filename = edit.title.slice('MediaWiki:'.length);
-			const link = sourceInfo.pkg && prior && /^src\/gadgets\/[\w.-]+\/[\w.-]+\.js$/.test(prior)
-				&& path.posix.basename(prior) === filename ? { file: prior } : sourceInfo;
-			const metadata = JSON.stringify(refreshGhiaAttribution(generatedManifest ? commit : 'master', link, change, true)).slice(1, -1)
+		const attributionSource = generatedManifest && isInterfaceVendorManifest(generatedManifest)
+			? { pkg: path.posix.dirname(generatedManifest) } : sourceLink();
+		if (model === 'js' || attributionSource.pkg) {
+			const metadata = JSON.stringify(refreshGhiaAttribution('master', attributionSource, change, true)).slice(1, -1)
 				.replaceAll('\\"', '"').replaceAll("'", "\\'");
-			return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}var _addText = '${metadata}'; \n\n/* <pre> */\n\n${body} \n\n/* </pre> */` };
+			const header = model === 'js' ? `var _addText = '${metadata}'; ` : `._addText { content: '${metadata}'; }`;
+			return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}${header}\n\n/* <pre> */\n\n${body}${model === 'js' ? ' ' : ''}\n\n/* </pre> */` };
 		}
 		const metadata = JSON.stringify(refreshGhiaAttribution(commit, sourceLink(), change));
 		return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}._addText { content: ${metadata} }\n\n/* <pre> */\n\n${body}\n\n/* </pre> */` };

@@ -235,8 +235,16 @@ test('resource writes preserve GHIA envelopes and match dbot JS formatting', () 
 			tracked: new Set(),
 			packageArtifacts: new Map([ [`Gadget-Example.${ext}`, 'packages/Example'] ]),
 		});
-		assert.ok(packageSource.text.includes(ext === 'js' ? 'blob/master/src/gadgets/Example/Gadget-Example.js|' : `tree/${commit}/packages/Example|`));
+		assert.ok(packageSource.text.includes(ext === 'json' ? `tree/${commit}/packages/Example|` : 'tree/master/packages/Example|'));
 		assert.doesNotMatch(packageSource.text, new RegExp(`blob/${commit}/src/gadgets/`));
+		if (ext !== 'json') {
+			assert.doesNotMatch(packageSource.text, /\|message=|\/src\/gadgets\//);
+			assert.match(packageSource.text, new RegExp(`\\|longId=${commit}\\|`));
+			assert.equal(planInterfaceEdit(change, current(packageSource.text)), undefined);
+		}
+		if (ext === 'css') {
+			assert.match(packageSource.text, /\._addText \{ content: '\{\{GHIACode\|[^\n]+\}\}'; \}/);
+		}
 	}
 });
 

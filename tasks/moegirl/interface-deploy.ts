@@ -164,6 +164,7 @@ async function planUnusedPages(repo: string, commit: string, active: InterfacePa
 			const link = page && readGhiaOriginalLink(title, page);
 			const ownSitePath = link && new RegExp(`^blob/[^/]+/src/(?:global|groups)/${site}/`).test(link);
 			const gadgetLink = link && (/^tree\/[^/]+\/packages\//.test(link)
+				|| /^tree\/master\/scripts\/(?:vendor|browserify)$/.test(link)
 				|| /^blob\/[^/]+\/(?:src\/gadgets\/|scripts\/(?:vendor|browserify)\/targets\.yaml$)/.test(link));
 			if (!page || !link || !ownSitePath && !(gadgetLink && historicallyPublished.has(title))
 				|| !await verifyHistoricalInterfaceSource(repo, commit, link, title, legacyPaths, readGhiaDeploymentCommit(title, page))) {
