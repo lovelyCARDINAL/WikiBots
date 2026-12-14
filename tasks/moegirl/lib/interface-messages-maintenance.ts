@@ -10,7 +10,7 @@ export interface GadgetPage {
 }
 
 export const gadgetMessageNoticeTemplate = 'Template:Missing message';
-export const gadgetNoticeOwner = 'gadget-message-maintenance';
+export const gadgetNoticeOwner = 'interface-messages-maintenance';
 export const gadgetMessageSites = ['zh', 'commons'] as const;
 export type GadgetMessageSite = (typeof gadgetMessageSites)[number];
 export type MissingGadgetMessages = Partial<Record<GadgetMessageSite, string[]>>;

@@ -6,7 +6,7 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import {
 	gadgetMessageNoticeTemplate, gadgetMessageSites, messagePrefix, planGadgetMessages, readGadgetMessagePages,
 	updateGadgetMessageNotice, type GadgetPage, type MissingGadgetMessages,
-} from './lib/gadget-message-maintenance.ts';
+} from './lib/interface-messages-maintenance.ts';
 import { readGadgetNamesBySite } from './lib/interface-messages.ts';
 
 async function readActiveGadgets(api: MediaWikiApi): Promise<string[]> {

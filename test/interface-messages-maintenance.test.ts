@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { planGadgetMessages, readGadgetMessagePages, updateGadgetMessageNotice } from '#moegirl/lib/gadget-message-maintenance.ts';
+import { planGadgetMessages, readGadgetMessagePages, updateGadgetMessageNotice } from '#moegirl/lib/interface-messages-maintenance.ts';
 
 test('queries all MediaWiki:Gadget- pages including continuations', async () => {
 	const calls: MwApiParams[] = [];

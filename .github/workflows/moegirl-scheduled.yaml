@@ -84,7 +84,7 @@ on:
           - category-redirect-add-template
           - file-revision-delete
           - font-maintenance
-          - gadget-message-maintenance
+          - interface-messages-maintenance
           - interface-messages-sync
           - interface-protection
           - interface-visibility
@@ -441,7 +441,7 @@ jobs:
       github.ref == 'refs/heads/main' && (
         github.event.schedule == '20 14 10,25 * *' ||
         github.event.inputs.task == 'interface-messages-sync' ||
-        github.event.inputs.task == 'gadget-message-maintenance'
+        github.event.inputs.task == 'interface-messages-maintenance'
       )
     runs-on: ubuntu-latest
     outputs:
@@ -489,16 +489,16 @@ jobs:
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- interface-messages-sync
 
-  gadget-message-maintenance:
+  interface-messages-maintenance:
     needs: [interface-gadget-snapshot, interface-messages-sync]
     if: |
       !cancelled() && needs.interface-gadget-snapshot.result == 'success' && (
         (github.event.schedule == '20 14 10,25 * *' && needs.interface-messages-sync.result == 'success') ||
-        github.event.inputs.task == 'gadget-message-maintenance'
+        github.event.inputs.task == 'interface-messages-maintenance'
       )
     concurrency:
       queue: max
-      group: moegirl-gadget-message-maintenance
+      group: moegirl-interface-messages-maintenance
       cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
@@ -513,7 +513,7 @@ jobs:
           INTERFACE_GADGET_NAMES: ${{ needs.interface-gadget-snapshot.outputs.gadget-names }}
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
-        run: npm run bot -- gadget-message-maintenance
+        run: npm run bot -- interface-messages-maintenance
 
   update-override-category:
     concurrency:
