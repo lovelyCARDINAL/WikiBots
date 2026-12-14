@@ -52,7 +52,7 @@ All monthly slots start at 22:20. Tasks connected by an arrow run in order.
 | First run (day of month) | Second run (day of month) | Task |
 | --- | --- | --- |
 | 1 | 15 | 🟢 [news-subscriber](./news-subscriber.ts) → 🟢 [report-bot-use-warning](./report-bot-use-warning.ts) |
-| 2 | 16 | 🔴 [update-override-category](./internal/update-override-category.ts) |
+| 2 | 16 | 🔴 [update-override-category](./internal/update-override-category.ts) → 🔴 [file-info-archive](./file-info-archive.ts) |
 | 3 | 17 | 🔴 [interface-visibility](./interface-visibility.ts) → 🔴 [interface-titlelist-sync](./interface-titlelist-sync.ts) |
 | 4 | 18 | — |
 | 5 | 19 | 🔵 [navbox-fix-name](./navbox-fix-name.ts) → 🔵 [navbox-in-article](./navbox-in-article.ts) |
