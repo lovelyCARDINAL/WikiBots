@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-14T02:28:40Z",
-  "buildStartedAt": "2026-12-14T02:28:31Z",
+  "generatedAt": "2026-12-14T02:48:45Z",
+  "buildStartedAt": "2026-12-14T02:48:36Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
@@ -726,13 +726,13 @@
           "runId": 49196899068
         },
         "interface-messages-sync": {
-          "status": "failure",
-          "timestamp": "2026-12-11T07:10:35Z",
-          "startedAt": "2026-12-11T07:10:32Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48734122242/job/149810261408",
+          "status": "success",
+          "timestamp": "2026-12-14T02:33:57Z",
+          "startedAt": "2026-12-14T02:33:12Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49199169305/job/151352375834",
           "precision": "Step 精确",
           "detail": "interface-messages-sync → Run interface-messages-sync",
-          "runId": 48734122242
+          "runId": 49199169305
         },
         "interface-protection": {
           "status": "success",
@@ -1071,13 +1071,13 @@
           "runId": 49076495601
         },
         "language-conversion": {
-          "status": "failure",
-          "timestamp": "2026-12-12T05:50:48Z",
-          "startedAt": "2026-12-12T05:48:07Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48938118448/job/150516278634",
+          "status": "in_progress",
+          "timestamp": "2026-12-14T02:35:07Z",
+          "startedAt": "2026-12-14T02:33:32Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49199216385/job/151353092407",
           "precision": "Step 精确",
-          "detail": "Publish language-conversion reports → Publish language-conversion reports",
-          "runId": 48938118448
+          "detail": "2 个 Step",
+          "runId": 49199216385
         },
         "navbox-fix-name": {
           "status": "success",
