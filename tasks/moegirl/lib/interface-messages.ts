@@ -8,7 +8,7 @@ import { REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
 type Site = 'zh' | 'cm';
 type MessageGroup = [title: string, key: string, sites: Site[]];
 type MessageConfig = Record<string, { title?: string[]; site?: Site[] }>;
-const suffixes = ['', '/zh-hans', '/zh-cn', '/zh-hant', '/zh-tw', '/zh-hk'];
+export const interfaceMessageSuffixes = ['', '/zh-hans', '/zh-cn', '/zh-hant', '/zh-tw', '/zh-hk'];
 
 export async function readSharedGadgetNames(repo: string): Promise<string[]> {
 	const root = path.join(repo, 'src', 'gadgets');
@@ -26,11 +26,11 @@ export async function readSharedGadgetNames(repo: string): Promise<string[]> {
 }
 
 export function buildInterfaceMessagePageGroup(gadgetNames: string[], config: MessageConfig): MessageGroup[] {
-	const gadgetPages = gadgetNames.flatMap((name) => suffixes
+	const gadgetPages = gadgetNames.flatMap((name) => interfaceMessageSuffixes
 		.map((suffix): MessageGroup => [`MediaWiki:Gadget-${name}${suffix}`, 'Gadget', ['cm'] ]));
 	const configPages = Object.entries(config)
 		.filter(([key]) => key !== 'Gadget' && key !== 'Widget')
-		.flatMap(([key, { title = [], site = [] }]) => title.flatMap((name) => suffixes
+		.flatMap(([key, { title = [], site = [] }]) => title.flatMap((name) => interfaceMessageSuffixes
 			.map((suffix): MessageGroup => [`MediaWiki:${name}${suffix}`, key, site])));
 	return [...gadgetPages, ...configPages];
 }

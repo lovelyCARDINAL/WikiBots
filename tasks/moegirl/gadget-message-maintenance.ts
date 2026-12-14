@@ -1,0 +1,125 @@
+import type { MediaWikiApi } from 'wiki-saikou';
+import { createAndLogin } from '#lib/api/createApi.ts';
+import paginate from '#lib/api/paginate.ts';
+import { safePostWithToken } from '#lib/api/retry.ts';
+import { runTask } from '#lib/runtime/runTask.ts';
+import {
+	gadgetMessageNoticeTemplate, gadgetMessageSites, messagePrefix, planGadgetMessages, readGadgetMessagePages,
+	updateGadgetMessageNotice, type GadgetPage, type MissingGadgetMessages,
+} from './lib/gadget-message-maintenance.ts';
+import { definitionGadgetNames, generateGadgetsDefinition } from './lib/interface-gadgets-definition.ts';
+
+async function readActiveGadgets(api: MediaWikiApi): Promise<string[]> {
+	const { data } = await api.post<{ query?: { gadgets: Array<{ id: string }> } }>({
+		list: 'gadgets',
+		gaprop: 'id',
+		formatversion: 2,
+	});
+	const gadgets = data.query?.gadgets;
+	if (data.warnings || !gadgets?.length) {
+		throw new Error('未能核对站内启用的小工具，未执行清理');
+	}
+	return gadgets.map(({ id }) => id);
+}
+
+async function readNoticedRoots(zh: MediaWikiApi): Promise<string[]> {
+	const roots: string[] = [];
+	for await (const { query } of paginate<{ query?: { embeddedin: Array<{ title: string }> } }>(zh, {
+		list: 'embeddedin',
+		eititle: `Template:${gadgetMessageNoticeTemplate}`,
+		einamespace: 9,
+		eilimit: 'max',
+	})) {
+		if (!Array.isArray(query?.embeddedin)) {
+			throw new Error('无法核对已有的缺失消息提醒');
+		}
+		for (const { title } of query.embeddedin) {
+			const name = /^[^:]+:Gadget-([\w. -]+)$/.exec(title)?.[1];
+			if (name) {
+				roots.push(messagePrefix + name);
+			}
+		}
+	}
+	return roots;
+}
+
+async function notify(zh: MediaWikiApi, root: string, missing: MissingGadgetMessages): Promise<void> {
+	const title = root.replace(/^MediaWiki:/, 'MediaWiki talk:');
+	const { data } = await zh.post<{
+		query?: { pages: Array<{
+			missing?: boolean;
+			redirect?: boolean;
+			lastrevid?: number;
+			revisions?: Array<{ slots?: { main?: { content?: string } } }>;
+		}> };
+	}>({ titles: title, prop: 'info|revisions', rvprop: 'content', rvslots: 'main', formatversion: 2 });
+	const talk = data.query?.pages[0];
+	const content = talk?.missing ? '' : talk?.revisions?.[0]?.slots?.main?.content;
+	if (!talk || talk.redirect || typeof content !== 'string' || !talk.missing && !talk.lastrevid) {
+		console.warn(`无法核对讨论页，跳过提醒：${title}`);
+		return;
+	}
+	const text = updateGadgetMessageNotice(content, missing);
+	if (text === content) {
+		return;
+	}
+	await safePostWithToken(zh, 'csrf', {
+		action: 'edit',
+		title,
+		summary: text.includes(`{{${gadgetMessageNoticeTemplate}|`) ? '更新缺失界面消息提醒' : '移除已处理的缺失界面消息提醒',
+		text,
+		...talk.missing ? { createonly: true } : { baserevid: talk.lastrevid, nocreate: true },
+		bot: true,
+		tags: 'Bot',
+		watchlist: 'nochange',
+	}, { required: true, retry: 1 });
+}
+
+async function removeMessage(api: MediaWikiApi, { pageid, title }: GadgetPage): Promise<void> {
+	const { data } = await api.post<{
+		query?: { pages: Array<{ pageid?: number; title: string; contentmodel?: string }> };
+	}>({ pageids: pageid, prop: 'info', formatversion: 2 });
+	const current = data.query?.pages[0];
+	if (current?.title !== title || current.pageid !== pageid || current.contentmodel !== 'wikitext') {
+		return;
+	}
+	await safePostWithToken(api, 'csrf', {
+		action: 'delete',
+		pageid,
+		reason: '清理界管库和站内均未定义的小工具界面消息',
+		watchlist: 'nochange',
+	}, { required: true, retry: 1 });
+}
+
+await runTask('Gadgets/messageMaintenance', async () => {
+	const repo = process.argv[2] || 'interface-source';
+	const plans = await Promise.all(gadgetMessageSites.map(async (site) => {
+		const names = definitionGadgetNames(await generateGadgetsDefinition(repo, site));
+		const api = await createAndLogin(site === 'zh' ? 'zh' : 'cm', 'abot');
+		const [pages, live] = await Promise.all([readGadgetMessagePages(api), readActiveGadgets(api)]);
+		return { site, api, ...planGadgetMessages(names, live, pages) };
+	}));
+	const notices = new Map<string, MissingGadgetMessages>();
+	for (const { site, missing } of plans) {
+		for (const [title, variants] of missing) {
+			const notice = notices.get(title) ?? {};
+			notice[site] = variants;
+			notices.set(title, notice);
+		}
+	}
+	const zh = plans[0].api;
+	for (const title of await readNoticedRoots(zh)) {
+		if (!notices.has(title)) {
+			notices.set(title, {});
+		}
+	}
+	for (const [title, missing] of notices) {
+		await notify(zh, title, missing);
+	}
+	for (const { api, unused, site } of plans) {
+		console.info(`${site}：${unused.length} 个废弃消息候选`);
+		for (const page of unused) {
+			await removeMessage(api, page);
+		}
+	}
+});
