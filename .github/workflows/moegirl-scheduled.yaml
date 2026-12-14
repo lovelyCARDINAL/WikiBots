@@ -461,6 +461,28 @@ jobs:
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- interface-messages-sync
 
+  gadget-message-maintenance:
+    needs: interface-messages-sync
+    concurrency:
+      queue: max
+      group: moegirl-gadget-message-maintenance
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout WikiBots
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Checkout interface code from master
+        uses: ./.github/actions/checkout-interface-source
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Maintain gadget messages
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- gadget-message-maintenance
+
   update-override-category:
     concurrency:
       queue: max

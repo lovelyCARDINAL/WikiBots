@@ -60,7 +60,7 @@ All monthly tasks are scheduled at 22:20.
 | 7 | 22 | 🔴 [report-tentative-title](./report-tentative-title.ts) |
 | 8 | 23 | 🔴 [news-protection](./news-protection.ts) |
 | 9 | 24 | 🔴 [report-language-tags](./report-language-tags.ts) |
-| 10 | 25 | 🔵 [interface-messages-sync](./interface-messages-sync.ts) |
+| 10 | 25 | 🔵 [interface-messages-sync](./interface-messages-sync.ts) → [gadget-message-maintenance](./gadget-message-maintenance.ts) |
 | 11 | 26 | 🔴 [activity-group-member](./activity-group-member.ts) |
 | 12 | 27 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
 | 13 | 28 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
@@ -77,7 +77,6 @@ Archive tasks previously listed at 06:55: 🔴 `log-archive` and 🔴 `talk-arch
 | --- | --- | --- |
 | Continuous | 🔴 topiclist | - |
 | Continuous | 🔴 signature | - |
-| Manual | 🔴 [gadget-message-maintenance](./gadget-message-maintenance.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | 🔵 [interface-deploy](./interface-deploy.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | 🟢 [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | 🟢 [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
