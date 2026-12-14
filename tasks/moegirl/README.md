@@ -54,8 +54,8 @@ All monthly slots start at 22:20. Tasks connected by an arrow run in order.
 | 1 | 15 | 🟢 [news-subscriber](./news-subscriber.ts) → 🟢 [report-bot-use-warning](./report-bot-use-warning.ts) |
 | 2 | 16 | 🔴 [update-override-category](./internal/update-override-category.ts) |
 | 3 | 17 | 🔴 [interface-visibility](./interface-visibility.ts) |
-| 4 | 18 | 🔵 [navbox-fix-name](./navbox-fix-name.ts) |
-| 5 | 19 | 🔵 [navbox-in-article](./navbox-in-article.ts) |
+| 4 | 18 | — |
+| 5 | 19 | 🔵 [navbox-fix-name](./navbox-fix-name.ts) → 🔵 [navbox-in-article](./navbox-in-article.ts) |
 | 6 | 20 | 🔴 [report-bad-display-title](./report-bad-display-title.ts) |
 | 7 | 21 | 🔴 [report-tentative-title](./report-tentative-title.ts) |
 | 8 | 22 | 🔴 [news-protection](./news-protection.ts) |
