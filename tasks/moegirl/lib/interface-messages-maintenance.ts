@@ -11,6 +11,10 @@ export interface GadgetPage {
 
 export const gadgetMessageNoticeTemplate = 'Template:Missing message';
 export const gadgetNoticeOwner = 'interface-messages-maintenance';
+const gadgetNoticeStart = `{{${gadgetMessageNoticeTemplate.slice('Template:'.length)}|bot=${gadgetNoticeOwner}`;
+const createdPageMarker = '|page-created=1';
+
+export const hasGadgetNoticeCreationMarker = (content: string): boolean => content.trimStart().startsWith(`${gadgetNoticeStart}${createdPageMarker}|`);
 export const gadgetMessageSites = ['zh', 'commons'] as const;
 export type GadgetMessageSite = (typeof gadgetMessageSites)[number];
 export type MissingGadgetMessages = Partial<Record<GadgetMessageSite, string[]>>;
@@ -62,7 +66,7 @@ export function planGadgetMessages(
 	return { missing, unused };
 }
 
-export function updateGadgetMessageNotice(content: string, missing: MissingGadgetMessages): string {
+export function updateGadgetMessageNotice(content: string, missing: MissingGadgetMessages, creating = false): string {
 	const args = gadgetMessageSites.flatMap((site) => {
 		const pages = missing[site];
 		if (!pages?.length) {
@@ -71,10 +75,11 @@ export function updateGadgetMessageNotice(content: string, missing: MissingGadge
 		const links = pages.map((page) => `[[:${site === 'commons' ? 'cm:' : ''}${page}|${page}]]`);
 		return [`|${site}=${links.join('、')}`];
 	});
-	const block = args.length ? `{{${gadgetMessageNoticeTemplate.slice('Template:'.length)}|bot=${gadgetNoticeOwner}${args.join('')}}}` : '';
 	const root = Parser.parse(content);
 	const [notice] = root.querySelectorAll<TranscludeToken>('template').filter((token) => token.parentNode === root && Parser.normalizeTitle(token.name, 10).main === gadgetMessageNoticeTemplate.slice('Template:'.length)
 		&& token.getValue('bot')?.trim() === gadgetNoticeOwner);
+	const origin = creating || notice?.getValue('page-created')?.trim() === '1' ? createdPageMarker : '';
+	const block = args.length ? `${gadgetNoticeStart}${origin}${args.join('')}}}` : '';
 	if (!notice) {
 		return block && content ? `${block}\n${content}` : block || content;
 	}
