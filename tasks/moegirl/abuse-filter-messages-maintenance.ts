@@ -1,36 +1,12 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { hasDeleteRight } from '#lib/wiki/deletePage.ts';
-import { notifyGadgetMessage } from './interface-messages-maintenance.ts';
 import { filterMessageNoticeOwner, isDeletedFilter, planFilterMessages, readFilterMessagePages, readFilterStatuses } from './lib/abuse-filter-messages.ts';
-import { gadgetMessageNoticeTemplate, type GadgetPage } from './lib/interface-messages-maintenance.ts';
+import { readMissingMessageRoots, syncMissingMessageNotice, type MessagePage } from './lib/missing-message.ts';
 
-async function readNoticedRoots(zh: MediaWikiApi): Promise<Set<string>> {
-	const roots = new Set<string>();
-	for await (const { query, warnings } of paginate<{ query?: { embeddedin: Array<{ title: string }> } }>(zh, {
-		list: 'embeddedin',
-		eititle: gadgetMessageNoticeTemplate,
-		einamespace: 9,
-		eilimit: 'max',
-		formatversion: 2,
-	})) {
-		if (warnings || !Array.isArray(query?.embeddedin)) {
-			throw new Error('未能完整读取缺失消息提醒');
-		}
-		for (const { title } of query.embeddedin) {
-			const name = /^[^:]+:(Abusefilter-(?:warning|disallowed)-[1-9][0-9]*)$/.exec(title)?.[1];
-			if (name) {
-				roots.add(`MediaWiki:${name}`);
-			}
-		}
-	}
-	return roots;
-}
-
-async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, title }: GadgetPage, filterId: number): Promise<void> {
+async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, title }: MessagePage, filterId: number): Promise<void> {
 	const { data } = await api.post<{
 		query?: { pages: Array<{ pageid?: number; title?: string; missing?: boolean }> };
 	}>({ pageids: pageid, prop: 'info', formatversion: 2 });
@@ -59,7 +35,7 @@ async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, titl
 
 export async function maintainFilterMessages(zh: MediaWikiApi, commons: MediaWikiApi): Promise<void> {
 	const [filters, zhPages, commonsPages, noticed] = await Promise.all([
-		readFilterStatuses(zh), readFilterMessagePages(zh), readFilterMessagePages(commons), readNoticedRoots(zh),
+		readFilterStatuses(zh), readFilterMessagePages(zh), readFilterMessagePages(commons), readMissingMessageRoots(zh, /^Abusefilter-(?:warning|disallowed)-[1-9][0-9]*$/),
 	]);
 	if (!filters.length) {
 		throw new Error('中文站过滤器列表为空；不进行任何写入');
@@ -72,7 +48,7 @@ export async function maintainFilterMessages(zh: MediaWikiApi, commons: MediaWik
 		}
 	}
 	for (const root of new Set([...missing.keys(), ...noticed])) {
-		await notifyGadgetMessage(zh, root, missing.get(root) ?? {}, filterMessageNoticeOwner);
+		await syncMissingMessageNotice(zh, root, missing.get(root) ?? {}, { owner: filterMessageNoticeOwner });
 	}
 	for (const page of unused) {
 		await deleteMessage(zh, apis[page.site], page, page.filterId);

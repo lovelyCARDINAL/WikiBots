@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { notifyGadgetMessage } from '#moegirl/interface-messages-maintenance.ts';
-import { planGadgetMessages, readGadgetMessagePages, updateGadgetMessageNotice } from '#moegirl/lib/interface-messages-maintenance.ts';
+import { planGadgetMessages, readGadgetMessagePages } from '#moegirl/lib/interface-messages-maintenance.ts';
+import { syncMissingMessageNotice, updateMissingMessageNotice, type MissingMessages } from '#moegirl/lib/missing-message.ts';
+
+const owner = 'interface-messages-maintenance';
+const updateGadgetMessageNotice = (content: string, missing: MissingMessages) => updateMissingMessageNotice(content, missing, owner);
 
 test('queries all MediaWiki:Gadget- pages including continuations', async () => {
 	const calls: MwApiParams[] = [];
@@ -77,7 +80,7 @@ test('removing a reminder uses the same blank talk-page rules as Invalid CGroup'
 				return Promise.resolve({ data: params.action === 'delete' ? { 'delete': { title } } : { edit: { result: 'Success' } } });
 			},
 		} as unknown as MediaWikiApi;
-		await notifyGadgetMessage(api, root, {});
+		await syncMissingMessageNotice(api, root, {}, { owner, deleteEmptyTalkPage: true });
 		assert.deepEqual(writes.map(({ action }) => action), [expected]);
 		assert.equal(writes[0].title, title);
 		if (expected === 'edit') {

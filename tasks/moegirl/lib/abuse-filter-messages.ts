@@ -1,7 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import paginate from '#lib/api/paginate.ts';
-import type { GadgetMessageSite, GadgetPage, MissingGadgetMessages } from './interface-messages-maintenance.ts';
 import { interfaceMessageSuffixes } from './interface-messages.ts';
+import { messageSites, type MessageSite, type MessagePage, type MissingMessages } from './missing-message.ts';
 
 const messagePrefixes = {
 	warn: 'Abusefilter-warning-',
@@ -16,7 +16,7 @@ export interface AbuseFilterStatus {
 	deleted?: boolean | '';
 }
 
-export type FilterMessagePages = Record<GadgetMessageSite, GadgetPage[]>;
+export type FilterMessagePages = Record<MessageSite, MessagePage[]>;
 
 function isFilterStatus(filter: AbuseFilterStatus): boolean {
 	return Boolean(filter && Number.isSafeInteger(filter.id) && filter.id > 0
@@ -55,10 +55,10 @@ export async function readFilterStatuses(api: MediaWikiApi, id?: number): Promis
 
 const messageTitlePattern = /^MediaWiki:Abusefilter-(?:warning|disallowed)-([1-9][0-9]*)(?:\/[^\n]+)?$/;
 
-export async function readFilterMessagePages(api: MediaWikiApi): Promise<GadgetPage[]> {
-	const pages: GadgetPage[] = [];
+export async function readFilterMessagePages(api: MediaWikiApi): Promise<MessagePage[]> {
+	const pages: MessagePage[] = [];
 	for (const prefix of Object.values(messagePrefixes)) {
-		for await (const { query, warnings } of paginate<{ query?: { allpages: GadgetPage[] } }>(api, {
+		for await (const { query, warnings } of paginate<{ query?: { allpages: MessagePage[] } }>(api, {
 			list: 'allpages',
 			apnamespace: 8,
 			apprefix: prefix,
@@ -75,15 +75,15 @@ export async function readFilterMessagePages(api: MediaWikiApi): Promise<GadgetP
 }
 
 export function planFilterMessages(filters: readonly AbuseFilterStatus[], pages: FilterMessagePages): {
-	missing: Map<string, MissingGadgetMessages>;
-	unused: Array<GadgetPage & { site: GadgetMessageSite; filterId: number }>;
+	missing: Map<string, MissingMessages>;
+	unused: Array<MessagePage & { site: MessageSite; filterId: number }>;
 } {
 	const deleted = new Set(filters.filter(isDeletedFilter).map(({ id }) => id));
 	const present = {
 		zh: new Set(pages.zh.map(({ title }) => title)),
 		commons: new Set(pages.commons.map(({ title }) => title)),
 	};
-	const missing = new Map<string, MissingGadgetMessages>();
+	const missing = new Map<string, MissingMessages>();
 	for (const filter of filters) {
 		if (deleted.has(filter.id)) {
 			continue;
@@ -101,8 +101,7 @@ export function planFilterMessages(filters: readonly AbuseFilterStatus[], pages:
 		}
 	}
 
-	const sites = ['zh', 'commons'] as const;
-	const unused = sites.flatMap((site) => pages[site].flatMap((page) => {
+	const unused = messageSites.flatMap((site) => pages[site].flatMap((page) => {
 		const filterId = Number(messageTitlePattern.exec(page.title)?.[1]);
 		return deleted.has(filterId) ? [{ ...page, site, filterId }] : [];
 	}));
