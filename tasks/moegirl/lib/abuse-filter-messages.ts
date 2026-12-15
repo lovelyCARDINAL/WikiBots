@@ -13,16 +13,21 @@ export interface AbuseFilterStatus {
 	id: number;
 	description: string;
 	actions: string | string[];
+	enabled?: boolean | '';
 	deleted?: boolean | '';
 }
 
 export type FilterMessagePages = Record<MessageSite, MessagePage[]>;
 
+function isStatusFlag(flag: unknown): boolean {
+	return flag === undefined || flag === '' || typeof flag === 'boolean';
+}
+
 function isFilterStatus(filter: AbuseFilterStatus): boolean {
 	return Boolean(filter && Number.isSafeInteger(filter.id) && filter.id > 0
 		&& typeof filter.description === 'string'
 		&& (typeof filter.actions === 'string' || Array.isArray(filter.actions) && filter.actions.every((action) => typeof action === 'string'))
-		&& (filter.deleted === undefined || filter.deleted === '' || typeof filter.deleted === 'boolean'));
+		&& isStatusFlag(filter.enabled) && isStatusFlag(filter.deleted));
 }
 
 export function isDeletedFilter({ deleted }: AbuseFilterStatus): boolean {
@@ -88,7 +93,7 @@ export function planFilterMessages(filters: readonly AbuseFilterStatus[], pages:
 	};
 	const missing = new Map<string, MissingMessages>();
 	for (const filter of filters) {
-		if (deleted.has(filter.id)) {
+		if (deleted.has(filter.id) || filter.enabled !== true && filter.enabled !== '') {
 			continue;
 		}
 		const site = filter.description.startsWith('【共享站】') ? 'commons' : 'zh';

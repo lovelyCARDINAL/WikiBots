@@ -34,7 +34,7 @@ test('deletes both message families and nested subpages only for explicitly dele
 	]);
 });
 
-test('checks exact message roots and five variants on the assigned site, including stopped but undeleted filters', () => {
+test('checks exact message roots and five variants on the assigned site, for enabled, undeleted filters', () => {
 	const warn = 'MediaWiki:Abusefilter-warning-007';
 	const disallow = 'MediaWiki:Abusefilter-disallowed-007';
 	const shared = 'MediaWiki:Abusefilter-disallowed-009';
@@ -42,9 +42,9 @@ test('checks exact message roots and five variants on the assigned site, includi
 	const zh = wikiPages(...suffixes.map((suffix) => warn + suffix), shared);
 	const commons = wikiPages(disallow, `${shared}/zh-hans`, `${shared}/zh-tw`);
 	const { missing, unused } = planFilterMessages([
-		{ id: 7, description: '中文站', actions: 'warn,disallow' },
-		{ id: 8, description: '其他动作', actions: ['block', 'tag'] },
-		{ id: 9, description: '【共享站】共享站', actions: ['disallow'] },
+		{ id: 7, description: '中文站', actions: 'warn,disallow', enabled: '' },
+		{ id: 8, description: '其他动作', actions: ['block', 'tag'], enabled: true },
+		{ id: 9, description: '【共享站】共享站', actions: ['disallow'], enabled: true },
 	], { zh, commons });
 	assert.deepEqual([...missing], [
 		[disallow, { zh: suffixes.map((suffix) => disallow + suffix) }],
@@ -122,7 +122,7 @@ test('writes the reminder but skips deletion if a filter was restored after plan
 			requests.push([site, params]);
 			if (params.list === 'abusefilters') {
 				const old = { id: 7, actions: '', description: '已恢复', ...params.abfstartid ? {} : { deleted: '' } };
-				const active = { id: 8, actions: 'warn', description: '【共享站】测试' };
+				const active = { id: 8, actions: 'warn', description: '【共享站】测试', enabled: '' };
 				return Promise.resolve({ data: { query: { abusefilters: params.abfstartid ? [old] : [old, active] } } });
 			}
 			if (params.list === 'allpages') {
@@ -169,4 +169,40 @@ test('clearing a filter notice does not delete the empty discussion page', async
 	assert.equal(writes[0].action, 'edit');
 	assert.equal(writes[0].text, '');
 	assert.equal(writes[0].baserevid, 9);
+});
+
+test('removes bot reminders for disabled and deleted filters without deleting messages for disabled ones', async () => {
+	const roots = ['MediaWiki:Abusefilter-warning-001', 'MediaWiki:Abusefilter-disallowed-002', 'MediaWiki:Abusefilter-warning-003'];
+	const manual = '{{Missing message|pages=人工维护}}';
+	const writes: MwApiParams[] = [];
+	const api = {
+		post(params: MwApiParams) {
+			if (params.list === 'abusefilters') {
+				return Promise.resolve({ data: { query: { abusefilters: [
+					{ id: 1, description: '未返回启用标记', actions: 'warn' },
+					{ id: 2, description: '停用', actions: ['disallow'], enabled: false },
+					{ id: 3, description: '已删除', actions: 'warn', enabled: true, deleted: '' },
+				] } } });
+			}
+			if (params.list === 'allpages') {
+				return Promise.resolve({ data: { query: { allpages: params.apprefix === 'Abusefilter-warning-' ? wikiPages(roots[0]) : wikiPages(roots[1]) } } });
+			}
+			if (params.list === 'embeddedin') {
+				return Promise.resolve({ data: { query: { embeddedin: wikiPages(...roots.map((root) => root.replace('MediaWiki:', 'MediaWiki talk:'))) } } });
+			}
+			const title = typeof params.titles === 'string' ? params.titles : '';
+			const root = title.replace('MediaWiki talk:', 'MediaWiki:');
+			assert(roots.includes(root));
+			const content = updateMissingMessageNotice(manual, { zh: [root] }, filterMessageNoticeOwner);
+			return Promise.resolve({ data: { query: { pages: [{ lastrevid: 9, revisions: [{ slots: { main: { content } } }] }] } } });
+		},
+		postWithToken(_token: string, params: MwApiParams) {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	await maintainFilterMessages(api, api);
+	assert.deepEqual(writes.map(({ action, title, text }) => [action, title, text]), roots.map((root) => [
+		'edit', root.replace('MediaWiki:', 'MediaWiki talk:'), manual,
+	]));
 });
