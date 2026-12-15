@@ -7,6 +7,7 @@ import { DAY_MS, formatCST, maxTimestamp, type DateInput } from '#lib/runtime/da
 
 const GHIA_HISTORY_URL = 'https://raw.githubusercontent.com/MoegirlPediaInterfaceAdmins/MoegirlPediaInterfaceCodes/master/src/global/zh/GHIAHistory.json';
 const NO_EDIT_HTML = '<i style="color:red">无相关编辑</i>';
+const NO_WRAP = 'style="white-space: nowrap"';
 
 const now = Date.now();
 export const maintainerTime = {
@@ -175,7 +176,7 @@ export const renderContribRows = (
 	const count = formatContribCount(contribsData.length, minCount);
 	const latest = maxTimestamp(contribsData.map((item) => item.timestamp));
 	const timestamp = latest !== null ? timestampCST(latest) : NO_EDIT_HTML;
-	return `|-\n| ${userInfo(user)} || ${count} || ${timestamp}\n`;
+	return `|-\n| ${NO_WRAP} | ${userInfo(user)} || ${count} || ${NO_WRAP} | ${timestamp}\n`;
 }).join('');
 
 interface GhiaHistory {
@@ -212,5 +213,5 @@ export const renderInterfaceAdminRow = async (
 	]);
 	const timestamp = latestTimestamp !== null ? timestampCST(latestTimestamp) : '未查到专项编辑';
 
-	return `|-\n| ${userInfo(user)} || ${count} || ${timestamp}\n`;
+	return `|-\n| ${NO_WRAP} | ${userInfo(user)} || ${count} || ${NO_WRAP} | ${timestamp}\n`;
 };
