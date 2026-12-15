@@ -1,4 +1,3 @@
-import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
@@ -58,7 +57,7 @@ async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, titl
 	}
 }
 
-export async function maintainFilterMessages(zh: MediaWikiApi, commons: MediaWikiApi, apply: boolean): Promise<void> {
+export async function maintainFilterMessages(zh: MediaWikiApi, commons: MediaWikiApi): Promise<void> {
 	const [filters, zhPages, commonsPages, noticed] = await Promise.all([
 		readFilterStatuses(zh), readFilterMessagePages(zh), readFilterMessagePages(commons), readNoticedRoots(zh),
 	]);
@@ -66,16 +65,6 @@ export async function maintainFilterMessages(zh: MediaWikiApi, commons: MediaWik
 		throw new Error('中文站过滤器列表为空；不进行任何写入');
 	}
 	const { missing, unused } = planFilterMessages(filters, { zh: zhPages, commons: commonsPages });
-	for (const [title, variants] of missing) {
-		console.info(`${title} 缺少：${Object.entries(variants).map(([site, titles]) => `${site}: ${titles.join('、')}`).join('；')}`);
-	}
-	for (const { title, site } of unused) {
-		console.info(`${site} 待清理：${title}`);
-	}
-	if (!apply) {
-		console.info('仅预览，未修改任何页面。');
-		return;
-	}
 	const apis = { zh, commons };
 	for (const site of new Set(unused.map((page) => page.site))) {
 		if (!await hasDeleteRight(apis[site])) {
@@ -91,12 +80,8 @@ export async function maintainFilterMessages(zh: MediaWikiApi, commons: MediaWik
 }
 
 async function main(): Promise<void> {
-	const args = process.argv.slice(2);
-	if (args.some((arg) => arg !== '--apply')) {
-		throw new Error('仅支持 --apply；不带参数只预览，不写入');
-	}
 	const [zh, commons] = await Promise.all([createAndLogin('zh', 'abot'), createAndLogin('cm', 'abot')]);
-	await maintainFilterMessages(zh, commons, args.includes('--apply'));
+	await maintainFilterMessages(zh, commons);
 }
 
 if (import.meta.main) {

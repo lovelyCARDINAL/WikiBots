@@ -86,7 +86,7 @@ test('reads both namespaces by prefix and rejects incomplete results instead of 
 	assert.deepEqual(prefixes, ['Abusefilter-warning-', 'Abusefilter-disallowed-']);
 });
 
-test('preview writes nothing, and apply skips a deletion if a filter was restored after planning', async () => {
+test('writes the reminder but skips deletion if a filter was restored after planning', async () => {
 	const root = 'MediaWiki:Abusefilter-warning-7';
 	const requests: [string, MwApiParams][] = [];
 	const writes: [string, MwApiParams][] = [];
@@ -116,9 +116,7 @@ test('preview writes nothing, and apply skips a deletion if a filter was restore
 	}) as unknown as MediaWikiApi;
 	const zh = makeApi('zh');
 	const commons = makeApi('commons');
-	await maintainFilterMessages(zh, commons, false);
-	assert.equal(writes.length, 0);
-	await maintainFilterMessages(zh, commons, true);
+	await maintainFilterMessages(zh, commons);
 	assert.equal(writes.length, 1);
 	assert.equal(writes[0][0], 'zh');
 	assert.equal(writes[0][1].title, 'MediaWiki talk:Abusefilter-warning-8');

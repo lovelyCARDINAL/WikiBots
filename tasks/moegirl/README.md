@@ -62,7 +62,7 @@ All monthly slots start at 22:20. Tasks connected by an arrow run in order.
 | 9 | 23 | 🔴 [report-language-tags](./report-language-tags.ts) |
 | 10 | 24 | 🔵 [interface-messages-sync](./interface-messages-sync.ts) → 🔴 [interface-messages-maintenance](./interface-messages-maintenance.ts) |
 | 11 | 25 | 🔴 [activity-group-member](./activity-group-member.ts) |
-| 12 | 26 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
+| 12 | 26 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) → 🔴 [abuse-filter-messages-maintenance](./abuse-filter-messages-maintenance.ts) |
 | 13 | 27 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
 | 14 | 28 | 🔴 [font-maintenance](./font-maintenance.ts) |
 
@@ -75,6 +75,5 @@ Archive tasks previously listed at 06:55: 🔴 `log-archive` and 🔴 `talk-arch
 | Continuous | 🔴 topiclist | - |
 | Continuous | 🔴 signature | - |
 | Manual | 🔵 [interface-deploy](./interface-deploy.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
-| Manual | 🔴 [abuse-filter-messages-maintenance](./abuse-filter-messages-maintenance.ts) | `npm run bot -- abuse-filter-messages-maintenance` (preview; append `--apply` to write) |
 | Manual | 🟢 [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | 🟢 [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
