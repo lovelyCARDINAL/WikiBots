@@ -3,7 +3,7 @@ import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { hasDeleteRight } from '#lib/wiki/deletePage.ts';
-import { filterMessageNoticeOwner, isDeletedFilter, planFilterMessages, readFilterMessagePages, readFilterStatuses } from './lib/abuse-filter-messages.ts';
+import { filterMessageNoticeOwner, filterMessageRootPattern, isDeletedFilter, planFilterMessages, readFilterMessagePages, readFilterStatuses } from './lib/abuse-filter-messages.ts';
 import { readMissingMessageRoots, syncMissingMessageNotice, type MessagePage } from './lib/missing-message.ts';
 
 async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, title }: MessagePage, filterId: number): Promise<void> {
@@ -35,7 +35,7 @@ async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, titl
 
 export async function maintainFilterMessages(zh: MediaWikiApi, commons: MediaWikiApi): Promise<void> {
 	const [filters, zhPages, commonsPages, noticed] = await Promise.all([
-		readFilterStatuses(zh), readFilterMessagePages(zh), readFilterMessagePages(commons), readMissingMessageRoots(zh, /^Abusefilter-(?:warning|disallowed)-[1-9][0-9]*$/),
+		readFilterStatuses(zh), readFilterMessagePages(zh), readFilterMessagePages(commons), readMissingMessageRoots(zh, filterMessageRootPattern),
 	]);
 	if (!filters.length) {
 		throw new Error('中文站过滤器列表为空；不进行任何写入');
