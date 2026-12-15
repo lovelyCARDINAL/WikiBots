@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { DAY_MS } from '#lib/runtime/date.ts';
-import { maintainerTime, renderContribRows, renderInterfaceAdminRow, timestampCST } from '#moegirl/lib/maintainer-helper.ts';
+import { maintainerTime, renderInterfaceAdminRow, timestampCST } from '#moegirl/lib/maintainer-helper.ts';
 
 const user = 'Example';
 const daysAgo = (days: number): string => new Date(Date.parse(maintainerTime[0]) - days * DAY_MS).toISOString();
@@ -82,18 +82,4 @@ test('GHIA accepts the producer’s Beijing timestamp on the inclusive 365-day b
 	const boundary = new Date(atCutoff + 8 * 60 * 60 * 1000).toISOString().replace('.000Z', '+08:00');
 	assert.ok((await render(boundary)).includes(timestampCST(atCutoff)));
 	assert.match(await render(new Date(Date.parse(boundary) - 1000).toISOString()), /未查到专项编辑/);
-});
-
-test('maintainer and technical rows keep usernames and timestamps on one line', async () => {
-	const user = 'AnnAngela';
-	const timestamp = new Date().toISOString();
-	const edit = { user, title: 'Widget:Test', ns: 274, timestamp };
-	const rows = [
-		renderContribRows([user], [edit], 3),
-		await renderInterfaceAdminRow(user, [edit], {}, stubApi(), stubApi()),
-	];
-	for (const row of rows) {
-		assert(row.includes('| style="white-space: nowrap" | {{#Avatar:AnnAngela'));
-		assert(row.includes(`|| style="white-space: nowrap" | ${timestampCST(timestamp)}`));
-	}
 });

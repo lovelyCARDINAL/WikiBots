@@ -13,7 +13,7 @@ import {
 	userInfo,
 } from './lib/maintainer-helper.ts';
 
-const REPORT_TABLE = '<div style="max-width: 80%; margin: 0 auto 1rem; overflow-x: auto;">';
+const REPORT_TABLE = '<div style="max-width: 80%; margin: 0 auto 1rem; overflow-wrap: anywhere;">';
 
 const FILTER_BOTS = new Set(['滥用过滤器', 'Abuse filter', '不正利用フィルター', 'Delete page script', '重定向修复器', '萌娘百科·注销管理员']);
 
