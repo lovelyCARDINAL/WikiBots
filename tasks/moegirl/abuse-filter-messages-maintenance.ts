@@ -33,7 +33,7 @@ async function readNoticedRoots(zh: MediaWikiApi): Promise<Set<string>> {
 async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, title }: GadgetPage, filterId: number): Promise<void> {
 	const { data } = await api.post<{
 		query?: { pages: Array<{ pageid?: number; title?: string; missing?: boolean }> };
-	}>({ pageids: pageid, prop: 'info', formatversion: 2, maxage: 0, smaxage: 0 });
+	}>({ pageids: pageid, prop: 'info', formatversion: 2 });
 	const page = data.query?.pages?.[0];
 	if (data.warnings || !page) {
 		throw new Error('未能核对候选消息页面');

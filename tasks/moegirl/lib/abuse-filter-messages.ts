@@ -37,8 +37,6 @@ export async function readFilterStatuses(api: MediaWikiApi, id?: number): Promis
 		abfprop: 'id|description|actions|status',
 		abflimit: 'max',
 		formatversion: 2,
-		maxage: 0,
-		smaxage: 0,
 		...id === undefined ? {} : { abfstartid: id, abfendid: id },
 	})) {
 		if (warnings || !Array.isArray(query?.abusefilters)) {
