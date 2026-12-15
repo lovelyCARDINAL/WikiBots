@@ -62,7 +62,7 @@ export function planGadgetMessages(
 	return { missing, unused };
 }
 
-export function updateGadgetMessageNotice(content: string, missing: MissingGadgetMessages): string {
+export function updateGadgetMessageNotice(content: string, missing: MissingGadgetMessages, owner = gadgetNoticeOwner): string {
 	const args = gadgetMessageSites.flatMap((site) => {
 		const pages = missing[site];
 		if (!pages?.length) {
@@ -73,8 +73,8 @@ export function updateGadgetMessageNotice(content: string, missing: MissingGadge
 	});
 	const root = Parser.parse(content);
 	const [notice] = root.querySelectorAll<TranscludeToken>('template').filter((token) => token.parentNode === root && Parser.normalizeTitle(token.name, 10).main === gadgetMessageNoticeTemplate.slice('Template:'.length)
-		&& token.getValue('bot')?.trim() === gadgetNoticeOwner);
-	const block = args.length ? `{{${gadgetMessageNoticeTemplate.slice('Template:'.length)}|bot=${gadgetNoticeOwner}${args.join('')}}}` : '';
+		&& token.getValue('bot')?.trim() === owner);
+	const block = args.length ? `{{${gadgetMessageNoticeTemplate.slice('Template:'.length)}|bot=${owner}${args.join('')}}}` : '';
 	if (!notice) {
 		return block && content ? `${block}\n${content}` : block || content;
 	}

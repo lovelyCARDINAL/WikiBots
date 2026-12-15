@@ -44,7 +44,7 @@ async function readNoticedRoots(zh: MediaWikiApi): Promise<string[]> {
 	return roots;
 }
 
-export async function notifyGadgetMessage(zh: MediaWikiApi, root: string, missing: MissingGadgetMessages): Promise<void> {
+export async function notifyGadgetMessage(zh: MediaWikiApi, root: string, missing: MissingGadgetMessages, owner?: string): Promise<void> {
 	const title = root.replace(/^MediaWiki:/, 'MediaWiki talk:');
 	const { data } = await zh.post<{
 		query?: { pages: Array<{
@@ -54,13 +54,13 @@ export async function notifyGadgetMessage(zh: MediaWikiApi, root: string, missin
 			revisions?: Array<{ slots?: { main?: { content?: string } } }>;
 		}> };
 	}>({ titles: title, prop: 'info|revisions', rvprop: 'content', rvslots: 'main', formatversion: 2 });
-	const talk = data.query?.pages[0];
+	const talk = data.query?.pages?.[0];
 	const content = talk?.missing ? '' : talk?.revisions?.[0]?.slots?.main?.content;
-	if (!talk || talk.redirect || typeof content !== 'string' || !talk.missing && !talk.lastrevid) {
+	if (data.warnings || !talk || talk.redirect || typeof content !== 'string' || !talk.missing && !talk.lastrevid) {
 		console.warn(`无法核对讨论页，跳过提醒：${title}`);
 		return;
 	}
-	const text = updateGadgetMessageNotice(content, missing);
+	const text = updateGadgetMessageNotice(content, missing, owner);
 	if (text === content) {
 		return;
 	}
@@ -69,7 +69,7 @@ export async function notifyGadgetMessage(zh: MediaWikiApi, root: string, missin
 		title,
 		content: text,
 		baseRevisionId: talk.missing ? undefined : talk.lastrevid,
-		allowDelete: resolved,
+		allowDelete: resolved && owner === undefined,
 		summary: resolved ? '移除已处理的缺失界面消息提醒' : '更新缺失界面消息提醒',
 		deleteReason: '界面消息已补齐，移除提醒并删除空白讨论页',
 		tags: 'Bot',

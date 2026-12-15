@@ -75,5 +75,6 @@ Archive tasks previously listed at 06:55: 🔴 `log-archive` and 🔴 `talk-arch
 | Continuous | 🔴 topiclist | - |
 | Continuous | 🔴 signature | - |
 | Manual | 🔵 [interface-deploy](./interface-deploy.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
+| Manual | 🔴 [abuse-filter-messages-maintenance](./abuse-filter-messages-maintenance.ts) | `npm run bot -- abuse-filter-messages-maintenance` (preview; append `--apply` to write) |
 | Manual | 🟢 [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | 🟢 [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
