@@ -53,7 +53,10 @@ export async function readFilterStatuses(api: MediaWikiApi, id?: number): Promis
 	return filters;
 }
 
-const messageTitlePattern = /^MediaWiki:Abusefilter-(?:warning|disallowed)-([1-9][0-9]*)(?:\/[^\n]+)?$/;
+// The site uses three digits for IDs below 100, without truncating higher IDs.
+const messageRootSource = 'Abusefilter-(?:warning|disallowed)-(00[1-9]|0[1-9][0-9]|[1-9][0-9]{2,})';
+export const filterMessageRootPattern = new RegExp(`^${messageRootSource}$`);
+const messageTitlePattern = new RegExp(`^MediaWiki:${messageRootSource}(?:/[^\\n]+)?$`);
 
 export async function readFilterMessagePages(api: MediaWikiApi): Promise<MessagePage[]> {
 	const pages: MessagePage[] = [];
@@ -92,7 +95,7 @@ export function planFilterMessages(filters: readonly AbuseFilterStatus[], pages:
 		const actions = new Set(Array.isArray(filter.actions) ? filter.actions : filter.actions.split(','));
 		for (const [action, prefix] of Object.entries(messagePrefixes)) {
 			if (actions.has(action)) {
-				const root = `MediaWiki:${prefix}${filter.id}`;
+				const root = `MediaWiki:${prefix}${filter.id.toString().padStart(3, '0')}`;
 				const absent = interfaceMessageSuffixes.map((suffix) => root + suffix).filter((title) => !present[site].has(title));
 				if (absent.length) {
 					missing.set(root, { [site]: absent });
