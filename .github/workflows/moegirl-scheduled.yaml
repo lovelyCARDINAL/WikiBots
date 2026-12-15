@@ -28,7 +28,7 @@ run-name: >-
       || (github.event.schedule == '20 14 9,23 * *' && '22:20 report-language-tags')
       || (github.event.schedule == '20 14 10,24 * *' && '22:20 interface-messages-sync')
       || (github.event.schedule == '20 14 11,25 * *' && '22:20 activity-group-member')
-      || (github.event.schedule == '20 14 12,26 * *' && '22:20 abuse-filter-sync')
+      || (github.event.schedule == '20 14 12,26 * *' && '22:20 abuse-filter-sync → abuse-filter-messages-maintenance')
       || (github.event.schedule == '20 14 13,27 * *' && '22:20 report-need-improve-vtuber')
       || (github.event.schedule == '20 14 14,28 * *' && '22:20 font-maintenance')
       || github.event_name
@@ -60,7 +60,7 @@ on:
     - cron: "20 14 9,23 * *" # report-language-tags (days 9 and 23 at 22:20 UTC+8)
     - cron: "20 14 10,24 * *" # interface-messages-sync (days 10 and 24 at 22:20 UTC+8)
     - cron: "20 14 11,25 * *" # activity-group-member (days 11 and 25 at 22:20 UTC+8)
-    - cron: "20 14 12,26 * *" # abuse-filter-sync (days 12 and 26 at 22:20 UTC+8)
+    - cron: "20 14 12,26 * *" # abuse-filter-sync → abuse-filter-messages-maintenance (days 12 and 26 at 22:20 UTC+8)
     - cron: "20 14 13,27 * *" # report-need-improve-vtuber (days 13 and 27 at 22:20 UTC+8)
     - cron: "20 14 14,28 * *" # font-maintenance (days 14 and 28 at 22:20 UTC+8)
   workflow_dispatch:
@@ -70,6 +70,7 @@ on:
         type: choice
         required: true
         options:
+          - abuse-filter-messages-maintenance
           - abuse-filter-sync
           - abuse-filter-update
           - activity-group-leader
@@ -178,6 +179,31 @@ jobs:
         env:
           MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
         run: npm run bot -- abuse-filter-sync
+
+  abuse-filter-messages-maintenance:
+    needs: abuse-filter-sync
+    concurrency:
+      queue: max
+      group: moegirl-scheduled-abuse-filter-messages-maintenance
+      cancel-in-progress: false
+    if: |
+      !cancelled() && github.ref == 'refs/heads/main' && (
+        github.event.schedule == '20 14 12,26 * *' ||
+        github.event.inputs.task == 'abuse-filter-messages-maintenance'
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run abuse-filter-messages-maintenance
+        env:
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- abuse-filter-messages-maintenance
 
   activity-group-leader:
     if: |

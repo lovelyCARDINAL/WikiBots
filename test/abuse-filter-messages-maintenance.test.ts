@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import { maintainFilterMessages } from '#moegirl/abuse-filter-messages-maintenance.ts';
+import { filterMessageNoticeOwner, planFilterMessages, readFilterMessagePages, readFilterStatuses } from '#moegirl/lib/abuse-filter-messages.ts';
+import { syncMissingMessageNotice, updateMissingMessageNotice } from '#moegirl/lib/missing-message.ts';
+
+const wikiPages = (...titles: string[]) => titles.map((title, index) => ({ title, pageid: index + 1 }));
+
+test('deletes both message families and nested subpages only for explicitly deleted filter IDs', () => {
+	const zh = wikiPages(
+		'MediaWiki:Abusefilter-warning-7',
+		'MediaWiki:Abusefilter-warning-7/doc/example',
+		'MediaWiki:Abusefilter-disallowed-7/zh-hk',
+		'MediaWiki:Abusefilter-warning-70',
+		'MediaWiki:Abusefilter-warning-7.custom',
+		'MediaWiki:Abusefilter-warning-8',
+	);
+	const commons = wikiPages('MediaWiki:Abusefilter-disallowed-7', 'MediaWiki:Abusefilter-warning-9');
+	const { missing, unused } = planFilterMessages([
+		{ id: 7, description: '【共享站】已删除', actions: 'warn,disallow', deleted: '' },
+		{ id: 8, description: '未删除', actions: '', deleted: false },
+	], { zh, commons });
+	assert.equal(missing.size, 0);
+	assert.deepEqual(unused, [
+		...zh.slice(0, 3).map((page) => ({ ...page, site: 'zh', filterId: 7 })),
+		{ ...commons[0], site: 'commons', filterId: 7 },
+	]);
+});
+
+test('checks exact message roots and five variants on the assigned site, including stopped but undeleted filters', () => {
+	const warn = 'MediaWiki:Abusefilter-warning-7';
+	const disallow = 'MediaWiki:Abusefilter-disallowed-7';
+	const shared = 'MediaWiki:Abusefilter-disallowed-9';
+	const suffixes = ['', '/zh-hans', '/zh-cn', '/zh-hant', '/zh-tw', '/zh-hk'];
+	const zh = wikiPages(...suffixes.map((suffix) => warn + suffix), shared);
+	const commons = wikiPages(disallow, `${shared}/zh-hans`, `${shared}/zh-tw`);
+	const { missing, unused } = planFilterMessages([
+		{ id: 7, description: '中文站', actions: 'warn,disallow' },
+		{ id: 8, description: '其他动作', actions: ['block', 'tag'] },
+		{ id: 9, description: '【共享站】共享站', actions: ['disallow'] },
+	], { zh, commons });
+	assert.deepEqual([...missing], [
+		[disallow, { zh: suffixes.map((suffix) => disallow + suffix) }],
+		[shared, { commons: ['', '/zh-cn', '/zh-hant', '/zh-hk'].map((suffix) => shared + suffix) }],
+	]);
+	assert.deepEqual(unused, []);
+});
+
+test('maintains its own notice only and uses the commons links on the zh discussion page', () => {
+	const original = '{{Missing message|pages=人工维护}}\n== 留言 ==\n内容';
+	const missing = { commons: ['MediaWiki:Abusefilter-warning-7/zh-hk'] };
+	const text = updateMissingMessageNotice(original, missing, filterMessageNoticeOwner);
+	assert.match(text, /\[\[:cm:MediaWiki:Abusefilter-warning-7\/zh-hk\|/);
+	assert.equal(updateMissingMessageNotice(text, missing, filterMessageNoticeOwner), text);
+	assert.equal(updateMissingMessageNotice(text, {}, 'interface-messages-maintenance'), text);
+	assert.equal(updateMissingMessageNotice(text, {}, filterMessageNoticeOwner), original);
+});
+
+test('reads continued filter statuses without fetching patterns or inferring deletion from a missing row', async () => {
+	const calls: MwApiParams[] = [];
+	const api = {
+		post(params: MwApiParams) {
+			calls.push(params);
+			return Promise.resolve({ data: params.abfstartid === 1
+				? { query: { abusefilters: [{ id: 1, description: '规则 A', actions: 'warn', deleted: '' }] } }
+				: { query: { abusefilters: [] }, 'continue': { abfstartid: 1, 'continue': '-||' } } });
+		},
+	} as unknown as MediaWikiApi;
+	assert.equal((await readFilterStatuses(api))[0].deleted, '');
+	assert.equal(calls[0].abfprop, 'id|description|actions|status');
+	assert.equal(calls[1].abfstartid, 1);
+});
+
+test('reads both namespaces by prefix and rejects incomplete results instead of assuming missing pages', async () => {
+	const prefixes: unknown[] = [];
+	const api = {
+		post(params: MwApiParams) {
+			prefixes.push(params.apprefix);
+			return Promise.resolve({ data: params.apprefix === 'Abusefilter-warning-'
+				? { query: { allpages: wikiPages('MediaWiki:Abusefilter-warning-7') } }
+				: { warnings: { allpages: 'incomplete' }, query: { allpages: [] } } });
+		},
+	} as unknown as MediaWikiApi;
+	await assert.rejects(readFilterMessagePages(api), /未能完整/);
+	assert.deepEqual(prefixes, ['Abusefilter-warning-', 'Abusefilter-disallowed-']);
+});
+
+test('writes the reminder but skips deletion if a filter was restored after planning', async () => {
+	const root = 'MediaWiki:Abusefilter-warning-7';
+	const requests: [string, MwApiParams][] = [];
+	const writes: [string, MwApiParams][] = [];
+	const makeApi = (site: string) => ({
+		post(params: MwApiParams) {
+			requests.push([site, params]);
+			if (params.list === 'abusefilters') {
+				const old = { id: 7, actions: '', description: '已恢复', ...params.abfstartid ? {} : { deleted: '' } };
+				const active = { id: 8, actions: 'warn', description: '【共享站】测试' };
+				return Promise.resolve({ data: { query: { abusefilters: params.abfstartid ? [old] : [old, active] } } });
+			}
+			if (params.list === 'allpages') {
+				return Promise.resolve({ data: { query: { allpages: site === 'zh' && params.apprefix === 'Abusefilter-warning-' ? wikiPages(root) : [] } } });
+			}
+			if (params.list === 'embeddedin') {
+				return Promise.resolve({ data: { query: { embeddedin: [] } } });
+			}
+			if (params.meta === 'userinfo') {
+				return Promise.resolve({ data: { query: { userinfo: { rights: ['delete'] } } } });
+			}
+			return Promise.resolve({ data: { query: { pages: params.pageids ? wikiPages(root) : [{ title: params.titles, missing: true }] } } });
+		},
+		postWithToken(_token: string, params: MwApiParams) {
+			writes.push([site, params]);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	}) as unknown as MediaWikiApi;
+	const zh = makeApi('zh');
+	const commons = makeApi('commons');
+	await maintainFilterMessages(zh, commons);
+	assert.equal(writes.length, 1);
+	assert.equal(writes[0][0], 'zh');
+	assert.equal(writes[0][1].title, 'MediaWiki talk:Abusefilter-warning-8');
+	assert.equal(writes[0][1].createonly, true);
+	assert.match(String(writes[0][1].text), /\[\[:cm:MediaWiki:Abusefilter-warning-8\|/);
+	assert(requests.some(([, params]) => params.abfstartid === 7 && params.abfendid === 7));
+	assert(requests.filter(([, params]) => params.list === 'abusefilters').every(([site]) => site === 'zh'));
+});
+
+test('clearing a filter notice does not delete the empty discussion page', async () => {
+	const title = 'MediaWiki:Abusefilter-warning-7';
+	const content = updateMissingMessageNotice('', { zh: [title] }, filterMessageNoticeOwner);
+	const writes: MwApiParams[] = [];
+	const api = {
+		post: () => Promise.resolve({ data: { query: { pages: [{ lastrevid: 9, revisions: [{ slots: { main: { content } } }] }] } } }),
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	await syncMissingMessageNotice(api, title, {}, { owner: filterMessageNoticeOwner });
+	assert.equal(writes.length, 1);
+	assert.equal(writes[0].action, 'edit');
+	assert.equal(writes[0].text, '');
+	assert.equal(writes[0].baserevid, 9);
+});

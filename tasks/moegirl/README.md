@@ -62,7 +62,7 @@ All monthly slots start at 22:20. Tasks connected by an arrow run in order.
 | 9 | 23 | 🔴 [report-language-tags](./report-language-tags.ts) |
 | 10 | 24 | 🔵 [interface-messages-sync](./interface-messages-sync.ts) → 🔴 [interface-messages-maintenance](./interface-messages-maintenance.ts) |
 | 11 | 25 | 🔴 [activity-group-member](./activity-group-member.ts) |
-| 12 | 26 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) |
+| 12 | 26 | 🔴 [abuse-filter-sync](./abuse-filter-sync.ts) → 🔴 [abuse-filter-messages-maintenance](./abuse-filter-messages-maintenance.ts) |
 | 13 | 27 | 🔴 [report-need-improve-vtuber](./report-need-improve-vtuber.ts) |
 | 14 | 28 | 🔴 [font-maintenance](./font-maintenance.ts) |
 
