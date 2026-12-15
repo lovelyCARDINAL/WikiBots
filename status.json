@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-15T15:15:33Z",
-  "buildStartedAt": "2026-12-15T15:15:20Z",
+  "generatedAt": "2026-12-15T15:35:54Z",
+  "buildStartedAt": "2026-12-15T15:35:44Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
@@ -555,6 +555,15 @@
             "role": "🔴",
             "id": "abuse-filter-sync",
             "script": "./abuse-filter-sync.ts",
+            "freq": "monthly",
+            "schedules": [
+              "每月 12、26 日 22:20"
+            ]
+          },
+          {
+            "role": "🔴",
+            "id": "abuse-filter-messages-maintenance",
+            "script": "./abuse-filter-messages-maintenance.ts",
             "freq": "monthly",
             "schedules": [
               "每月 12、26 日 22:20"
