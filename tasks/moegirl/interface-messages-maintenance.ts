@@ -2,10 +2,11 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { recordPageChange } from '#lib/runtime/wikiWriteSummary.ts';
 import { planGadgetMessages, readGadgetMessagePages } from './lib/interface-messages-maintenance.ts';
 import { readGadgetNamesBySite } from './lib/interface-messages.ts';
 import {
-	messageSites, readMissingMessageRoots, syncMissingMessageNotice, type MessagePage, type MissingMessages,
+	messagePageChangeReport, messageSites, readMissingMessageRoots, syncMissingMessageNotice, type MessagePage, type MessageSite, type MissingMessages,
 } from './lib/missing-message.ts';
 
 const noticeOwner = 'interface-messages-maintenance';
@@ -23,7 +24,7 @@ async function readActiveGadgets(api: MediaWikiApi): Promise<string[]> {
 	return gadgets.map(({ id }) => id);
 }
 
-async function removeMessage(api: MediaWikiApi, { pageid, title }: MessagePage): Promise<void> {
+async function removeMessage(api: MediaWikiApi, site: MessageSite, { pageid, title }: MessagePage): Promise<void> {
 	const { data } = await api.post<{
 		query?: { pages: Array<{ pageid?: number; title: string; contentmodel?: string }> };
 	}>({ pageids: pageid, prop: 'info', formatversion: 2 });
@@ -31,12 +32,15 @@ async function removeMessage(api: MediaWikiApi, { pageid, title }: MessagePage):
 	if (current?.title !== title || current.pageid !== pageid || current.contentmodel !== 'wikitext') {
 		return;
 	}
-	await safePostWithToken(api, 'csrf', {
+	const result = await safePostWithToken<{ delete?: { title?: string } }>(api, 'csrf', {
 		action: 'delete',
 		pageid,
 		reason: '清理界管库和站内均未定义的小工具界面消息',
 		watchlist: 'nochange',
 	}, { required: true, retry: 1 });
+	if (result?.data.delete?.title === title) {
+		recordPageChange('deleted', site, title);
+	}
 }
 
 async function main(): Promise<void> {
@@ -65,16 +69,16 @@ async function main(): Promise<void> {
 		}
 	}
 	for (const [title, missing] of notices) {
-		await syncMissingMessageNotice(zh, title, missing, { owner: noticeOwner, deleteEmptyTalkPage: true });
+		await syncMissingMessageNotice(zh, title, missing, { owner: noticeOwner });
 	}
 	for (const { api, unused, site } of plans) {
 		console.info(`${site}：${unused.length} 个废弃消息候选`);
 		for (const page of unused) {
-			await removeMessage(api, page);
+			await removeMessage(api, site, page);
 		}
 	}
 }
 
 if (import.meta.main) {
-	await runTask('Gadgets/messageMaintenance', main);
+	await runTask('Gadgets/messageMaintenance', main, { pageChanges: messagePageChangeReport });
 }

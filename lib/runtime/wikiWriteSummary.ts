@@ -5,12 +5,19 @@ import { stripVTControlCharacters } from 'node:util';
 import { hasPrivateWikiLogs } from './wikiLogPolicy.ts';
 
 const sections = {
+	created: '新建页面',
+	deleted: '删除页面',
 	protection: '页面保护跳过',
 	failure: '最终写入失败',
 	dependency: '未执行的后续步骤',
 } as const;
 type Section = keyof typeof sections;
 type Summary = Record<Section, string[][]>;
+
+export interface PageChangeReport {
+	title: string;
+	siteUrls: Readonly<Record<string, string>>;
+}
 
 const summaries = new AsyncLocalStorage<Summary>();
 const MAX_SECTION_BYTES = 80 * 1024;
@@ -24,8 +31,24 @@ function codeSpan(value: string): string {
 	return `\`${value.replaceAll('`', 'ˋ') || '未提供说明'}\``;
 }
 
+function pageChangeRow(fields: string[], report: PageChangeReport): string {
+	const [site, title] = fields;
+	const base = Object.hasOwn(report.siteUrls, site) ? report.siteUrls[site] : undefined;
+	if (!base) {
+		return fields.map(codeSpan).join(' · ');
+	}
+	const url = new URL('/index.php', base);
+	url.searchParams.set('title', title.replaceAll(' ', '_'));
+	const label = title.replaceAll(/[!-/:-@[-`{-~]/gu, (char) => `&#${char.charCodeAt(0)};`);
+	return `${codeSpan(site)} · [${label}](<${url.href}>)`;
+}
+
 function record(section: Section, ...text: string[]): void {
 	summaries.getStore()?.[section].push(hasPrivateWikiLogs() ? [] : text.map(singleLine));
+}
+
+export function recordPageChange(kind: 'created' | 'deleted', site: string, title: string): void {
+	record(kind, site, title);
 }
 
 export function recordWriteFailure(target: string, reason: string): void {
@@ -53,28 +76,34 @@ export function logProtectedRead(target: string, code: string, reason: string): 
 	console.warn(hasPrivateWikiLogs() ? `${PROTECTION_WARNING_PREFIX}跳过: 页面限制访问` : `${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面限制访问（${code}）: ${singleLine(reason)}`);
 }
 
-export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>): Promise<T> {
-	const entries: Summary = { protection: [], failure: [], dependency: [] };
+export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>, pageChanges?: PageChangeReport): Promise<T> {
+	const entries: Summary = { created: [], deleted: [], protection: [], failure: [], dependency: [] };
 	try {
 		return await summaries.run(entries, fn);
 	} finally {
 		const path = process.env.GITHUB_STEP_SUMMARY;
 		if (path) {
-			const lines: string[] = [];
+			const lines: string[] = pageChanges ? [`\n## ${pageChanges.title}\n`] : [];
 			for (const [kind, rows] of Object.entries(entries) as Array<[Section, string[][]]>) {
-				if (!rows.length) {
+				const pageChange = kind === 'created' || kind === 'deleted';
+				if (!rows.length && !(pageChange && pageChanges)) {
 					continue;
 				}
-				lines.push(`\n### ${sections[kind]}（${rows.length} 次）\n\n`);
+				lines.push(`\n### ${sections[kind]}（${rows.length} ${pageChange ? '页' : '次'}）\n\n`);
+				if (!rows.length) {
+					lines.push('无。\n');
+					continue;
+				}
 				if (hasPrivateWikiLogs()) {
 					continue;
 				}
 				let bytes = 0;
 				for (const [i, fields] of rows.entries()) {
-					const row = `- ${fields.map(codeSpan).join(' · ')}\n`;
+					const row = `- ${pageChange && pageChanges ? pageChangeRow(fields, pageChanges) : fields.map(codeSpan).join(' · ')}\n`;
 					bytes += Buffer.byteLength(row);
 					if (bytes > MAX_SECTION_BYTES) {
-						lines.push(`\n另有 ${rows.length - i} 条，见运行日志。\n`);
+						const more = pageChange ? '未在汇总列出' : '见运行日志';
+						lines.push(`\n另有 ${rows.length - i} 条，${more}。\n`);
 						break;
 					}
 					lines.push(row);

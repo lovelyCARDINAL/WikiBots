@@ -64,7 +64,7 @@ export async function saveOrDeleteTalkPage(
 		tags,
 		signal,
 	}: SaveOrDeleteTalkPageOptions,
-): Promise<{ deleted: boolean }> {
+): Promise<{ deleted: boolean; alreadyMissing?: true }> {
 	signal?.throwIfAborted();
 	if (allowDelete && baseRevisionId !== undefined && !content.trim() && await hasDeleteRight(api)) {
 		const deleteParams: MwApiParams = {
@@ -88,7 +88,7 @@ export async function saveOrDeleteTalkPage(
 		} catch (error) {
 			if (MediaWikiApiError.is(error) && error.errors.length > 0) {
 				if (error.errors.every(({ code }) => code === 'missingtitle')) {
-					return { deleted: true };
+					return { deleted: true, alreadyMissing: true };
 				}
 				if (error.errors.every(({ code }) => DELETE_DENIAL_CODES.has(code))) {
 					console.warn(`无法删除空白讨论页 ${title}，改为清空:`, error.message);

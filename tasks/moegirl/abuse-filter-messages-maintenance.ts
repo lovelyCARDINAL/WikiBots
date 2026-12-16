@@ -2,11 +2,12 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { recordPageChange } from '#lib/runtime/wikiWriteSummary.ts';
 import { hasDeleteRight } from '#lib/wiki/deletePage.ts';
 import { filterMessageNoticeOwner, filterMessageRootPattern, isDeletedFilter, planFilterMessages, readFilterMessagePages, readFilterStatuses } from './lib/abuse-filter-messages.ts';
-import { readMissingMessageRoots, syncMissingMessageNotice, type MessagePage } from './lib/missing-message.ts';
+import { messagePageChangeReport, readMissingMessageRoots, syncMissingMessageNotice, type MessagePage, type MessageSite } from './lib/missing-message.ts';
 
-async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, title }: MessagePage, filterId: number): Promise<void> {
+async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, title, site, filterId }: MessagePage & { site: MessageSite; filterId: number }): Promise<void> {
 	const { data } = await api.post<{
 		query?: { pages: Array<{ pageid?: number; title?: string; missing?: boolean }> };
 	}>({ pageids: pageid, prop: 'info', formatversion: 2 });
@@ -31,6 +32,7 @@ async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, titl
 	if (result?.data.delete?.title !== title) {
 		throw new Error(`无法确认消息已删除：${title}`);
 	}
+	recordPageChange('deleted', site, title);
 }
 
 export async function maintainFilterMessages(zh: MediaWikiApi, commons: MediaWikiApi): Promise<void> {
@@ -51,7 +53,7 @@ export async function maintainFilterMessages(zh: MediaWikiApi, commons: MediaWik
 		await syncMissingMessageNotice(zh, root, missing.get(root) ?? {}, { owner: filterMessageNoticeOwner });
 	}
 	for (const page of unused) {
-		await deleteMessage(zh, apis[page.site], page, page.filterId);
+		await deleteMessage(zh, apis[page.site], page);
 	}
 }
 
@@ -61,5 +63,5 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-	await runTask('AbuseFilter/messageMaintenance', main);
+	await runTask('AbuseFilter/messageMaintenance', main, { pageChanges: messagePageChangeReport });
 }
