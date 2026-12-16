@@ -38,6 +38,7 @@ interface InterfaceDeployPlan {
 }
 
 const siteKeys = { zh: 'zh', commons: 'cm' } as const satisfies Record<InterfaceSite, string>;
+const siteUrls = { zh: 'https://mzh.moegirl.org.cn', commons: 'https://commons.moegirl.org.cn' } as const;
 const selectedSites = selectInterfaceSites(process.env.INTERFACE_SITE ?? '');
 const requestedPage = normalizeInterfacePage(process.env.INTERFACE_PAGE ?? '');
 const wantsDefinition = requestedPage === gadgetsDefinitionTitle;
@@ -74,11 +75,25 @@ async function readCurrentPages(api: MediaWikiApi, titles: string[]): Promise<Ma
 	return result;
 }
 
+function reportPage(site: InterfaceSite, title: string): string {
+	const url = new URL('/index.php', siteUrls[site]);
+	url.searchParams.set('title', title.replaceAll(' ', '_'));
+	const label = title.replaceAll(/[!-/:-@[-`{-~]/gu, (char) => `&#${char.charCodeAt(0)};`);
+	return `${site} · [${label}](<${url.href}>)`;
+}
+
 async function summarize(lines: string[]) {
 	const message = lines.join('\n');
 	console.info(message);
 	if (process.env.GITHUB_STEP_SUMMARY) {
-		await appendFile(process.env.GITHUB_STEP_SUMMARY, `${message}\n`);
+		await appendFile(process.env.GITHUB_STEP_SUMMARY, `${message}\n\n`);
+	}
+	if (process.env.ACTIONS_REPORT) {
+		try {
+			await appendFile(process.env.ACTIONS_REPORT, `${message}\n\n`);
+		} catch {
+			console.warn('无法写入备用部署报告，请查看运行汇总。');
+		}
 	}
 }
 
@@ -381,9 +396,6 @@ async function verifyDefinitionResources(
 }
 
 async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], apis: Map<InterfaceSite, MediaWikiApi>) {
-	if (!edits.length) {
-		return;
-	}
 	const written: string[] = [];
 	const skipped: string[] = [];
 	let lastSourceCheck = 0;
@@ -396,8 +408,9 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 				const current = await readCurrentPages(api, batch.map(({ title }) => title));
 				for (const planned of batch) {
 					const label = `${site} ${planned.title}`;
+					const pageLink = reportPage(site, planned.title);
 					if (referenced.has(canonicalInterfaceTitle(planned.title))) {
-						skipped.push(`${label}：目前已被线上定义引用。`);
+						skipped.push(`${pageLink}：目前已被线上定义引用。`);
 						continue;
 					}
 					const page = current.get(planned.title);
@@ -406,11 +419,11 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 					try {
 						next = planInterfaceUnused(site, planned.title, page, timestamp);
 					} catch {
-						skipped.push(`${label}：当前版本无法安全打标。`);
+						skipped.push(`${pageLink}：当前版本无法安全打标。`);
 						continue;
 					}
 					if (!next || next.baseRevision !== planned.baseRevision) {
-						skipped.push(`${label}：已有标记或基准版本已变；不覆盖。`);
+						skipped.push(`${pageLink}：已有标记或基准版本已变；不覆盖。`);
 						continue;
 					}
 					if (Date.now() - lastSourceCheck >= 60_000) {
@@ -433,19 +446,21 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 						assertEditSuccess(data);
 					} catch (error) {
 						if (warnPageProtection(error, label)) {
-							skipped.push(`${label}：页面受保护。`);
+							skipped.push(`${pageLink}：页面受保护。`);
 							continue;
 						}
 						recordWriteFailure(label, error instanceof Error ? error.message : String(error));
 						throw error;
 					}
-					written.push(`${label}（${timestamp} UTC）`);
-					console.info(`已标记 ${written.at(-1)}`);
+					written.push(`${pageLink}（${timestamp} UTC）`);
+					console.info(`已标记 ${label}（${timestamp} UTC）`);
 				}
 			}
 		}
 	} finally {
 		await summarize([
+			'### 退役标记',
+			'',
 			`退役标记：已标 ${written.length} 页，跳过 ${skipped.length} 页，未处理 ${edits.length - written.length - skipped.length} 页；本任务未删页。`,
 			...written.map((page) => `- 已标：${page}`),
 			...skipped.map((page) => `- 跳过：${page}`),
@@ -483,6 +498,8 @@ async function applyPlan(filename: string) {
 		throw new Error('发布清单无效，拒绝写入');
 	}
 
+	await summarize([`来源提交：\`${commit}\``, `目标站点：${selectedSites.join('、')}。`]);
+
 	// 登录所有会被改动的站点，再开始写入；避免一站凭据缺失时另一站先被修改。
 	const apis = new Map<InterfaceSite, MediaWikiApi>();
 	for (const site of new Set([...edits, ...retiredEdits].map((edit) => edit.site))) {
@@ -514,7 +531,7 @@ async function applyPlan(filename: string) {
 		}
 	}
 	const pending = ordered.filter((edit) => ready.includes(edit));
-	const completed: string[] = [];
+	const completed: PlannedInterfaceEdit[] = [];
 	let failure: string | undefined;
 	let protectionStop: string | undefined;
 	let lastSourceCheck = 0;
@@ -533,7 +550,7 @@ async function applyPlan(filename: string) {
 					markTaskIncomplete('后续界面部署及退役标记', protectionStop);
 					break;
 				}
-				failure = error instanceof Error ? error.message : '无法复核定义引用的资源。';
+				failure = `${label}：无法复核定义引用的资源。`;
 				break;
 			}
 		}
@@ -559,7 +576,7 @@ async function applyPlan(filename: string) {
 				maxlag: 5,
 			});
 			assertEditSuccess(data);
-			completed.push(label);
+			completed.push(pending[i]);
 			console.info(`已发布 ${label}`);
 		} catch (error) {
 			if (warnPageProtection(error, label)) {
@@ -582,18 +599,23 @@ async function applyPlan(filename: string) {
 			failure = '写入结束时界管库 master 已变动或无法核对；请重新预览。';
 		}
 	}
+	const created = completed.filter(({ baseRevision }) => baseRevision === null).length;
 	await summarize([
 		'### 界面部署结果',
-		`已确认写入 ${completed.length} 页，已是预览内容 ${edits.length - pending.length} 页，未确认 ${pending.length - completed.length} 页。`,
+		'',
+		`已确认新建 ${created} 页、更新 ${completed.length - created} 页，已是计划内容 ${edits.length - pending.length} 页，未确认 ${pending.length - completed.length} 页。`,
 		...failure ? [`停止原因：${failure}`, '不会自动回滚。请重新跑预览，并检查已写入与未确认页面。'] : [],
 		...protectionStop ? [`跳过：${protectionStop}`] : [],
-		...completed.map((title) => `- 已写入：${title}`),
-		...pending.slice(completed.length).map(({ site, title }) => `- 未确认：${site} ${title.replaceAll('`', '')}`),
+		'',
+		...completed.map(({ site, title, baseRevision }) => `- ${baseRevision === null ? '已新建' : '已更新'}：${reportPage(site, title)}`),
+		...pending.slice(completed.length).map(({ site, title }) => `- 未确认：${reportPage(site, title)}`),
 	]);
-	if (failure) {
-		throw new Error(failure);
-	}
-	if (!protectionStop) {
+	if (failure || protectionStop) {
+		await summarize([`退役标记未执行：${retiredEdits.length} 页未处理。`]);
+		if (failure) {
+			throw new Error(failure);
+		}
+	} else {
 		await applyUnusedPlan(commit, retiredEdits, apis);
 	}
 }
@@ -605,7 +627,13 @@ await runTask('Interface deploy', async () => {
 	} else if (mode === 'plan' && filename && repo && commit) {
 		await createPlan(repo, commit, filename);
 	} else if (mode === 'apply' && filename) {
-		await applyPlan(filename);
+		await summarize(['## 界面备用部署报告']);
+		try {
+			await applyPlan(filename);
+		} catch (error) {
+			await summarize(['部署未完成。若上面没有具体停止原因，请查看本次运行日志。']);
+			throw error;
+		}
 	} else {
 		throw new Error('用法：interface-deploy plan <计划文件> <界管库路径> <提交 SHA>；definition <输出目录> <界管库路径>；或 apply <计划文件>');
 	}
