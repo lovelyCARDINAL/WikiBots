@@ -13,7 +13,7 @@ import {
 	userInfo,
 } from './lib/maintainer-helper.ts';
 
-const REPORT_TABLE = '<div style="max-width: 80%; margin: 0 auto 1rem; overflow-wrap: anywhere;">';
+const REPORT_TABLE = '<div style="width: fit-content; max-width: 80%; margin: 0 auto 1rem; overflow-wrap: anywhere;">';
 
 const FILTER_BOTS = new Set(['滥用过滤器', 'Abuse filter', '不正利用フィルター', 'Delete page script', '重定向修复器', '萌娘百科·注销管理员']);
 
@@ -52,9 +52,9 @@ await runTask('Activity/maintainer', async () => {
 			]),
 		]);
 
-		let text = `* 本页面为[[U:星海-interfacebot|机器人]]生成的维护人员有效编辑数统计。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n${REPORT_TABLE}\n{| class="wikitable sortable" width=100%\n|+ 管理员\n|-\n! 用户名 !! 30日编辑数 !! 最后编辑时间\n`;
+		let text = `* 本页面为[[U:星海-interfacebot|机器人]]生成的维护人员有效编辑数统计。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n${REPORT_TABLE}\n{| class="wikitable sortable"\n|+ 管理员\n|-\n! 用户名 !! 30日编辑数 !! 最后编辑时间\n`;
 		text += renderContribRows(sysopUsers, sysop.flat(), 3, true);
-		text += `|}\n</div>\n${REPORT_TABLE}\n{| class="wikitable sortable" width=100%\n|+ 维护姬\n|-\n! 用户名 !! 60日编辑数 !! 最后编辑时间\n`;
+		text += `|}\n</div>\n${REPORT_TABLE}\n{| class="wikitable sortable"\n|+ 维护姬\n|-\n! 用户名 !! 60日编辑数 !! 最后编辑时间\n`;
 		text += renderContribRows(patrollerUsers, patroller.flat(), 5, true);
 		text += '|}\n</div>\n\n[[Category:萌娘百科数据报告]]';
 
@@ -82,9 +82,9 @@ await runTask('Activity/maintainer', async () => {
 			(user) => renderInterfaceAdminRow(user, interfaceAdmin.flat(), ghiaData, zhapi, cmapi),
 		);
 
-		let text = `* 本页面为[[U:星海-interfacebot|机器人]]生成的技术人员有效编辑数统计与特定命名空间最后编辑时间。\n* 统计计入归属个人的界管库贡献。专项编辑仅计 MediaWiki CSS／JavaScript 页面及 Widget。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n${REPORT_TABLE}\n{| class="wikitable sortable" width=100%\n|+ 界面管理员\n|-\n! 用户名 !! 180日编辑数 !! 365 日内最后专项编辑 \n`;
+		let text = `* 本页面为[[U:星海-interfacebot|机器人]]生成的技术人员有效编辑数统计与特定命名空间最后编辑时间。\n* 统计计入归属个人的界管库贡献。专项编辑仅计 MediaWiki CSS／JavaScript 页面及 Widget。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n${REPORT_TABLE}\n{| class="wikitable sortable"\n|+ 界面管理员\n|-\n! 用户名 !! 180日编辑数 !! 365 日内最后专项编辑 \n`;
 		text += interfaceRows.join('');
-		text += `|}\n</div>\n${REPORT_TABLE}\n{| class="wikitable sortable" width=100%\n|+ 技术编辑员\n|-\n! 用户名 !! 365日编辑数 !! 最后编辑时间\n`;
+		text += `|}\n</div>\n${REPORT_TABLE}\n{| class="wikitable sortable"\n|+ 技术编辑员\n|-\n! 用户名 !! 365日编辑数 !! 最后编辑时间\n`;
 		text += renderContribRows(techeditorUsers, techeditor.flat(), 3);
 		text += '|}\n</div>\n\n[[Category:萌娘百科数据报告]]';
 
@@ -92,7 +92,7 @@ await runTask('Activity/maintainer', async () => {
 	};
 
 	const botTable = async () => {
-		let text = `* 本页面为[[U:星海-interfacebot|机器人]]生成的机器人90日内最后活跃时间。\n* 只统计带有<code>Bot</code>标签的贡献和公开日志。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n${REPORT_TABLE}\n{| class="wikitable sortable" width=100%\n|-\n!rowspan=2 | 用户名 || colspan=2 | 主站 || colspan=2 | 共享站\n|-\n! 最后编辑时间 !! 最后日志时间 !! 最后编辑时间 !! 最后日志时间\n`;
+		let text = `* 本页面为[[U:星海-interfacebot|机器人]]生成的机器人90日内最后活跃时间。\n* 只统计带有<code>Bot</code>标签的贡献和公开日志。\n* 生成时间：{{subst:#time:Y年n月j日 (D) H:i (T)}}｜{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}\n${REPORT_TABLE}\n{| class="wikitable sortable"\n|-\n!rowspan=2 | 用户名 || colspan=2 | 主站 || colspan=2 | 共享站\n|-\n! 最后编辑时间 !! 最后日志时间 !! 最后编辑时间 !! 最后日志时间\n`;
 
 		const rows = await mapLimit(userData.bot, 4, async (user) => {
 			const [zhEvents, cmEvents] = await Promise.all([
