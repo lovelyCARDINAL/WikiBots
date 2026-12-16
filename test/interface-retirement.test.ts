@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { readHistoricalGadgetPublications, verifyHistoricalInterfaceSource } from '../tasks/moegirl/lib/interface-retirement.ts';
+import { readRetiredInterfacePaths } from '../tasks/moegirl/lib/interface-deploy.ts';
+import { readHistoricalGadgetPublications, verifyHistoricalInterfaceSource, verifyHistoricalWidgetSource } from '../tasks/moegirl/lib/interface-retirement.ts';
 
 test('retirement verifies old per-site manifests, exact package titles, and pinned source ancestry', async () => {
 	const repo = await mkdtemp(path.join(os.tmpdir(), 'interface-retirement-'));
@@ -21,15 +22,24 @@ test('retirement verifies old per-site manifests, exact package titles, and pinn
 		const source = 'src/gadgets/Example/Gadget-Example.js';
 		await put(definition, '_sites: [zh]\n_files: [Gadget-Example.js, Gadget-generated.css]\n');
 		await put(source, 'example();');
+		await put('widgets/zh/Example/readme.wiki', 'documentation');
 		await put('packages/Example/artifacts.yaml', '- Gadget-generated.css\n');
 		git('add', '-A');
 		git('commit', '-qm', 'add resource');
 		const before = git('rev-parse', 'HEAD');
 		await put(definition, '_sites: [commons]\n_files: [Gadget-Example.js]\n');
 		await rm(path.join(repo, 'packages/Example/artifacts.yaml'));
+		await rm(path.join(repo, 'widgets/zh/Example'), { recursive: true });
 		git('add', '-A');
 		git('commit', '-qm', 'move source and remove artifact');
 		const current = git('rev-parse', 'HEAD');
+		assert.ok((await readRetiredInterfacePaths(repo)).includes('widgets/zh/Example/readme.wiki'));
+		const widgetLink = 'blob/master/widgets/zh/Example';
+		assert.equal(await verifyHistoricalWidgetSource(repo, current, 'zh', 'Widget:Example', widgetLink, before), true);
+		assert.equal(await verifyHistoricalWidgetSource(repo, current, 'commons', 'Widget:Example', widgetLink, before), true);
+		assert.equal(await verifyHistoricalWidgetSource(repo, current, 'zh', 'Widget:Example', widgetLink, current), false);
+		assert.equal(await verifyHistoricalWidgetSource(repo, current, 'zh', 'Widget:Other', widgetLink, before), false);
+		assert.equal(await verifyHistoricalWidgetSource(repo, current, 'zh', 'Widget:Example', 'blob/master/widgets/commons/Example', before), false);
 		const history = await readHistoricalGadgetPublications(repo, current);
 		assert.deepEqual(history.get('zh'), new Set(['MediaWiki:Gadget-Example.js', 'MediaWiki:Gadget-generated.css']));
 		assert.deepEqual(history.get('commons'), new Set(['MediaWiki:Gadget-Example.js']));

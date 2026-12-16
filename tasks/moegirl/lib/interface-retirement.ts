@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { parse } from 'yaml';
-import { type InterfaceSite, interfaceSites, isInterfaceResourceTitle } from './interface-deploy.ts';
+import { type InterfaceSite, interfaceSites, isInterfaceResourceTitle, isInterfaceWidgetTitle } from './interface-deploy.ts';
 import { isInterfaceVendorManifest, vendorManifestContains } from './interface-vendor.ts';
 
 const git = promisify(execFile);
@@ -147,4 +147,34 @@ export async function verifyHistoricalInterfaceSource(
 	return !!(ref === 'master' && legacyGadget && legacyGadget !== '.' && legacyGadget !== '..'
 		&& legacyCommit && await isUpstreamAncestor(repo, legacyCommit, snapshot)
 		&& await packageAt(repo, legacyCommit, `packages/${legacyGadget}`, file));
+}
+
+/** Require the same Widget name and an attribution to a real historical source. */
+export async function verifyHistoricalWidgetSource(
+	repo: string,
+	snapshot: string,
+	site: InterfaceSite,
+	title: string,
+	link: string,
+	deploymentCommit?: string,
+): Promise<boolean> {
+	if (!isInterfaceWidgetTitle(title)) {
+		return false;
+	}
+	const source = /^blob\/(master|[a-f0-9]{40})\/widgets\/(zh|commons)\/([A-Za-z][A-Za-z0-9_-]*)$/.exec(link);
+	if (!source || title !== `Widget:${source[3]}` || site === 'zh' && source[2] !== 'zh') {
+		return false;
+	}
+	const ref = source[1] === 'master' ? deploymentCommit : source[1];
+	if (!ref || !await isUpstreamAncestor(repo, ref, snapshot)) {
+		return false;
+	}
+	const sourcePath = `widgets/${source[2]}/${source[3]}`;
+	try {
+		const { stdout } = await git('git', ['cat-file', '-t', `${ref}:${sourcePath}`], { cwd: repo });
+		return stdout.trim() === 'tree' || source[2] === 'commons'
+			&& await readGitFile(repo, ref, sourcePath) === `../zh/${source[3]}`;
+	} catch {
+		return false;
+	}
 }
