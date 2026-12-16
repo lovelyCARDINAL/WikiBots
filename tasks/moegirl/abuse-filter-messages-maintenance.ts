@@ -5,7 +5,7 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import { recordPageChange } from '#lib/runtime/wikiWriteSummary.ts';
 import { hasDeleteRight } from '#lib/wiki/deletePage.ts';
 import { filterMessageNoticeOwner, filterMessageRootPattern, isDeletedFilter, planFilterMessages, readFilterMessagePages, readFilterStatuses } from './lib/abuse-filter-messages.ts';
-import { readMissingMessageRoots, syncMissingMessageNotice, type MessagePage, type MessageSite } from './lib/missing-message.ts';
+import { messagePageChangeReport, readMissingMessageRoots, syncMissingMessageNotice, type MessagePage, type MessageSite } from './lib/missing-message.ts';
 
 async function deleteMessage(zh: MediaWikiApi, api: MediaWikiApi, { pageid, title, site, filterId }: MessagePage & { site: MessageSite; filterId: number }): Promise<void> {
 	const { data } = await api.post<{
@@ -63,5 +63,5 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-	await runTask('AbuseFilter/messageMaintenance', main);
+	await runTask('AbuseFilter/messageMaintenance', main, { pageChanges: messagePageChangeReport });
 }

@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { test } from 'node:test';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
-import { withWikiWriteSummary } from '#lib/runtime/wikiWriteSummary.ts';
+import { recordPageChange, withWikiWriteSummary } from '#lib/runtime/wikiWriteSummary.ts';
 import { planGadgetMessages, readGadgetMessagePages } from '#moegirl/lib/interface-messages-maintenance.ts';
-import { syncMissingMessageNotice, updateMissingMessageNotice, type MissingMessages } from '#moegirl/lib/missing-message.ts';
+import { messagePageChangeReport, syncMissingMessageNotice, updateMissingMessageNotice, type MissingMessages } from '#moegirl/lib/missing-message.ts';
 
 const owner = 'interface-messages-maintenance';
 const updateGadgetMessageNotice = (content: string, missing: MissingMessages) => updateMissingMessageNotice(content, missing, owner);
@@ -130,11 +130,21 @@ test('summarizes new and deleted discussion pages, not edits or already-missing 
 		await syncMissingMessageNotice(makeApi(existing(notice)), 'MediaWiki:Gadget-Removed', {}, { owner });
 		await syncMissingMessageNotice(makeApi(existing(notice), true), 'MediaWiki:Gadget-Gone', {}, { owner });
 		throw new Error('later task error');
-	}), /later task error/u);
+	}, messagePageChangeReport), /later task error/u);
 	const summary = await readFile(path, 'utf8');
-	assert.match(summary, /### 新建页面（1 次）/u);
-	assert.ok(summary.includes('`zh` · `MediaWiki talk:Gadget-New`'));
-	assert.match(summary, /### 删除页面（1 次）/u);
-	assert.ok(summary.includes('`zh` · `MediaWiki talk:Gadget-Removed`'));
+	assert.match(summary, /## 界面消息维护报告/u);
+	assert.match(summary, /### 新建页面（1 页）/u);
+	assert.match(summary, /https:\/\/mzh\.moegirl\.org\.cn\/index\.php\?title=MediaWiki_talk%3AGadget-New/u);
+	assert.match(summary, /### 删除页面（1 页）/u);
+	assert.match(summary, /https:\/\/mzh\.moegirl\.org\.cn\/index\.php\?title=MediaWiki_talk%3AGadget-Removed/u);
 	assert.doesNotMatch(summary, /Gadget-(Edited|Gone)/u);
+
+	await withWikiWriteSummary(() => {}, messagePageChangeReport);
+	await withWikiWriteSummary(() => {
+		recordPageChange('deleted', 'commons', 'MediaWiki:Gadget-Test (a)&b/zh-hk');
+	}, messagePageChangeReport);
+	const updated = (await readFile(path, 'utf8')).slice(summary.length);
+	assert.match(updated, /### 新建页面（0 页）\n\n无。\n\n### 删除页面（0 页）\n\n无。/u);
+	assert.ok(updated.includes('`commons` · [MediaWiki&#58;Gadget&#45;Test &#40;a&#41;&#38;b&#47;zh&#45;hk]'));
+	assert.match(updated, /https:\/\/commons\.moegirl\.org\.cn\/index\.php\?title=MediaWiki%3AGadget-Test_%28a%29%26b%2Fzh-hk/u);
 });

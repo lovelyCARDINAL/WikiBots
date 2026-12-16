@@ -1,7 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
-import { recordPageChange } from '#lib/runtime/wikiWriteSummary.ts';
+import { recordPageChange, type PageChangeReport } from '#lib/runtime/wikiWriteSummary.ts';
 import { saveOrDeleteTalkPage } from '#lib/wiki/deletePage.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 
@@ -14,6 +14,11 @@ export const missingMessageTemplate = 'Template:Missing message';
 export const messageSites = ['zh', 'commons'] as const;
 export type MessageSite = (typeof messageSites)[number];
 export type MissingMessages = Partial<Record<MessageSite, string[]>>;
+
+export const messagePageChangeReport = {
+	title: '界面消息维护报告',
+	siteUrls: { zh: 'https://mzh.moegirl.org.cn', commons: 'https://commons.moegirl.org.cn' },
+} satisfies PageChangeReport;
 
 export async function readMissingMessageRoots(zh: MediaWikiApi, matches: RegExp): Promise<Set<string>> {
 	const roots = new Set<string>();

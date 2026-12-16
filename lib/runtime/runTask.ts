@@ -3,9 +3,9 @@ import process from 'node:process';
 import { warnRestrictedPageRead } from '#lib/api/pageReadProtection.ts';
 import logger from './logger.ts';
 import { hasPrivateWikiLogs, privateWikiError, withPrivateWikiLogs } from './wikiLogPolicy.ts';
-import { markTaskIncomplete, withWikiWriteSummary } from './wikiWriteSummary.ts';
+import { markTaskIncomplete, withWikiWriteSummary, type PageChangeReport } from './wikiWriteSummary.ts';
 
-async function executeTask(name: string, fn: () => Promise<void> | void): Promise<void> {
+async function executeTask(name: string, fn: () => Promise<void> | void, pageChanges?: PageChangeReport): Promise<void> {
 	const startedAt = performance.now();
 	logger.start(name);
 	try {
@@ -18,7 +18,7 @@ async function executeTask(name: string, fn: () => Promise<void> | void): Promis
 				}
 				markTaskIncomplete(name, '必要页面无法读取，跳过剩余步骤。');
 			}
-		});
+		}, pageChanges);
 	} catch (error) {
 		const detail = hasPrivateWikiLogs() ? privateWikiError(error) : error instanceof Error ? error.message : 'A non-Error value was thrown';
 		logger.error(`Unhandled error in ${name}:`, detail);
@@ -41,9 +41,10 @@ async function executeTask(name: string, fn: () => Promise<void> | void): Promis
 export function runTask(
 	name: string,
 	fn: () => Promise<void> | void,
-	{ privateLogs = false }: { privateLogs?: boolean } = {},
+	{ privateLogs = false, pageChanges }: { privateLogs?: boolean; pageChanges?: PageChangeReport } = {},
 ): Promise<void> {
-	return privateLogs ? withPrivateWikiLogs(() => executeTask(name, fn)) : executeTask(name, fn);
+	const execute = () => executeTask(name, fn, pageChanges);
+	return privateLogs ? withPrivateWikiLogs(execute) : execute();
 }
 
 export default runTask;

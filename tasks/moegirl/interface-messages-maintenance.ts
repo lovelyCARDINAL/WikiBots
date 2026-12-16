@@ -6,7 +6,7 @@ import { recordPageChange } from '#lib/runtime/wikiWriteSummary.ts';
 import { planGadgetMessages, readGadgetMessagePages } from './lib/interface-messages-maintenance.ts';
 import { readGadgetNamesBySite } from './lib/interface-messages.ts';
 import {
-	messageSites, readMissingMessageRoots, syncMissingMessageNotice, type MessagePage, type MessageSite, type MissingMessages,
+	messagePageChangeReport, messageSites, readMissingMessageRoots, syncMissingMessageNotice, type MessagePage, type MessageSite, type MissingMessages,
 } from './lib/missing-message.ts';
 
 const noticeOwner = 'interface-messages-maintenance';
@@ -80,5 +80,5 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-	await runTask('Gadgets/messageMaintenance', main);
+	await runTask('Gadgets/messageMaintenance', main, { pageChanges: messagePageChangeReport });
 }
