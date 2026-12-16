@@ -1,18 +1,27 @@
 {
-  "generatedAt": "2026-12-16T02:42:51Z",
-  "buildStartedAt": "2026-12-16T02:42:40Z",
+  "generatedAt": "2026-12-16T03:04:43Z",
+  "buildStartedAt": "2026-12-16T03:04:33Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 49696282328,
-    "workflow": "deploy-status.yaml",
-    "runName": "[status] 14:01 Build \u0026 Deploy Status Page",
-    "plannedAt": "2026-12-15T06:01:00Z",
-    "startedAt": "2026-12-16T01:50:40Z",
-    "delaySeconds": 71380,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49696282328"
+    "runId": 49706203324,
+    "workflow": "moegirl-daily.yaml",
+    "runName": "[moegirl:daily] 15:20 delete-userpage / delete-redirect / sandbox-clean",
+    "plannedAt": "2026-12-15T07:20:00Z",
+    "startedAt": "2026-12-16T02:59:52Z",
+    "delaySeconds": 70792,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49706203324"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 49706203324,
+      "workflow": "moegirl-daily.yaml",
+      "runName": "[moegirl:daily] 15:20 delete-userpage / delete-redirect / sandbox-clean",
+      "plannedAt": "2026-12-15T07:20:00Z",
+      "startedAt": "2026-12-16T02:59:52Z",
+      "delaySeconds": 70792,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49706203324"
+    },
     {
       "runId": 49696282328,
       "workflow": "deploy-status.yaml",
@@ -30,15 +39,6 @@
       "startedAt": "2026-12-16T01:23:22Z",
       "delaySeconds": 72202,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49692291632"
-    },
-    {
-      "runId": 49684066063,
-      "workflow": "moegirl-daily.yaml",
-      "runName": "[moegirl:daily] 12:20 delete-userpage / delete-redirect / invisible-character",
-      "plannedAt": "2026-12-15T04:20:00Z",
-      "startedAt": "2026-12-16T00:30:47Z",
-      "delaySeconds": 72647,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49684066063"
     }
   ],
   "sites": {
@@ -718,21 +718,21 @@
         },
         "delete-redirect": {
           "status": "success",
-          "timestamp": "2026-12-16T00:31:28Z",
-          "startedAt": "2026-12-16T00:31:25Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49684066063/job/153040856315",
+          "timestamp": "2026-12-16T03:00:38Z",
+          "startedAt": "2026-12-16T03:00:35Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49706203324/job/153115546955",
           "precision": "Step 精确",
           "detail": "delete-redirect → Run delete-redirect",
-          "runId": 49684066063
+          "runId": 49706203324
         },
         "delete-userpage": {
           "status": "success",
-          "timestamp": "2026-12-16T00:31:03Z",
-          "startedAt": "2026-12-16T00:31:00Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49684066063/job/153040687313",
+          "timestamp": "2026-12-16T03:00:14Z",
+          "startedAt": "2026-12-16T03:00:11Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49706203324/job/153115373239",
           "precision": "Step 精确",
           "detail": "delete-userpage → Run delete-userpage",
-          "runId": 49684066063
+          "runId": 49706203324
         },
         "file-info": {
           "status": "success",
@@ -979,12 +979,12 @@
         },
         "sandbox-clean": {
           "status": "success",
-          "timestamp": "2026-12-15T14:59:54Z",
-          "startedAt": "2026-12-15T14:59:51Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49569911147/job/152632343009",
+          "timestamp": "2026-12-16T03:01:05Z",
+          "startedAt": "2026-12-16T03:01:03Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49706203324/job/153115756981",
           "precision": "Step 精确",
           "detail": "sandbox-clean → Run sandbox-clean",
-          "runId": 49569911147
+          "runId": 49706203324
         },
         "song-counter": {
           "status": "success",
