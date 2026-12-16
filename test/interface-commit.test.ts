@@ -42,7 +42,31 @@ test('dbot attribution preserves line breaks and replaces @ in both bot and ordi
 	assert.equal(formatDbotCommitBody("first\nthis gadget's code\n\nlast"), 'first↩this gadget✌s code↩↩last');
 	assert.equal(formatDbotCommitBody('Co-authored-by: Example <private@example.test>'), 'Co-authored-by: Example <private📧example.test>');
 	assert.equal(formatDbotCommitBody('</nowiki>{{Example}}</noinclude>'), '＜/nowiki＞{{Example}}＜/noinclude＞');
-	assert.equal(formatDbotCommitBody('字'.repeat(501)), `${'字'.repeat(500)}[...]`);
+	assert.equal(formatDbotCommitBody('字'.repeat(500)), '字'.repeat(500));
+	assert.equal(formatDbotCommitBody('字'.repeat(501)), `${'字'.repeat(500)}[...&#93;`);
+});
+
+test('dbot uses the first 73 subject characters in attribution and the edit summary', () => {
+	const sha = '32234c9dfc0522479749be1bdeb1823162be5664';
+	const email = 'author@example.test';
+	const map = new Map([ [email, 'SaoMikoto'] ]);
+	const read = (subject: string) => {
+		const commit = interfaceCommitFromGit([sha, 'Author', email, subject].join('\0'), map);
+		assert.ok(commit);
+		return commit;
+	};
+	const hotCat = read('fix(Package/HotCat): match batch results by title and preserve protected category examples (#1330)');
+	const expected = 'fix(Package/HotCat): match batch results by title and preserve protected &#91;...&#93;';
+	assert.equal(hotCat.subject, expected);
+	assert.equal(formatInterfaceEditSummary(hotCat), `代码变动：[[GHIA: MoegirlPediaInterfaceCodes/commit/${sha}|32234c9d - ${expected}]] by [[U:SaoMikoto]]`);
+	const output = prepareInterfaceWrite({ site: 'zh', title: 'MediaWiki:Gadget-HotCat.js', text: 'run();', baseRevision: null }, undefined, sha, hotCat);
+	assert.ok(output.text.includes(`|summary=${expected}}}`));
+
+	const widget = read('feat(Widget/Tabs): 新增 Tabs Widget（配合 Module:Tabs 实现首屏无 JS 排版与按需加载） (#1283)');
+	assert.equal(widget.subject, 'feat(Widget/Tabs): 新增 Tabs Widget（配合 Module:Tabs 实现首屏无 JS 排版与按需加载） (#1283&#91;...&#93;');
+	assert.equal(read('字'.repeat(73)).subject, '字'.repeat(73));
+	assert.equal(read(`${'字'.repeat(72)}|尾`).subject, `${'字'.repeat(72)}&#124;&#91;...&#93;`);
+	assert.ok(Buffer.byteLength(formatInterfaceEditSummary(read('&'.repeat(74)))) <= 500);
 });
 
 test('GHIA body keeps 500 characters before escaping and adds the dbot truncation marker', () => {

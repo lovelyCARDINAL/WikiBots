@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 
 const git = promisify(execFile);
 const ghiaRepo = 'MoegirlPediaInterfaceCodes';
+const dbotTruncationMarker = '[...&#93;';
 
 export interface InterfaceCommit {
 	sha: string;
@@ -47,11 +48,18 @@ function wikiText(value: string, limit = 180): string {
 	return text;
 }
 
+function formatDbotCommitSubject(value: string): string {
+	// dbot keeps exactly 73 title characters, including a trailing space at the cut.
+	const chars = Array.from(cleanWikiText(value));
+	const subject = chars.slice(0, 73).map(escapeWikiCharacter).join('');
+	return chars.length > 73 ? `${subject}&#91;...&#93;` : subject;
+}
+
 function wikiCommitBody(value: string): string {
 	const chars = Array.from(cleanWikiText(value));
 	const body = chars.slice(0, 500).map(escapeWikiCharacter).join('');
 	// Match dbot's body preview without counting wikitext entities as multiple characters.
-	return chars.length > 500 ? `${body}[...&#93;` : body;
+	return chars.length > 500 ? `${body}${dbotTruncationMarker}` : body;
 }
 
 // dbot preserves commit-message line breaks and trailers in its nowiki body.
@@ -65,7 +73,7 @@ export function formatDbotCommitBody(value: string): string {
 		// widget wrapper; retain the text with non-markup angle brackets.
 		.replace(/<\/?(?:nowiki|noinclude|includeonly|onlyinclude|script|style)\b[^>]*>/gi, (tag) => tag.replaceAll('<', '＜').replaceAll('>', '＞'));
 	const chars = Array.from(body);
-	return chars.length > 500 ? `${chars.slice(0, 500).join('')}[...]` : body;
+	return chars.length > 500 ? `${chars.slice(0, 500).join('')}${dbotTruncationMarker}` : body;
 }
 
 function mappedInterfaceAuthor(map: ReadonlyMap<string, string>, email: string): string | undefined {
@@ -101,7 +109,7 @@ export function interfaceCommitFromGit(raw: string, map: ReadonlyMap<string, str
 		return match ? [formatCoAuthor(map, match[1].trim(), match[2].trim())] : [];
 	});
 	const body = wikiCommitBody(rawBody.split(/\r?\n/).filter((line) => !/^co-authored-by\s*:/i.test(line)).join('\n').trim().replaceAll('\n', '↩'));
-	return { sha, subject: wikiText(subject), author: by, coAuthors: [...new Set(coAuthors)].filter((name) => name !== by), body, dbotBody: formatDbotCommitBody(rawBody) };
+	return { sha, subject: formatDbotCommitSubject(subject), author: by, coAuthors: [...new Set(coAuthors)].filter((name) => name !== by), body, dbotBody: formatDbotCommitBody(rawBody) };
 }
 
 export async function createInterfaceCommitReader(repo: string, snapshot: string) {
@@ -142,7 +150,11 @@ export function formatInterfaceEditSummary(commit: InterfaceCommit): string {
 	if (!commit.subject) {
 		return label;
 	}
-	const base = `${label} by ${commit.author}`;
+	const by = ` by ${commit.author}`;
+	// Keep a valid link and author even if unusual titles expand past MediaWiki's byte limit.
+	const base = Buffer.byteLength(label + by) <= 500
+		? label + by
+		: `代码变动：${interfaceCommitLink({ ...commit, subject: '' }, true)}${by}`;
 	const co = `, co-authored-by: ${commit.coAuthors.join(',')}`;
 	return commit.coAuthors.length && Buffer.byteLength(base + co) <= 500 ? base + co : base;
 }
