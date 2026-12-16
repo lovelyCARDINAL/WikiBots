@@ -1,18 +1,36 @@
 {
-  "generatedAt": "2026-12-16T05:51:18Z",
-  "buildStartedAt": "2026-12-16T05:51:07Z",
+  "generatedAt": "2026-12-16T06:29:50Z",
+  "buildStartedAt": "2026-12-16T06:29:41Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 49729751063,
-    "workflow": "deploy-status.yaml",
-    "runName": "[status] 20:01 Build \u0026 Deploy Status Page",
-    "plannedAt": "2026-12-15T12:01:00Z",
-    "startedAt": "2026-12-16T05:50:44Z",
-    "delaySeconds": 64184,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49729751063"
+    "runId": 49731025992,
+    "workflow": "moegirl-daily.yaml",
+    "runName": "[moegirl:daily] 20:20 invisible-character",
+    "plannedAt": "2026-12-15T12:20:00Z",
+    "startedAt": "2026-12-16T06:00:15Z",
+    "delaySeconds": 63615,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49731025992"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 49731025992,
+      "workflow": "moegirl-daily.yaml",
+      "runName": "[moegirl:daily] 20:20 invisible-character",
+      "plannedAt": "2026-12-15T12:20:00Z",
+      "startedAt": "2026-12-16T06:00:15Z",
+      "delaySeconds": 63615,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49731025992"
+    },
+    {
+      "runId": 49729988988,
+      "workflow": "qiuwen.yaml",
+      "runName": "[qiuwen:weekly] 20:10 navbox-fix-name",
+      "plannedAt": "2026-12-15T12:10:00Z",
+      "startedAt": "2026-12-16T05:52:29Z",
+      "delaySeconds": 63749,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49729988988"
+    },
     {
       "runId": 49729751063,
       "workflow": "deploy-status.yaml",
@@ -21,24 +39,6 @@
       "startedAt": "2026-12-16T05:50:44Z",
       "delaySeconds": 64184,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49729751063"
-    },
-    {
-      "runId": 49721730248,
-      "workflow": "moegirl-daily.yaml",
-      "runName": "[moegirl:daily] 18:50 purge / homepage-image-protection / category-redirect-fix",
-      "plannedAt": "2026-12-15T10:50:00Z",
-      "startedAt": "2026-12-16T04:52:28Z",
-      "delaySeconds": 64948,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49721730248"
-    },
-    {
-      "runId": 49721047060,
-      "workflow": "moegirl-daily.yaml",
-      "runName": "[moegirl:daily] 18:20 file-info / nulledit-in-category",
-      "plannedAt": "2026-12-15T10:20:00Z",
-      "startedAt": "2026-12-16T04:47:19Z",
-      "delaySeconds": 66439,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49721047060"
     }
   ],
   "sites": {
@@ -817,12 +817,12 @@
         },
         "invisible-character": {
           "status": "success",
-          "timestamp": "2026-12-16T00:31:42Z",
-          "startedAt": "2026-12-16T00:31:39Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49684066063/job/153041090872",
+          "timestamp": "2026-12-16T06:00:25Z",
+          "startedAt": "2026-12-16T06:00:23Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49731025992/job/153196921453",
           "precision": "Step 精确",
           "detail": "invisible-character → Run invisible-character",
-          "runId": 49684066063
+          "runId": 49731025992
         },
         "invisible-character-cm": {
           "status": "success",
@@ -1170,13 +1170,13 @@
           "runId": 49199216385
         },
         "navbox-fix-name": {
-          "status": "success",
-          "timestamp": "2026-12-05T21:22:57Z",
-          "startedAt": "2026-12-05T17:18:05Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/47547006584/job/145757779348",
+          "status": "in_progress",
+          "timestamp": "2026-12-16T05:52:39Z",
+          "startedAt": "2026-12-16T05:52:39Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49729988988/job/153193558583",
           "precision": "Step 精确",
           "detail": "navbox-fix-name → Run navbox-fix-name",
-          "runId": 47547006584
+          "runId": 49729988988
         },
         "nulledit-by-template": {
           "status": "success",
