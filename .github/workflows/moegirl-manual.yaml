@@ -142,12 +142,21 @@ jobs:
           name: moegirl-interface-plan
           path: ${{ runner.temp }}
       - name: Publish interface changes and mark retirements
+        id: deploy
         env:
+          ACTIONS_REPORT: ${{ runner.temp }}/actions.md
           INTERFACE_SITE: ${{ inputs.site }}
           INTERFACE_PAGE: ${{ inputs.page }}
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
           CM_IBOT: ${{ secrets.CM_IBOT }}
         run: npm run bot -- interface-deploy apply "$RUNNER_TEMP/interface-plan.json"
+      - name: Upload deployment report
+        if: ${{ !cancelled() && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: interface-deploy-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/actions.md
+          if-no-files-found: error
 
   interface-deploy-unlock:
     if: >-
