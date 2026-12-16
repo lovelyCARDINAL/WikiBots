@@ -202,7 +202,7 @@ jobs:
       - name: Run abuse-filter-messages-maintenance
         id: maintenance
         env:
-          WIKI_PAGE_CHANGE_REPORT: ${{ runner.temp }}/actions.md
+          ACTIONS_REPORT: ${{ runner.temp }}/actions.md
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- abuse-filter-messages-maintenance
@@ -571,7 +571,7 @@ jobs:
       - name: Maintain gadget messages
         id: maintenance
         env:
-          WIKI_PAGE_CHANGE_REPORT: ${{ runner.temp }}/actions.md
+          ACTIONS_REPORT: ${{ runner.temp }}/actions.md
           INTERFACE_GADGET_NAMES: ${{ needs.interface-gadget-snapshot.outputs.gadget-names }}
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}

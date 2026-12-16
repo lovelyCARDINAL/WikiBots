@@ -100,9 +100,9 @@ test('summarizes new and deleted discussion pages, not edits or already-missing 
 	const path = join(directory, 'summary.md');
 	const artifact = join(directory, 'actions.md');
 	const previous = process.env.GITHUB_STEP_SUMMARY;
-	const previousArtifact = process.env.WIKI_PAGE_CHANGE_REPORT;
+	const previousArtifact = process.env.ACTIONS_REPORT;
 	process.env.GITHUB_STEP_SUMMARY = path;
-	process.env.WIKI_PAGE_CHANGE_REPORT = artifact;
+	process.env.ACTIONS_REPORT = artifact;
 	t.after(async () => {
 		if (previous === undefined) {
 			delete process.env.GITHUB_STEP_SUMMARY;
@@ -110,9 +110,9 @@ test('summarizes new and deleted discussion pages, not edits or already-missing 
 			process.env.GITHUB_STEP_SUMMARY = previous;
 		}
 		if (previousArtifact === undefined) {
-			delete process.env.WIKI_PAGE_CHANGE_REPORT;
+			delete process.env.ACTIONS_REPORT;
 		} else {
-			process.env.WIKI_PAGE_CHANGE_REPORT = previousArtifact;
+			process.env.ACTIONS_REPORT = previousArtifact;
 		}
 		await rm(directory, { recursive: true, force: true });
 	});

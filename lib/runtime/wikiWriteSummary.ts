@@ -82,7 +82,7 @@ export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>, pageChan
 		return await summaries.run(entries, fn);
 	} finally {
 		const path = process.env.GITHUB_STEP_SUMMARY;
-		const reportPath = pageChanges ? process.env.WIKI_PAGE_CHANGE_REPORT : undefined;
+		const reportPath = pageChanges ? process.env.ACTIONS_REPORT : undefined;
 		if (path || reportPath) {
 			const lines: string[] = pageChanges ? [`\n## ${pageChanges.title}\n`] : [];
 			for (const [kind, rows] of Object.entries(entries) as Array<[Section, string[][]]>) {
