@@ -273,6 +273,18 @@ test('resolveHistoricalRenames resolves older section renames to current anchors
 	assert.equal(resolved.get('初始章节名'), '最终章节名');
 });
 
+test('extractAnchors skips occupied heading suffixes and preserves each heading’s case', () => {
+	const { headings, all } = extractAnchors('== Foo ==\n== Foo_2 ==\n=== Foo ===\n== foo ==');
+	assert.deepEqual(headings, ['Foo', 'Foo_2', 'Foo_3', 'foo_4']);
+	assert.deepEqual([...all], headings);
+});
+
+test('extractAnchors treats generated suffixes as occupied and non-ASCII case as distinct', () => {
+	const { headings } = extractAnchors('== Foo ==\n== Foo ==\n== FOO_2 ==\n== Äbc ==\n== äbc ==\n== ÄBC ==');
+	assert.deepEqual(headings, ['Foo', 'Foo_2', 'FOO_2_2', 'Äbc', 'äbc', 'ÄBC_2']);
+	assert.deepEqual(extractAnchors('== Foo ==').headings, ['Foo']);
+});
+
 test('extractAnchors handles Moegirlpedia Template:Anchor, Template:锚, and Template:MultiAnchor accurately', () => {
 	const { all } = extractAnchors([
 		'{{Anchor|锚点一|显示文本}}',

@@ -87,7 +87,8 @@ function buildFuzzyAnchorMap(finalAnchors: Set<string>): Map<string, string> {
 
 function extractHeadingAnchors(root: WikiToken, all: Set<string>): string[] {
 	const headings: string[] = [];
-	const seenHeadingCount = new Map<string, number>();
+	const usedHeadingAnchors = new Set<string>();
+	const nextSuffixByBase = new Map<string, number>();
 
 	for (const heading of root.querySelectorAll('heading')) {
 		const rawId = heading.id?.trim();
@@ -95,9 +96,20 @@ function extractHeadingAnchors(root: WikiToken, all: Set<string>): string[] {
 		if (!base) {
 			continue;
 		}
-		const count = (seenHeadingCount.get(base) || 0) + 1;
-		seenHeadingCount.set(base, count);
-		const finalAnchor = count === 1 ? base : `${base}_${count}`;
+		// MediaWiki folds only ASCII case when checking used heading IDs.
+		const key = base.replace(/[A-Z]/g, (character) => character.toLowerCase());
+		let finalAnchor = base;
+		let finalKey = key;
+		if (usedHeadingAnchors.has(key)) {
+			let suffix = nextSuffixByBase.get(key) ?? 2;
+			while (usedHeadingAnchors.has(`${key}_${suffix}`)) {
+				suffix++;
+			}
+			finalKey = `${key}_${suffix}`;
+			finalAnchor = `${base}_${suffix}`;
+			nextSuffixByBase.set(key, suffix + 1);
+		}
+		usedHeadingAnchors.add(finalKey);
 		headings.push(finalAnchor);
 		all.add(finalAnchor);
 	}
