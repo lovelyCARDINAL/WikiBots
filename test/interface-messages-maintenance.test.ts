@@ -98,7 +98,7 @@ test('removing a reminder uses the same blank talk-page rules as Invalid CGroup'
 test('summarizes new and deleted discussion pages, not edits or already-missing pages', async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), 'wikibots-message-summary-'));
 	const path = join(directory, 'summary.md');
-	const artifact = join(directory, 'message-maintenance.md');
+	const artifact = join(directory, 'actions.md');
 	const previous = process.env.GITHUB_STEP_SUMMARY;
 	const previousArtifact = process.env.WIKI_PAGE_CHANGE_REPORT;
 	process.env.GITHUB_STEP_SUMMARY = path;

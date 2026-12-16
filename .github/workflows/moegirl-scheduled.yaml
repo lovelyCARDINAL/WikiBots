@@ -202,7 +202,7 @@ jobs:
       - name: Run abuse-filter-messages-maintenance
         id: maintenance
         env:
-          WIKI_PAGE_CHANGE_REPORT: ${{ runner.temp }}/message-maintenance.md
+          WIKI_PAGE_CHANGE_REPORT: ${{ runner.temp }}/actions.md
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- abuse-filter-messages-maintenance
@@ -213,7 +213,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: abuse-filter-messages-report-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/message-maintenance.md
+          path: ${{ runner.temp }}/actions.md
           if-no-files-found: error
 
   activity-group-leader:
@@ -571,7 +571,7 @@ jobs:
       - name: Maintain gadget messages
         id: maintenance
         env:
-          WIKI_PAGE_CHANGE_REPORT: ${{ runner.temp }}/message-maintenance.md
+          WIKI_PAGE_CHANGE_REPORT: ${{ runner.temp }}/actions.md
           INTERFACE_GADGET_NAMES: ${{ needs.interface-gadget-snapshot.outputs.gadget-names }}
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
@@ -583,7 +583,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: interface-messages-report-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/message-maintenance.md
+          path: ${{ runner.temp }}/actions.md
           if-no-files-found: error
 
   update-override-category:
