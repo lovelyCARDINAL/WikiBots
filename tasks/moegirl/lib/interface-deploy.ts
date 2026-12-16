@@ -305,31 +305,31 @@ function jsonRecord(text: string): Record<string, unknown> | undefined {
 const widgetAttribution = /^<noinclude>(\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/(?:master|[a-f0-9]{40})\/widgets\/(?:zh|commons)\/[A-Za-z][A-Za-z0-9_-]*\|[^\r\n]*\}\})(?:<\/noinclude>\r?\n|\r?\n)/;
 
 function readGhiaMetadata(title: string, current: CurrentInterfacePage | undefined): {
-	text: string;
 	metadata: string;
-	widget?: true;
-	envelope?: NonNullable<ReturnType<typeof readGhiaInterfaceEnvelope>>;
-	json?: Record<string, unknown>;
+	replace: (metadata: string) => string;
 } | undefined {
+	const widget = isInterfaceWidgetTitle(title);
 	const ext = title.slice(title.lastIndexOf('.') + 1);
 	const main = current?.revisions?.[0]?.slots?.main;
-	if (isInterfaceWidgetTitle(title)) {
-		const text = main?.content;
-		if (current?.ns !== 274 || current.missing || current.invalid || current.redirect || main?.contentmodel !== 'wikitext' || !text) {
-			return;
-		}
-		const metadata = widgetAttribution.exec(text)?.[1];
-		return isGhiaAttribution(metadata) ? { text, metadata, widget: true } : undefined;
-	}
-	const text = main?.content?.replaceAll('\r\n', '\n');
-	if (current?.ns !== 8 || current.missing || current.invalid || current.redirect || !text
-		|| main?.contentmodel !== (ext === 'js' ? 'javascript' : ext)) {
+	const model = widget ? 'wikitext' : ext === 'js' ? 'javascript' : ext;
+	if (current?.ns !== (widget ? 274 : 8) || current.missing || current.invalid || current.redirect
+		|| main?.contentmodel !== model || !main.content) {
 		return;
 	}
+	const text = widget ? main.content : main.content.replaceAll('\r\n', '\n');
 	const envelope = ext === 'js' || ext === 'css' ? readGhiaInterfaceEnvelope(text, ext) : undefined;
 	const json = ext === 'json' ? jsonRecord(text) : undefined;
-	const metadata = envelope?.attribution ?? json?._addText;
-	return isGhiaAttribution(metadata) ? { text, metadata, envelope, json } : undefined;
+	const metadata = widget ? widgetAttribution.exec(text)?.[1] : envelope?.attribution ?? json?._addText;
+	if (!isGhiaAttribution(metadata)) {
+		return;
+	}
+	const end = widget ? '<noinclude>'.length + metadata.length : envelope?.attributionEnd;
+	return {
+		metadata,
+		replace: (value) => end === undefined
+			? JSON.stringify({ ...json, _addText: value }, null, '\t')
+			: `${text.slice(0, end - metadata.length)}${value}${text.slice(end)}`,
+	};
 }
 
 export function readGhiaOriginalLink(title: string, current: CurrentInterfacePage): string | undefined {
@@ -380,13 +380,7 @@ function withoutInterfaceUnusedMarker(title: string, current: CurrentInterfacePa
 	if (!isGhiaAttribution(metadata)) {
 		throw new Error(`无法安全撤销 ${title} 的 GHIA 退役标记`);
 	}
-	const { text, envelope, json, widget } = source;
-	if (widget) {
-		return `<noinclude>${metadata}${text.slice('<noinclude>'.length + source.metadata.length)}`;
-	}
-	return envelope
-		? `${text.slice(0, envelope.attributionEnd - source.metadata.length)}${metadata}${text.slice(envelope.attributionEnd)}`
-		: JSON.stringify({ ...json, _addText: metadata }, null, '\t');
+	return source.replace(metadata);
 }
 
 export function findInterfaceSource(
@@ -596,20 +590,16 @@ export function planInterfaceUnused(
 	if (!source) {
 		throw new Error(`${site} ${title} 没有可识别的 GHIA 包装，拒绝标记`);
 	}
-	const { text, envelope, json, metadata, widget } = source;
-	const oldMarkers = findUnusedParameters(metadata, widget);
+	const { metadata, replace } = source;
+	const oldMarkers = findUnusedParameters(metadata, isInterfaceWidgetTitle(title));
 	if (oldMarkers.length) {
 		if (oldMarkers.length === 1 && validInterfaceUnusedAt(oldMarkers[0].value.trim())) {
 			return; // Re-run never resets the grace period.
 		}
 		throw new Error(`${site} ${title} 已有无法校验的 unusedAt，拒绝覆盖`);
 	}
-	const marker = `|unusedAt=${unusedAt}`;
-	const insertAt = widget ? '<noinclude>'.length + metadata.length - 2 : envelope && envelope.attributionEnd - 2;
-	const updated = insertAt === undefined
-		? JSON.stringify({ ...json, _addText: `${metadata.slice(0, -2)}${marker}}}` }, null, '\t')
-		: `${text.slice(0, insertAt)}${marker}${text.slice(insertAt)}`;
-	return { site, title, text: updated, baseRevision: rev.revid };
+	const text = replace(`${metadata.slice(0, -2)}|unusedAt=${unusedAt}}}`);
+	return { site, title, text, baseRevision: rev.revid };
 }
 
 function parseJsonAddText(text: string): { omitted: boolean; content: unknown } {

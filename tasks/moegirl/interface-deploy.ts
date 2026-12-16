@@ -29,7 +29,7 @@ interface InterfaceRetirement {
 	site: InterfaceSite;
 	title: string;
 	baseRevision: number;
-	summary?: string;
+	summary: string;
 }
 interface InterfaceDeployPlan {
 	commit: string;
@@ -132,19 +132,27 @@ async function planUnusedPages(repo: string, commit: string, active: InterfacePa
 	if (wantsDefinition) {
 		return [];
 	}
-	const [retired, historic] = await Promise.all([readRetiredInterfacePaths(repo), readHistoricalGadgetPublications(repo, commit)]);
-	const legacyPaths = new Set(retired);
 	const wanted = canonicalInterfaceTitle(requestedPage);
+	const [retired, historic] = await Promise.all([
+		readRetiredInterfacePaths(repo),
+		isInterfaceWidgetTitle(requestedPage) ? undefined : readHistoricalGadgetPublications(repo, commit),
+	]);
+	const legacyPaths = new Set(retired);
 	const edits: InterfaceRetirement[] = [];
 	const already: string[] = [];
 	const skipped: string[] = [];
 	const timestamp = formatInterfaceUnusedAt(new Date());
 	for (const site of selectedSites) {
 		const activeTitles = new Set(active.filter((page) => page.site === site).map(({ title }) => canonicalInterfaceTitle(title)));
-		const historicallyPublished = historic.get(site) ?? new Set<string>();
+		// A surviving Widget source protects its page even if a build did not output it.
+		for (const file of tracked) {
+			const title = file.startsWith(`widgets/${site}/`) && retiredInterfaceTitle(file, site);
+			if (title) {
+				activeTitles.add(canonicalInterfaceTitle(title));
+			}
+		}
+		const historicallyPublished = historic?.get(site) ?? new Set<string>();
 		const candidates = new Map<string, string>();
-		const trackedWidgetTitles = new Set([...tracked].filter((file) => file.startsWith(`widgets/${site}/`))
-			.map((file) => retiredInterfaceTitle(file, site)));
 		const add = (title: string) => {
 			const key = canonicalInterfaceTitle(title);
 			if (!activeTitles.has(key) && (!wanted || key === wanted)) {
@@ -155,13 +163,8 @@ async function planUnusedPages(repo: string, commit: string, active: InterfacePa
 			add(title);
 		}
 		for (const file of retired) {
-			// Individual globals and groups have site-specific paths, not gadget definitions.
-			if (file.startsWith(`widgets/${site}/`)) {
-				const title = retiredInterfaceTitle(file, site);
-				if (title && !trackedWidgetTitles.has(title)) {
-					add(title);
-				}
-			} else if (file.startsWith(`src/global/${site}/`) || file.startsWith(`src/groups/${site}/`)) {
+			// Widgets, globals and groups have site-specific paths, not gadget definitions.
+			if (file.startsWith(`widgets/${site}/`) || file.startsWith(`src/global/${site}/`) || file.startsWith(`src/groups/${site}/`)) {
 				const title = retiredInterfaceTitle(file, site);
 				if (title) {
 					add(title);
@@ -203,7 +206,7 @@ async function planUnusedPages(repo: string, commit: string, active: InterfacePa
 			try {
 				const entry = planInterfaceUnused(site, title, page, timestamp);
 				if (entry) {
-					let summary: string | undefined;
+					let summary = `界管库部署：标记未使用（${commit.slice(0, 12)}）`;
 					if (isInterfaceWidgetTitle(title)) {
 						const removal = await readCommit([`widgets/${site}/${title.slice('Widget:'.length)}`]).catch(() => undefined);
 						summary = removal ? formatInterfaceEditSummary(removal, true) : `标记为待删除：界管库部署（${commit.slice(0, 12)}）`;
@@ -455,7 +458,7 @@ async function applyUnusedPlan(commit: string, edits: InterfaceRetirement[], api
 							text: next.text,
 							baserevid: next.baseRevision,
 							nocreate: true,
-							summary: planned.summary ?? `界管库部署：标记未使用（${commit.slice(0, 12)}）`,
+							summary: planned.summary,
 							bot: true,
 							watchlist: 'nochange',
 							maxlag: 5,
@@ -499,8 +502,7 @@ async function applyPlan(filename: string) {
 	if (retiredEdits.some((edit) => !selectedSites.includes(edit.site) || !isInterfaceResourceTitle(edit.title) && !isInterfaceWidgetTitle(edit.title)
 		|| wanted && wanted !== canonicalInterfaceTitle(edit.title)
 		|| !Number.isSafeInteger(edit.baseRevision) || edit.baseRevision <= 0
-		|| edit.summary !== undefined && (!isInterfaceWidgetTitle(edit.title) || typeof edit.summary !== 'string'
-			|| !edit.summary.startsWith('标记为待删除：') || Buffer.byteLength(edit.summary) > 500))
+		|| typeof edit.summary !== 'string' || !edit.summary.trim() || Buffer.byteLength(edit.summary) > 500)
 		|| new Set([...edits, ...retiredEdits].map(({ site, title }) => `${site}/${canonicalInterfaceTitle(title)}`)).size !== edits.length + retiredEdits.length) {
 		throw new Error('退役标记计划无效或与发布清单重叠，拒绝写入。');
 	}
