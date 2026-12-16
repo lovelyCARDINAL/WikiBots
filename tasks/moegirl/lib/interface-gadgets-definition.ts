@@ -113,7 +113,8 @@ const definitionBanner = '<!--\n * ---------------------------------------------
 	+ ' * -------------------------------------------------------------------------\n -->';
 
 export function formatGadgetsDefinition(body: string, commit: string, changes: readonly InterfaceCommit[] = []): string {
-	const links = changes.length ? changes.map((change) => `** ${interfaceCommitLink(change)} by ${change.author}`).join('\n')
+	const links = changes.length ? changes.map((change) => `** ${interfaceCommitLink(change)} by ${change.author}${
+		 change.coAuthors.length ? `, co-authored-by: ${change.coAuthors.join(',')}` : ''}`).join('\n')
 		: `** 部署：[[GHIA:MoegirlPediaInterfaceCodes/commit/${commit}|${commit.slice(0, 8)}]]`;
 	return `${definitionBanner}\n{{GHIAGadgetsDefinition\n|diff =\n${links}\n}}\n\n${body.trim()}\n`;
 }

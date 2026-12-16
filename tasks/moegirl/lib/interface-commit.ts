@@ -140,13 +140,14 @@ export function interfaceCommitLink(commit: InterfaceCommit, spaced = false): st
 
 export function formatInterfaceConfigurationSummary(commits: readonly InterfaceCommit[]): string {
 	const base = '配置变动，请查看页面页顶说明';
-	const authors = [...new Set(commits.map(({ author }) => author))];
+	const authors = [...new Set(commits.flatMap(({ author, coAuthors }) => [author, ...coAuthors]))];
 	const summary = `${base}（由 ${authors.join('、')} 作出）`;
 	return authors.length && Buffer.byteLength(summary) <= 500 ? summary : base;
 }
 
-export function formatInterfaceEditSummary(commit: InterfaceCommit): string {
-	const label = `代码变动：${interfaceCommitLink(commit, true)}`;
+export function formatInterfaceEditSummary(commit: InterfaceCommit, retirement = false): string {
+	const prefix = retirement ? '标记为待删除：' : '代码变动：';
+	const label = `${prefix}${interfaceCommitLink(commit, true)}`;
 	if (!commit.subject) {
 		return label;
 	}
@@ -154,7 +155,7 @@ export function formatInterfaceEditSummary(commit: InterfaceCommit): string {
 	// Keep a valid link and author even if unusual titles expand past MediaWiki's byte limit.
 	const base = Buffer.byteLength(label + by) <= 500
 		? label + by
-		: `代码变动：${interfaceCommitLink({ ...commit, subject: '' }, true)}${by}`;
+		: `${prefix}${interfaceCommitLink({ ...commit, subject: '' }, true)}${by}`;
 	const co = `, co-authored-by: ${commit.coAuthors.join(',')}`;
 	return commit.coAuthors.length && Buffer.byteLength(base + co) <= 500 ? base + co : base;
 }

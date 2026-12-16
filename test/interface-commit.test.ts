@@ -21,9 +21,9 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	assert.deepEqual(commit.coAuthors, ['[[U:共同作者]]', 'GH:github-actions[bot]']);
 	assert.equal(commit.body, 'Keep details &#124; &#60;tag&#62; and &#91;email&#93;');
 	assert.equal(formatInterfaceEditSummary(commit), `代码变动：[[GHIA: MoegirlPediaInterfaceCodes/commit/${sha}|aaaaaaaa - fix: 示例]] by [[U:作者]], co-authored-by: [[U:共同作者]],GH:github-actions[bot]`);
-	assert.equal(formatInterfaceConfigurationSummary([commit]), '配置变动，请查看页面页顶说明（由 [[U:作者]] 作出）');
+	assert.equal(formatInterfaceConfigurationSummary([commit]), '配置变动，请查看页面页顶说明（由 [[U:作者]]、[[U:共同作者]]、GH:github-actions[bot] 作出）');
 	const definition = '== Demo ==\n* Demo[ResourceLoader]|Demo.js\n';
-	assert.match(formatGadgetsDefinition(definition, sha, [commit]), /\*\* \[\[GHIA:.*fix: 示例\]\] by \[\[U:作者\]\]/);
+	assert.match(formatGadgetsDefinition(definition, sha, [commit]), /\*\* \[\[GHIA:.*fix: 示例\]\] by \[\[U:作者\]\], co-authored-by: \[\[U:共同作者\]\],GH:github-actions\[bot\]/);
 	const updatedDefinition = '== Demo ==\n* Demo[ResourceLoader|supportsUrlLoad]|Demo.js\n';
 	assert.deepEqual(definitionChangePaths(definition, updatedDefinition, 'commons'), [
 		['src/gadgets/Demo/definition.yaml', 'src/gadgets/Demo/definition.commons.yaml'],

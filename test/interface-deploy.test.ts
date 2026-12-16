@@ -199,7 +199,7 @@ test('Gadgets-definition ignores only the GHIA header, delimiter spaces and opti
 	assert.throws(() => planGadgetsDefinition(page, { title: page.title, ns: 8, missing: true }), /无法安全读取/);
 });
 
-test('resource writes preserve GHIA envelopes and match dbot JS formatting', () => {
+test('resource writes preserve GHIA envelopes and match dbot JS and CSS formatting', () => {
 	const commit = 'a'.repeat(40);
 	const oldAttribution = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/src/gadgets/Example/Gadget-Example.js|user=OLD|longId=old}}';
 	const banner = "/**\n * ----\n * !!! DON'T MODIFY THIS PAGE MANUALLY, YOUR CHANGES WILL BE OVERWRITTEN !!!\n * ----\n */\n";
@@ -213,12 +213,15 @@ test('resource writes preserve GHIA envelopes and match dbot JS formatting', () 
 		const current = (content: string) => ({ title, ns: 8, revisions: [{ revid: 22, slots: { main: { content: content.replace('Gadget-Example.js|user=OLD', `Gadget-Example.${ext}|user=OLD`), contentmodel } } }] });
 		const change = { site: 'zh' as const, title, text, baseRevision: 22 };
 		const planned = prepareInterfaceWrite(change, current(old), commit, sampleCommit(commit));
-		assert.match(planned.text, new RegExp(`blob/${ext === 'js' ? 'master' : commit}/src/gadgets/Example/`));
+		assert.match(planned.text, new RegExp(`blob/${ext === 'json' ? commit : 'master'}/src/gadgets/Example/`));
 		assert.doesNotMatch(planned.text, /user=OLD|longId=old/);
 		assert.match(planned.text, /user=\[\[U:示例作者\]\]/);
 		if (ext === 'js') {
 			assert.match(planned.text, /summary=界管库部署\}\}'; \n/);
 			assert.match(planned.text, /\nnewVersion\(\); \n/);
+			assert.doesNotMatch(planned.text, /\|message=/);
+		} else if (ext === 'css') {
+			assert.match(planned.text, /summary=界管库部署\}\}'; \} \n/);
 			assert.doesNotMatch(planned.text, /\|message=/);
 		} else {
 			assert.match(planned.text, /summary=界管库部署\|message=界管库部署/);
@@ -256,7 +259,8 @@ test('Widget updates preserve contents and ignore only generated noinclude attri
 	const source = { title, ns: 274, revisions: [{ revid: 12, slots: { main: { contentmodel: 'wikitext', content: text } } }] };
 	const plan = planInterfaceEdit(page, { title, ns: 274, missing: true });
 	assert.ok(plan);
-	const written = prepareInterfaceWrite(plan, undefined, sha, sampleCommit(sha), undefined, 'widgets/zh/BatchEdit');
+	const written = prepareInterfaceWrite(plan, undefined, sha, { ...sampleCommit(sha), dbotBody: 'First↩Second📧' }, undefined, 'widgets/zh/BatchEdit');
+	assert.match(written.text, /\|body=<nowiki>First↩Second📧<\/nowiki>/u);
 	assert.match(written.text, /^<noinclude>\{\{GHIACode\|page=GHIA:MoegirlPediaInterfaceCodes\/blob\/master\/widgets\/zh\/BatchEdit\|/);
 	assert.match(written.text, /\ndescription<\/noinclude><includeonly><script>run\(\);<\/script><\/includeonly>$/);
 	source.revisions[0].slots.main.content = written.text;
@@ -432,4 +436,29 @@ test('interface comparison follows MediaWiki Unicode normalization for any resou
 	const title = 'MediaWiki:Gadget-UseLiteralEscape.js';
 	const stored = { title, ns: 8, revisions: [{ revid: 8, slots: { main: { content: 'run("�");', contentmodel: 'javascript' } } }] };
 	assert.ok(planInterfaceEdit({ site: 'zh', title, text: 'run("\\u0001");' }, stored));
+});
+
+test('Widget retirement only adds metadata and a restored Widget clears its timer', () => {
+	const title = 'Widget:TracklistSongLengthCalc';
+	const at = '20261216045137';
+	const attribution = '{{GHIACode|page=GHIA:MoegirlPediaInterfaceCodes/blob/master/widgets/zh/TracklistSongLengthCalc|longId=101767f005dba1a7e5f85e8e32662a2c040ac790|body=<nowiki>keep |unusedAt=example and }}</nowiki>}}';
+	const content = `<noinclude>${attribution}\r\nDocumentation</noinclude>\r\n<includeonly>Contents</includeonly>`;
+	const current = (source: string) => ({
+		title, ns: 274, revisions: [{ revid: 8813848, slots: { main: { contentmodel: 'wikitext', content: source } } }],
+	});
+	const marked = planInterfaceUnused('zh', title, current(content), at);
+	assert.equal(marked?.baseRevision, 8813848);
+	assert.equal(marked.text, content.replace('</nowiki>}}', `</nowiki>|unusedAt=${at}}}`));
+	assert.equal(planInterfaceUnused('zh', title, current(marked.text), '20261217045137'), undefined);
+	assert.equal(readGhiaOriginalPath(title, current(marked.text)), 'widgets/zh/TracklistSongLengthCalc');
+	const page = { site: 'zh' as const, title, text: '<noinclude>Documentation</noinclude>\n<includeonly>Contents</includeonly>' };
+	const restored = planInterfaceEdit(page, current(marked.text));
+	assert.ok(restored?.reactivation);
+	assert.equal(restored.text, content);
+	assert.equal(planInterfaceEdit(page, current(content)), undefined);
+	assert.throws(() => planInterfaceUnused('zh', title, current('ordinary wiki content'), at), /没有可识别/);
+	assert.throws(() => planInterfaceUnused('zh', title, { ...current(content), redirect: true }, at), /没有可识别/);
+	assert.equal(retiredInterfaceTitle('widgets/zh/TracklistSongLengthCalc/readme.wiki', 'zh'), title);
+	assert.equal(retiredInterfaceTitle('widgets/zh/TracklistSongLengthCalc/script.js', 'commons'), undefined);
+	assert.equal(retiredInterfaceTitle('widgets/commons/TracklistSongLengthCalc', 'commons'), title);
 });
