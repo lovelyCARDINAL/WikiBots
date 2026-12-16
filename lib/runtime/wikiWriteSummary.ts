@@ -5,6 +5,8 @@ import { stripVTControlCharacters } from 'node:util';
 import { hasPrivateWikiLogs } from './wikiLogPolicy.ts';
 
 const sections = {
+	created: '新建页面',
+	deleted: '删除页面',
 	protection: '页面保护跳过',
 	failure: '最终写入失败',
 	dependency: '未执行的后续步骤',
@@ -26,6 +28,10 @@ function codeSpan(value: string): string {
 
 function record(section: Section, ...text: string[]): void {
 	summaries.getStore()?.[section].push(hasPrivateWikiLogs() ? [] : text.map(singleLine));
+}
+
+export function recordPageChange(kind: 'created' | 'deleted', site: string, title: string): void {
+	record(kind, site, title);
 }
 
 export function recordWriteFailure(target: string, reason: string): void {
@@ -54,7 +60,7 @@ export function logProtectedRead(target: string, code: string, reason: string): 
 }
 
 export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>): Promise<T> {
-	const entries: Summary = { protection: [], failure: [], dependency: [] };
+	const entries: Summary = { created: [], deleted: [], protection: [], failure: [], dependency: [] };
 	try {
 		return await summaries.run(entries, fn);
 	} finally {
@@ -74,7 +80,8 @@ export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>): Promise
 					const row = `- ${fields.map(codeSpan).join(' · ')}\n`;
 					bytes += Buffer.byteLength(row);
 					if (bytes > MAX_SECTION_BYTES) {
-						lines.push(`\n另有 ${rows.length - i} 条，见运行日志。\n`);
+						const more = kind === 'created' || kind === 'deleted' ? '未在汇总列出' : '见运行日志';
+						lines.push(`\n另有 ${rows.length - i} 条，${more}。\n`);
 						break;
 					}
 					lines.push(row);

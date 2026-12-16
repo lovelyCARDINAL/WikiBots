@@ -1,6 +1,7 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
+import { recordPageChange } from '#lib/runtime/wikiWriteSummary.ts';
 import { saveOrDeleteTalkPage } from '#lib/wiki/deletePage.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 
@@ -69,7 +70,7 @@ export function updateMissingMessageNotice(content: string, missing: MissingMess
 
 export async function syncMissingMessageNotice(
 	zh: MediaWikiApi, root: string, missing: MissingMessages,
-	{ owner, deleteEmptyTalkPage = false }: { owner: string; deleteEmptyTalkPage?: boolean },
+	{ owner }: { owner: string },
 ): Promise<void> {
 	const title = root.replace(/^MediaWiki:/, 'MediaWiki talk:');
 	const { data } = await zh.post<{
@@ -91,13 +92,18 @@ export async function syncMissingMessageNotice(
 		return;
 	}
 	const resolved = Object.keys(missing).length === 0;
-	await saveOrDeleteTalkPage(zh, {
+	const { deleted, alreadyMissing } = await saveOrDeleteTalkPage(zh, {
 		title,
 		content: text,
 		baseRevisionId: talk.missing ? undefined : talk.lastrevid,
-		allowDelete: resolved && deleteEmptyTalkPage,
+		allowDelete: resolved,
 		summary: resolved ? '移除已处理的缺失界面消息提醒' : '更新缺失界面消息提醒',
 		deleteReason: '界面消息已补齐，移除提醒并删除空白讨论页',
 		tags: 'Bot',
 	});
+	if (deleted && !alreadyMissing) {
+		recordPageChange('deleted', 'zh', title);
+	} else if (!deleted && talk.missing) {
+		recordPageChange('created', 'zh', title);
+	}
 }

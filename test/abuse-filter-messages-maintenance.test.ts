@@ -153,22 +153,23 @@ test('writes the reminder but skips deletion if a filter was restored after plan
 	assert(requests.filter(([, params]) => params.list === 'abusefilters').every(([site]) => site === 'zh'));
 });
 
-test('clearing a filter notice does not delete the empty discussion page', async () => {
+test('clearing a filter notice deletes the empty discussion page', async () => {
 	const title = 'MediaWiki:Abusefilter-warning-007';
 	const content = updateMissingMessageNotice('', { zh: [title] }, filterMessageNoticeOwner);
 	const writes: MwApiParams[] = [];
 	const api = {
-		post: () => Promise.resolve({ data: { query: { pages: [{ lastrevid: 9, revisions: [{ slots: { main: { content } } }] }] } } }),
+		post: (params: MwApiParams) => Promise.resolve({ data: { query: params.meta === 'userinfo'
+			? { userinfo: { rights: ['delete'] } }
+			: { pages: [{ lastrevid: 9, revisions: [{ slots: { main: { content } } }] }] } } }),
 		postWithToken: (_token: string, params: MwApiParams) => {
 			writes.push(params);
-			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+			return Promise.resolve({ data: { 'delete': { title: params.title } } });
 		},
 	} as unknown as MediaWikiApi;
 	await syncMissingMessageNotice(api, title, {}, { owner: filterMessageNoticeOwner });
 	assert.equal(writes.length, 1);
-	assert.equal(writes[0].action, 'edit');
-	assert.equal(writes[0].text, '');
-	assert.equal(writes[0].baserevid, 9);
+	assert.equal(writes[0].action, 'delete');
+	assert.equal(writes[0].title, 'MediaWiki talk:Abusefilter-warning-007');
 });
 
 test('removes bot reminders for disabled and deleted filters without deleting messages for disabled ones', async () => {
