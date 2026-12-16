@@ -98,13 +98,21 @@ test('removing a reminder uses the same blank talk-page rules as Invalid CGroup'
 test('summarizes new and deleted discussion pages, not edits or already-missing pages', async (t) => {
 	const directory = await mkdtemp(join(tmpdir(), 'wikibots-message-summary-'));
 	const path = join(directory, 'summary.md');
+	const artifact = join(directory, 'actions.md');
 	const previous = process.env.GITHUB_STEP_SUMMARY;
+	const previousArtifact = process.env.ACTIONS_REPORT;
 	process.env.GITHUB_STEP_SUMMARY = path;
+	process.env.ACTIONS_REPORT = artifact;
 	t.after(async () => {
 		if (previous === undefined) {
 			delete process.env.GITHUB_STEP_SUMMARY;
 		} else {
 			process.env.GITHUB_STEP_SUMMARY = previous;
+		}
+		if (previousArtifact === undefined) {
+			delete process.env.ACTIONS_REPORT;
+		} else {
+			process.env.ACTIONS_REPORT = previousArtifact;
 		}
 		await rm(directory, { recursive: true, force: true });
 	});
@@ -132,6 +140,7 @@ test('summarizes new and deleted discussion pages, not edits or already-missing 
 		throw new Error('later task error');
 	}, messagePageChangeReport), /later task error/u);
 	const summary = await readFile(path, 'utf8');
+	assert.equal(await readFile(artifact, 'utf8'), summary);
 	assert.match(summary, /## 界面消息维护报告/u);
 	assert.match(summary, /### 新建页面（1 页）/u);
 	assert.match(summary, /https:\/\/mzh\.moegirl\.org\.cn\/index\.php\?title=MediaWiki_talk%3AGadget-New/u);
@@ -140,6 +149,10 @@ test('summarizes new and deleted discussion pages, not edits or already-missing 
 	assert.doesNotMatch(summary, /Gadget-(Edited|Gone)/u);
 
 	await withWikiWriteSummary(() => {}, messagePageChangeReport);
+	const zero = await readFile(artifact, 'utf8');
+	assert.match(zero, /### 新建页面（0 页）/u);
+	assert.match(zero, /### 删除页面（0 页）/u);
+	assert.equal((await readFile(path, 'utf8')).slice(summary.length), zero);
 	await withWikiWriteSummary(() => {
 		recordPageChange('deleted', 'commons', 'MediaWiki:Gadget-Test (a)&b/zh-hk');
 	}, messagePageChangeReport);

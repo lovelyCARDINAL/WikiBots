@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { appendFile } from 'node:fs/promises';
+import { appendFile, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { stripVTControlCharacters } from 'node:util';
 import { hasPrivateWikiLogs } from './wikiLogPolicy.ts';
@@ -82,7 +82,8 @@ export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>, pageChan
 		return await summaries.run(entries, fn);
 	} finally {
 		const path = process.env.GITHUB_STEP_SUMMARY;
-		if (path) {
+		const reportPath = pageChanges ? process.env.ACTIONS_REPORT : undefined;
+		if (path || reportPath) {
 			const lines: string[] = pageChanges ? [`\n## ${pageChanges.title}\n`] : [];
 			for (const [kind, rows] of Object.entries(entries) as Array<[Section, string[][]]>) {
 				const pageChange = kind === 'created' || kind === 'deleted';
@@ -109,11 +110,19 @@ export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>, pageChan
 					lines.push(row);
 				}
 			}
-			if (lines.length) {
+			const markdown = lines.join('');
+			if (path && markdown) {
 				try {
-					await appendFile(path, lines.join(''));
+					await appendFile(path, markdown);
 				} catch {
 					console.warn('无法写入 Actions 页面写入汇总，请查看运行日志。');
+				}
+			}
+			if (reportPath && markdown) {
+				try {
+					await writeFile(reportPath, markdown);
+				} catch {
+					console.warn('无法写入供下载的页面变更报告。');
 				}
 			}
 		}

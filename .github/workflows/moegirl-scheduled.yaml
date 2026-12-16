@@ -200,10 +200,21 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Run abuse-filter-messages-maintenance
+        id: maintenance
         env:
+          ACTIONS_REPORT: ${{ runner.temp }}/actions.md
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- abuse-filter-messages-maintenance
+      - name: Upload message maintenance report
+        if: >-
+          !cancelled() &&
+          (steps.maintenance.outcome == 'success' || steps.maintenance.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: abuse-filter-messages-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/actions.md
+          if-no-files-found: error
 
   activity-group-leader:
     if: |
@@ -558,11 +569,22 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Maintain gadget messages
+        id: maintenance
         env:
+          ACTIONS_REPORT: ${{ runner.temp }}/actions.md
           INTERFACE_GADGET_NAMES: ${{ needs.interface-gadget-snapshot.outputs.gadget-names }}
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- interface-messages-maintenance
+      - name: Upload message maintenance report
+        if: >-
+          !cancelled() &&
+          (steps.maintenance.outcome == 'success' || steps.maintenance.outcome == 'failure')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: interface-messages-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/actions.md
+          if-no-files-found: error
 
   update-override-category:
     concurrency:
