@@ -1183,7 +1183,7 @@ export function formatAllnoticeReport(options: {
 	if (changedDiffs.length > 0) {
 		lines.push('', '### 变动详情');
 		for (const diff of changedDiffs) {
-			lines.push('', `#### ${diff.label}`, ...diff.added.map((item) => `- + ${item}`), ...diff.removed.map((item) => `- - ${item}`));
+			lines.push('', `#### ${diff.label}`, ...diff.added.map((item) => `- 新增：${item}`), ...diff.removed.map((item) => `- 移除：${item}`));
 		}
 	}
 
