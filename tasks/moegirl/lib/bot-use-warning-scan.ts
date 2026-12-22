@@ -209,7 +209,7 @@ export function scanMoegirlDependencyRoles(root: string, sourcePaths: readonly s
 					references.add(reference);
 				}
 				for (const statement of source.statements) {
-					if ((ts.isImportDeclaration(statement) && !statement.importClause?.isTypeOnly
+					if ((ts.isImportDeclaration(statement) && statement.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
 						|| ts.isExportDeclaration(statement) && !statement.isTypeOnly)
 						&& statement.moduleSpecifier && ts.isStringLiteralLike(statement.moduleSpecifier)) {
 						const specifier = statement.moduleSpecifier.text;

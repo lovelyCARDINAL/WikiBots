@@ -8,7 +8,7 @@ async function clientLogin(
 	username: string,
 	password: string | undefined = config.moegirl.password,
 ) {
-	const site = getWikiSiteLabel(api.baseURL);
+	const site = getWikiSiteLabel(api.config.baseURL);
 	try {
 		if (!password) {
 			throw new Error('Missing password for clientLogin');
@@ -21,7 +21,7 @@ async function clientLogin(
 				action: 'clientlogin',
 				username,
 				password,
-				loginreturnurl: api.baseURL || config.moegirl.sites.zh.api,
+				loginreturnurl: api.config.baseURL || config.moegirl.sites.zh.api,
 			},
 			{
 				tokenName: 'logintoken',

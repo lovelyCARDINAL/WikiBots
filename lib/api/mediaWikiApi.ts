@@ -483,7 +483,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 					onRetry: (error: Error, attempt: number) => {
 						if (isLoginServerError(error)) {
 							loginServerRetries++;
-							const site = getWikiSiteLabel(this.baseURL);
+							const site = getWikiSiteLabel(this.config.baseURL);
 							logger.warn(`[${site}] 登录重试（${loginServerRetries}/${LOGIN_5XX_MAX_RETRIES}）`, hasPrivateWikiLogs() ? privateWikiError(error) : describeLoginFailure(error));
 						}
 						(options?.onRetry ?? this.config.onRetry)?.(error, attempt);
