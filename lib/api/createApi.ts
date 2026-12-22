@@ -27,7 +27,7 @@ function getSitePacer(site: SiteKey): RequestPacer {
 /**
  * Create a MediaWikiApi instance with the resolved site User-Agent, headers, and read retry policy.
  */
-function createApi(site: SiteKey = 'zh'): MediaWikiApi {
+function createApi(site: SiteKey = 'zh', maxAttempts?: number): MediaWikiApi {
 	const { api: baseURL, headers, useragent } = resolveSiteConfig(site);
 	const cookie = site.startsWith('bwiki:') ? headers.cookie : undefined;
 	if (cookie) {
@@ -35,6 +35,7 @@ function createApi(site: SiteKey = 'zh'): MediaWikiApi {
 	}
 	const api = new BotMediaWikiApi({
 		baseURL,
+		maxAttempts,
 		skipRestrictedPageReads: Object.hasOwn(config.moegirl.sites, site),
 		requestPacer: getSitePacer(site),
 		fexiosConfigs: {
@@ -74,13 +75,14 @@ async function createAndLogin(
 	site: SiteKey,
 	accountKey: AccountKey,
 	retry = WRITE_MAX_ATTEMPTS,
+	maxAttempts?: number,
 ): Promise<MediaWikiApi> {
 	const siteConfig: SiteConfig = resolveSiteConfig(site);
 	const account = siteConfig[accountKey];
 	if (!account?.name || !account?.password) {
 		throw new Error(`[${site}] Missing credentials for ${accountKey}`);
 	}
-	const api = createApi(site);
+	const api = createApi(site, maxAttempts);
 	await loginWithBotPassword(api, account.name, account.password, retry);
 	return api;
 }
