@@ -402,6 +402,7 @@ test('fail-closed checks reject malformed custom.json, unexpected moeskin HTML, 
 		badAllpages: boolean;
 		badThreads: boolean;
 		badSections: boolean;
+		splitRevisionsByContinue: boolean;
 	}> = {}): MediaWikiApi {
 		return {
 			post: (params: Record<string, unknown>) => {
@@ -428,6 +429,32 @@ test('fail-closed checks reject malformed custom.json, unexpected moeskin HTML, 
 					});
 				}
 				const titles = Array.isArray(params.titles) ? params.titles as string[] : [];
+				if (overrides.splitRevisionsByContinue) {
+					const isSecondChunk = params.rvcontinue === 'next-rev';
+					const pages = titles.map((rawTitle) => {
+						const title = rawTitle.replaceAll('_', ' ');
+						if (title === ALLNOTICE_CUSTOM_TITLE) {
+							return { title, missing: true };
+						}
+						if (!isSecondChunk && title === RIGHTS_BOARD_TITLE.replaceAll('_', ' ')) {
+							return { title };
+						}
+						if (isSecondChunk && title === MOESKIN_ALLNOTICE_TITLE) {
+							return { title };
+						}
+						return {
+							title,
+							revisions: [{ revid: title === MOESKIN_ALLNOTICE_TITLE ? 200 : 300, slots: { main: { content: '' } } }],
+						};
+					});
+					return Promise.resolve({
+						data: {
+							...extra,
+							...isSecondChunk ? {} : { 'continue': { rvcontinue: 'next-rev', 'continue': '||' } },
+							query: { pages },
+						},
+					});
+				}
 				const pages = titles.map((rawTitle) => {
 					const title = rawTitle.replaceAll('_', ' ');
 					if (title === MOESKIN_ALLNOTICE_TITLE && overrides.missingTarget) {
@@ -450,6 +477,8 @@ test('fail-closed checks reject malformed custom.json, unexpected moeskin HTML, 
 	}
 
 	await assert.doesNotReject(() => buildAllnoticeBotContent(createMockApi({ warnings: { main: 'benign deprecation warning' } }), 'moeskin'));
+	const continuedResult = await buildAllnoticeBotContent(createMockApi({ splitRevisionsByContinue: true }), 'moeskin');
+	assert.equal(continuedResult.currentRevId, 200);
 	await assert.rejects(() => buildAllnoticeBotContent(createMockApi({ warnings: { result: 'This result was truncated' } }), 'moeskin'), /截断/);
 	await assert.rejects(() => buildAllnoticeBotContent(createMockApi({ missingTarget: true }), 'moeskin'), /baserevid/);
 	await assert.rejects(() => buildAllnoticeBotContent(createMockApi({ missingRights: true }), 'moeskin'), /权限变更/);

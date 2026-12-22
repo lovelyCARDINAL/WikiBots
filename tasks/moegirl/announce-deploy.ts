@@ -2,9 +2,9 @@ import { appendFile } from 'node:fs/promises';
 import process from 'node:process';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
-import { READ_MAX_ATTEMPTS } from '#lib/api/mediaWikiApi.ts';
+import { QUERY_VALIDATION_KEY, READ_MAX_ATTEMPTS } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { assertEditSuccess, queryWithRetry, safePostWithToken } from '#lib/api/retry.ts';
+import { assertEditSuccess, safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import {
 	ADMIN_NOTICE_BOARD,
@@ -42,23 +42,24 @@ interface AllPagesResponse {
 	};
 }
 
+interface PageRevisionItem {
+	title: string;
+	missing?: boolean;
+	revisions?: Array<{
+		revid?: number;
+		slots?: {
+			main?: {
+				content?: string;
+			};
+		};
+	}>;
+}
+
 interface PageRevisionResponse {
 	warnings?: Record<string, unknown>;
-	continue?: Record<string, unknown>;
 	query?: {
 		normalized?: Array<{ from: string; to: string }>;
-		pages?: Array<{
-			title: string;
-			missing?: boolean;
-			revisions?: Array<{
-				revid?: number;
-				slots?: {
-					main?: {
-						content?: string;
-					};
-				};
-			}>;
-		}>;
+		pages?: PageRevisionItem[];
 	};
 }
 
@@ -135,7 +136,10 @@ async function readNonRedirectTitles(api: MediaWikiApi, namespace: number, prefi
 		aplimit: 500,
 		formatversion: 2,
 		maxlag: 5,
-	}, { retry: READ_MAX_ATTEMPTS })) {
+	}, {
+		retry: READ_MAX_ATTEMPTS,
+		customEnv: { [QUERY_VALIDATION_KEY]: label },
+	})) {
 		checkApiWarnings(data, label);
 		if (!Array.isArray(data.query?.allpages)) {
 			throw new Error(`${label}失败：响应缺少 query.allpages 数组`);
@@ -157,7 +161,10 @@ async function readPagesContent(
 	for (let index = 0; index < titles.length; index += 20) {
 		const batch = titles.slice(index, index + 20);
 		const label = `读取页面内容（${batch.length} 页）`;
-		const { data } = await queryWithRetry<PageRevisionResponse>(api, {
+		const normalized = new Map<string, string>();
+		const byTitle = new Map<string, PageRevisionItem>();
+
+		for await (const data of paginate<PageRevisionResponse>(api, {
 			action: 'query',
 			prop: 'revisions',
 			titles: batch,
@@ -165,20 +172,29 @@ async function readPagesContent(
 			rvslots: 'main',
 			formatversion: 2,
 			maxlag: 5,
-		}, { label });
-
-		checkApiWarnings(data, label);
-		if (data.continue) {
-			throw new Error(`${label}失败：响应未返回完整版本内容（存在未处理 continue）`);
+		}, {
+			retry: READ_MAX_ATTEMPTS,
+			customEnv: { [QUERY_VALIDATION_KEY]: label },
+		})) {
+			checkApiWarnings(data, label);
+			if (!Array.isArray(data.query?.pages)) {
+				throw new Error(`${label}失败：响应缺少 query.pages 数组`);
+			}
+			for (const entry of data.query.normalized ?? []) {
+				normalized.set(entry.from, entry.to);
+			}
+			for (const page of data.query.pages) {
+				const key = page.title.replaceAll('_', ' ');
+				const existing = byTitle.get(key);
+				byTitle.set(key, existing
+					? {
+						...existing,
+						...page,
+						revisions: page.revisions?.length ? page.revisions : existing.revisions,
+					}
+					: page);
+			}
 		}
-		if (!Array.isArray(data.query?.pages)) {
-			throw new Error(`${label}失败：响应缺少 query.pages 数组`);
-		}
-
-		const normalized = new Map(data.query.normalized?.map(({ from, to }) => [from, to]));
-		const byTitle = new Map(
-			data.query.pages.map((page) => [page.title.replaceAll('_', ' '), page]),
-		);
 
 		for (const requestedTitle of batch) {
 			const resolved = (normalized.get(requestedTitle) ?? requestedTitle).replaceAll('_', ' ');
