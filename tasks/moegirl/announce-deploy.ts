@@ -17,6 +17,7 @@ import {
 	collectRecentArchiveProposals,
 	DEFAULT_ANNOUNCE_SKIN,
 	FAILED_PROPOSAL_WINDOW_DAYS,
+	formatAllnoticeReport,
 	getAllnoticeTargetTitle,
 	getEditSummaryForSkin,
 	getReportTitleForSkin,
@@ -256,13 +257,6 @@ async function readRightsSections(api: MediaWikiApi): Promise<ParseSection[]> {
 	return data.parse.sections;
 }
 
-function reportPage(title: string): string {
-	const url = new URL('/index.php', 'https://mzh.moegirl.org.cn');
-	url.searchParams.set('title', title.replaceAll(' ', '_'));
-	const label = title.replaceAll(/[!-/:-@[-`{-~]/gu, (char) => `&#${char.charCodeAt(0)};`);
-	return `[${label}](<${url.href}>)`;
-}
-
 async function appendReport(lines: string[]): Promise<void> {
 	const message = lines.join('\n');
 	if (process.env.GITHUB_STEP_SUMMARY) {
@@ -367,22 +361,14 @@ export async function buildAllnoticeBotContent(
 }
 
 async function main(): Promise<void> {
-	let reportStarted = false;
+	let resolvedSkin: AnnounceSkin | undefined;
 	try {
-		const skin = resolveAnnounceSkin();
-		const targetTitle = getAllnoticeTargetTitle(skin);
-		const summary = getEditSummaryForSkin(skin);
-		reportStarted = true;
-		await appendReport([
-			`## ${getReportTitleForSkin(skin)}`,
-			'',
-			`- 目标皮肤：\`${skin}\``,
-			`- 目标页面：zh · ${reportPage(targetTitle)}`,
-			`- 编辑摘要：\`${summary}\``,
-		]);
+		resolvedSkin = resolveAnnounceSkin();
+		const targetTitle = getAllnoticeTargetTitle(resolvedSkin);
+		const summary = getEditSummaryForSkin(resolvedSkin);
 
 		const api = await createAndLogin('zh', 'abot');
-		const { nextContent, currentContent, currentRevId, items } = await buildAllnoticeBotContent(api, skin);
+		const { nextContent, currentContent, currentRevId, items } = await buildAllnoticeBotContent(api, resolvedSkin);
 
 		const counts = {
 			pinnedAnnouncements: items.pinnedAnnouncements.length,
@@ -394,24 +380,18 @@ async function main(): Promise<void> {
 			passedRecently: items.passedRecently.length,
 			failedRecently: items.failedRecently.length,
 		};
-		console.info(`公告汇总 (${skin} -> ${targetTitle}):`, counts);
-
-		await appendReport([
-			'### 公告汇总',
-			'',
-			`- 置顶公告：${counts.pinnedAnnouncements}`,
-			`- 7日内新公告：${counts.newAnnouncements}`,
-			`- 7日内新通告：${counts.newNotices}`,
-			`- 讨论中事项：${counts.discussing}`,
-			`- 投票中事项：${counts.voting}`,
-			`- 已结束投票：${counts.voted}`,
-			`- 最近已通过提案：${counts.passedRecently}`,
-			`- 最近未通过提案：${counts.failedRecently}`,
-		]);
+		console.info(`公告汇总 (${resolvedSkin} -> ${targetTitle}):`, counts);
 
 		if (currentContent.trimEnd() === nextContent.trimEnd()) {
 			console.info(`${targetTitle} 无变动，跳过更新。`);
-			await appendReport(['### 部署结果', '', '内容无变动，跳过更新。']);
+			await appendReport(formatAllnoticeReport({
+				skin: resolvedSkin,
+				targetTitle,
+				beforeContent: currentContent,
+				afterContent: nextContent,
+				changed: false,
+				revId: currentRevId,
+			}));
 			return;
 		}
 
@@ -436,34 +416,26 @@ async function main(): Promise<void> {
 
 		assertEditSuccess(result.data);
 		const { edit } = result.data;
+		const finalRevId = edit?.newrevid ?? currentRevId;
 		const revDetail = edit?.newrevid
 			? `（版本：${edit.oldrevid ?? currentRevId ?? '新建'} → ${edit.newrevid}）`
 			: '';
 		console.info(`已更新 ${targetTitle}${revDetail}`);
-		await appendReport([
-			'### 部署结果',
-			'',
-			edit?.nochange
-				? 'Wiki 返回内容无变动。'
-				: `已更新 ${reportPage(targetTitle)}${revDetail}。`,
-			'',
-			'<details>',
-			'<summary>生成 Wikitext 内容</summary>',
-			'',
-			'````wikitext',
-			nextContent,
-			'````',
-			'',
-			'</details>',
-		]);
+		await appendReport(formatAllnoticeReport({
+			skin: resolvedSkin,
+			targetTitle,
+			beforeContent: currentContent,
+			afterContent: nextContent,
+			changed: !edit?.nochange,
+			revId: finalRevId,
+		}));
 	} catch (error) {
 		await appendReport([
-			...reportStarted ? [] : ['## 公告部署报告', ''],
+			`## ${resolvedSkin ? getReportTitleForSkin(resolvedSkin) : '公告部署报告'}`,
+			'',
 			'### 部署失败',
 			'',
 			error instanceof Error ? error.message : String(error),
-			'',
-			'部署未完成，请查看本次运行日志。',
 		]);
 		throw error;
 	}

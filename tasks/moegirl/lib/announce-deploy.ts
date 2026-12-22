@@ -569,10 +569,8 @@ function extractLiLines(html: string): string[] {
 	return items;
 }
 
-function parseLinkTargetKey(wikitext: string): string | null {
-	const root = Parser.parse(wikitext);
-	const link = root.querySelector<LinkToken>('link');
-	if (!link?.link) {
+function normalizeLinkKey(link: LinkToken): string | null {
+	if (!link.link) {
 		return null;
 	}
 	const { title, fragment } = link.link;
@@ -581,6 +579,12 @@ function parseLinkTargetKey(wikitext: string): string | null {
 		return title;
 	}
 	return `${title}#${cleanFragment}`;
+}
+
+function parseLinkTargetKey(wikitext: string): string | null {
+	const root = Parser.parse(wikitext);
+	const link = root.querySelector<LinkToken>('link');
+	return link ? normalizeLinkKey(link) : null;
 }
 
 function findMatchingDivEnd(html: string, divStart: number): number {
@@ -663,6 +667,7 @@ interface ParsedMoeskinContent {
 	pinnedUlComments: string[];
 	existingNoticesByKey: Map<string, string>;
 	existingTopNoticeLiByKey: Map<string, string>;
+	activeGroupLis: Record<MoeskinGroupKey, string[]>;
 	manualGroupItems: Record<MoeskinGroupKey, string[]>;
 	groupOpenTags: Partial<Record<MoeskinGroupKey, string>>;
 	groupBeforeUl: Partial<Record<MoeskinGroupKey, string>>;
@@ -715,6 +720,16 @@ function extractDivParts(divHtml: string): { beforeUl: string; ulInner: string; 
 	};
 }
 
+function findUncommentedDivStart(html: string, id: 'topNotice-pinnedAnnouncement' | 'topNotice'): RegExpExecArray | null {
+	const scanRe = new RegExp(`<!--([\\s\\S]*?)-->|<div\\b[^>]*\\bid=(["'])${id}\\2[^>]*>`, 'gi');
+	for (let match = scanRe.exec(html); match; match = scanRe.exec(html)) {
+		if (!match[0].startsWith('<!--')) {
+			return match;
+		}
+	}
+	return null;
+}
+
 function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 	const result: ParsedMoeskinContent = {
 		leadingPrefix: '',
@@ -730,6 +745,11 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 		pinnedUlComments: [],
 		existingNoticesByKey: new Map(),
 		existingTopNoticeLiByKey: new Map(),
+		activeGroupLis: {
+			discussing: [],
+			voting: [],
+			voted: [],
+		},
 		manualGroupItems: {
 			discussing: [],
 			voting: [],
@@ -745,8 +765,8 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 		return result;
 	}
 
-	const pinnedMatch = /<div\b[^>]*\bid=(["'])topNotice-pinnedAnnouncement\1[^>]*>/i.exec(currentContent);
-	const topNoticeMatch = /<div\b[^>]*\bid=(["'])topNotice\1[^>]*>/i.exec(currentContent);
+	const pinnedMatch = findUncommentedDivStart(currentContent, 'topNotice-pinnedAnnouncement');
+	const topNoticeMatch = findUncommentedDivStart(currentContent, 'topNotice');
 	if (!pinnedMatch || !topNoticeMatch) {
 		throw new Error('MediaWiki:Moeskin-allnotice 缺少 #topNotice-pinnedAnnouncement 或 #topNotice 容器，已中止以避免误覆写');
 	}
@@ -824,6 +844,7 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 				result.groupAfterUl[token.group] = parts.afterUl;
 			}
 			for (const li of extractLiLines(token.raw)) {
+				result.activeGroupLis[token.group].push(li);
 				const key = parseLinkTargetKey(li);
 				if (key && isBotTrackedTopNoticeKey(key)) {
 					result.existingTopNoticeLiByKey.set(key, li);
@@ -1018,6 +1039,164 @@ export function renderAllnoticeForSkin(
 		case 'moeskin':
 			return renderMoeskinAllnotice(items, custom, currentContent);
 	}
+}
+
+export interface NoticeSectionDiff {
+	label: string;
+	beforeCount: number;
+	afterCount: number;
+	added: string[];
+	removed: string[];
+}
+
+interface NoticeSectionEntry {
+	key: string;
+	display: string;
+}
+
+function linkTokenToEntry(link: LinkToken): NoticeSectionEntry | null {
+	const key = normalizeLinkKey(link);
+	if (!key) {
+		return null;
+	}
+	const target = link.firstChild?.text().trim() || link.link?.title || key;
+	const label = link.innerText.trim() || target;
+	const safeTarget = target.replaceAll('`', 'ˋ');
+	const display = label === safeTarget ? `\`${safeTarget}\`` : `${label}（\`${safeTarget}\`）`;
+	return { key, display };
+}
+
+function snippetToSectionEntry(snippet: string): NoticeSectionEntry | null {
+	const root = Parser.parse(snippet);
+	const link = root.querySelector<LinkToken>('link');
+	if (link) {
+		return linkTokenToEntry(link);
+	}
+	const text = extractHtmlText(snippet);
+	return text ? { key: text, display: text } : null;
+}
+
+function extractVectorSectionEntries(html: string, id: string): NoticeSectionEntry[] {
+	const $ = loadHtml(html);
+	const innerHtml = $(`#${id}`).html();
+	if (!innerHtml) {
+		return [];
+	}
+	const root = Parser.parse(innerHtml);
+	const entries: NoticeSectionEntry[] = [];
+	for (const link of root.querySelectorAll<LinkToken>('link')) {
+		const entry = linkTokenToEntry(link);
+		if (entry) {
+			entries.push(entry);
+		}
+	}
+	return entries;
+}
+
+function extractSectionsForSkin(
+	skin: AnnounceSkin,
+	content: string,
+): Array<{ label: string; entries: NoticeSectionEntry[] }> {
+	if (skin === 'moeskin') {
+		const parsed = parseMoeskinContent(content);
+		const mapSnippets = (snippets: readonly string[]): NoticeSectionEntry[] => snippets
+			.map(snippetToSectionEntry)
+			.filter((entry): entry is NoticeSectionEntry => entry !== null);
+		return [
+			{ label: '公告', entries: mapSnippets(parsed.existingAnnouncements.map((entry) => entry.li)) },
+			{ label: '7日内新通告', entries: mapSnippets([...parsed.existingNoticesByKey.values()]) },
+			{ label: '讨论中事项', entries: mapSnippets(parsed.activeGroupLis.discussing) },
+			{ label: '投票中事项', entries: mapSnippets(parsed.activeGroupLis.voting) },
+			{ label: '已结束投票', entries: mapSnippets(parsed.activeGroupLis.voted) },
+		];
+	}
+	return [
+		{ label: '置顶公告', entries: extractVectorSectionEntries(content, 'topNotice-pinnedAnnouncement') },
+		{ label: '7日内新公告', entries: extractVectorSectionEntries(content, 'topNotice-newAnnouncement') },
+		{ label: '7日内新通告', entries: extractVectorSectionEntries(content, 'topNotice-newNotice') },
+		{ label: '讨论中事项', entries: extractVectorSectionEntries(content, 'topNotice-discussing') },
+		{ label: '投票中事项', entries: extractVectorSectionEntries(content, 'topNotice-voting') },
+		{ label: '已结束投票', entries: extractVectorSectionEntries(content, 'topNotice-voted') },
+		{ label: '最近已通过提案', entries: extractVectorSectionEntries(content, 'topNotice-passedRecently') },
+		{ label: '最近未通过提案', entries: extractVectorSectionEntries(content, 'topNotice-failedRecently') },
+	];
+}
+
+/**
+ * Diff rendered section items between previous and next page contents for deployment reporting.
+ */
+export function diffAllnoticeSections(
+	skin: AnnounceSkin,
+	beforeContent: string,
+	afterContent: string,
+): NoticeSectionDiff[] {
+	const beforeSections = extractSectionsForSkin(skin, beforeContent);
+	const afterSections = extractSectionsForSkin(skin, afterContent);
+
+	return afterSections.map((afterSection, index) => {
+		const beforeEntries = beforeSections[index]?.entries ?? [];
+		const afterEntries = afterSection.entries;
+		const beforeKeys = new Set(beforeEntries.map((entry) => entry.key));
+		const afterKeys = new Set(afterEntries.map((entry) => entry.key));
+		return {
+			label: afterSection.label,
+			beforeCount: beforeEntries.length,
+			afterCount: afterEntries.length,
+			added: afterEntries.filter((entry) => !beforeKeys.has(entry.key)).map((entry) => entry.display),
+			removed: beforeEntries.filter((entry) => !afterKeys.has(entry.key)).map((entry) => entry.display),
+		};
+	});
+}
+
+function formatSectionCount(diff: NoticeSectionDiff): string {
+	if (diff.added.length === 0 && diff.removed.length === 0) {
+		return String(diff.afterCount);
+	}
+	if (diff.added.length > 0 && diff.removed.length === 0) {
+		return `${diff.afterCount}（+${diff.added.length}）`;
+	}
+	if (diff.removed.length > 0 && diff.added.length === 0) {
+		return `${diff.afterCount}（-${diff.removed.length}）`;
+	}
+	return `${diff.afterCount}（+${diff.added.length}/-${diff.removed.length}）`;
+}
+
+/**
+ * Render the concise Markdown deployment report (`actions.md` / step summary).
+ */
+export function formatAllnoticeReport(options: {
+	skin: AnnounceSkin;
+	targetTitle: string;
+	beforeContent: string;
+	afterContent: string;
+	changed: boolean;
+	revId?: number;
+}): string[] {
+	const diffs = diffAllnoticeSections(options.skin, options.beforeContent, options.afterContent);
+	const changedDiffs = diffs.filter((diff) => diff.added.length > 0 || diff.removed.length > 0);
+
+	const lines: string[] = [
+		`## ${getReportTitleForSkin(options.skin)}`,
+		'',
+		'### 汇总',
+		'',
+		...diffs.map((diff) => `- ${diff.label}：${formatSectionCount(diff)}`),
+	];
+
+	if (changedDiffs.length > 0) {
+		lines.push('', '### 变动详情');
+		for (const diff of changedDiffs) {
+			lines.push('', `#### ${diff.label}`, ...diff.added.map((item) => `- + ${item}`), ...diff.removed.map((item) => `- - ${item}`));
+		}
+	}
+
+	const statusLine = options.changed ? `已更新 \`${options.targetTitle}\`。` : `\`${options.targetTitle}\` 内容无变动，跳过更新。`;
+	lines.push('', '### 结果', '', statusLine);
+	if (options.revId !== undefined) {
+		lines.push('', `- [oldid=${options.revId}](<https://mzh.moegirl.org.cn/index.php?oldid=${options.revId}>)`);
+	}
+
+	return lines;
 }
 
 export {

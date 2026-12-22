@@ -11,6 +11,7 @@ import {
 	collectAnnouncements,
 	collectRecentArchiveProposals,
 	FAILED_PROPOSAL_WINDOW_DAYS,
+	formatAllnoticeReport,
 	getAllnoticeTargetTitle,
 	getEditSummaryForSkin,
 	getReportTitleForSkin,
@@ -522,4 +523,50 @@ test('handles multi-round votes, entity/wikilink edge cases, and template-shifte
 	]);
 	assert.deepEqual(rights.discussing, ['[[萌娘百科_talk:讨论版/权限变更#管理员申请_-_User:DupUser|DupUser的管理员申请]]']);
 	assert.deepEqual(rights.voting, ['[[萌娘百科_talk:讨论版/权限变更#管理员申请_-_User:DupUser_2|DupUser的管理员申请]]']);
+});
+
+test('parseMoeskinContent skips commented-out legacy outer containers and formatAllnoticeReport summarizes section diffs with oldid', () => {
+	const commentedOuterContent = `<!--<div id="topNotice-pinnedAnnouncement"><h2>旧公告</h2><ul>
+<li>[[萌娘百科:公告/很久以前的公告(2024.01.01)|旧]]</li>
+</ul></div>
+<div id="topNotice"></div>-->
+<div id="topNotice-pinnedAnnouncement"><h2>公告</h2><ul>
+<li>[[萌娘百科:公告/保留公告(2026.12.01)|保留公告]]</li>
+</ul></div>
+<div id="topNotice">
+<div id="topNotice-voting"><h2>投票中事项</h2><ul>
+<li>[[萌娘百科 talk:提案/讨论中提案/A|A]]</li>
+<li>[[萌娘百科 talk:提案/讨论中提案/B|B]]</li>
+</ul></div>
+<hr></div> __NOTOC__`;
+
+	const nextMoeskin = renderMoeskinAllnotice({
+		pinnedAnnouncements: [],
+		newAnnouncements: [],
+		newNotices: ['[[萌娘百科:管理员通告版#h-新通告(2026.12.22)-20261222010000|新通告]]'],
+		discussing: [],
+		voting: [],
+		voted: [],
+		passedRecently: [],
+		failedRecently: [],
+	}, {}, commentedOuterContent);
+
+	assert.ok(nextMoeskin.includes('<h2>旧公告</h2>'));
+	assert.ok(nextMoeskin.includes('<li>[[萌娘百科:公告/保留公告(2026.12.01)|保留公告]]</li>'));
+	assert.ok(nextMoeskin.includes('<li>[[萌娘百科:管理员通告版#h-新通告(2026.12.22)-20261222010000|新通告]]</li>'));
+
+	const report = formatAllnoticeReport({
+		skin: 'moeskin',
+		targetTitle: MOESKIN_ALLNOTICE_TITLE,
+		beforeContent: commentedOuterContent,
+		afterContent: nextMoeskin,
+		changed: true,
+		revId: 8825000,
+	}).join('\n');
+
+	assert.ok(report.includes('## Moeskin公告测试部署报告'));
+	assert.ok(report.includes('- 公告：1\n- 7日内新通告：1（+1）\n- 讨论中事项：0\n- 投票中事项：0（-2）\n- 已结束投票：0'));
+	assert.ok(report.includes('#### 7日内新通告\n- + 新通告（`萌娘百科:管理员通告版#h-新通告(2026.12.22)-20261222010000`）'));
+	assert.ok(report.includes('#### 投票中事项\n- - A（`萌娘百科 talk:提案/讨论中提案/A`）\n- - B（`萌娘百科 talk:提案/讨论中提案/B`）'));
+	assert.ok(report.includes('[oldid=8825000](<https://mzh.moegirl.org.cn/index.php?oldid=8825000>)'));
 });
