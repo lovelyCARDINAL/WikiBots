@@ -1,3 +1,4 @@
+import { load as loadHtml } from 'cheerio';
 import { useParserConfig } from '#lib/config/parser/useParser.ts';
 import type { LinkToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
@@ -108,33 +109,10 @@ export function isWithinTitleDateWindow(dateStartMs: number, windowDays: number,
 }
 
 /**
- * Decode HTML entities in a single pass without double-unescaping or throwing on out-of-range code points.
+ * Extract plain text from an HTML fragment using Cheerio's HTML parser.
  */
-function decodeHtmlEntities(input: string): string {
-	return input.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (full, hex?: string, dec?: string, named?: string) => {
-		if (hex) {
-			const cp = Number.parseInt(hex, 16);
-			return cp >= 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : full;
-		}
-		if (dec) {
-			const cp = Number.parseInt(dec, 10);
-			return cp >= 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : full;
-		}
-		switch (named?.toLowerCase()) {
-			case 'amp':
-				return '&';
-			case 'lt':
-				return '<';
-			case 'gt':
-				return '>';
-			case 'quot':
-				return '"';
-			case 'apos':
-				return "'";
-			default:
-				return full;
-		}
-	});
+function extractHtmlText(html: string): string {
+	return loadHtml(html).text().trim();
 }
 
 /**
@@ -271,7 +249,7 @@ export function collectAdminNotices(
 		if (thread.type !== 'heading' || thread.headingLevel !== 2 || !thread.id || !thread.html) {
 			continue;
 		}
-		const headingText = decodeHtmlEntities(thread.html.replace(/<[^>]*>/g, '')).trim();
+		const headingText = extractHtmlText(thread.html);
 		if (!headingText || INVALID_NOTICE_RE.test(headingText)) {
 			continue;
 		}
@@ -402,7 +380,7 @@ function safeDecodeUriComponent(value: string): string {
 }
 
 function normalizeParseSectionLine(line: string): string {
-	return decodeHtmlEntities(line.replace(/<[^>]*>/g, '')).trim();
+	return extractHtmlText(line);
 }
 
 function resolveRightsSectionAnchor(
@@ -580,12 +558,15 @@ const MOESKIN_GROUPS: ReadonlyArray<{ key: MoeskinGroupKey; heading: string }> =
 	{ key: 'voted', heading: '已结束投票' },
 ];
 
-function stripHtmlComments(html: string): string {
-	return html.replace(/<!--[\s\S]*?-->/g, '');
-}
-
 function extractLiLines(html: string): string[] {
-	return stripHtmlComments(html).match(/<li>[\s\S]*?<\/li>/g)?.map((line) => line.trim()) ?? [];
+	const items: string[] = [];
+	const tokenRe = /<!--[\s\S]*?-->|<li\b[^>]*>[\s\S]*?<\/li>/gi;
+	for (const match of html.matchAll(tokenRe)) {
+		if (!match[0].startsWith('<!--')) {
+			items.push(match[0].trim());
+		}
+	}
+	return items;
 }
 
 function parseLinkTargetKey(wikitext: string): string | null {

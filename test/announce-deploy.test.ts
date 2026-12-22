@@ -508,7 +508,7 @@ test('handles multi-round votes, entity/wikilink edge cases, and template-shifte
 		replies: [{ timestamp: '2026-12-20T01:00:00Z' }],
 	}], Date.parse('2026-12-21T00:00:00Z'));
 	assert.deepEqual(notices, [
-		'[[萌娘百科:管理员通告版#h-含%5B方括号%5D%7C与&#x99999999;通告(2026.12.20)-20261220010000|含&lt;标签&gt;&#x99999999;与[1]的通告]]',
+		'[[萌娘百科:管理员通告版#h-含%5B方括号%5D%7C与&#x99999999;通告(2026.12.20)-20261220010000|含&lt;标签&gt;\uFFFD与[1]的通告]]',
 	]);
 
 	// parseSections contains an extra level-2 heading from a transcluded template before actual sections.
