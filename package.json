@@ -31,7 +31,8 @@
   "type": "module",
   "overrides": {
     "css-what": "^8.1.0",
-    "katex": "^0.19.1"
+    "katex": "^0.19.1",
+    "parse5": "^8.1.1"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
