@@ -273,6 +273,18 @@ test('resolveHistoricalRenames resolves older section renames to current anchors
 	assert.equal(resolved.get('初始章节名'), '最终章节名');
 });
 
+test('extractAnchors skips occupied heading suffixes and preserves each heading’s case', () => {
+	const { headings, all } = extractAnchors('== Foo ==\n== Foo_2 ==\n=== Foo ===\n== foo ==');
+	assert.deepEqual(headings, ['Foo', 'Foo_2', 'Foo_3', 'foo_4']);
+	assert.deepEqual([...all], headings);
+});
+
+test('extractAnchors treats generated suffixes as occupied and non-ASCII case as distinct', () => {
+	const { headings } = extractAnchors('== Foo ==\n== Foo ==\n== FOO_2 ==\n== Äbc ==\n== äbc ==\n== ÄBC ==');
+	assert.deepEqual(headings, ['Foo', 'Foo_2', 'FOO_2_2', 'Äbc', 'äbc', 'ÄBC_2']);
+	assert.deepEqual(extractAnchors('== Foo ==').headings, ['Foo']);
+});
+
 test('extractAnchors handles Moegirlpedia Template:Anchor, Template:锚, and Template:MultiAnchor accurately', () => {
 	const { all } = extractAnchors([
 		'{{Anchor|锚点一|显示文本}}',
@@ -492,10 +504,10 @@ test('Qiuwen teahouse archives use the matching categorized directory only', asy
 	t.after(() => {
 		Parser.config = originalConfig;
 	});
-	const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').title;
-	const archive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年08月').title;
-	const sibling = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/技术/2022年08月').title;
-	const uncategorized = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年09月').title;
+	const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').getTitle();
+	const archive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年08月').getTitle();
+	const sibling = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/技术/2022年08月').getTitle();
+	const uncategorized = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年09月').getTitle();
 	const categories = [{ title: 'Category:讨论页存档' }];
 	const reads: string[] = [];
 	const writes: MwApiParams[] = [];
@@ -538,7 +550,7 @@ test('Qiuwen teahouse archives use the matching categorized directory only', asy
 	assert.deepEqual(reads.filter((title) => title !== board), [archive, 'Linker']);
 	assert.equal(writes.length, 1);
 	assert.equal(writes[0]?.title, 'Linker');
-	assert.equal(Parser.normalizeTitle(String(writes[0]?.text).slice(2, -2)).title, archive);
+	assert.equal(Parser.normalizeTitle(String(writes[0]?.text).slice(2, -2)).getTitle(), archive);
 	assert.match(String(writes[0]?.text), /#Old\]\]$/);
 });
 
@@ -548,9 +560,9 @@ test('Qiuwen daily repair lazily shares the teahouse archive map and prefers uni
 	t.after(() => {
 		Parser.config = originalConfig;
 	});
-	const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').title;
-	const archive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年08月').title;
-	const nextArchive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年09月').title;
+	const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').getTitle();
+	const archive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年08月').getTitle();
+	const nextArchive = Parser.normalizeTitle('求闻百科讨论:茶馆/存档/方针/2022年09月').getTitle();
 	const writes: MwApiParams[] = [];
 	let archiveQueries = 0;
 	const recent = new Date().toISOString();
@@ -597,7 +609,7 @@ test('Qiuwen daily repair lazily shares the teahouse archive map and prefers uni
 	assert.deepEqual(writes.map(({ title }) => title).sort(), ['Another', 'Linker']);
 	for (const { text } of writes) {
 		const [moved, unchanged] = String(text).match(/\[\[.*?\]\]/g) ?? [];
-		assert.equal(Parser.normalizeTitle(moved!.slice(2, -2)).title, archive);
+		assert.equal(Parser.normalizeTitle(moved!.slice(2, -2)).getTitle(), archive);
 		assert.match(moved!, /#Topic\]\]$/);
 		assert.equal(unchanged, `[[${board}#Same]]`);
 	}
@@ -613,7 +625,7 @@ for (const mode of ['error', 'legacy warning', 'modern warning'] as const) {
 			process.exitCode = previousExit;
 		});
 		const warn = t.mock.method(logger, 'warn', () => {});
-		const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').title;
+		const board = Parser.normalizeTitle('求闻百科讨论:茶馆/方针').getTitle();
 		const recent = new Date().toISOString();
 		const writes: MwApiParams[] = [];
 		let archiveQueries = 0;

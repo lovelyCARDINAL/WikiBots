@@ -87,19 +87,15 @@ function buildFuzzyAnchorMap(finalAnchors: Set<string>): Map<string, string> {
 
 function extractHeadingAnchors(root: WikiToken, all: Set<string>): string[] {
 	const headings: string[] = [];
-	const seenHeadingCount = new Map<string, number>();
 
 	for (const heading of root.querySelectorAll('heading')) {
 		const rawId = heading.id?.trim();
-		const base = rawId ? normalizeAnchor(rawId) : '';
-		if (!base) {
+		const anchor = rawId ? normalizeAnchor(rawId) : '';
+		if (!anchor) {
 			continue;
 		}
-		const count = (seenHeadingCount.get(base) || 0) + 1;
-		seenHeadingCount.set(base, count);
-		const finalAnchor = count === 1 ? base : `${base}_${count}`;
-		headings.push(finalAnchor);
-		all.add(finalAnchor);
+		headings.push(anchor);
+		all.add(anchor);
 	}
 	return headings;
 }
@@ -214,7 +210,7 @@ function withOriginalNamespace(page: string, destination: string, sourcePage = p
 	if (!sourceTitle.valid || !targetTitle.valid || sourceTitle.interwiki || targetTitle.interwiki) {
 		return destination;
 	}
-	if (sourceTitle.title === targetTitle.title) {
+	if (sourceTitle.getTitle() === targetTitle.getTitle()) {
 		return page;
 	}
 	if (sourceTitle.ns <= 0 || sourceTitle.ns !== targetTitle.ns) {
@@ -226,7 +222,7 @@ function withOriginalNamespace(page: string, destination: string, sourcePage = p
 		return destination;
 	}
 	const spelledDestination = destination.replace(namespacePrefix, () => prefix);
-	return Parser.normalizeTitle(spelledDestination).title === targetTitle.title ? spelledDestination : destination;
+	return Parser.normalizeTitle(spelledDestination).getTitle() === targetTitle.getTitle() ? spelledDestination : destination;
 }
 
 function originalLinkPage(link: SectionLinkToken): string {
@@ -256,7 +252,7 @@ function resolveLinkRewriteTarget(
 		return null;
 	}
 	const isSelfSection = link.type === 'link' && !link.name && isTargetPage;
-	const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).title : '';
+	const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).getTitle() : '';
 	if (!isSelfSection && !normalizedTargetTitles.has(normalizedLinkName)) {
 		return null;
 	}
@@ -306,17 +302,17 @@ function* getSectionTemplateLinks(root: WikiToken, templateNames: RegExp) {
 			}
 		}
 		if (sections.length) {
-			yield { template, page, title: target?.title ?? '', sections };
+			yield { template, page, title: target?.getTitle() ?? '', sections };
 		}
 	}
 }
 
 function* scanSectionLinks(content: string | WikiToken, pageTitle: string, templateNames?: RegExp) {
 	const root = typeof content === 'string' ? Parser.parse(content) : content;
-	const selfTitle = Parser.normalizeTitle(pageTitle).title;
+	const selfTitle = Parser.normalizeTitle(pageTitle).getTitle();
 	for (const link of root.querySelectorAll<SectionLinkToken>(SECTION_LINK_SELECTOR)) {
 		if (link.fragment && (link.name || link.type === 'link')) {
-			yield { title: link.name ? Parser.normalizeTitle(link.name).title : selfTitle, anchor: normalizeAnchor(link.fragment) };
+			yield { title: link.name ? Parser.normalizeTitle(link.name).getTitle() : selfTitle, anchor: normalizeAnchor(link.fragment) };
 		}
 	}
 	if (templateNames) {
@@ -469,7 +465,7 @@ function findBrokenAnchorLinks(
 			continue;
 		}
 		const isSelfSection = link.type === 'link' && !link.name && isTargetPage;
-		const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).title : '';
+		const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).getTitle() : '';
 		if (!isSelfSection && !normalizedTargetTitles.has(normalizedLinkName)) {
 			continue;
 		}
