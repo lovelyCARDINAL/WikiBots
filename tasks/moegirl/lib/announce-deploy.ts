@@ -1,5 +1,5 @@
 import { useParserConfig } from '#lib/config/parser/useParser.ts';
-import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
+import type { LinkToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 const Parser = useParserConfig('moegirl');
 
@@ -108,18 +108,33 @@ export function isWithinTitleDateWindow(dateStartMs: number, windowDays: number,
 }
 
 /**
- * Decode common HTML entities produced in MediaWiki / DiscussionTools fragments.
+ * Decode HTML entities in a single pass without double-unescaping or throwing on out-of-range code points.
  */
 function decodeHtmlEntities(input: string): string {
-	return input
-		.replaceAll('&amp;', '&')
-		.replaceAll('&lt;', '<')
-		.replaceAll('&gt;', '>')
-		.replaceAll('&quot;', '"')
-		.replaceAll('&#39;', "'")
-		.replaceAll('&#039;', "'")
-		.replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-		.replace(/&#(\d+);/g, (_, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)));
+	return input.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (full, hex?: string, dec?: string, named?: string) => {
+		if (hex) {
+			const cp = Number.parseInt(hex, 16);
+			return cp >= 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : full;
+		}
+		if (dec) {
+			const cp = Number.parseInt(dec, 10);
+			return cp >= 0 && cp <= 0x10FFFF ? String.fromCodePoint(cp) : full;
+		}
+		switch (named?.toLowerCase()) {
+			case 'amp':
+				return '&';
+			case 'lt':
+				return '<';
+			case 'gt':
+				return '>';
+			case 'quot':
+				return '"';
+			case 'apos':
+				return "'";
+			default:
+				return full;
+		}
+	});
 }
 
 /**
@@ -130,7 +145,21 @@ function sanitizeLinkLabel(label: string): string {
 }
 
 /**
- * Parse `MediaWiki:Allnotice/bot/custom.json` safely, ignoring unexpected types.
+ * Encode wikilink-breaking syntax characters inside section anchors.
+ */
+function sanitizeLinkAnchor(anchor: string): string {
+	return anchor
+		.replaceAll('[', '%5B')
+		.replaceAll(']', '%5D')
+		.replaceAll('|', '%7C')
+		.replaceAll('{', '%7B')
+		.replaceAll('}', '%7D')
+		.replace(/[\r\n]+/g, ' ')
+		.trim();
+}
+
+/**
+ * Parse `MediaWiki:Allnotice/bot/custom.json`, failing closed on malformed non-empty config.
  */
 export function parseCustomConfig(rawContent: string | undefined): AllnoticeCustomConfig {
 	if (!rawContent?.trim()) {
@@ -139,15 +168,18 @@ export function parseCustomConfig(rawContent: string | undefined): AllnoticeCust
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(rawContent);
-	} catch {
-		return {};
+	} catch (error) {
+		throw new Error(`解析 ${ALLNOTICE_CUSTOM_TITLE} 失败：${error instanceof Error ? error.message : String(error)}`, { cause: error });
 	}
 	if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-		return {};
+		throw new Error(`解析 ${ALLNOTICE_CUSTOM_TITLE} 失败：根节点必须为 JSON 对象`);
 	}
 	const record = parsed as Record<string, unknown>;
 	const linkDisplayText: Record<string, string> = {};
-	if (record.linkDisplayText && typeof record.linkDisplayText === 'object' && !Array.isArray(record.linkDisplayText)) {
+	if (record.linkDisplayText !== undefined) {
+		if (!record.linkDisplayText || typeof record.linkDisplayText !== 'object' || Array.isArray(record.linkDisplayText)) {
+			throw new Error(`解析 ${ALLNOTICE_CUSTOM_TITLE} 失败：linkDisplayText 必须为 JSON 对象`);
+		}
 		for (const [key, value] of Object.entries(record.linkDisplayText)) {
 			if (typeof value === 'string' && value.trim()) {
 				linkDisplayText[key] = value.trim();
@@ -248,7 +280,7 @@ export function collectAdminNotices(
 			continue;
 		}
 		const label = sanitizeLinkLabel(stripTrailingDate(headingText));
-		links.push(`[[${ADMIN_NOTICE_BOARD}#${thread.id}|${label}]]`);
+		links.push(`[[${ADMIN_NOTICE_BOARD}#${sanitizeLinkAnchor(thread.id)}|${label}]]`);
 	}
 	return links;
 }
@@ -267,8 +299,10 @@ function hasTemplate(root: WikiToken, templateTitle: string): boolean {
 /**
  * Determine vote state from `{{投票/safety}}` (or substituted `{{投票}}`) inside parsed wikitext.
  * Matches `Widget:Vote`: integer `days` (default 7) added to `UTCStartTime` in UTC seconds.
+ * When multiple vote rounds exist, any active vote wins over concluded rounds.
  */
 export function detectVoteState(root: WikiToken, nowMs: number): NoticeVoteState {
+	let hasValidVote = false;
 	for (const tpl of root.querySelectorAll<TranscludeToken>('template')) {
 		const normalized = normalizeTemplateTitle(tpl.name);
 		if (normalized !== 'Template:投票/safety' && normalized !== 'Template:投票') {
@@ -284,10 +318,13 @@ export function detectVoteState(root: WikiToken, nowMs: number): NoticeVoteState
 		if (!Number.isFinite(startSec) || startSec <= 0 || !Number.isInteger(days) || days <= 0) {
 			continue;
 		}
+		hasValidVote = true;
 		const endMs = startSec * 1_000 + days * DAY_MS;
-		return nowMs < endMs ? 'voting' : 'voted';
+		if (nowMs < endMs) {
+			return 'voting';
+		}
 	}
-	return 'discussing';
+	return hasValidVote ? 'voted' : 'discussing';
 }
 
 /**
@@ -356,6 +393,64 @@ export function collectRecentArchiveProposals(
 	return items.map((item) => item.link);
 }
 
+function safeDecodeUriComponent(value: string): string {
+	try {
+		return decodeURIComponent(value);
+	} catch {
+		return value;
+	}
+}
+
+function normalizeParseSectionLine(line: string): string {
+	return decodeHtmlEntities(line.replace(/<[^>]*>/g, '')).trim();
+}
+
+function resolveRightsSectionAnchor(
+	headingText: string,
+	fallbackId: string,
+	level2ParseSections: readonly ParseSection[],
+	usedIndices: Set<number>,
+	sourceLevel2Index: number,
+	sameCount: boolean,
+): string {
+	let matchedIndex = -1;
+	for (let i = 0; i < level2ParseSections.length; i++) {
+		if (usedIndices.has(i)) {
+			continue;
+		}
+		const candidate = level2ParseSections[i]!;
+		if (candidate.line !== undefined) {
+			if (normalizeParseSectionLine(candidate.line) === headingText) {
+				matchedIndex = i;
+				break;
+			}
+			continue;
+		}
+		const rawAnchor = candidate.linkAnchor || candidate.anchor;
+		if (rawAnchor && safeDecodeUriComponent(rawAnchor).replaceAll('_', ' ').trim() === headingText) {
+			matchedIndex = i;
+			break;
+		}
+	}
+
+	if (matchedIndex === -1 && sameCount && !usedIndices.has(sourceLevel2Index)) {
+		const fallbackCandidate = level2ParseSections[sourceLevel2Index];
+		if (fallbackCandidate && fallbackCandidate.line === undefined) {
+			matchedIndex = sourceLevel2Index;
+		}
+	}
+
+	if (matchedIndex !== -1) {
+		usedIndices.add(matchedIndex);
+		const section = level2ParseSections[matchedIndex]!;
+		const resolved = section.linkAnchor || section.anchor;
+		if (resolved) {
+			return sanitizeLinkAnchor(resolved);
+		}
+	}
+	return sanitizeLinkAnchor(fallbackId);
+}
+
 /**
  * Classify active rights applications in `萌娘百科_talk:讨论版/权限变更`.
  *
@@ -375,17 +470,16 @@ export function classifyRightsApplications(
 	const voted: string[] = [];
 
 	const root = Parser.parse(wikitext);
-	const level2ParseSections = parseSections.filter((section) => section.level === '2');
-	let level2Index = 0;
-
-	for (const section of root.sections() ?? []) {
+	const level2Sections = (root.sections() ?? []).filter((section) => {
 		const heading = section.querySelector('heading');
-		if (!heading || heading.level !== 2) {
-			continue;
-		}
-		const parseSection = level2ParseSections[level2Index];
-		level2Index++;
+		return heading?.level === 2;
+	});
+	const level2ParseSections = parseSections.filter((section) => section.level === '2');
+	const sameCount = level2ParseSections.length === level2Sections.length;
+	const usedIndices = new Set<number>();
 
+	for (const [sourceLevel2Index, section] of level2Sections.entries()) {
+		const heading = section.querySelector('heading')!;
 		const headingText = heading.innerText.trim();
 		const match = RIGHTS_HEADING_RE.exec(headingText);
 		if (!match) {
@@ -402,7 +496,14 @@ export function classifyRightsApplications(
 			continue;
 		}
 
-		const anchor = parseSection?.linkAnchor || parseSection?.anchor || heading.id;
+		const anchor = resolveRightsSectionAnchor(
+			headingText,
+			heading.id,
+			level2ParseSections,
+			usedIndices,
+			sourceLevel2Index,
+			sameCount,
+		);
 		const link = `[[${RIGHTS_BOARD_LINK_TITLE}#${anchor}|${sanitizeLinkLabel(`${applicant}的${role}申请`)}]]`;
 
 		const state: NoticeVoteState = hasTemplate(sectionRoot, 'Template:MarkAsResolved')
@@ -487,23 +588,39 @@ function extractLiLines(html: string): string[] {
 	return stripHtmlComments(html).match(/<li>[\s\S]*?<\/li>/g)?.map((line) => line.trim()) ?? [];
 }
 
-function extractWikilinkTarget(liHtml: string): string | null {
-	const match = /\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/.exec(liHtml);
-	return match ? match[1].trim() : null;
+function parseLinkTargetKey(wikitext: string): string | null {
+	const root = Parser.parse(wikitext);
+	const link = root.querySelector<LinkToken>('link');
+	if (!link?.link) {
+		return null;
+	}
+	const { title, fragment } = link.link;
+	const cleanFragment = fragment?.replaceAll('_', ' ').trim() ?? '';
+	if (!cleanFragment || cleanFragment.toLowerCase() === 'mw-page-base') {
+		return title;
+	}
+	return `${title}#${cleanFragment}`;
 }
 
-function normalizeMoeskinTargetKey(rawTarget: string): string {
-	const hashIndex = rawTarget.indexOf('#');
-	const rawPage = (hashIndex === -1 ? rawTarget : rawTarget.slice(0, hashIndex)).replaceAll('_', ' ').trim();
-	const rawFragment = (hashIndex === -1 ? '' : rawTarget.slice(hashIndex + 1)).replaceAll('_', ' ').trim();
-	let normalizedPage: string;
-	try {
-		normalizedPage = Parser.normalizeTitle(rawPage).title;
-	} catch {
-		normalizedPage = rawPage.replaceAll(' ', '_');
+function findMatchingDivEnd(html: string, divStart: number): number {
+	const tokenRe = /<!--[\s\S]*?-->|<div\b[^>]*>|<\/div\s*>/gi;
+	tokenRe.lastIndex = divStart;
+	let depth = 0;
+	for (let match = tokenRe.exec(html); match; match = tokenRe.exec(html)) {
+		const token = match[0];
+		if (token.startsWith('<!--')) {
+			continue;
+		}
+		if (token.startsWith('</')) {
+			depth--;
+			if (depth === 0) {
+				return match.index + token.length;
+			}
+		} else if (!token.endsWith('/>')) {
+			depth++;
+		}
 	}
-	const fragment = !rawFragment || rawFragment.toLowerCase() === 'mw-page-base' ? '' : rawFragment;
-	return fragment ? `${normalizedPage}#${fragment}` : normalizedPage;
+	return -1;
 }
 
 function isAdminNoticeKey(key: string): boolean {
@@ -526,19 +643,22 @@ function isBotTrackedTopNoticeKey(key: string): boolean {
 }
 
 function toMoeskinLi(wikilink: string, custom: AllnoticeCustomConfig): string {
-	const match = /^\[\[([^\]|]+)\|([^\]]*)\]\]$/.exec(wikilink.trim());
-	if (!match) {
+	const root = Parser.parse(wikilink.trim());
+	const link = root.querySelector<LinkToken>('link');
+	if (!link?.link || !link.firstChild) {
 		return `<li>${wikilink.trim()}</li>`;
 	}
-	const rawTarget = match[1].trim();
-	const rawLabel = match[2];
+	const rawTarget = link.firstChild.text().trim();
+	const rawLabel = link.length > 1
+		? link.childNodes.slice(1).map((node) => node.toString()).join('').trim()
+		: link.innerText.trim();
 	const hashIndex = rawTarget.indexOf('#');
 	const rawPage = (hashIndex === -1 ? rawTarget : rawTarget.slice(0, hashIndex)).trim();
-	const rawFragment = (hashIndex === -1 ? '' : rawTarget.slice(hashIndex + 1)).trim();
+	const rawFragment = hashIndex === -1 ? '' : rawTarget.slice(hashIndex + 1).trim();
 	const normalizedSpacePage = rawPage.replaceAll('_', ' ');
 	const customLabel = custom.linkDisplayText?.[normalizedSpacePage] ?? custom.linkDisplayText?.[rawPage];
 	const label = customLabel ? sanitizeLinkLabel(customLabel) : rawLabel;
-	const resolvedTarget = rawFragment ? `${rawPage}#${rawFragment}` : rawPage;
+	const resolvedTarget = link.link.fragment?.trim() ? `${rawPage}#${rawFragment}` : rawPage;
 	return `<li>[[${resolvedTarget}|${label}]]</li>`;
 }
 
@@ -550,17 +670,83 @@ interface ParsedMoeskinCommentBlock {
 
 interface ParsedMoeskinContent {
 	leadingPrefix: string;
+	pinnedBeforeUl: string;
+	pinnedAfterUl: string;
+	betweenPinnedAndTopNotice: string;
+	topNoticeOpenTag: string;
+	topNoticeExtraPrefix: string;
+	topNoticeExtraSuffix: string;
+	topNoticeCloseTag: string;
+	trailingSuffix: string;
 	existingAnnouncements: Array<{ key: string | null; li: string }>;
+	pinnedUlComments: string[];
 	existingNoticesByKey: Map<string, string>;
 	existingTopNoticeLiByKey: Map<string, string>;
 	manualGroupItems: Record<MoeskinGroupKey, string[]>;
+	groupOpenTags: Partial<Record<MoeskinGroupKey, string>>;
+	groupBeforeUl: Partial<Record<MoeskinGroupKey, string>>;
+	groupAfterUl: Partial<Record<MoeskinGroupKey, string>>;
 	commentBlocks: ParsedMoeskinCommentBlock[];
+}
+
+function scanTopNoticeGroupTokens(body: string): Array<
+	| { kind: 'comment'; raw: string; start: number; end: number }
+	| { kind: 'group'; group: MoeskinGroupKey; raw: string; openTag: string; start: number; end: number }
+> {
+	const tokens: Array<
+		| { kind: 'comment'; raw: string; start: number; end: number }
+		| { kind: 'group'; group: MoeskinGroupKey; raw: string; openTag: string; start: number; end: number }
+	> = [];
+	const scanRe = /<!--[\s\S]*?-->|<div\b[^>]*\bid=(["'])topNotice-(discussing|voting|voted)\1[^>]*>/gi;
+	for (let match = scanRe.exec(body); match; match = scanRe.exec(body)) {
+		const raw = match[0];
+		if (raw.startsWith('<!--')) {
+			tokens.push({ kind: 'comment', raw, start: match.index, end: match.index + raw.length });
+			continue;
+		}
+		const groupEnd = findMatchingDivEnd(body, match.index);
+		if (groupEnd === -1) {
+			throw new Error(`MediaWiki:Moeskin-allnotice 中 #topNotice-${match[2]} 标签未闭合，已中止以避免误覆写`);
+		}
+		tokens.push({
+			kind: 'group',
+			group: match[2] as MoeskinGroupKey,
+			raw: body.slice(match.index, groupEnd),
+			openTag: raw,
+			start: match.index,
+			end: groupEnd,
+		});
+		scanRe.lastIndex = groupEnd;
+	}
+	return tokens;
+}
+
+function extractDivParts(divHtml: string): { beforeUl: string; ulInner: string; afterUl: string } | null {
+	const ulOpen = /<ul\b[^>]*>/i.exec(divHtml);
+	const ulClose = /<\/ul\s*>/i.exec(divHtml);
+	if (!ulOpen || !ulClose || ulClose.index < ulOpen.index + ulOpen[0].length) {
+		return null;
+	}
+	return {
+		beforeUl: divHtml.slice(0, ulOpen.index + ulOpen[0].length),
+		ulInner: divHtml.slice(ulOpen.index + ulOpen[0].length, ulClose.index),
+		afterUl: divHtml.slice(ulClose.index),
+	};
 }
 
 function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 	const result: ParsedMoeskinContent = {
 		leadingPrefix: '',
+		pinnedBeforeUl: '<div id="topNotice-pinnedAnnouncement"><h2>公告</h2><ul>',
+		pinnedAfterUl: '</ul></div>',
+		betweenPinnedAndTopNotice: '\n',
+		topNoticeOpenTag: '<div id="topNotice">',
+		topNoticeExtraPrefix: '',
+		topNoticeExtraSuffix: '',
+		topNoticeCloseTag: '<hr></div>',
+		trailingSuffix: ' __NOTOC__',
 		existingAnnouncements: [],
+		pinnedUlComments: [],
 		existingNoticesByKey: new Map(),
 		existingTopNoticeLiByKey: new Map(),
 		manualGroupItems: {
@@ -568,6 +754,9 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 			voting: [],
 			voted: [],
 		},
+		groupOpenTags: {},
+		groupBeforeUl: {},
+		groupAfterUl: {},
 		commentBlocks: [],
 	};
 
@@ -575,62 +764,112 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 		return result;
 	}
 
-	const pinnedMarker = '<div id="topNotice-pinnedAnnouncement">';
-	const pinnedIndex = currentContent.indexOf(pinnedMarker);
-	const topNoticeMatch = /<div\s+id="topNotice"\s*>/.exec(currentContent);
-	const topNoticeIndex = topNoticeMatch ? topNoticeMatch.index : -1;
-
-	if (pinnedIndex > 0) {
-		result.leadingPrefix = currentContent.slice(0, pinnedIndex);
+	const pinnedMatch = /<div\b[^>]*\bid=(["'])topNotice-pinnedAnnouncement\1[^>]*>/i.exec(currentContent);
+	const topNoticeMatch = /<div\b[^>]*\bid=(["'])topNotice\1[^>]*>/i.exec(currentContent);
+	if (!pinnedMatch || !topNoticeMatch) {
+		throw new Error('MediaWiki:Moeskin-allnotice 缺少 #topNotice-pinnedAnnouncement 或 #topNotice 容器，已中止以避免误覆写');
 	}
 
-	if (pinnedIndex !== -1) {
-		const pinnedEnd = topNoticeIndex !== -1 && topNoticeIndex > pinnedIndex ? topNoticeIndex : currentContent.length;
-		const pinnedHtml = currentContent.slice(pinnedIndex, pinnedEnd);
-		for (const li of extractLiLines(pinnedHtml)) {
-			const target = extractWikilinkTarget(li);
-			const key = target ? normalizeMoeskinTargetKey(target) : null;
-			if (key && isAdminNoticeKey(key)) {
-				result.existingNoticesByKey.set(key, li);
+	const pinnedStart = pinnedMatch.index;
+	const pinnedEnd = findMatchingDivEnd(currentContent, pinnedStart);
+	const topNoticeStart = topNoticeMatch.index;
+	const topNoticeEnd = findMatchingDivEnd(currentContent, topNoticeStart);
+	if (pinnedEnd === -1 || topNoticeEnd === -1 || topNoticeStart < pinnedEnd) {
+		throw new Error('MediaWiki:Moeskin-allnotice 容器结构异常或标签未闭合，已中止以避免误覆写');
+	}
+
+	result.leadingPrefix = currentContent.slice(0, pinnedStart);
+	result.betweenPinnedAndTopNotice = currentContent.slice(pinnedEnd, topNoticeStart);
+	result.trailingSuffix = currentContent.slice(topNoticeEnd);
+
+	const pinnedHtml = currentContent.slice(pinnedStart, pinnedEnd);
+	const pinnedParts = extractDivParts(pinnedHtml);
+	if (!pinnedParts) {
+		throw new Error('MediaWiki:Moeskin-allnotice 中 #topNotice-pinnedAnnouncement 缺少 <ul>...</ul> 列表，已中止以避免误覆写');
+	}
+	result.pinnedBeforeUl = pinnedParts.beforeUl;
+	result.pinnedAfterUl = pinnedParts.afterUl;
+
+	const pinnedItemRe = /<!--[\s\S]*?-->|<li\b[^>]*>[\s\S]*?<\/li>/gi;
+	for (const itemMatch of pinnedParts.ulInner.matchAll(pinnedItemRe)) {
+		const rawItem = itemMatch[0].trim();
+		if (rawItem.startsWith('<!--')) {
+			result.pinnedUlComments.push(rawItem);
+			continue;
+		}
+		const key = parseLinkTargetKey(rawItem);
+		if (key && isAdminNoticeKey(key)) {
+			result.existingNoticesByKey.set(key, rawItem);
+		} else {
+			result.existingAnnouncements.push({ key, li: rawItem });
+		}
+	}
+
+	result.topNoticeOpenTag = topNoticeMatch[0];
+	const rawBody = currentContent.slice(topNoticeStart + topNoticeMatch[0].length, topNoticeEnd);
+	const closeDivMatch = /(<hr\s*\/?>\s*)?<\/div\s*>\s*$/i.exec(rawBody);
+	if (!closeDivMatch) {
+		throw new Error('MediaWiki:Moeskin-allnotice 中 #topNotice 结束标签异常，已中止以避免误覆写');
+	}
+	result.topNoticeCloseTag = closeDivMatch[0];
+	const topNoticeBody = rawBody.slice(0, closeDivMatch.index);
+
+	const tokens = scanTopNoticeGroupTokens(topNoticeBody);
+	const groupLikeRanges: Array<{ start: number; end: number }> = [];
+	const standaloneComments: string[] = [];
+
+	for (const token of tokens) {
+		if (token.kind === 'comment') {
+			const groups = new Set<MoeskinGroupKey>();
+			const groupDivs: Partial<Record<MoeskinGroupKey, string>> = {};
+			for (const inner of scanTopNoticeGroupTokens(token.raw.slice(4, -3))) {
+				if (inner.kind === 'group') {
+					groups.add(inner.group);
+					groupDivs[inner.group] = inner.raw;
+				}
+			}
+			if (groups.size > 0) {
+				result.commentBlocks.push({ raw: token.raw, groups, groupDivs });
+				groupLikeRanges.push({ start: token.start, end: token.end });
 			} else {
-				result.existingAnnouncements.push({ key, li });
+				standaloneComments.push(token.raw);
+			}
+		} else {
+			groupLikeRanges.push({ start: token.start, end: token.end });
+			result.groupOpenTags[token.group] = token.openTag;
+			const parts = extractDivParts(token.raw);
+			if (parts) {
+				result.groupBeforeUl[token.group] = parts.beforeUl;
+				result.groupAfterUl[token.group] = parts.afterUl;
+			}
+			for (const li of extractLiLines(token.raw)) {
+				const key = parseLinkTargetKey(li);
+				if (key && isBotTrackedTopNoticeKey(key)) {
+					result.existingTopNoticeLiByKey.set(key, li);
+				} else {
+					result.manualGroupItems[token.group].push(li);
+				}
 			}
 		}
 	}
 
-	if (topNoticeIndex !== -1 && topNoticeMatch) {
-		const afterTopNotice = currentContent.slice(topNoticeIndex + topNoticeMatch[0].length);
-		const footerMatch = /<hr\s*\/?>\s*<\/div>|<\/div>\s*__NOTOC__/.exec(afterTopNotice);
-		const topNoticeBody = footerMatch ? afterTopNotice.slice(0, footerMatch.index) : afterTopNotice;
-
-		const tokenRe = /<!--[\s\S]*?-->|<div\s+id="topNotice-(discussing|voting|voted)"\s*>[\s\S]*?<\/div>/g;
-		for (const token of topNoticeBody.matchAll(tokenRe)) {
-			const raw = token[0];
-			if (raw.startsWith('<!--')) {
-				const groups = new Set<MoeskinGroupKey>();
-				const groupDivs: Partial<Record<MoeskinGroupKey, string>> = {};
-				const divRe = /<div\s+id="topNotice-(discussing|voting|voted)"\s*>[\s\S]*?<\/div>/g;
-				for (const divMatch of raw.matchAll(divRe)) {
-					const group = divMatch[1] as MoeskinGroupKey;
-					groups.add(group);
-					groupDivs[group] = divMatch[0];
-				}
-				if (groups.size > 0) {
-					result.commentBlocks.push({ raw, groups, groupDivs });
-				}
-			} else {
-				const group = token[1] as MoeskinGroupKey;
-				for (const li of extractLiLines(raw)) {
-					const target = extractWikilinkTarget(li);
-					const key = target ? normalizeMoeskinTargetKey(target) : null;
-					if (key && isBotTrackedTopNoticeKey(key)) {
-						result.existingTopNoticeLiByKey.set(key, li);
-					} else {
-						result.manualGroupItems[group].push(li);
-					}
-				}
+	if (groupLikeRanges.length > 0) {
+		const firstStart = groupLikeRanges[0]!.start;
+		const lastEnd = groupLikeRanges.at(-1)!.end;
+		const prefix = topNoticeBody.slice(0, firstStart).trim();
+		const suffix = topNoticeBody.slice(lastEnd).trim();
+		const middleParts: string[] = [];
+		for (let i = 0; i < groupLikeRanges.length - 1; i++) {
+			const between = topNoticeBody.slice(groupLikeRanges[i]!.end, groupLikeRanges[i + 1]!.start).trim();
+			if (between) {
+				middleParts.push(between);
 			}
 		}
+		result.topNoticeExtraPrefix = prefix;
+		result.topNoticeExtraSuffix = [...middleParts, ...suffix ? [suffix] : []].join('\n');
+	} else {
+		const fallbackExtra = topNoticeBody.trim() || standaloneComments.join('\n');
+		result.topNoticeExtraPrefix = fallbackExtra;
 	}
 
 	return result;
@@ -638,7 +877,7 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 
 /**
  * Render `MediaWiki:Moeskin-allnotice` wikitext preserving append-only announcements,
- * human-edited labels until expiry, and commented empty sections.
+ * human-edited labels until expiry, commented empty sections, and surrounding custom content.
  */
 export function renderMoeskinAllnotice(
 	items: NoticeItems,
@@ -653,12 +892,8 @@ export function renderMoeskinAllnotice(
 	);
 
 	for (const link of [...items.pinnedAnnouncements, ...items.newAnnouncements]) {
-		const target = extractWikilinkTarget(link);
-		if (!target) {
-			continue;
-		}
-		const key = normalizeMoeskinTargetKey(target);
-		if (seenAnnouncementKeys.has(key)) {
+		const key = parseLinkTargetKey(link);
+		if (!key || seenAnnouncementKeys.has(key)) {
 			continue;
 		}
 		seenAnnouncementKeys.add(key);
@@ -668,20 +903,16 @@ export function renderMoeskinAllnotice(
 	const noticeLis: string[] = [];
 	const seenNoticeKeys = new Set<string>();
 	for (const link of items.newNotices) {
-		const target = extractWikilinkTarget(link);
-		if (!target) {
-			continue;
-		}
-		const key = normalizeMoeskinTargetKey(target);
-		if (seenNoticeKeys.has(key)) {
+		const key = parseLinkTargetKey(link);
+		if (!key || seenNoticeKeys.has(key)) {
 			continue;
 		}
 		seenNoticeKeys.add(key);
 		noticeLis.push(parsed.existingNoticesByKey.get(key) ?? toMoeskinLi(link, custom));
 	}
 
-	const pinnedLines = [...announcementLis, ...noticeLis];
-	const pinnedBlock = `<div id="topNotice-pinnedAnnouncement"><h2>公告</h2><ul>\n${pinnedLines.length ? `${pinnedLines.join('\n')}\n` : ''}</ul></div>`;
+	const pinnedLines = [...announcementLis, ...noticeLis, ...parsed.pinnedUlComments];
+	const pinnedBlock = `${parsed.pinnedBeforeUl}\n${pinnedLines.length ? `${pinnedLines.join('\n')}\n` : ''}${parsed.pinnedAfterUl}`;
 
 	const activeByGroup: Record<MoeskinGroupKey, string[]> = {
 		discussing: items.discussing,
@@ -698,12 +929,8 @@ export function renderMoeskinAllnotice(
 	for (const { key: group } of MOESKIN_GROUPS) {
 		const seen = new Set<string>();
 		for (const link of activeByGroup[group]) {
-			const target = extractWikilinkTarget(link);
-			if (!target) {
-				continue;
-			}
-			const normalizedKey = normalizeMoeskinTargetKey(target);
-			if (seen.has(normalizedKey)) {
+			const normalizedKey = parseLinkTargetKey(link);
+			if (!normalizedKey || seen.has(normalizedKey)) {
 				continue;
 			}
 			seen.add(normalizedKey);
@@ -713,6 +940,9 @@ export function renderMoeskinAllnotice(
 	}
 
 	const topNoticeBlocks: string[] = [];
+	if (parsed.topNoticeExtraPrefix) {
+		topNoticeBlocks.push(parsed.topNoticeExtraPrefix);
+	}
 	const handledGroups = new Set<MoeskinGroupKey>();
 
 	for (const { key: group, heading } of MOESKIN_GROUPS) {
@@ -721,7 +951,9 @@ export function renderMoeskinAllnotice(
 		}
 		const groupItems = resolvedGroupItems[group];
 		if (groupItems.length > 0) {
-			topNoticeBlocks.push(`<div id="topNotice-${group}"><h2>${heading}</h2><ul>\n${groupItems.join('\n')}\n</ul></div>`);
+			const beforeUl = parsed.groupBeforeUl[group] ?? `<div id="topNotice-${group}"><h2>${heading}</h2><ul>`;
+			const afterUl = parsed.groupAfterUl[group] ?? '</ul></div>';
+			topNoticeBlocks.push(`${beforeUl}\n${groupItems.join('\n')}\n${afterUl}`);
 			continue;
 		}
 
@@ -744,8 +976,11 @@ export function renderMoeskinAllnotice(
 
 		topNoticeBlocks.push(`<!--<div id="topNotice-${group}"><h2>${heading}</h2><ul>\n</ul></div>-->`);
 	}
+	if (parsed.topNoticeExtraSuffix) {
+		topNoticeBlocks.push(parsed.topNoticeExtraSuffix);
+	}
 
-	return `${parsed.leadingPrefix}${pinnedBlock}\n<div id="topNotice">\n${topNoticeBlocks.join('\n')}\n<hr></div> __NOTOC__`;
+	return `${parsed.leadingPrefix}${pinnedBlock}${parsed.betweenPinnedAndTopNotice}${parsed.topNoticeOpenTag}\n${topNoticeBlocks.join('\n')}\n${parsed.topNoticeCloseTag}${parsed.trailingSuffix}`;
 }
 
 /**

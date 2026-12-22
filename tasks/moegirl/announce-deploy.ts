@@ -4,7 +4,7 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { READ_MAX_ATTEMPTS } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import { queryWithRetry, safePostWithToken } from '#lib/api/retry.ts';
+import { assertEditSuccess, queryWithRetry, safePostWithToken } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import {
 	ADMIN_NOTICE_BOARD,
@@ -36,12 +36,15 @@ import {
 } from './lib/announce-deploy.ts';
 
 interface AllPagesResponse {
+	warnings?: Record<string, unknown>;
 	query?: {
 		allpages?: Array<{ title: string }>;
 	};
 }
 
 interface PageRevisionResponse {
+	warnings?: Record<string, unknown>;
+	continue?: Record<string, unknown>;
 	query?: {
 		normalized?: Array<{ from: string; to: string }>;
 		pages?: Array<{
@@ -60,12 +63,14 @@ interface PageRevisionResponse {
 }
 
 interface DiscussionToolsResponse {
+	warnings?: Record<string, unknown>;
 	discussiontoolspageinfo?: {
 		threaditemshtml?: DiscussionToolsItem[];
 	};
 }
 
 interface ParseSectionsResponse {
+	warnings?: Record<string, unknown>;
 	parse?: {
 		sections?: ParseSection[];
 	};
@@ -108,9 +113,20 @@ export function resolveAnnounceSkin(
 	return normalizeAnnounceSkin(cliSkin ?? envSkin);
 }
 
+function checkApiWarnings(data: { warnings?: Record<string, unknown> }, label: string): void {
+	if (!data.warnings || typeof data.warnings !== 'object') {
+		return;
+	}
+	console.warn(`${label}收到 API 警告:`, data.warnings);
+	if ('result' in data.warnings) {
+		throw new Error(`${label}返回结果被 MediaWiki 截断（warnings.result），已中止以避免残缺数据覆写`);
+	}
+}
+
 async function readNonRedirectTitles(api: MediaWikiApi, namespace: number, prefix: string): Promise<string[]> {
 	const titles: string[] = [];
-	for await (const data of paginate<AllPagesResponse['query'] extends infer Q ? { query?: Q } : never>(api, {
+	const label = `读取前缀 ${prefix} 页面列表`;
+	for await (const data of paginate<AllPagesResponse>(api, {
 		action: 'query',
 		list: 'allpages',
 		apnamespace: namespace,
@@ -120,7 +136,11 @@ async function readNonRedirectTitles(api: MediaWikiApi, namespace: number, prefi
 		formatversion: 2,
 		maxlag: 5,
 	}, { retry: READ_MAX_ATTEMPTS })) {
-		for (const page of data.query?.allpages ?? []) {
+		checkApiWarnings(data, label);
+		if (!Array.isArray(data.query?.allpages)) {
+			throw new Error(`${label}失败：响应缺少 query.allpages 数组`);
+		}
+		for (const page of data.query.allpages) {
 			if (page.title) {
 				titles.push(page.title);
 			}
@@ -136,6 +156,7 @@ async function readPagesContent(
 	const result = new Map<string, { missing: boolean; revid?: number; content: string }>();
 	for (let index = 0; index < titles.length; index += 20) {
 		const batch = titles.slice(index, index + 20);
+		const label = `读取页面内容（${batch.length} 页）`;
 		const { data } = await queryWithRetry<PageRevisionResponse>(api, {
 			action: 'query',
 			prop: 'revisions',
@@ -144,21 +165,43 @@ async function readPagesContent(
 			rvslots: 'main',
 			formatversion: 2,
 			maxlag: 5,
-		}, { label: `读取页面内容（${batch.length} 页）` });
+		}, { label });
 
-		const normalized = new Map(data.query?.normalized?.map(({ from, to }) => [from, to]));
+		checkApiWarnings(data, label);
+		if (data.continue) {
+			throw new Error(`${label}失败：响应未返回完整版本内容（存在未处理 continue）`);
+		}
+		if (!Array.isArray(data.query?.pages)) {
+			throw new Error(`${label}失败：响应缺少 query.pages 数组`);
+		}
+
+		const normalized = new Map(data.query.normalized?.map(({ from, to }) => [from, to]));
 		const byTitle = new Map(
-			(data.query?.pages ?? []).map((page) => [page.title.replaceAll('_', ' '), page]),
+			data.query.pages.map((page) => [page.title.replaceAll('_', ' '), page]),
 		);
 
 		for (const requestedTitle of batch) {
 			const resolved = (normalized.get(requestedTitle) ?? requestedTitle).replaceAll('_', ' ');
 			const page = byTitle.get(resolved);
-			const rev = page?.revisions?.[0];
+			if (!page) {
+				throw new Error(`${label}失败：响应中缺少页面 ${resolved}`);
+			}
+			if (page.missing) {
+				result.set(requestedTitle.replaceAll('_', ' '), {
+					missing: true,
+					content: '',
+				});
+				continue;
+			}
+			const rev = page.revisions?.[0];
+			const content = rev?.slots?.main?.content;
+			if (typeof rev?.revid !== 'number' || typeof content !== 'string') {
+				throw new Error(`${label}失败：页面 ${resolved} 缺少有效修订版本或正文内容`);
+			}
 			result.set(requestedTitle.replaceAll('_', ' '), {
-				missing: Boolean(page?.missing),
-				revid: rev?.revid,
-				content: rev?.slots?.main?.content ?? '',
+				missing: false,
+				revid: rev.revid,
+				content,
 			});
 		}
 	}
@@ -166,6 +209,7 @@ async function readPagesContent(
 }
 
 async function readAdminNoticeThreads(api: MediaWikiApi): Promise<DiscussionToolsItem[]> {
+	const label = `读取 ${ADMIN_NOTICE_BOARD} 讨论串`;
 	const { data } = await api.post<DiscussionToolsResponse>({
 		action: 'discussiontoolspageinfo',
 		page: ADMIN_NOTICE_BOARD,
@@ -173,10 +217,15 @@ async function readAdminNoticeThreads(api: MediaWikiApi): Promise<DiscussionTool
 		formatversion: 2,
 		maxlag: 5,
 	}, { retry: READ_MAX_ATTEMPTS });
-	return data.discussiontoolspageinfo?.threaditemshtml ?? [];
+	checkApiWarnings(data, label);
+	if (!Array.isArray(data.discussiontoolspageinfo?.threaditemshtml)) {
+		throw new Error(`${label}失败：响应缺少 threaditemshtml 数组`);
+	}
+	return data.discussiontoolspageinfo.threaditemshtml;
 }
 
 async function readRightsSections(api: MediaWikiApi): Promise<ParseSection[]> {
+	const label = `读取 ${RIGHTS_BOARD_TITLE} 章节`;
 	const { data } = await api.post<ParseSectionsResponse>({
 		action: 'parse',
 		page: RIGHTS_BOARD_TITLE,
@@ -184,7 +233,11 @@ async function readRightsSections(api: MediaWikiApi): Promise<ParseSection[]> {
 		formatversion: 2,
 		maxlag: 5,
 	}, { retry: READ_MAX_ATTEMPTS });
-	return data.parse?.sections ?? [];
+	checkApiWarnings(data, label);
+	if (!Array.isArray(data.parse?.sections)) {
+		throw new Error(`${label}失败：响应缺少 parse.sections 数组`);
+	}
+	return data.parse.sections;
 }
 
 function reportPage(title: string): string {
@@ -257,9 +310,10 @@ export async function buildAllnoticeBotContent(
 	const newNotices = collectAdminNotices(adminNoticeThreads, nowMs);
 	const proposalState = classifyDiscussingProposals(discussingPages, nowMs);
 	const rightsPage = basePages.get(RIGHTS_BOARD_TITLE.replaceAll('_', ' '));
-	const rightsState = rightsPage && !rightsPage.missing
-		? classifyRightsApplications(rightsPage.content, nowMs, rightsSections)
-		: { discussing: [], voting: [], voted: [] };
+	if (!rightsPage || rightsPage.missing) {
+		throw new Error(`读取 ${RIGHTS_BOARD_TITLE} 失败：页面缺失或无内容，已中止以避免清空权限申请列表`);
+	}
+	const rightsState = classifyRightsApplications(rightsPage.content, nowMs, rightsSections);
 
 	const items: NoticeItems = {
 		pinnedAnnouncements,
@@ -283,12 +337,15 @@ export async function buildAllnoticeBotContent(
 	};
 
 	const botPage = basePages.get(targetTitle);
-	const currentContent = botPage?.content ?? '';
+	if (!botPage || botPage.missing || botPage.revid === undefined) {
+		throw new Error(`目标页面 ${targetTitle} 不存在或缺少有效版本（baserevid），已中止以避免误覆盖`);
+	}
+	const currentContent = botPage.content;
 	return {
 		targetTitle,
 		nextContent: renderAllnoticeForSkin(skin, items, custom, currentContent),
 		currentContent,
-		currentRevId: botPage?.revid,
+		currentRevId: botPage.revid,
 		items,
 	};
 }
@@ -351,16 +408,17 @@ async function main(): Promise<void> {
 			bot: true,
 			notminor: true,
 			watchlist: 'nochange',
-			...currentRevId !== undefined ? { baserevid: currentRevId } : {},
+			baserevid: currentRevId,
 		}, {
 			retry: 20,
+			required: true,
 		});
 
 		if (!result) {
-			await appendReport(['### 部署结果', '', '目标页面受保护，已跳过更新。']);
-			return;
+			throw new Error(`写入 ${targetTitle} 失败或因页面保护被跳过，请检查运行日志`);
 		}
 
+		assertEditSuccess(result.data);
 		const { edit } = result.data;
 		const revDetail = edit?.newrevid
 			? `（版本：${edit.oldrevid ?? currentRevId ?? '新建'} → ${edit.newrevid}）`

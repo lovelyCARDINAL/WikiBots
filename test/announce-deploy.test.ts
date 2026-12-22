@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { resolveAnnounceSkin } from '../tasks/moegirl/announce-deploy.ts';
+import type { MediaWikiApi } from 'wiki-saikou';
+import { buildAllnoticeBotContent, resolveAnnounceSkin } from '../tasks/moegirl/announce-deploy.ts';
 import {
 	ALLNOTICE_BOT_TITLE,
+	ALLNOTICE_CUSTOM_TITLE,
 	classifyDiscussingProposals,
 	classifyRightsApplications,
 	collectAdminNotices,
@@ -21,6 +23,7 @@ import {
 	renderAllnoticeBot,
 	renderAllnoticeForSkin,
 	renderMoeskinAllnotice,
+	RIGHTS_BOARD_TITLE,
 	type DiscussionToolsItem,
 } from '../tasks/moegirl/lib/announce-deploy.ts';
 
@@ -345,4 +348,149 @@ test('renderMoeskinAllnotice preserves announcements, human edits, manual entrie
 
 	assert.ok(withEmptyComments.includes('<!--<div id="topNotice-voting"><h2>投票中事项</h2><ul>\n<li>[[萌娘百科_talk:讨论版/权限变更#管理员申请_-_User:Old|Old的管理员申请]]</li>\n</ul></div>\n<div id="topNotice-voted"><h2>已结束投票</h2><ul>\n<li>[[萌娘百科_talk:提案/已通过提案/旧提案(2026.05.18)|旧提案]]</li>\n</ul></div>-->'));
 	assert.ok(withEmptyComments.includes('<div id="topNotice-discussing"><h2>讨论中事项</h2><ul>\n<li>[[萌娘百科_talk:讨论版/权限变更#弹劾管理员用户:示例|对管理员示例的弹劾]]</li>\n</ul></div>'));
+});
+
+test('fail-closed checks reject malformed custom.json, unexpected moeskin HTML, and degraded API payloads', async () => {
+	assert.throws(() => parseCustomConfig('{bad json'), /custom\.json/);
+	assert.throws(() => parseCustomConfig('["not-an-object"]'), /custom\.json/);
+
+	assert.throws(() => renderMoeskinAllnotice({
+		pinnedAnnouncements: [],
+		newAnnouncements: [],
+		newNotices: [],
+		discussing: [],
+		voting: [],
+		voted: [],
+		passedRecently: [],
+		failedRecently: [],
+	}, {}, '<div>unrecognized manual layout</div>'), /Moeskin-allnotice/);
+
+	const customAttrsContent = `<!-- header -->
+<div class="box" id='topNotice-pinnedAnnouncement'><h2>公告</h2><ul>
+<li>[[萌娘百科:公告/旧公告(2026.09.14)|旧公告]]</li>
+<!-- inner-ul-comment -->
+</ul></div><!-- between -->
+<div class="wrap" id='topNotice'><!-- notice-prefix -->
+<div id="topNotice-discussing"><h2>讨论中事项</h2><ul>
+<li>[[萌娘百科_talk:讨论版/权限变更#%E7%AE%A1%E7%90%86%E5%91%98%E7%94%B3%E8%AF%B7_-_User%3ADup_2|Dup第二轮]]</li>
+</ul></div>
+<hr /></div> __NOTOC__[[Category:公告]]`;
+
+	const preserved = renderMoeskinAllnotice({
+		pinnedAnnouncements: [],
+		newAnnouncements: [],
+		newNotices: [],
+		discussing: [],
+		voting: [],
+		voted: [],
+		passedRecently: [],
+		failedRecently: [],
+	}, {}, customAttrsContent);
+
+	assert.ok(preserved.startsWith('<!-- header -->\n<div class="box" id=\'topNotice-pinnedAnnouncement\'>'));
+	assert.ok(preserved.includes('<!-- inner-ul-comment -->'));
+	assert.ok(preserved.includes('<!-- between -->'));
+	assert.ok(preserved.includes('<!-- notice-prefix -->'));
+	assert.ok(preserved.endsWith('<hr /></div> __NOTOC__[[Category:公告]]'));
+	// Percent-encoded duplicate section anchor was recognized as bot-tracked and removed once no longer active.
+	assert.ok(!preserved.includes('Dup_2'));
+
+	function createMockApi(overrides: Partial<{
+		warnings: unknown;
+		missingTarget: boolean;
+		missingRights: boolean;
+		badAllpages: boolean;
+		badThreads: boolean;
+		badSections: boolean;
+	}> = {}): MediaWikiApi {
+		return {
+			post: (params: Record<string, unknown>) => {
+				const extra = overrides.warnings ? { warnings: overrides.warnings } : {};
+				if (params.action === 'discussiontoolspageinfo') {
+					return Promise.resolve({
+						data: overrides.badThreads
+							? { ...extra, discussiontoolspageinfo: {} }
+							: { ...extra, discussiontoolspageinfo: { threaditemshtml: [] } },
+					});
+				}
+				if (params.action === 'parse') {
+					return Promise.resolve({
+						data: overrides.badSections
+							? { ...extra, parse: {} }
+							: { ...extra, parse: { sections: [] } },
+					});
+				}
+				if (params.list === 'allpages') {
+					return Promise.resolve({
+						data: overrides.badAllpages
+							? { ...extra, query: {} }
+							: { ...extra, query: { allpages: [] } },
+					});
+				}
+				const titles = Array.isArray(params.titles) ? params.titles as string[] : [];
+				const pages = titles.map((rawTitle) => {
+					const title = rawTitle.replaceAll('_', ' ');
+					if (title === MOESKIN_ALLNOTICE_TITLE && overrides.missingTarget) {
+						return { title, missing: true };
+					}
+					if (title === RIGHTS_BOARD_TITLE.replaceAll('_', ' ') && overrides.missingRights) {
+						return { title, missing: true };
+					}
+					if (title === ALLNOTICE_CUSTOM_TITLE) {
+						return { title, missing: true };
+					}
+					return {
+						title,
+						revisions: [{ revid: 100, slots: { main: { content: '' } } }],
+					};
+				});
+				return Promise.resolve({ data: { ...extra, query: { pages } } });
+			},
+		} as unknown as MediaWikiApi;
+	}
+
+	await assert.doesNotReject(() => buildAllnoticeBotContent(createMockApi({ warnings: { main: 'benign deprecation warning' } }), 'moeskin'));
+	await assert.rejects(() => buildAllnoticeBotContent(createMockApi({ warnings: { result: 'This result was truncated' } }), 'moeskin'), /截断/);
+	await assert.rejects(() => buildAllnoticeBotContent(createMockApi({ missingTarget: true }), 'moeskin'), /baserevid/);
+	await assert.rejects(() => buildAllnoticeBotContent(createMockApi({ missingRights: true }), 'moeskin'), /权限变更/);
+	await assert.rejects(() => buildAllnoticeBotContent(createMockApi({ badAllpages: true }), 'moeskin'), /allpages/);
+	await assert.rejects(() => buildAllnoticeBotContent(createMockApi({ badThreads: true }), 'moeskin'), /threaditemshtml/);
+	await assert.rejects(() => buildAllnoticeBotContent(createMockApi({ badSections: true }), 'moeskin'), /parse\.sections/);
+});
+
+test('handles multi-round votes, entity/wikilink edge cases, and template-shifted parse sections', () => {
+	const endedStart = Math.floor(Date.parse('2026-06-01T00:00:00Z') / 1000);
+	const activeStart = Math.floor(Date.parse('2026-06-15T00:00:00Z') / 1000);
+	const multiRound = classifyDiscussingProposals([{
+		title: '萌娘百科 talk:提案/讨论中提案/重开投票提案',
+		content: [
+			`{{投票/safety|days=7|UTCStartTime=${endedStart}}}`,
+			`{{投票/safety|days=7|UTCStartTime=${activeStart}}}`,
+		].join('\n'),
+	}], Date.parse('2026-06-16T00:00:00Z'));
+	assert.deepEqual(multiRound.voting, ['[[萌娘百科 talk:提案/讨论中提案/重开投票提案#|重开投票提案]]']);
+	assert.deepEqual(multiRound.voted, []);
+
+	const notices = collectAdminNotices([{
+		type: 'heading',
+		headingLevel: 2,
+		id: 'h-含[方括号]|与&#x99999999;通告(2026.12.20)-20261220010000',
+		html: '含&amp;lt;标签&amp;gt;&#x99999999;与[1]的通告(2026.12.20)',
+		replies: [{ timestamp: '2026-12-20T01:00:00Z' }],
+	}], Date.parse('2026-12-21T00:00:00Z'));
+	assert.deepEqual(notices, [
+		'[[萌娘百科:管理员通告版#h-含%5B方括号%5D%7C与&#x99999999;通告(2026.12.20)-20261220010000|含&lt;标签&gt;&#x99999999;与[1]的通告]]',
+	]);
+
+	// parseSections contains an extra level-2 heading from a transcluded template before actual sections.
+	const rights = classifyRightsApplications([
+		'== 管理员申请 - User:DupUser ==\n=== 讨论区 ===',
+		`== 管理员申请 - User:DupUser ==\n=== 投票区 ===\n{{投票/safety|days=7|UTCStartTime=${activeStart}}}`,
+	].join('\n'), Date.parse('2026-06-16T00:00:00Z'), [
+		{ level: '2', line: '页顶模板展开的二级标题', linkAnchor: '页顶模板展开的二级标题' },
+		{ level: '2', line: '管理员申请 - User:DupUser', linkAnchor: '管理员申请_-_User:DupUser' },
+		{ level: '2', line: '管理员申请 - User:DupUser', linkAnchor: '管理员申请_-_User:DupUser_2' },
+	]);
+	assert.deepEqual(rights.discussing, ['[[萌娘百科_talk:讨论版/权限变更#管理员申请_-_User:DupUser|DupUser的管理员申请]]']);
+	assert.deepEqual(rights.voting, ['[[萌娘百科_talk:讨论版/权限变更#管理员申请_-_User:DupUser_2|DupUser的管理员申请]]']);
 });
