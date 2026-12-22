@@ -28,7 +28,7 @@ function parseBrokenAnchorLine(line: string, defaultTitle?: string): { title: st
 		return null;
 	}
 	return {
-		title: Parser.normalizeTitle(rawTitle).title,
+		title: Parser.normalizeTitle(rawTitle).getTitle(),
 		anchor: normalizeAnchor(link.fragment),
 	};
 }
@@ -47,10 +47,10 @@ function removeTemplateCleanly(tpl: TranscludeToken): void {
 }
 
 function removeTemplatesByName(root: WikiToken, templateName: string): boolean {
-	const targetName = Parser.normalizeTitle(templateName).title;
+	const targetName = Parser.normalizeTitle(templateName).getTitle();
 	let removed = false;
 	for (const tpl of root.querySelectorAll<TranscludeToken>('template')) {
-		if (Parser.normalizeTitle(tpl.name).title === targetName) {
+		if (Parser.normalizeTitle(tpl.name).getTitle() === targetName) {
 			removeTemplateCleanly(tpl);
 			removed = true;
 		}

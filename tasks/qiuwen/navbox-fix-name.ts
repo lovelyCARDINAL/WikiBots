@@ -14,7 +14,7 @@ import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import index from '../../data/qiuwen/navboxWrappers.json' with { type: 'json' };
 
 const example = /(?:^Template:|\/)(?:sandbox|doc|documentation|testcases?|沙盒|[測测][試试](?:[用样樣]例)?|[說说]明|文[档檔])(?:\/|$)/i;
-const templateKey = (title: string) => Parser.normalizeTitle(title).title;
+const templateKey = (title: string) => Parser.normalizeTitle(title).getTitle();
 const displayTitle = (title: string) => title.replaceAll('_', ' ');
 
 interface NavboxCall {
@@ -82,7 +82,7 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 		return;
 	}
 	const oldTitle = Parser.normalizeTitle(`Template:${oldName}`);
-	if (!oldTitle.valid || oldTitle.fragment !== undefined || oldTitle.title === templateKey(title) || optedOut(Parser.parse(content))) {
+	if (!oldTitle.valid || oldTitle.fragment !== undefined || oldTitle.getTitle() === templateKey(title) || optedOut(Parser.parse(content))) {
 		return;
 	}
 	arg.setValue(replaceLiteralField(field, original, name, arg.anon));

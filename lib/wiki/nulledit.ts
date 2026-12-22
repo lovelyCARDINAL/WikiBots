@@ -78,7 +78,7 @@ export interface NullEditCategoryScan {
 const categoryProgress = () => ({ scanned: 0, categories: 0, pages: 0, files: 0 });
 
 export function startNullEditCategoryScan(titles: Iterable<string>): NullEditCategoryScan {
-	const roots = [...new Set(Array.from(titles, (title) => Parser.normalizeTitle(title, 14).title))];
+	const roots = [...new Set(Array.from(titles, (title) => Parser.normalizeTitle(title, 14).getTitle()))];
 	return { roots, level: 0, frontier: roots.map((category) => ({ category })), next: [], pageIds: [], progress: categoryProgress() };
 }
 
@@ -119,7 +119,7 @@ export async function resumeNullEditCategoryScan(
 			}, { retry: 15 }, entry.continuation)) {
 				for (const { pageid, title, ns, categoryinfo } of Object.values(data.query?.pages ?? {})) {
 					if (typeof pageid !== 'number' || visited.has(pageid)
-						|| title && ns === 14 && roots.has(Parser.normalizeTitle(title, 14).title)) {
+						|| title && ns === 14 && roots.has(Parser.normalizeTitle(title, 14).getTitle())) {
 						continue;
 					}
 					visited.add(pageid);

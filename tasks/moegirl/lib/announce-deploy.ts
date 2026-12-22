@@ -264,7 +264,7 @@ export function collectAdminNotices(
 }
 
 function normalizeTemplateTitle(name: string): string {
-	return Parser.normalizeTitle(name, 10).title;
+	return Parser.normalizeTitle(name, 10).getTitle();
 }
 
 function hasTemplate(root: WikiToken, templateTitle: string): boolean {
@@ -1059,7 +1059,7 @@ function linkTokenToEntry(link: LinkToken): NoticeSectionEntry | null {
 	if (!key) {
 		return null;
 	}
-	const display = link.innerText.trim() || link.firstChild?.text().trim() || link.link?.title || key;
+	const display = link.innerText.trim() || link.firstChild?.text().trim() || link.link?.getTitle() || key;
 	return { key, display };
 }
 

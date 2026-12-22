@@ -8,11 +8,11 @@ export function deniesBotEdit(
 	notification: boolean | string = false,
 ): boolean {
 	const root = typeof content === 'string' ? Parser.parse(content) : content;
-	const botTitle = botName ? Parser.normalizeTitle(botName, 2).title : undefined;
+	const botTitle = botName ? Parser.normalizeTitle(botName, 2).getTitle() : undefined;
 	const matchesBot = (list: string): boolean => list.split(',').some((entry) => {
 		const name = entry.trim();
 		return name.toLowerCase() === 'all'
-			|| Boolean(name && name.toLowerCase() !== 'none' && botTitle && Parser.normalizeTitle(name, 2).title === botTitle);
+			|| Boolean(name && name.toLowerCase() !== 'none' && botTitle && Parser.normalizeTitle(name, 2).getTitle() === botTitle);
 	});
 	return root.querySelectorAll<TranscludeToken>('template').some((template) => {
 		if (template.name === 'Template:Nobots') {

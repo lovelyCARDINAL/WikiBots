@@ -45,7 +45,7 @@ async function processCategoryRedirect(
 		const redirect = redirects.find(({ from }) => from === title);
 		const normalized = redirect && Parser.normalizeTitle(redirect.to);
 		if (!normalized?.valid || normalized.ns !== 14 || normalized.interwiki || redirect?.tofragment
-			|| normalized.fragment !== undefined || !normalized.main || normalized.title === Parser.normalizeTitle(title).title) {
+			|| normalized.fragment !== undefined || !normalized.main || normalized.getTitle() === Parser.normalizeTitle(title).getTitle()) {
 			console.warn(`${site} ${title}：找不到重定向目标`);
 			return;
 		}

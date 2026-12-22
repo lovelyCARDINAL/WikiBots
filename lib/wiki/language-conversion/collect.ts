@@ -313,7 +313,7 @@ function parseSingleConversionPage(
 	if (!title) {
 		return;
 	}
-	const normalizedTitle = Parser.normalizeTitle(title).title;
+	const normalizedTitle = Parser.normalizeTitle(title).getTitle();
 	const meta = pageMetaByTitle.get(normalizedTitle) || { ns: page.ns ?? 0 };
 	const content = page?.revisions?.[0]?.content;
 	if (!content) {
@@ -395,7 +395,7 @@ export async function parseAllConversionPages(
 	const conversionOfPage = Object.create(null) as Record<string, ConversionEntry>;
 	const rawGroupData = Object.create(null) as Record<string, RawGroupEntry>;
 	const vocabOwners = new Map<string, Set<string>>();
-	const pageMetaByTitle = new Map(allConversionPages.map((p) => [Parser.normalizeTitle(p.title).title, p]));
+	const pageMetaByTitle = new Map(allConversionPages.map((p) => [Parser.normalizeTitle(p.title).getTitle(), p]));
 
 	const convTitleBatches = splitAndJoin(allConversionPages.map((p) => p.title), REVISION_CONTENT_BATCH_SIZE);
 	await mapLimit(convTitleBatches, 2, async (titlesBatch) => {
@@ -474,7 +474,7 @@ function collectTranscludedRules(
 function getCGroupRedirectTitle(page: RawGroupEntry, redirect: string): string {
 	const title = Parser.normalizeTitle(redirect);
 	// Template transclusion loads the whole redirect target, not a linked section.
-	return page.noteTARedirect === 'template' && /^Template:/i.test(title.title) ? title.title : title.toString();
+	return page.noteTARedirect === 'template' && /^Template:/i.test(title.getTitle()) ? title.getTitle() : title.toString();
 }
 
 export function resolveGroupRules(
@@ -593,11 +593,11 @@ function collectNoteTARuleChecks(
 				targetTitle = getCGroupRedirectTitle(page, page.redirectTo);
 			} else if (Object.hasOwn(wikiRedirects, group)) {
 				const { from, to } = wikiRedirects[group];
-				const source = Parser.normalizeTitle(from).title;
-				if (page && Parser.normalizeTitle(page.pageTitle).title !== source) {
+				const source = Parser.normalizeTitle(from).getTitle();
+				if (page && Parser.normalizeTitle(page.pageTitle).getTitle() !== source) {
 					return null;
 				}
-				targetTitle = Parser.normalizeTitle(to).title;
+				targetTitle = Parser.normalizeTitle(to).getTitle();
 				redirects.set(source, targetTitle);
 			} else {
 				return null;
@@ -607,7 +607,7 @@ function collectNoteTARuleChecks(
 			}
 			const next = getGroupNameFromTitle(targetTitle).replaceAll('_', ' ');
 			const nextTitle = rawGroups[next]?.pageTitle ?? wikiRedirects[next]?.from;
-			if (!nextTitle || Parser.normalizeTitle(nextTitle).title !== targetTitle
+			if (!nextTitle || Parser.normalizeTitle(nextTitle).getTitle() !== targetTitle
 				|| getGroupRuleSource(rawGroups, redirectAliases, next).canonical !== canonical) {
 				return null;
 			}
@@ -647,7 +647,7 @@ export function getNoteTAGroupPlan(
 			|| target.redirectTo || getNoteTARedirectTarget(source, rawGroups) !== canonical) {
 			continue;
 		}
-		const modules = [alias, canonical].map((name) => Parser.normalizeTitle(`Module:CGroup/${ name}`).title);
+		const modules = [alias, canonical].map((name) => Parser.normalizeTitle(`Module:CGroup/${ name}`).getTitle());
 		if (modules.some((title) => moduleTitles.has(title))) {
 			continue;
 		}
@@ -689,7 +689,7 @@ export async function verifyNoteTAAliasSnapshot(
 		const pages = new Map(
 			Object.values(data?.query?.pages ?? {})
 				.filter((page): page is QueryPage & { title: string } => Boolean(page.title))
-				.map((page) => [Parser.normalizeTitle(page.title).title, page]),
+				.map((page) => [Parser.normalizeTitle(page.title).getTitle(), page]),
 		);
 		for (const title of titles.split('|')) {
 			const page = pages.get(title);
@@ -704,7 +704,7 @@ export async function verifyNoteTAAliasSnapshot(
 		const current = new Map<string, string>();
 		for (const { from, to, tofragment } of data?.query?.redirects ?? []) {
 			if (from && to && tofragment === undefined) {
-				current.set(Parser.normalizeTitle(from).title, Parser.normalizeTitle(to).title);
+				current.set(Parser.normalizeTitle(from).getTitle(), Parser.normalizeTitle(to).getTitle());
 			}
 		}
 		for (const from of titles.split('|')) {

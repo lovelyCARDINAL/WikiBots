@@ -12,12 +12,12 @@ function removeCategory(category: CategoryToken): void {
 }
 
 export function updatePageCategories(wikitext: WikiToken, target: string, variants: Set<string>, keepCategoryLinks = false): void {
-	const targetName = Parser.normalizeTitle(`Category:${target}`).title;
-	const variantNames = new Set(Array.from(variants, (item) => Parser.normalizeTitle(`Category:${item}`).title));
+	const targetName = Parser.normalizeTitle(`Category:${target}`).getTitle();
+	const variantNames = new Set(Array.from(variants, (item) => Parser.normalizeTitle(`Category:${item}`).getTitle()));
 	const categories = wikitext.querySelectorAll<CategoryToken>('category');
-	let targetCategory = categories.find((cat) => Parser.normalizeTitle(cat.name).title === targetName);
+	let targetCategory = categories.find((cat) => Parser.normalizeTitle(cat.name).getTitle() === targetName);
 	for (const category of categories) {
-		if (category === targetCategory || !variantNames.has(Parser.normalizeTitle(category.name).title)) {
+		if (category === targetCategory || !variantNames.has(Parser.normalizeTitle(category.name).getTitle())) {
 			continue;
 		}
 		if (targetCategory && !keepCategoryLinks) {

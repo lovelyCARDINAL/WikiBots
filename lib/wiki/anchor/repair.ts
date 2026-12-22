@@ -58,7 +58,7 @@ interface AnchorRepairOptions extends AnchorTaskOptions {
 function pageHasLinkTo(
 	content: string | WikiToken, targetTitle: string, targetAnchor: string, pageTitle: string, sectionLinkTemplates?: RegExp,
 ): boolean {
-	const normTarget = Parser.normalizeTitle(targetTitle).title;
+	const normTarget = Parser.normalizeTitle(targetTitle).getTitle();
 	const normAnchor = normalizeAnchor(targetAnchor);
 	for (const { title, anchor } of scanSectionLinks(content, pageTitle, sectionLinkTemplates)) {
 		if (title === normTarget && anchor === normAnchor) {
@@ -124,7 +124,7 @@ async function rewriteCandidatePage({
 	}
 
 	const originalRoot = Parser.parse(content);
-	const isSelf = Parser.normalizeTitle(pageTitle).title === normalizedTarget;
+	const isSelf = Parser.normalizeTitle(pageTitle).getTitle() === normalizedTarget;
 	// An incomplete window still proves the explicit renames it contains. Do not
 	// infer additional renames from older history, variants or fuzzy matches.
 	const unresolved = historyTruncated ? new Set<string>()
@@ -220,7 +220,7 @@ async function processCandidatePage(
 	if (parsedPageTitle.isTalkPage()) {
 		return;
 	}
-	const talkTitle = parsedPageTitle.toTalkPage().title;
+	const talkTitle = parsedPageTitle.toTalkPage().getTitle();
 	if (!isEditableAnchorPage(talkTitle, options.skipNamespaces)) {
 		return;
 	}
@@ -234,7 +234,7 @@ async function processCandidatePage(
 			return;
 		}
 		const { targetTitles, state: { brokenAnchors, finalAnchors } } = refreshed;
-		const isSelf = parsedPageTitle.title === normalizedTarget;
+		const isSelf = parsedPageTitle.getTitle() === normalizedTarget;
 		// Reparse fresh revisions and serialized rewrites; the mutated tree can have
 		// different structure than the saved wikitext would parse to.
 		const latestRoot = (retry ? undefined : rewritten.unchangedRoot) ?? Parser.parse(latestContent);
@@ -308,17 +308,17 @@ async function processTargetPage(
 	canStart?: () => boolean,
 	configuredSubpages = new Set<string>(),
 ): Promise<void> {
-	const normalizedTarget = Parser.normalizeTitle(targetTitle).title;
+	const normalizedTarget = Parser.normalizeTitle(targetTitle).getTitle();
 	const extraRoot = options.getAdditionalArchiveRoot?.(normalizedTarget);
-	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).title}/`;
+	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).getTitle()}/`;
 	const lookupArchives = extraRoot && ((anchors: ReadonlySet<string>) => buildArchiveMap(api, normalizedTarget, configuredSubpages, ignoredPages, pageRun, options, anchors));
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, targetTitle, options.skipNamespaces);
 	const includeTitle = (title: string): boolean => {
 		const parsed = Parser.normalizeTitle(title);
 		return isEditableAnchorPage(title, options.skipNamespaces)
 			&& !options.skipLinkSourceNamespaces?.has(parsed.ns)
-			&& !ignoredPages.has(parsed.title)
-			&& (!extraPrefix || !parsed.title.startsWith(extraPrefix));
+			&& !ignoredPages.has(parsed.getTitle())
+			&& (!extraPrefix || !parsed.getTitle().startsWith(extraPrefix));
 	};
 	const maxBacklinks = options.maxBacklinks ?? DEFAULT_MAX_BACKLINKS;
 	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, {
@@ -378,7 +378,7 @@ async function sweepTalkPage(
 	options: AnchorRepairOptions,
 	signal: AbortSignal,
 ): Promise<void> {
-	const subjectTitle = Parser.normalizeTitle(talkTitle).toSubjectPage().title;
+	const subjectTitle = Parser.normalizeTitle(talkTitle).toSubjectPage().getTitle();
 	const [talkRevision, subjectContent] = await Promise.all([
 		fetchPageRevision(api, talkTitle),
 		fetchPageContent(api, subjectTitle),
@@ -433,7 +433,7 @@ async function cleanupResolvedBrokenAnchors(
 			const parsed = Parser.normalizeTitle(item.title);
 			if (parsed.isTalkPage()
 				&& isAnchorScanAllowed(item.title, options.skipNamespaces)
-				&& isAnchorScanAllowed(parsed.toSubjectPage().title, options.skipNamespaces)) {
+				&& isAnchorScanAllowed(parsed.toSubjectPage().getTitle(), options.skipNamespaces)) {
 				talkPages.push(item.title);
 			}
 		}
@@ -447,7 +447,7 @@ async function cleanupResolvedBrokenAnchors(
 
 	const anchorCache = new Map<string, Set<string>>();
 	const makeLookup = (cache: Map<string, Set<string>>) => async (targetTitle: string): Promise<Set<string>> => {
-		const norm = Parser.normalizeTitle(targetTitle).title;
+		const norm = Parser.normalizeTitle(targetTitle).getTitle();
 		if (cache.has(norm)) {
 			return cache.get(norm)!;
 		}
@@ -514,7 +514,7 @@ async function repairAnchorWindows(
 			};
 			try {
 				const targets = await windowTargets(api, since, until, (title) => {
-					const normalized = Parser.normalizeTitle(title).title;
+					const normalized = Parser.normalizeTitle(title).getTitle();
 					return isAnchorScanAllowed(title, options.skipNamespaces) && !ignoredPages.has(normalized)
 						? normalized : undefined;
 				}, withinBudget);
@@ -571,13 +571,13 @@ async function repairAnchors(
 	options: AnchorRepairOptions,
 	pageRun: AnchorPageRun,
 ): Promise<void> {
-	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
-	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));
+	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).getTitle()));
+	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).getTitle()));
 	const resolveVariantRenames = createVariantRenameResolver(api);
 	const nowMs = Date.now();
 	const minSinceMs = nowMs - MAX_LOOKBACK_MS;
 	if (targetTitle) {
-		if (ignoredPages.has(Parser.normalizeTitle(targetTitle).title)) {
+		if (ignoredPages.has(Parser.normalizeTitle(targetTitle).getTitle())) {
 			logger.warn(`${c.page(targetTitle)} is excluded by ignorePages.`);
 			return;
 		}

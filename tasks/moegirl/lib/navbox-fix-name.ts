@@ -25,7 +25,7 @@ export function planMoegirlNavboxName(content: string, title: string): { text: s
 	if (wikitext.toString() !== content) {
 		return;
 	}
-	const normalizedTitle = Parser.normalizeTitle(title).title;
+	const normalizedTitle = Parser.normalizeTitle(title).getTitle();
 	let count = 0;
 	for (const navbox of wikitext.querySelectorAll<TranscludeToken>(navSelector)) {
 		if (navbox.getRootNode() !== wikitext) {
@@ -45,7 +45,7 @@ export function planMoegirlNavboxName(content: string, title: string): { text: s
 		const name = original?.trim();
 		if (original !== undefined && name) {
 			const oldTitle = Parser.normalizeTitle(`Template:${name}`);
-			if (oldTitle.valid && oldTitle.fragment === undefined && oldTitle.title !== normalizedTitle) {
+			if (oldTitle.valid && oldTitle.fragment === undefined && oldTitle.getTitle() !== normalizedTitle) {
 				arg.setValue(replaceLiteralField(field, original, titleValue, false));
 				count++;
 				continue;

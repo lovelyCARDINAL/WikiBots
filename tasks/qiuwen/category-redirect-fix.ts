@@ -65,23 +65,23 @@ export function resolveBatchCategoryTargets(
 ): ReadonlyMap<string, string> {
 	const edges = new Map<string, string | undefined>();
 	for (const { from, to, tofragment } of redirects) {
-		const source = categoryTitle(from)?.title;
+		const source = categoryTitle(from)?.getTitle();
 		if (source) {
-			edges.set(source, !tofragment ? categoryTitle(to)?.title : undefined);
+			edges.set(source, !tofragment ? categoryTitle(to)?.getTitle() : undefined);
 		}
 	}
 	for (const { pageid, title } of pages) {
-		const source = categoryTitle(title)?.title;
+		const source = categoryTitle(title)?.getTitle();
 		if (source && !edges.has(source)) {
 			const target = extractSoftCategoryRedirect(contentByPageId.get(pageid) ?? '');
-			edges.set(source, target ? categoryTitle(`Category:${target}`)?.title : undefined);
+			edges.set(source, target ? categoryTitle(`Category:${target}`)?.getTitle() : undefined);
 		}
 	}
 
 	const resolved = new Map<string, string>();
 	for (const { title } of pages) {
 		const visited = new Set<string>();
-		let target = categoryTitle(title)?.title;
+		let target = categoryTitle(title)?.getTitle();
 		while (target && edges.has(target) && !visited.has(target)) {
 			visited.add(target);
 			target = edges.get(target);
