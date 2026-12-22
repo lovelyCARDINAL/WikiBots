@@ -1059,10 +1059,7 @@ function linkTokenToEntry(link: LinkToken): NoticeSectionEntry | null {
 	if (!key) {
 		return null;
 	}
-	const target = link.firstChild?.text().trim() || link.link?.title || key;
-	const label = link.innerText.trim() || target;
-	const safeTarget = target.replaceAll('`', 'ˋ');
-	const display = label === safeTarget ? `\`${safeTarget}\`` : `${label}（\`${safeTarget}\`）`;
+	const display = link.innerText.trim() || link.firstChild?.text().trim() || link.link?.title || key;
 	return { key, display };
 }
 

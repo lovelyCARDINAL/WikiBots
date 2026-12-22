@@ -566,7 +566,7 @@ test('parseMoeskinContent skips commented-out legacy outer containers and format
 
 	assert.ok(report.includes('## Moeskin公告测试部署报告'));
 	assert.ok(report.includes('- 公告：1\n- 7日内新通告：1（+1）\n- 讨论中事项：0\n- 投票中事项：0（-2）\n- 已结束投票：0'));
-	assert.ok(report.includes('#### 7日内新通告\n- + 新通告（`萌娘百科:管理员通告版#h-新通告(2026.12.22)-20261222010000`）'));
-	assert.ok(report.includes('#### 投票中事项\n- - A（`萌娘百科 talk:提案/讨论中提案/A`）\n- - B（`萌娘百科 talk:提案/讨论中提案/B`）'));
+	assert.ok(report.includes('#### 7日内新通告\n- + 新通告'));
+	assert.ok(report.includes('#### 投票中事项\n- - A\n- - B'));
 	assert.ok(report.includes('[oldid=8825000](<https://mzh.moegirl.org.cn/index.php?oldid=8825000>)'));
 });
