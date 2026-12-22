@@ -1,6 +1,6 @@
 name: "[moegirl] Manual"
 run-name: >-
-  [moegirl] ${{ inputs.task }}${{ inputs.task == 'news-sender' && format(' (type={0})', inputs.number) || '' }}
+  [moegirl] ${{ inputs.task }}${{ inputs.task == 'news-sender' && format(' (type={0})', inputs.number) || inputs.task == 'announce-deploy' && format(' (skin={0})', inputs.skin) || '' }}
 
 on:
   workflow_dispatch:
@@ -11,6 +11,7 @@ on:
         required: true
         default: interface-deploy
         options:
+          - announce-deploy
           - interface-deploy
           - news-sender
           - test
@@ -36,6 +37,14 @@ on:
         description: "interface-deploy: exact MediaWiki resource or Widget title (blank = all)"
         type: string
         required: false
+      skin:
+        description: "announce-deploy: target skin"
+        type: choice
+        required: false
+        default: moeskin
+        options:
+          - moeskin
+          - vector2022
 
 env:
   MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
@@ -238,6 +247,35 @@ jobs:
           MOEGIRL_EXCLUSIVE_TASK: news-sender
           NEWS_LOCK_SHA: ${{ needs.news-sender-lock.outputs.sha }}
         run: bash scripts/interface-deploy-lock.sh release "$NEWS_LOCK_SHA"
+
+  announce-deploy:
+    concurrency:
+      queue: max
+      group: moegirl-announce-deploy
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main' && inputs.task == 'announce-deploy'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Run announce-deploy
+        id: deploy
+        env:
+          ACTIONS_REPORT: ${{ runner.temp }}/actions.md
+          ANNOUNCE_SKIN: ${{ inputs.skin }}
+          ZH_ABOT: ${{ secrets.ZH_ABOT }}
+        run: npm run bot -- announce-deploy "$ANNOUNCE_SKIN"
+      - name: Upload deployment report
+        if: ${{ !cancelled() && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: announce-deploy-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/actions.md
+          if-no-files-found: error
 
   test:
     concurrency:
