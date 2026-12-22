@@ -39,7 +39,7 @@ test('a private task hides success payloads, identities, exceptions and Actions 
 	t.mock.method(console, 'error', capture);
 
 	const loginApi = {
-		baseURL: 'https://wiki.example.invalid/api.php',
+		config: { baseURL: 'https://wiki.example.invalid/api.php' },
 		postWithToken: () => Promise.resolve({ data: { clientlogin: { status: 'PASS', username: privateText } } }),
 	} as unknown as MediaWikiApi;
 	const successResponse = { data: { userrights: { user: privateText } } };

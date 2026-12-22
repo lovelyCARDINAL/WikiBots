@@ -57,7 +57,7 @@ async function loginWithBotPassword(
 	username: string,
 	password: string,
 	retry = WRITE_MAX_ATTEMPTS,
-	site = getWikiSiteLabel(api.baseURL),
+	site = getWikiSiteLabel(api.config.baseURL),
 ): Promise<void> {
 	try {
 		const result = await api.login(username, password, undefined, { retry, noCache: true });
