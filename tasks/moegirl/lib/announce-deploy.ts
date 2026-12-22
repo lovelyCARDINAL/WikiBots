@@ -1168,6 +1168,7 @@ export function formatAllnoticeReport(options: {
 	afterContent: string;
 	changed: boolean;
 	revId?: number;
+	oldRevId?: number;
 }): string[] {
 	const diffs = diffAllnoticeSections(options.skin, options.beforeContent, options.afterContent);
 	const changedDiffs = diffs.filter((diff) => diff.added.length > 0 || diff.removed.length > 0);
@@ -1190,7 +1191,15 @@ export function formatAllnoticeReport(options: {
 	const statusLine = options.changed ? `已更新 \`${options.targetTitle}\`。` : `\`${options.targetTitle}\` 内容无变动，跳过更新。`;
 	lines.push('', '### 结果', '', statusLine);
 	if (options.revId !== undefined) {
-		lines.push('', `- [oldid=${options.revId}](<https://mzh.moegirl.org.cn/index.php?oldid=${options.revId}>)`);
+		const oldidLink = `[oldid=${options.revId}](<https://mzh.moegirl.org.cn/index.php?oldid=${options.revId}>)`;
+		if (options.changed) {
+			const diffUrl = options.oldRevId !== undefined
+				? `https://mzh.moegirl.org.cn/index.php?diff=${options.revId}&oldid=${options.oldRevId}`
+				: `https://mzh.moegirl.org.cn/index.php?diff=prev&oldid=${options.revId}`;
+			lines.push('', `- ${oldidLink} · [diff](<${diffUrl}>)`);
+		} else {
+			lines.push('', `- ${oldidLink}`);
+		}
 	}
 
 	return lines;

@@ -428,6 +428,7 @@ async function main(): Promise<void> {
 			afterContent: nextContent,
 			changed: !edit?.nochange,
 			revId: finalRevId,
+			oldRevId: edit?.oldrevid ?? currentRevId,
 		}));
 	} catch (error) {
 		await appendReport([

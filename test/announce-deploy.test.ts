@@ -562,11 +562,12 @@ test('parseMoeskinContent skips commented-out legacy outer containers and format
 		afterContent: nextMoeskin,
 		changed: true,
 		revId: 8825000,
+		oldRevId: 8824150,
 	}).join('\n');
 
 	assert.ok(report.includes('## Moeskin公告测试部署报告'));
 	assert.ok(report.includes('- 公告：1\n- 7日内新通告：1（+1）\n- 讨论中事项：0\n- 投票中事项：0（-2）\n- 已结束投票：0'));
 	assert.ok(report.includes('#### 7日内新通告\n- 新增：新通告'));
 	assert.ok(report.includes('#### 投票中事项\n- 移除：A\n- 移除：B'));
-	assert.ok(report.includes('[oldid=8825000](<https://mzh.moegirl.org.cn/index.php?oldid=8825000>)'));
+	assert.ok(report.includes('[oldid=8825000](<https://mzh.moegirl.org.cn/index.php?oldid=8825000>) · [diff](<https://mzh.moegirl.org.cn/index.php?diff=8825000&oldid=8824150>)'));
 });
