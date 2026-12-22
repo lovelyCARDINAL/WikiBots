@@ -31,10 +31,10 @@ export function updateInvalidCGroupTalkPage(
 	unregisteredTemplate = DEFAULT_UNREGISTERED_TEMPLATE,
 ): { changed: boolean; content: string; removed: boolean } {
 	const template = Parser.normalizeTitle(unregisteredTemplate, 10);
-	const normalizedTitle = template.title.toLowerCase();
+	const normalizedTitle = template.getTitle().toLowerCase();
 	const root = Parser.parse(talkContent);
 	const [existing, ...duplicates] = root.querySelectorAll<TranscludeToken>('template')
-		.filter((t) => Parser.normalizeTitle(t.name, 10).title.toLowerCase() === normalizedTitle);
+		.filter((t) => Parser.normalizeTitle(t.name, 10).getTitle().toLowerCase() === normalizedTitle);
 
 	if (!unregisteredGroups.length) {
 		if (!existing) {

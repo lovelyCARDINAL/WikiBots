@@ -225,7 +225,7 @@ export async function processSingleNoteTAPage(
 			result = processNoteTAArticle(content, { ...articleOptions, groupAlias: resolvedAliases });
 		}
 	}
-	const talkTitle = Parser.normalizeTitle(pageTitle).toTalkPage().title;
+	const talkTitle = Parser.normalizeTitle(pageTitle).toTalkPage().getTitle();
 	const needsTalkCheck = result.unregisteredGroups.length > 0 || invalidTalkPages.has(talkTitle);
 	if ((result.changed || needsTalkCheck) && validateGroupSnapshot && !await validateGroupSnapshot(result.usedGroups)) {
 		console.warn(`跳过 ${pageTitle}：公共转换组别名来源已变化或无法确认。`);

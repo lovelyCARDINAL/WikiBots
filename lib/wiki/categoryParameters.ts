@@ -68,7 +68,7 @@ export function replaceLiteralField({ parts }: ParameterField, original: string,
 export function categoryName(value: string): string | undefined {
 	// Templates supply the category namespace, so prefixes in the parameter are part of its name.
 	const normalized = Parser.normalizeTitle(`Category:${value}`);
-	return normalized.valid && normalized.fragment === undefined ? normalized.title : undefined;
+	return normalized.valid && normalized.fragment === undefined ? normalized.getTitle() : undefined;
 }
 
 export function updateCategoryParameter(arg: ParameterToken, target: string, variants: ReadonlySet<string>, suffix = ''): void {

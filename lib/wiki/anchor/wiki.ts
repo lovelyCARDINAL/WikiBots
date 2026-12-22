@@ -24,7 +24,7 @@ export function getRequestedAnchorPage(argument?: string): string | undefined {
 	if (!title.valid || title.interwiki || title.ns < 0 || title.fragment !== undefined) {
 		throw new Error('Expected a single local page title without a section fragment.');
 	}
-	return title.title;
+	return title.getTitle();
 }
 
 /**
@@ -35,7 +35,7 @@ export async function getTargetLinks(
 	title: string,
 	skipNamespaces?: ReadonlySet<number>,
 ): Promise<{ titles: Set<string>; sectionRedirects: Set<string> }> {
-	const titles = new Set([Parser.normalizeTitle(title).title]);
+	const titles = new Set([Parser.normalizeTitle(title).getTitle()]);
 	const sectionRedirects = new Set<string>();
 	for await (const data of paginate<{
 		query?: { pages?: Record<string, { redirects?: Array<{ title: string; fragment?: string }> }> };
@@ -48,7 +48,7 @@ export async function getTargetLinks(
 		for (const page of Object.values(data?.query?.pages || {})) {
 			for (const rd of page.redirects || []) {
 				if (rd.title && isAnchorScanAllowed(rd.title, skipNamespaces)) {
-					const normalized = Parser.normalizeTitle(rd.title).title;
+					const normalized = Parser.normalizeTitle(rd.title).getTitle();
 					titles.add(normalized);
 					if (rd.fragment) {
 						sectionRedirects.add(normalized);
@@ -106,7 +106,7 @@ export async function getBacklinks(
 		})) {
 			for (const item of data?.query?.backlinks || []) {
 				if (item.title && (!includeTitle || includeTitle(item.title))) {
-					backlinks.add(Parser.normalizeTitle(item.title).title);
+					backlinks.add(Parser.normalizeTitle(item.title).getTitle());
 					if (maxBacklinks !== undefined && backlinks.size > maxBacklinks) {
 						return { titles: [], exceededLimit: true };
 					}

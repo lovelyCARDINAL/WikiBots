@@ -35,10 +35,10 @@ async function collectArchiveBoards(
 	api: MediaWikiApi,
 	botConfig: FixAnchorConfig,
 ): Promise<string[]> {
-	const boards = new Set(botConfig.archivePages.map((t) => Parser.normalizeTitle(t).title));
+	const boards = new Set(botConfig.archivePages.map((t) => Parser.normalizeTitle(t).getTitle()));
 	const templates = botConfig.archiveTemplates.map((tpl) => tpl.startsWith('Template:') ? tpl : `Template:${tpl}`);
 	for await (const { title } of queryTemplateTransclusions(api, templates, { nonRedirects: true })) {
-		const norm = Parser.normalizeTitle(title).title;
+		const norm = Parser.normalizeTitle(title).getTitle();
 		const subpagePath = norm.split('/').slice(1);
 		const path = subpagePath.join('/');
 		const lastSegments = subpagePath.slice(-2);
@@ -77,7 +77,7 @@ async function listArchiveSubpages(
 	ignoredPages: Set<string>,
 ): Promise<string[] | undefined> {
 	const parsed = Parser.normalizeTitle(boardTitle);
-	const prefix = `${parsed.title}/`;
+	const prefix = `${parsed.getTitle()}/`;
 	const subpages: string[] = [];
 	for await (const data of paginate(api, {
 		list: 'allpages',
@@ -91,7 +91,7 @@ async function listArchiveSubpages(
 			return;
 		}
 		for (const page of data?.query?.allpages || []) {
-			const title = page.title && Parser.normalizeTitle(page.title).title;
+			const title = page.title && Parser.normalizeTitle(page.title).getTitle();
 			if (!title || !title.startsWith(prefix) || ignoredPages.has(title)) {
 				continue;
 			}
@@ -122,8 +122,8 @@ async function listCategorizedArchives(
 	signal: AbortSignal,
 ): Promise<string[] | undefined> {
 	const parsed = Parser.normalizeTitle(root.title);
-	const category = Parser.normalizeTitle(root.category).title;
-	const prefix = `${parsed.title}/`;
+	const category = Parser.normalizeTitle(root.category).getTitle();
+	const prefix = `${parsed.getTitle()}/`;
 	const found: string[] = [];
 	for await (const data of paginate<{
 		query?: { pages?: Record<string, { title: string; categories?: { title: string }[] }> };
@@ -143,10 +143,10 @@ async function listCategorizedArchives(
 			return;
 		}
 		for (const page of Object.values(data.query?.pages ?? {})) {
-			const { title } = Parser.normalizeTitle(page.title);
+			const title = Parser.normalizeTitle(page.title).getTitle();
 			if (title.startsWith(prefix) && !ignoredPages.has(title)
 				&& isArchiveSubpagePath(title.slice(prefix.length))
-				&& page.categories?.some(({ title: entry }) => Parser.normalizeTitle(entry).title === category)) {
+				&& page.categories?.some(({ title: entry }) => Parser.normalizeTitle(entry).getTitle() === category)) {
 				found.push(title);
 			}
 		}
@@ -239,7 +239,7 @@ async function processArchiveBoard(
 ): Promise<void> {
 	const { sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
 	const extraRoot = options.getAdditionalArchiveRoot?.(boardTitle);
-	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).title}/`;
+	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).getTitle()}/`;
 	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, options);
 	if (!archiveMap?.unique.size) {
 		return;
@@ -247,7 +247,7 @@ async function processArchiveBoard(
 
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, boardTitle, skipNamespaces);
 	const includeTitle = (title: string): boolean => {
-		const normalized = Parser.normalizeTitle(title).title;
+		const normalized = Parser.normalizeTitle(title).getTitle();
 		return isEditableAnchorPage(title, skipNamespaces)
 			&& !ignoredPages.has(normalized)
 			&& !normalized.startsWith(`${boardTitle}/`)
@@ -262,7 +262,7 @@ async function processArchiveBoard(
 	}
 	const { titles: backlinks, exceededLimit } = await getBacklinks(api, targetTitles, {
 		maxBacklinks: force ? undefined : remainingBudget,
-		includeTitle: (title) => Parser.normalizeTitle(title).title !== boardTitle && includeTitle(title),
+		includeTitle: (title) => Parser.normalizeTitle(title).getTitle() !== boardTitle && includeTitle(title),
 	});
 	if (exceededLimit) {
 		console.warn(limitWarning);
@@ -290,7 +290,7 @@ async function processArchiveBoard(
 		}
 		const currentTitles = retry ? (await getTargetLinks(api, boardTitle, skipNamespaces)).titles : targetTitles;
 		const result = rewriteAnchorLinks(
-			content, currentTitles, currentArchive.unique, Parser.normalizeTitle(pageTitle).title === boardTitle, undefined, sectionLinkTemplates && {
+			content, currentTitles, currentArchive.unique, Parser.normalizeTitle(pageTitle).getTitle() === boardTitle, undefined, sectionLinkTemplates && {
 				templateNames: sectionLinkTemplates,
 				onMixedArchiveTargets: (template) => console.warn(`[[${pageTitle}]]：章节链接指向多个页面，跳过 ${template}`),
 			},
@@ -324,10 +324,10 @@ export async function runArchiveAnchorRepair(
 	botConfig: FixAnchorConfig,
 	options: ArchiveRepairOptions,
 ): Promise<void> {
-	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).title));
-	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).title));
+	const ignoredPages = new Set(botConfig.ignorePages.map((t) => Parser.normalizeTitle(t).getTitle()));
+	const configuredSubpages = new Set(botConfig.archiveSubpages.map((t) => Parser.normalizeTitle(t).getTitle()));
 	const force = Boolean(requestedTitle);
-	const candidateBoards = requestedTitle ? [Parser.normalizeTitle(requestedTitle).title] : await collectArchiveBoards(api, botConfig);
+	const candidateBoards = requestedTitle ? [Parser.normalizeTitle(requestedTitle).getTitle()] : await collectArchiveBoards(api, botConfig);
 	const boards = candidateBoards.filter((title) => !ignoredPages.has(title)
 		&& isAnchorScanAllowed(title, options.skipNamespaces)
 		&& (force || !configuredSubpages.has(title)));

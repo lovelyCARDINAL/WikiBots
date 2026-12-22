@@ -90,10 +90,10 @@ export async function processNoteTABatches(
 				return;
 			}
 			// Preserve API order and keep the original request titles in the handoff.
-			const returned = new Set(pages.flatMap(({ title }) => title ? [Parser.normalizeTitle(title).title] : []));
+			const returned = new Set(pages.flatMap(({ title }) => title ? [Parser.normalizeTitle(title).getTitle()] : []));
 			const requested = new Map<string, string[]>();
 			for (const title of titlesBatch) {
-				const normalized = Parser.normalizeTitle(title).title;
+				const normalized = Parser.normalizeTitle(title).getTitle();
 				if (!returned.has(normalized)) {
 					// As before, missing or unreadable pages are not retried.
 					pending.delete(title);
@@ -152,7 +152,7 @@ export async function processNoteTABatches(
 						return;
 					}
 				}
-				for (const original of requested.get(Parser.normalizeTitle(title).title) ?? []) {
+				for (const original of requested.get(Parser.normalizeTitle(title).getTitle()) ?? []) {
 					pending.delete(original);
 				}
 			});
@@ -188,14 +188,14 @@ export async function selectActiveNoteTAPages(
 	const knownSubjects = new Set<string>();
 	for (const [title, touched] of noteTAPages) {
 		const subject = Parser.normalizeTitle(title);
-		knownSubjects.add(subject.title);
-		if ((touched ? Date.parse(touched) : 0) >= cutoffMs || invalidTalkPages.has(subject.toTalkPage().title)) {
+		knownSubjects.add(subject.getTitle());
+		if ((touched ? Date.parse(touched) : 0) >= cutoffMs || invalidTalkPages.has(subject.toTalkPage().getTitle())) {
 			activePages.add(title);
 		}
 	}
 
 	// A stale notice may outlive NoteTA on its subject. Check that those subjects still exist.
-	const noticeOnly = [...new Set([...invalidTalkPages].map((title) => Parser.normalizeTitle(title).toSubjectPage().title))]
+	const noticeOnly = [...new Set([...invalidTalkPages].map((title) => Parser.normalizeTitle(title).toSubjectPage().getTitle()))]
 		.filter((title) => !knownSubjects.has(title));
 	await mapLimit(splitAndJoin(noticeOnly, 500), 3, async (titles) => {
 		try {
@@ -270,7 +270,7 @@ export async function runLanguageConversionInspection(
 	const allConversionPages = [...cgroupPages, ...sysPages];
 	console.log(`Discovered ${cgroupPages.length} CGroup pages and ${sysPages.length} system conversion pages.`);
 
-	const activeCategoryTitles = new Set(active.map((p) => Parser.normalizeTitle(p.title).title));
+	const activeCategoryTitles = new Set(active.map((p) => Parser.normalizeTitle(p.title).getTitle()));
 	const { conversionOfPage, rawGroupData, vocabOwners } = await parseAllConversionPages(
 		api,
 		allConversionPages,
@@ -308,7 +308,7 @@ export async function runLanguageConversionInspection(
 	for await (const data of paginate(api, { list: 'embeddedin', eititle: unregisteredTemplate, eilimit: 'max' })) {
 		for (const item of data?.query?.embeddedin || []) {
 			if (item.title && Parser.normalizeTitle(item.title).isTalkPage()) {
-				invalidTalkPages.add(Parser.normalizeTitle(item.title).title);
+				invalidTalkPages.add(Parser.normalizeTitle(item.title).getTitle());
 			}
 		}
 	}
@@ -343,7 +343,7 @@ export async function runLanguageConversionInspection(
 	const moduleTitles = new Set([
 		...modPrefix.map((page) => page.title),
 		...active.filter((page) => page.ns === 828).map((page) => page.title),
-	].map((title) => Parser.normalizeTitle(title).title));
+	].map((title) => Parser.normalizeTitle(title).getTitle()));
 	const noteTAPlan = getNoteTAGroupPlan(rawGroupData, groupRules, redirectAliases, moduleTitles, wikiRedirects);
 
 	const groupAlias = await buildConversionAliases(

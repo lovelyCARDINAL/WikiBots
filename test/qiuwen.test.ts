@@ -74,7 +74,7 @@ describe('qiuwen tasks', () => {
 		assert.equal(extractSoftCategoryRedirect('普通分类页'), undefined);
 
 		useQiuwenParser();
-		assert.equal(Parser.normalizeTitle('QW:首页').title, 'Project:首页');
+		assert.equal(Parser.normalizeTitle('QW:首页').getTitle(), 'Project:首页');
 		const root = Parser.parse('[[Category:旧分类|A]]\n[[Category:另一分类]]');
 		updatePageCategories(root, '新分类', new Set(['旧分类', '舊分類']));
 		assert.equal(root.toString(), '[[Category:新分类|A]]\n[[Category:另一分类]]');

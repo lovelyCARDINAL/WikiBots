@@ -60,7 +60,7 @@ await runTask('Navbox/article', async () => {
 			const template = wikitext.querySelector<TranscludeToken>('template:regex("name, /^Template:(?:Navbox(?:_with_collapsible_groups|_with_columns)?|大家族(?:模板)?)$/i"), magic-word#invoke[module=Module:Nav]');
 			if (template) {
 				const name = template.getValue('name')?.trim();
-				const talkpage = Parser.normalizeTitle(title).toTalkPage().title;
+				const talkpage = Parser.normalizeTitle(title).toTalkPage().getTitle();
 				navdata.add([talkpage, name]);
 			}
 		}
@@ -75,7 +75,7 @@ await runTask('Navbox/article', async () => {
 		cmprop: 'title',
 	}, {
 		retry: 25,
-	}).then(({ data }) => new Set((data?.query?.categorymembers ?? []).map(({ title }) => Parser.normalizeTitle(title).title)));
+	}).then(({ data }) => new Set((data?.query?.categorymembers ?? []).map(({ title }) => Parser.normalizeTitle(title).getTitle())));
 
 	for (const data of navdata) {
 		if (talkpages.has(data[0]) || data[0] === 'Help_talk:常用模板' || data[0] === 'Help_talk:Navbox问与答') {

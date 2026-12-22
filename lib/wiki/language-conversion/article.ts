@@ -324,7 +324,7 @@ function processNoteTAArticle(
 	content: string,
 	{ groupRules, groupAlias, noteTATemplates, systemConversion = null }: ProcessNoteTAOptions,
 ): { changed: boolean; content: string; summaryParts: string[]; unregisteredGroups: string[]; usedGroups: ReadonlySet<string> } {
-	const noteTATemplateSet = new Set(Array.from(noteTATemplates ?? ['Template:NoteTA'], (title) => Parser.normalizeTitle(title).title));
+	const noteTATemplateSet = new Set(Array.from(noteTATemplates ?? ['Template:NoteTA'], (title) => Parser.normalizeTitle(title).getTitle()));
 	const allowedLangs = getSupportedLangCodes();
 	const root = Parser.parse(content);
 	const ctx: NoteTAContext = {

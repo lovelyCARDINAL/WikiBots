@@ -9,7 +9,7 @@ function categoryTitle(value: string) {
 	return title.valid && title.ns === 14 && !title.interwiki && title.fragment === undefined ? title : undefined;
 }
 
-const keyOf = (title: string) => categoryTitle(title)?.title;
+const keyOf = (title: string) => categoryTitle(title)?.getTitle();
 
 async function resolveTitles(api: MediaWikiApi, titles: string[]): Promise<Map<string, string | undefined>> {
 	// Match only title conversion, never a redirect to a different category.
@@ -49,7 +49,7 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 		for (const name of variants) {
 			const variant = categoryTitle(`Category:${name}`);
 			if (variant) {
-				knownVariants.add(variant.title);
+				knownVariants.add(variant.getTitle());
 				variantLengths.add([...variant.main.normalize('NFC')].length);
 			}
 		}
@@ -65,8 +65,8 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 			}
 			for (const link of root.querySelectorAll<CategoryToken>('category')) {
 				const title = categoryTitle(link.name);
-				if (title && title.title !== targetKey && !knownVariants.has(title.title) && variantLengths.has([...title.main.normalize('NFC')].length)) {
-					candidates.add(title.title);
+				if (title && title.getTitle() !== targetKey && !knownVariants.has(title.getTitle()) && variantLengths.has([...title.main.normalize('NFC')].length)) {
+					candidates.add(title.getTitle());
 				}
 			}
 		}

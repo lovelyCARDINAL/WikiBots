@@ -70,9 +70,9 @@ describe('config', () => {
 
 	it('useQiuwenParser and useBwikiParser load standalone parser configs', () => {
 		const qiuwenParser = useQiuwenParser();
-		assert.equal(qiuwenParser.normalizeTitle('QW:首页').title, 'Project:首页');
+		assert.equal(qiuwenParser.normalizeTitle('QW:首页').getTitle(), 'Project:首页');
 
 		const bwikiParser = useBwikiParser('valorant');
-		assert.equal(bwikiParser.normalizeTitle('无畏契约:首页').title, 'Project:首页');
+		assert.equal(bwikiParser.normalizeTitle('无畏契约:首页').getTitle(), 'Project:首页');
 	});
 });

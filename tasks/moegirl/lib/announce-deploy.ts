@@ -264,7 +264,7 @@ export function collectAdminNotices(
 }
 
 function normalizeTemplateTitle(name: string): string {
-	return Parser.normalizeTitle(name, 10).title;
+	return Parser.normalizeTitle(name, 10).getTitle();
 }
 
 function hasTemplate(root: WikiToken, templateTitle: string): boolean {
@@ -573,8 +573,8 @@ function normalizeLinkKey(link: LinkToken): string | null {
 	if (!link.link) {
 		return null;
 	}
-	const { title, fragment } = link.link;
-	const cleanFragment = fragment?.replaceAll('_', ' ').trim() ?? '';
+	const title = link.link.getTitle();
+	const cleanFragment = link.link.fragment?.replaceAll('_', ' ').trim() ?? '';
 	if (!cleanFragment || cleanFragment.toLowerCase() === 'mw-page-base') {
 		return title;
 	}
@@ -1059,7 +1059,7 @@ function linkTokenToEntry(link: LinkToken): NoticeSectionEntry | null {
 	if (!key) {
 		return null;
 	}
-	const display = link.innerText.trim() || link.firstChild?.text().trim() || link.link?.title || key;
+	const display = link.innerText.trim() || link.firstChild?.text().trim() || link.link?.getTitle() || key;
 	return { key, display };
 }
 
