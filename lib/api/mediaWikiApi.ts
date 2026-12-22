@@ -257,6 +257,7 @@ function writeRetryPredicate(params: ActionParams, query?: RequestQuery) {
 }
 
 export type BotMediaWikiConfig = MediaWikiNodeInitConfig & {
+	maxAttempts?: number;
 	minRequestIntervalMs?: number;
 	skipRestrictedPageReads?: boolean;
 	requestPacer?: RequestPacer;
@@ -324,11 +325,15 @@ export function createRequestPacer(minIntervalMs: number, maxRetryAfterMs = MAX_
 
 export class BotMediaWikiApi extends MediaWikiApi {
 	readonly skipRestrictedPageReads: boolean;
+	private readonly maxReadAttempts: number;
+	private readonly maxWriteAttempts: number;
 	private readonly attemptBudget = new AsyncLocalStorage<AttemptBudget>();
 
-	constructor({ minRequestIntervalMs = 0, requestPacer, skipRestrictedPageReads = false, ...config }: BotMediaWikiConfig) {
+	constructor({ minRequestIntervalMs = 0, requestPacer, skipRestrictedPageReads = false, maxAttempts, ...config }: BotMediaWikiConfig) {
 		super({ throwOnApiError: true, ...config });
 		this.skipRestrictedPageReads = skipRestrictedPageReads;
+		this.maxReadAttempts = getAttemptLimit(maxAttempts, READ_MAX_ATTEMPTS);
+		this.maxWriteAttempts = getAttemptLimit(maxAttempts, WRITE_MAX_ATTEMPTS);
 		const pacer = requestPacer ?? (minRequestIntervalMs > 0 ? createRequestPacer(minRequestIntervalMs) : undefined);
 		this.request.on('beforeActualFetch', async (ctx) => {
 			const budget = this.attemptBudget.getStore();
@@ -394,7 +399,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 		const policy = this.actionOptions(query, options);
 		// wiki-saikou's getToken() passes { retry: 1 }; allow read-level attempts
 		// so auto-relogin replays on assertuserfailed are not blocked mid-flight.
-		const limit = isTokenQuery(query) ? READ_MAX_ATTEMPTS : policy.retry;
+		const limit = isTokenQuery(query) ? this.maxReadAttempts : policy.retry;
 		const budget: AttemptBudget = { limit, sent: 0, tokenWrite: false };
 		const baseShouldRetry = policy.shouldRetry;
 		const guardedPolicy = {
@@ -457,7 +462,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 	}
 
 	override async postWithToken<T = unknown>(tokenType: MwTokenName, body: MwApiParams | URLSearchParams | FormData, options?: PostWithTokenOptions) {
-		const retry = getAttemptLimit(options?.retry, WRITE_MAX_ATTEMPTS);
+		const retry = getAttemptLimit(options?.retry, this.maxWriteAttempts);
 		const budget: AttemptBudget = { limit: retry, sent: 0, tokenWrite: true };
 		const predicate = writeRetryPredicate(body, options?.fexiosOptions?.query);
 		const isLogin = tokenType === 'login' && actionField(body, 'action') === 'login'
@@ -501,7 +506,7 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			&& (queryAction === undefined || READ_ACTIONS.has(queryAction));
 		return {
 			...options,
-			retry: getAttemptLimit(options?.retry, read ? READ_MAX_ATTEMPTS : WRITE_MAX_ATTEMPTS),
+			retry: getAttemptLimit(options?.retry, read ? this.maxReadAttempts : this.maxWriteAttempts),
 			// Never opt an action with side effects into the read retry classifier.
 			shouldRetry: read ? options?.shouldRetry ?? isRetryableReadError : writeRetryPredicate(params, options?.query),
 			retryDelay: options?.retryDelay ?? readRetryDelay,
