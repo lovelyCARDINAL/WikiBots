@@ -578,7 +578,7 @@ function collectNoteTARuleChecks(
 		}
 		const page = rawGroups[group];
 		if (page?.revid && !page.error) {
-			const { title } = Parser.normalizeTitle(page.pageTitle);
+			const title = Parser.normalizeTitle(page.pageTitle).getTitle();
 			if (revisions.has(title) && revisions.get(title) !== page.revid) {
 				return null;
 			}

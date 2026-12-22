@@ -573,8 +573,8 @@ function normalizeLinkKey(link: LinkToken): string | null {
 	if (!link.link) {
 		return null;
 	}
-	const { title, fragment } = link.link;
-	const cleanFragment = fragment?.replaceAll('_', ' ').trim() ?? '';
+	const title = link.link.getTitle();
+	const cleanFragment = link.link.fragment?.replaceAll('_', ' ').trim() ?? '';
 	if (!cleanFragment || cleanFragment.toLowerCase() === 'mw-page-base') {
 		return title;
 	}

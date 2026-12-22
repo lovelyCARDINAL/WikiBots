@@ -143,7 +143,7 @@ async function listCategorizedArchives(
 			return;
 		}
 		for (const page of Object.values(data.query?.pages ?? {})) {
-			const { title } = Parser.normalizeTitle(page.title);
+			const title = Parser.normalizeTitle(page.title).getTitle();
 			if (title.startsWith(prefix) && !ignoredPages.has(title)
 				&& isArchiveSubpagePath(title.slice(prefix.length))
 				&& page.categories?.some(({ title: entry }) => Parser.normalizeTitle(entry).getTitle() === category)) {
