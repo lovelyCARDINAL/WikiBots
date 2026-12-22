@@ -640,7 +640,6 @@ async function applySitePlan({ site: target, commit, edits, retiredEdits, checks
 		if (failure) {
 			throw siteUnavailable ?? new Error(failure);
 		}
-		throw new Error(protectionStop);
 	} else {
 		await applyUnusedPlan(commit, retiredEdits, apis);
 	}
