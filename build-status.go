@@ -129,6 +129,7 @@ type GHADelay struct {
 }
 
 type StatusFile struct {
+	ScheduledOnly  bool                `json:"scheduledOnly"`
 	GeneratedAt    string              `json:"generatedAt"`
 	BuildStartedAt string              `json:"buildStartedAt"`
 	Mode           string              `json:"mode"`
@@ -406,6 +407,9 @@ func runTokens(runName string) []string {
 }
 
 func runMatchesTask(run WorkflowRun, taskID string) bool {
+	if run.Event != "schedule" {
+		return false
+	}
 	aliases := getAliases(taskID)
 	for _, tok := range runTokens(run.Name) {
 		if containsStr(aliases, tok) {
@@ -730,6 +734,18 @@ func loadReadme(client *http.Client, relPath string) (string, error) {
 	return string(b), nil
 }
 
+func workflowRunQuery(page int, sinceISO string) string {
+	query := url.Values{
+		"event":    {"schedule"},
+		"per_page": {"100"},
+		"page":     {strconv.Itoa(page)},
+	}
+	if sinceISO != "" {
+		query.Set("created", ">="+sinceISO)
+	}
+	return query.Encode()
+}
+
 func main() {
 	buildStartedAt := time.Now().UTC()
 	outputPath := os.Getenv("STATUS_OUTPUT")
@@ -749,7 +765,9 @@ func main() {
 	if !forceFull {
 		if b, err := os.ReadFile(outputPath); err == nil {
 			var prev StatusFile
-			if json.Unmarshal(b, &prev) == nil && prev.GeneratedAt != "" && prev.Sites != nil {
+			// A legacy snapshot may contain manual runs with no event provenance.
+			// Rebuild once instead of preserving those results indefinitely.
+			if json.Unmarshal(b, &prev) == nil && prev.ScheduledOnly && prev.GeneratedAt != "" && prev.Sites != nil {
 				existing = &prev
 			}
 		}
@@ -788,10 +806,11 @@ func main() {
 	for wf := range workflowSet {
 		var allRuns []WorkflowRun
 		for page := 1; page <= maxPages; page++ {
-			query := fmt.Sprintf("per_page=100&page=%d", page)
+			since := ""
 			if isIncremental {
-				query = fmt.Sprintf("created=%s&per_page=100&page=%d", url.QueryEscape(">="+sinceISO), page)
+				since = sinceISO
 			}
+			query := workflowRunQuery(page, since)
 			b, err := httpGetBytes(client, fmt.Sprintf("%s/actions/workflows/%s/runs?%s", apiBase, wf, query), token, true)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Error fetching runs for %s: %v\n", wf, err)
@@ -802,7 +821,11 @@ func main() {
 				fmt.Fprintf(os.Stderr, "Error decoding runs for %s: %v\n", wf, err)
 				os.Exit(1)
 			}
-			allRuns = append(allRuns, resp.WorkflowRuns...)
+			for _, run := range resp.WorkflowRuns {
+				if run.Event == "schedule" {
+					allRuns = append(allRuns, run)
+				}
+			}
 			if len(resp.WorkflowRuns) < 100 {
 				break
 			}
@@ -927,6 +950,7 @@ func main() {
 	}
 
 	out := StatusFile{
+		ScheduledOnly:  true,
 		GeneratedAt:    time.Now().UTC().Format(time.RFC3339),
 		BuildStartedAt: buildStartedAt.Format(time.RFC3339),
 		Mode:           mode,
