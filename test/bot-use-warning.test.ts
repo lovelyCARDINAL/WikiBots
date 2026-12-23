@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { API } from 'typescript-ast/sync';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import excludedPages from '../data/moegirl/bot-use-warning-exclude.json' with { type: 'json' };
 import { scanBotDependencySource, scanMoegirlDependencyRoles, type WarningRole } from '../tasks/moegirl/lib/bot-use-warning-scan.ts';
@@ -14,7 +14,8 @@ test('Dependency references retain titles and numeric IDs and de-duplicate each 
 });
 
 test('Automatic dependency scan reads source references but leaves page exclusions to configuration', () => {
-	const source = ts.createSourceFile('sample.ts', [
+	using api = new API();
+	using lease = api.createSourceFile('sample.ts', [
 		'// Template:Comment only',
 		'const pageids = { template: ["420215", 582333] };',
 		'api.post({action: "query", titles: "Module:Nav"});',
@@ -25,13 +26,30 @@ test('Automatic dependency scan reads source references but leaves page exclusio
 		'const navbox = /^Template:(?:Navbox(?:_with_columns)?|欢迎[编編]辑)$/iu;',
 		'page.querySelector("template#Template:Hlist, magic-word#invoke[module=Module:Nav]");',
 		'const wikitext = "{{#invoke:UserGroup|main}}{{subst:User:星海子/月报}}";',
-	].join('\n'), ts.ScriptTarget.Latest, true);
+	].join('\n'));
+	const { sourceFile: source } = lease;
 	assert.deepEqual(scanBotDependencySource(source).sort(), [
 		'420215', '582333', 'Category:急需改进', 'Module:Nav', 'Module:UserGroup', 'Template:Hlist',
 		'Template:Navbox', 'Template:Navbox with columns', 'Template:Warn navbox',
 		'Template:欢迎编辑', 'Template:欢迎編辑', 'User:星海子/月报',
 		'User:星海子/BotConfig/task.json', '萌娘百科:受损文件详细信息',
 	].sort());
+});
+
+test('Dependency scan respects site-specific JSDoc annotations and template literals', () => {
+	using api = new API();
+	// eslint-disable-next-line no-template-curly-in-string -- literal interpolation in the parsed TypeScript fixture
+	const expression = '${name}';
+	using lease = api.createSourceFile('site.ts', [
+		'/** @wikiSite cm */',
+		'function cmOnly() { return "Template:Commons only"; }',
+		'/** @wikiSite zh */',
+		'function zhOnly() { return `Template:Chinese only`; }',
+		`const title = \`Template:${expression}\`;`,
+		`const text = \`{{Example|name=${expression}}}\`;`,
+	].join('\n'));
+	assert.deepEqual(scanBotDependencySource(lease.sourceFile, 'zh').sort(), ['Template:Chinese only', 'Template:Example']);
+	assert.deepEqual(scanBotDependencySource(lease.sourceFile, 'cm').sort(), ['Template:Commons only', 'Template:Example']);
 });
 
 test('Exclusion prefixes cover a whole namespace or one user’s subpages', () => {
