@@ -504,7 +504,7 @@ export function prepareInterfaceWrite(
 		const metadata = JSON.stringify(refreshGhiaAttribution('master', attributionSource, change, true, true)).slice(1, -1)
 			.replaceAll('\\"', '"').replaceAll("'", "\\'");
 		const header = model === 'js' ? `var _addText = '${metadata}'; ` : `._addText { content: '${metadata}'; } `;
-		return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}${header}\n\n/* <pre> */\n\n${body}${model === 'js' ? ' ' : ''}\n\n/* </pre> */` };
+		return { ...withSummary, text: `${envelope?.warning ?? defaultGhiaWarning}${header}\n\n/* <pre> */\n\n${body} \n\n/* </pre> */` };
 	}
 	if (model === 'json') {
 		const old = existing === undefined ? undefined : jsonRecord(existing);
