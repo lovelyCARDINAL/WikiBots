@@ -1,19 +1,28 @@
 {
   "scheduledOnly": true,
-  "generatedAt": "2026-12-23T17:34:49Z",
-  "buildStartedAt": "2026-12-23T17:34:37Z",
+  "generatedAt": "2026-12-23T17:40:32Z",
+  "buildStartedAt": "2026-12-23T17:40:22Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 51394042124,
+    "runId": 51396438818,
     "workflow": "moegirl-daily.yaml",
-    "runName": "[moegirl:daily] 18:20 file-info / nulledit-in-category",
-    "plannedAt": "2026-12-23T10:20:00Z",
-    "startedAt": "2026-12-23T17:25:46Z",
-    "delaySeconds": 25546,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51394042124"
+    "runName": "[moegirl:daily] 18:50 purge / homepage-image-protection / category-redirect-fix",
+    "plannedAt": "2026-12-23T10:50:00Z",
+    "startedAt": "2026-12-23T17:37:17Z",
+    "delaySeconds": 24437,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51396438818"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 51396438818,
+      "workflow": "moegirl-daily.yaml",
+      "runName": "[moegirl:daily] 18:50 purge / homepage-image-protection / category-redirect-fix",
+      "plannedAt": "2026-12-23T10:50:00Z",
+      "startedAt": "2026-12-23T17:37:17Z",
+      "delaySeconds": 24437,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51396438818"
+    },
     {
       "runId": 51394042124,
       "workflow": "moegirl-daily.yaml",
@@ -31,15 +40,6 @@
       "startedAt": "2026-12-23T16:09:42Z",
       "delaySeconds": 25722,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51377856683"
-    },
-    {
-      "runId": 51366129225,
-      "workflow": "moegirl-scheduled.yaml",
-      "runName": "[moegirl:weekly] 15:50 suppress-user-log",
-      "plannedAt": "2026-12-23T07:50:00Z",
-      "startedAt": "2026-12-23T15:15:09Z",
-      "delaySeconds": 26709,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51366129225"
     }
   ],
   "sites": {
@@ -683,12 +683,12 @@
         },
         "category-redirect-fix": {
           "status": "success",
-          "timestamp": "2026-12-23T03:41:41Z",
-          "startedAt": "2026-12-23T03:41:35Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51239963557/job/158273730044",
+          "timestamp": "2026-12-23T17:38:28Z",
+          "startedAt": "2026-12-23T17:38:14Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51396438818/job/158804691231",
           "precision": "Step 精确",
           "detail": "category-redirect-fix → Run category-redirect-fix",
-          "runId": 51239963557
+          "runId": 51396438818
         },
         "delete-broken-redirect": {
           "status": "success",
@@ -746,12 +746,12 @@
         },
         "homepage-image-protection": {
           "status": "success",
-          "timestamp": "2026-12-22T17:44:17Z",
-          "startedAt": "2026-12-22T17:44:12Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51126537501/job/157886004157",
+          "timestamp": "2026-12-23T17:38:01Z",
+          "startedAt": "2026-12-23T17:37:55Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51396438818/job/158804395706",
           "precision": "Step 精确",
           "detail": "homepage-image-protection → Run homepage-image-protection",
-          "runId": 51126537501
+          "runId": 51396438818
         },
         "interface-messages-sync": {
           "status": "failure",
@@ -845,12 +845,12 @@
         },
         "purge": {
           "status": "success",
-          "timestamp": "2026-12-22T17:43:55Z",
-          "startedAt": "2026-12-22T17:43:51Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51126537501/job/157885714042",
+          "timestamp": "2026-12-23T17:37:37Z",
+          "startedAt": "2026-12-23T17:37:29Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51396438818/job/158804159993",
           "precision": "Step 精确",
           "detail": "purge → Run purge",
-          "runId": 51126537501
+          "runId": 51396438818
         },
         "report-bad-display-title": {
           "status": "success",
