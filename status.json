@@ -1,8 +1,9 @@
 {
-  "generatedAt": "2026-12-23T14:22:37Z",
-  "buildStartedAt": "2026-12-23T14:22:28Z",
-  "mode": "incremental",
-  "lookbackHours": 48,
+  "scheduledOnly": true,
+  "generatedAt": "2026-12-23T14:24:37Z",
+  "buildStartedAt": "2026-12-23T14:24:08Z",
+  "mode": "full",
+  "lookbackHours": null,
   "ghaDelay": {
     "runId": 51338254738,
     "workflow": "deploy-status.yaml",
@@ -590,15 +591,6 @@
         ]
       },
       "tasks": {
-        "abuse-filter-messages-maintenance": {
-          "status": "success",
-          "timestamp": "2026-12-16T02:13:41Z",
-          "startedAt": "2026-12-16T02:13:35Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49699570862/job/153093307743",
-          "precision": "Step 精确",
-          "detail": "abuse-filter-messages-maintenance → Run abuse-filter-messages-maintenance",
-          "runId": 49699570862
-        },
         "abuse-filter-sync": {
           "status": "success",
           "timestamp": "2026-12-13T05:40:01Z",
@@ -743,15 +735,6 @@
           "detail": "file-info → Run file-info",
           "runId": 51305029317
         },
-        "file-info-archive": {
-          "status": "success",
-          "timestamp": "2026-12-14T17:38:13Z",
-          "startedAt": "2026-12-14T17:37:53Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49350031659/job/151868474103",
-          "precision": "Step 精确",
-          "detail": "file-info-archive → Run file-info-archive",
-          "runId": 49350031659
-        },
         "file-revision-delete": {
           "status": "success",
           "timestamp": "2026-12-17T08:36:30Z",
@@ -760,15 +743,6 @@
           "precision": "Step 精确",
           "detail": "file-revision-delete → Run file-revision-delete",
           "runId": 50011695860
-        },
-        "font-maintenance": {
-          "status": "success",
-          "timestamp": "2026-12-14T02:26:49Z",
-          "startedAt": "2026-12-14T02:24:48Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49198225803/job/151349281749",
-          "precision": "Job 精确",
-          "detail": "font-maintenance",
-          "runId": 49198225803
         },
         "homepage-image-protection": {
           "status": "success",
@@ -779,23 +753,14 @@
           "detail": "homepage-image-protection → Run homepage-image-protection",
           "runId": 51126537501
         },
-        "interface-messages-maintenance": {
-          "status": "success",
-          "timestamp": "2026-12-16T02:11:10Z",
-          "startedAt": "2026-12-16T02:10:33Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49699150016",
-          "precision": "单任务 Run",
-          "detail": "[moegirl] interface-messages-maintenance",
-          "runId": 49699150016
-        },
         "interface-messages-sync": {
-          "status": "success",
-          "timestamp": "2026-12-14T02:33:57Z",
-          "startedAt": "2026-12-14T02:33:12Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49199169305/job/151352375834",
+          "status": "failure",
+          "timestamp": "2026-12-11T07:10:35Z",
+          "startedAt": "2026-12-11T07:10:32Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/48734122242/job/149810261408",
           "precision": "Step 精确",
           "detail": "interface-messages-sync → Run interface-messages-sync",
-          "runId": 49199169305
+          "runId": 48734122242
         },
         "interface-protection": {
           "status": "success",
@@ -805,15 +770,6 @@
           "precision": "Step 精确",
           "detail": "interface-protection → Run interface-protection",
           "runId": 50765786330
-        },
-        "interface-visibility": {
-          "status": "success",
-          "timestamp": "2026-12-14T04:39:42Z",
-          "startedAt": "2026-12-14T04:39:38Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/49213826570/job/151399521253",
-          "precision": "Step 精确",
-          "detail": "interface-visibility → Run interface-visibility",
-          "runId": 49213826570
         },
         "invisible-character": {
           "status": "success",
