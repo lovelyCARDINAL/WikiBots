@@ -221,6 +221,7 @@ test('resource writes preserve GHIA envelopes and match dbot JS and CSS formatti
 			assert.match(planned.text, /\nnewVersion\(\); \n/);
 			assert.doesNotMatch(planned.text, /\|message=/);
 		} else if (ext === 'css') {
+			assert.ok(planned.text.endsWith('a{color:red} \n\n/* </pre> */'));
 			assert.match(planned.text, /summary=界管库部署\}\}'; \} \n/);
 			assert.doesNotMatch(planned.text, /\|message=/);
 		} else {
