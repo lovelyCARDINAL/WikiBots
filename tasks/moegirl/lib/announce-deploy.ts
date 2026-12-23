@@ -105,7 +105,7 @@ export function stripTrailingDate(title: string): string {
  * Check whether a CST-day-anchored title date falls within the active display window.
  */
 export function isWithinTitleDateWindow(dateStartMs: number, windowDays: number, nowMs: number): boolean {
-	return dateStartMs - nowMs <= DAY_MS && nowMs < dateStartMs + windowDays * DAY_MS;
+	return dateStartMs <= nowMs && nowMs < dateStartMs + windowDays * DAY_MS;
 }
 
 /**
@@ -196,6 +196,9 @@ export function collectAnnouncements(
 		const label = sanitizeLinkLabel(customLabel || stripTrailingDate(subTitle));
 		const link = `[[${title}#|${label}]]`;
 
+		if (dateMs !== null && dateMs > nowMs) {
+			continue;
+		}
 		if (subTitle.startsWith('【置顶】')) {
 			pinned.push({ dateMs: dateMs ?? Number.MAX_SAFE_INTEGER, title, link });
 		} else if (dateMs !== null && isWithinTitleDateWindow(dateMs, ANNOUNCEMENT_WINDOW_DAYS, nowMs)) {
@@ -213,7 +216,7 @@ export function collectAnnouncements(
 	};
 }
 
-function collectLatestTimestampMs(items: readonly DiscussionToolsItem[] | undefined): number | null {
+function collectLatestTimestampMs(items: readonly DiscussionToolsItem[] | undefined, nowMs: number): number | null {
 	if (!items?.length) {
 		return null;
 	}
@@ -226,7 +229,7 @@ function collectLatestTimestampMs(items: readonly DiscussionToolsItem[] | undefi
 		}
 		if (current.timestamp) {
 			const parsed = Date.parse(current.timestamp);
-			if (Number.isFinite(parsed) && (maxMs === null || parsed > maxMs)) {
+			if (Number.isFinite(parsed) && parsed <= nowMs && (maxMs === null || parsed > maxMs)) {
 				maxMs = parsed;
 			}
 		}
@@ -253,7 +256,7 @@ export function collectAdminNotices(
 		if (!headingText || INVALID_NOTICE_RE.test(headingText)) {
 			continue;
 		}
-		const latestMs = collectLatestTimestampMs(thread.replies);
+		const latestMs = collectLatestTimestampMs(thread.replies, nowMs);
 		if (latestMs === null || nowMs - latestMs >= NOTICE_WINDOW_DAYS * DAY_MS) {
 			continue;
 		}
@@ -280,7 +283,7 @@ function hasTemplate(root: WikiToken, templateTitle: string): boolean {
  * When multiple vote rounds exist, any active vote wins over concluded rounds.
  */
 export function detectVoteState(root: WikiToken, nowMs: number): NoticeVoteState {
-	let hasValidVote = false;
+	let hasEndedVote = false;
 	for (const tpl of root.querySelectorAll<TranscludeToken>('template')) {
 		const normalized = normalizeTemplateTitle(tpl.name);
 		if (normalized !== 'Template:投票/safety' && normalized !== 'Template:投票') {
@@ -296,13 +299,16 @@ export function detectVoteState(root: WikiToken, nowMs: number): NoticeVoteState
 		if (!Number.isFinite(startSec) || startSec <= 0 || !Number.isInteger(days) || days <= 0) {
 			continue;
 		}
-		hasValidVote = true;
-		const endMs = startSec * 1_000 + days * DAY_MS;
-		if (nowMs < endMs) {
+		const startMs = startSec * 1_000;
+		if (nowMs < startMs) {
+			continue;
+		}
+		if (nowMs < startMs + days * DAY_MS) {
 			return 'voting';
 		}
+		hasEndedVote = true;
 	}
-	return hasValidVote ? 'voted' : 'discussing';
+	return hasEndedVote ? 'voted' : 'discussing';
 }
 
 /**
@@ -558,13 +564,20 @@ const MOESKIN_GROUPS: ReadonlyArray<{ key: MoeskinGroupKey; heading: string }> =
 	{ key: 'voted', heading: '已结束投票' },
 ];
 
-function extractLiLines(html: string): string[] {
+/** Only replace complete list items; never drop unrecognized wikitext between them. */
+function readListItems(inner: string, id: string): string[] {
 	const items: string[] = [];
-	const tokenRe = /<!--[\s\S]*?-->|<li\b[^>]*>[\s\S]*?<\/li>/gi;
-	for (const match of html.matchAll(tokenRe)) {
-		if (!match[0].startsWith('<!--')) {
-			items.push(match[0].trim());
+	const tokens = /<!--[\s\S]*?-->|<li\b[^>]*>[\s\S]*?<\/li>/gi;
+	let end = 0;
+	for (const match of inner.matchAll(tokens)) {
+		if (inner.slice(end, match.index).trim()) {
+			throw new Error(`#${id} 含无法识别的列表内容，已中止以避免误覆写`);
 		}
+		items.push(match[0]);
+		end = match.index + match[0].length;
+	}
+	if (inner.slice(end).trim()) {
+		throw new Error(`#${id} 含无法识别的列表内容，已中止以避免误覆写`);
 	}
 	return items;
 }
@@ -669,7 +682,6 @@ interface ParsedMoeskinContent {
 	existingTopNoticeLiByKey: Map<string, string>;
 	activeGroupLis: Record<MoeskinGroupKey, string[]>;
 	manualGroupItems: Record<MoeskinGroupKey, string[]>;
-	groupOpenTags: Partial<Record<MoeskinGroupKey, string>>;
 	groupBeforeUl: Partial<Record<MoeskinGroupKey, string>>;
 	groupAfterUl: Partial<Record<MoeskinGroupKey, string>>;
 	commentBlocks: ParsedMoeskinCommentBlock[];
@@ -677,11 +689,11 @@ interface ParsedMoeskinContent {
 
 function scanTopNoticeGroupTokens(body: string): Array<
 	| { kind: 'comment'; raw: string; start: number; end: number }
-	| { kind: 'group'; group: MoeskinGroupKey; raw: string; openTag: string; start: number; end: number }
+	| { kind: 'group'; group: MoeskinGroupKey; raw: string; start: number; end: number }
 > {
 	const tokens: Array<
 		| { kind: 'comment'; raw: string; start: number; end: number }
-		| { kind: 'group'; group: MoeskinGroupKey; raw: string; openTag: string; start: number; end: number }
+		| { kind: 'group'; group: MoeskinGroupKey; raw: string; start: number; end: number }
 	> = [];
 	const scanRe = /<!--[\s\S]*?-->|<div\b[^>]*\bid=(["'])topNotice-(discussing|voting|voted)\1[^>]*>/gi;
 	for (let match = scanRe.exec(body); match; match = scanRe.exec(body)) {
@@ -698,7 +710,6 @@ function scanTopNoticeGroupTokens(body: string): Array<
 			kind: 'group',
 			group: match[2] as MoeskinGroupKey,
 			raw: body.slice(match.index, groupEnd),
-			openTag: raw,
 			start: match.index,
 			end: groupEnd,
 		});
@@ -755,7 +766,6 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 			voting: [],
 			voted: [],
 		},
-		groupOpenTags: {},
 		groupBeforeUl: {},
 		groupAfterUl: {},
 		commentBlocks: [],
@@ -791,9 +801,7 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 	result.pinnedBeforeUl = pinnedParts.beforeUl;
 	result.pinnedAfterUl = pinnedParts.afterUl;
 
-	const pinnedItemRe = /<!--[\s\S]*?-->|<li\b[^>]*>[\s\S]*?<\/li>/gi;
-	for (const itemMatch of pinnedParts.ulInner.matchAll(pinnedItemRe)) {
-		const rawItem = itemMatch[0].trim();
+	for (const rawItem of readListItems(pinnedParts.ulInner, 'topNotice-pinnedAnnouncement')) {
 		if (rawItem.startsWith('<!--')) {
 			result.pinnedUlComments.push(rawItem);
 			continue;
@@ -837,13 +845,17 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 			}
 		} else {
 			groupLikeRanges.push({ start: token.start, end: token.end });
-			result.groupOpenTags[token.group] = token.openTag;
 			const parts = extractDivParts(token.raw);
-			if (parts) {
-				result.groupBeforeUl[token.group] = parts.beforeUl;
-				result.groupAfterUl[token.group] = parts.afterUl;
+			if (!parts || result.groupBeforeUl[token.group] !== undefined) {
+				throw new Error(`#topNotice-${token.group} 结构异常，已中止以避免误覆写`);
 			}
-			for (const li of extractLiLines(token.raw)) {
+			result.groupBeforeUl[token.group] = parts.beforeUl;
+			result.groupAfterUl[token.group] = parts.afterUl;
+			for (const li of readListItems(parts.ulInner, `topNotice-${token.group}`)) {
+				if (li.startsWith('<!--')) {
+					result.manualGroupItems[token.group].push(li);
+					continue;
+				}
 				result.activeGroupLis[token.group].push(li);
 				const key = parseLinkTargetKey(li);
 				if (key && isBotTrackedTopNoticeKey(key)) {
@@ -952,9 +964,13 @@ export function renderMoeskinAllnotice(
 			continue;
 		}
 		const groupItems = resolvedGroupItems[group];
-		if (groupItems.length > 0) {
-			const beforeUl = parsed.groupBeforeUl[group] ?? `<div id="topNotice-${group}"><h2>${heading}</h2><ul>`;
-			const afterUl = parsed.groupAfterUl[group] ?? '</ul></div>';
+		const defaultBefore = `<div id="topNotice-${group}"><h2>${heading}</h2><ul>`;
+		const defaultAfter = '</ul></div>';
+		const beforeUl = parsed.groupBeforeUl[group] ?? defaultBefore;
+		const afterUl = parsed.groupAfterUl[group] ?? defaultAfter;
+		// Leave a customized wrapper visible even when its last tracked item expires.
+		if (groupItems.length > 0 || beforeUl.replace(/>\s+</g, '><') !== defaultBefore
+			|| afterUl.replace(/>\s+</g, '><') !== defaultAfter) {
 			topNoticeBlocks.push(`${beforeUl}\n${groupItems.join('\n')}\n${afterUl}`);
 			continue;
 		}
@@ -976,7 +992,7 @@ export function renderMoeskinAllnotice(
 			}
 		}
 
-		topNoticeBlocks.push(`<!--<div id="topNotice-${group}"><h2>${heading}</h2><ul>\n</ul></div>-->`);
+		topNoticeBlocks.push(`<!--${defaultBefore}\n${defaultAfter}-->`);
 	}
 	if (parsed.topNoticeExtraSuffix) {
 		topNoticeBlocks.push(parsed.topNoticeExtraSuffix);

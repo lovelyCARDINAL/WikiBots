@@ -571,3 +571,50 @@ test('parseMoeskinContent skips commented-out legacy outer containers and format
 	assert.ok(report.includes('#### 投票中事项\n- 移除：A\n- 移除：B'));
 	assert.ok(report.includes('[oldid=8825000](<https://mzh.moegirl.org.cn/index.php?oldid=8825000>) · [diff](<https://mzh.moegirl.org.cn/index.php?diff=8825000&oldid=8824150>)'));
 });
+
+test('CST dates and vote intervals include their start, never the future', () => {
+	const start = Date.parse('2026-12-23T16:00:00Z'); // 12/24 midnight in China
+	const titles = ['萌娘百科:公告/普通公告(2026.12.24)', '萌娘百科:公告/【置顶】公告(2026.12.24)'];
+	assert.deepEqual(collectAnnouncements(titles, {}, start - 1), { pinnedAnnouncements: [], newAnnouncements: [] });
+	assert.equal(collectAnnouncements(titles, {}, start).newAnnouncements.length, 1);
+	assert.equal(collectAnnouncements(titles, {}, start).pinnedAnnouncements.length, 1);
+	assert.equal(collectAnnouncements(['萌娘百科:公告/【置顶】无日期'], {}, start - 1).pinnedAnnouncements.length, 1);
+	for (const [prefix, days] of [ [PROPOSAL_PASSED_PREFIX, 7], [PROPOSAL_FAILED_PREFIX, 3] ] as const) {
+		const archive = [`${prefix}示例(2026.12.24)`];
+		assert.deepEqual(collectRecentArchiveProposals(archive, prefix, days, start - 1), []);
+		assert.equal(collectRecentArchiveProposals(archive, prefix, days, start).length, 1);
+		assert.deepEqual(collectRecentArchiveProposals(archive, prefix, days, start + days * 86_400_000), []);
+	}
+	const future = `{{投票/safety|days=1|UTCStartTime=${start / 1_000}}}`;
+	const title = '萌娘百科 talk:提案/讨论中提案/投票';
+	const round = [{ title, content: future }];
+	assert.equal(classifyDiscussingProposals(round, start - 1).discussing.length, 1);
+	assert.equal(classifyDiscussingProposals(round, start).voting.length, 1);
+	assert.equal(classifyDiscussingProposals(round, start + 86_400_000).voted.length, 1);
+	const ended = `{{投票/safety|days=1|UTCStartTime=${start / 1_000 - 172_800}}}`;
+	assert.equal(classifyDiscussingProposals([{ title, content: ended + future }], start - 1).voted.length, 1);
+
+	const thread = { type: 'heading', headingLevel: 2, id: 'h-测试', html: '测试' };
+	const nextReply = { timestamp: new Date(start).toISOString() };
+	assert.deepEqual(collectAdminNotices([{ ...thread, replies: [nextReply] }], start - 1), []);
+	assert.equal(collectAdminNotices([{ ...thread, replies: [nextReply, { timestamp: new Date(start - 5).toISOString() }] }], start - 1).length, 1);
+});
+
+test('MoeSkin preserves manual group notes on expiry or aborts on unknown list content', () => {
+	const items = { pinnedAnnouncements: [], newAnnouncements: [], newNotices: [], discussing: [], voting: [], voted: [], passedRecently: [], failedRecently: [] };
+	const shell = (group: string) => '<div id="topNotice-pinnedAnnouncement"><h2>公告</h2><ul></ul></div>'
+		+ `<div id="topNotice"><div id="topNotice-discussing"><h2>讨论中事项</h2>${group}</div><hr></div>`;
+	const expired = '<li>[[萌娘百科 talk:提案/讨论中提案/旧提案|旧提案]]</li>';
+	for (const [group, note] of [
+		[`<p>人工说明</p><ul>${expired}</ul>`, '<p>人工说明</p>'],
+		[`<ul>${expired}<!--编者注--></ul>`, '<!--编者注-->'],
+	]) {
+		const next = renderAllnoticeForSkin('moeskin', items, {}, shell(group));
+		assert.ok(next.includes(note));
+		assert.ok(!next.includes(expired));
+		assert.equal(renderAllnoticeForSkin('moeskin', items, {}, next), next);
+	}
+	for (const unknown of ['<p>无列表</p>', '<ul><p>说明</p></ul>', `<ul>${expired}说明</ul>`]) {
+		assert.throws(() => renderAllnoticeForSkin('moeskin', items, {}, shell(unknown)), /topNotice-discussing.*中止/);
+	}
+});
