@@ -7,6 +7,8 @@ import { safePostWithToken } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { getTimeData, editTimeData } from '#lib/runtime/lastTime.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
+import { wikiLogError } from '#lib/runtime/wikiLogPolicy.ts';
+import { warnWriteDependency } from '#lib/runtime/wikiWriteSummary.ts';
 import type { MwPageContentResponse } from '#lib/types/mediawiki.d.ts';
 import { deniesBotEdit } from '#lib/wiki/bots.ts';
 
@@ -35,6 +37,7 @@ interface FileInfoPage {
 
 interface FileCheckContext {
 	zhapi: MediaWikiApi;
+	cmapi: MediaWikiApi;
 	badCatSet: Set<string>;
 	prefixRegex: RegExp;
 	noCatSet: Set<string>;
@@ -86,7 +89,29 @@ export async function notifyAndLog(
 	return `\n|-\n|{{user|${user}}} || ${logColumns} ||${status}`;
 }
 
-async function processFilePage(page: FileInfoPage, ctx: FileCheckContext): Promise<string> {
+async function confirmNoCategory(cmapi: MediaWikiApi, title: string, noCatSet: Set<string>): Promise<boolean> {
+	// Temporary workaround for stale categorylinks on Commons (observed after batch uploads).
+	// Remove once query+categories reliably reflects parser output again.
+	try {
+		const { data } = await cmapi.post<{ parse?: { categories?: Array<{ category: string }> } }>({
+			action: 'parse',
+			page: title,
+			prop: 'categories',
+			formatversion: 2,
+		});
+		const categories = data.parse?.categories;
+		if (!Array.isArray(categories) || categories.some((item) => typeof item?.category !== 'string' || !item.category)) {
+			throw new Error('Invalid parse.categories response');
+		}
+		return categories.every(({ category }) => noCatSet.has(`Category:${category.replaceAll('_', ' ')}`));
+	} catch (error) {
+		// A failed verification is not evidence that the file lacks categories.
+		warnWriteDependency(`FileInfo (${title}) 无实质分类提醒`, wikiLogError(error));
+		return false;
+	}
+}
+
+export async function processFilePage(page: FileInfoPage, ctx: FileCheckContext): Promise<string> {
 	const { title, revisions, categories } = page;
 	const user = revisions?.[0]?.user;
 	if (!user || revisions?.[0]?.parentid !== 0) {
@@ -120,7 +145,8 @@ async function processFilePage(page: FileInfoPage, ctx: FileCheckContext): Promi
 	}
 
 	const categoryData = categories?.map((item) => item.title) || [];
-	if (!ctx.noCatUser.has(user) && !categoryData.some((cat) => !ctx.noCatSet.has(cat))) {
+	if (!ctx.noCatUser.has(user) && categoryData.every((cat) => ctx.noCatSet.has(cat))
+		&& await confirmNoCategory(ctx.cmapi, title, ctx.noCatSet) && !ctx.noCatUser.has(user)) {
 		ctx.noCatUser.add(user);
 		log += await notifyAndLog(
 			ctx.zhapi,
@@ -242,6 +268,7 @@ const main = () => runTask('File/info', async () => {
 	if (fileData.size) {
 		const ctx: FileCheckContext = {
 			zhapi,
+			cmapi,
 			badCatSet,
 			prefixRegex,
 			noCatSet,
