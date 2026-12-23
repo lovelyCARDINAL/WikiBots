@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import ts from 'typescript';
+import * as ts from 'typescript-ast/ast';
+import { API } from 'typescript-ast/sync';
 
 const namedDependency = /^(?:Template|Module|Category):/u;
 const otherNamespace = /^(?:MediaWiki|User(?: talk)?|Project|萌娘百科):/u;
@@ -18,7 +19,7 @@ export function normalizeDependency(reference: string): string {
 }
 
 function literalValues(node: ts.Expression, accept: (value: string) => void): void {
-	if (ts.isStringLiteralLike(node) || ts.isNumericLiteral(node)) {
+	if (ts.isStringLiteralLikeNode(node) || ts.isNumericLiteral(node)) {
 		accept(node.text);
 	} else if (ts.isArrayLiteralExpression(node)) {
 		for (const element of node.elements) {
@@ -34,13 +35,13 @@ function literalValues(node: ts.Expression, accept: (value: string) => void): vo
 }
 
 function keyName(name: ts.Node): string {
-	return ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? name.text : '';
+	return ts.isIdentifier(name) || ts.isStringLiteralLikeNode(name) ? name.text : '';
 }
 
 function isReadObject(node: ts.ObjectLiteralExpression): boolean {
 	return !node.properties.some((property) => ts.isPropertyAssignment(property)
 		&& keyName(property.name) === 'action'
-		&& (!ts.isStringLiteralLike(property.initializer) || !['query', 'parse', 'expandtemplates'].includes(property.initializer.text)));
+		&& (!ts.isStringLiteralLikeNode(property.initializer) || !['query', 'parse', 'expandtemplates'].includes(property.initializer.text)));
 }
 
 /** Expand only finite title patterns, not arbitrary search regular expressions. */
@@ -104,10 +105,10 @@ export function scanBotDependencySource(source: ts.SourceFile, site?: 'zh' | 'cm
 	};
 
 	const visit = (node: ts.Node): void => {
-		if (site && ts.getJSDocTags(node).some(({ tagName, comment }) => tagName.text === 'wikiSite' && comment !== site)) {
+		if (site && ts.getJSDocTags(node).some(({ tagName, comment }) => tagName.text === 'wikiSite' && ts.getTextOfJSDocComment(comment) !== site)) {
 			return;
 		}
-		if (ts.isStringLiteralLike(node)) {
+		if (ts.isStringLiteralLikeNode(node)) {
 			scanText(node.text);
 		} else if (ts.isRegularExpressionLiteral(node)) {
 			for (const title of selectorPages(node.text)) {
@@ -151,8 +152,8 @@ function taskLoginRoles(source: ts.SourceFile): WarningRole[] {
 		if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)) {
 			const [site, role] = node.arguments;
 			const { text: name } = node.expression;
-			if (['createAndLogin', 'login'].includes(name) && site && role && ts.isStringLiteralLike(role)
-				&& (!ts.isStringLiteralLike(site) || site.text === 'zh')) {
+			if (['createAndLogin', 'login'].includes(name) && site && role && ts.isStringLiteralLikeNode(role)
+				&& (!ts.isStringLiteralLikeNode(site) || site.text === 'zh')) {
 				add(role.text);
 			} else if (['clientLogin', 'loginWithBotPassword'].includes(name) && role) {
 				const match = /\.sites\.(?:zh|cm)\.(bot|abot|ibot|sbot)\.(?:account|name)$/u.exec(role.getText(source));
@@ -177,14 +178,34 @@ export function scanMoegirlDependencyRoles(root: string, sourcePaths: readonly s
 		const repoPath = relative(root, path).split(sep).join('/');
 		return entry.endsWith('/') ? repoPath.startsWith(entry) : repoPath === entry;
 	});
-	const parsed = new Map<string, ts.SourceFile>();
+	// Cache only the extracted information, not retained source-file leases.
+	using api = new API();
+	const parsed = new Map<string, {
+		roles: WarningRole[];
+		references: string[];
+		specifiers: string[];
+	}>();
 	const load = (path: string) => {
-		let source = parsed.get(path);
-		if (!source) {
-			source = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
-			parsed.set(path, source);
+		let details = parsed.get(path);
+		if (!details) {
+			using lease = api.createSourceFile(path, readFileSync(path, 'utf8'));
+			const { sourceFile: source } = lease;
+			const specifiers: string[] = [];
+			for (const statement of source.statements) {
+				if ((ts.isImportDeclaration(statement) && statement.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
+					|| ts.isExportDeclaration(statement) && !statement.isTypeOnly)
+					&& statement.moduleSpecifier && ts.isStringLiteralLikeNode(statement.moduleSpecifier)) {
+					specifiers.push(statement.moduleSpecifier.text);
+				}
+			}
+			details = {
+				roles: taskLoginRoles(source),
+				references: scanBotDependencySource(source, 'zh'),
+				specifiers,
+			};
+			parsed.set(path, details);
 		}
-		return source;
+		return details;
 	};
 	const result = new Map<string, Set<WarningRole>>();
 	for (const directory of [tasks, join(tasks, 'internal')]) {
@@ -201,24 +222,19 @@ export function scanMoegirlDependencyRoles(root: string, sourcePaths: readonly s
 					return;
 				}
 				seen.add(file);
-				const source = load(file);
-				for (const role of taskLoginRoles(source)) {
+				const details = load(file);
+				for (const role of details.roles) {
 					roles.add(role);
 				}
-				for (const reference of scanBotDependencySource(source, 'zh')) {
+				for (const reference of details.references) {
 					references.add(reference);
 				}
-				for (const statement of source.statements) {
-					if ((ts.isImportDeclaration(statement) && statement.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
-						|| ts.isExportDeclaration(statement) && !statement.isTypeOnly)
-						&& statement.moduleSpecifier && ts.isStringLiteralLike(statement.moduleSpecifier)) {
-						const specifier = statement.moduleSpecifier.text;
-						const target = specifier.startsWith('#lib/') ? join(root, 'lib', specifier.slice('#lib/'.length))
-							: specifier.startsWith('#moegirl/') ? join(tasks, specifier.slice('#moegirl/'.length))
-								: specifier.startsWith('.') ? resolve(dirname(file), specifier) : '';
-						if (target.endsWith('.ts') && (target.startsWith(shared) || target.startsWith(helpers))) {
-							visit(target);
-						}
+				for (const specifier of details.specifiers) {
+					const target = specifier.startsWith('#lib/') ? join(root, 'lib', specifier.slice('#lib/'.length))
+						: specifier.startsWith('#moegirl/') ? join(tasks, specifier.slice('#moegirl/'.length))
+							: specifier.startsWith('.') ? resolve(dirname(file), specifier) : '';
+					if (target.endsWith('.ts') && (target.startsWith(shared) || target.startsWith(helpers))) {
+						visit(target);
 					}
 				}
 			};
