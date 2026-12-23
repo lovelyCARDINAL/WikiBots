@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from 'node:util';
-import { load } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
@@ -9,6 +8,7 @@ import { assertEditSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { recordWriteFailure, markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
+import { parseHtml, selectAll, textContent } from '#lib/wiki/html.ts';
 import { withBotSummary } from '#qiuwen/lib/bot.ts';
 import { BATCH_SIZE, batches, checkedQuery, extendsSingleParameter, isNavboxNameParameter, isTemplateTitle, inspectNavboxWrapper, navboxNames, readRedirects, resolveTitles, sameNameParameter, sorted, titleText, type NavboxNameParameter, type NavboxWrapperEvidence, type Query, type WikiPage } from '#qiuwen/lib/navbox.ts';
 
@@ -150,10 +150,10 @@ async function findVariants(api: MediaWikiApi, titles: string[]) {
 			if (data.warnings || typeof data.parse?.text !== 'string') {
 				throw new Error(`求闻未能转换 ${variant} 的模板名称`);
 			}
-			const html = load(data.parse.text);
+			const html = parseHtml(data.parse.text);
 			for (const [i, original] of batch.entries()) {
-				const element = html(`#navbox-variant-${i}`);
-				const title = titleText(element.text());
+				const element = selectAll(`#navbox-variant-${i}`, html);
+				const title = titleText(textContent(element));
 				if (element.length !== 1 || !isTemplateTitle(title)) {
 					throw new Error(`转换结果结构异常：${original}（${variant}）`);
 				}

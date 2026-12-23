@@ -3,7 +3,8 @@ import { Buffer } from 'node:buffer';
 import process from 'node:process';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers';
-import { load } from 'cheerio';
+import { parseFragment } from 'parse5';
+import { adapter } from 'parse5-htmlparser2-tree-adapter';
 import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { BotMediaWikiApi, RateLimitBudgetExceededError } from '#lib/api/mediaWikiApi.ts';
@@ -15,6 +16,7 @@ import { createVariantRenameResolver } from '#lib/wiki/anchor/variant.ts';
 import {
 	computePageAnchorState, getBacklinks, getRequestedAnchorPage, getTargetLinks, resolveHistoricalRenames, saveTalkPage,
 } from '#lib/wiki/anchor/wiki.ts';
+import { selectAll, serializeHtml, textContent } from '#lib/wiki/html.ts';
 import { MOEGIRL_SKIP_NAMESPACES } from '#moegirl/lib/anchor-config.ts';
 import { QIUWEN_SKIP_LINK_SOURCE_NAMESPACES, getQiuwenTeahouseArchiveRoot } from '#qiuwen/lib/anchor-config.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
@@ -375,17 +377,19 @@ function variantClient(convert: (anchor: string) => string | undefined, onReques
 		assert.equal(form.get('variant'), 'zh-hans');
 		const text = String(form.get('text'));
 		onRequest(text);
-		const $ = load(text, null, false);
-		$('span').each((_, element) => {
-			const span = $(element);
-			const converted = convert(span.text());
+		const fragment = parseFragment(text, { treeAdapter: adapter });
+		for (const span of selectAll('span', fragment)) {
+			const converted = convert(textContent(span));
 			if (converted === undefined) {
-				span.remove();
+				adapter.detachNode(span);
 			} else {
-				span.text(converted);
+				for (const child of [...span.children]) {
+					adapter.detachNode(child);
+				}
+				adapter.insertText(span, converted);
 			}
-		});
-		return json({ parse: { text: $.html() } });
+		}
+		return json({ parse: { text: serializeHtml(fragment) } });
 	});
 }
 
