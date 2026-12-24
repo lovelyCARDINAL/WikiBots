@@ -14,6 +14,7 @@ on:
           - announce-deploy
           - interface-deploy
           - news-sender
+          - silver-palace-images
           - test
       number:
         description: "Select a number for news-sender"
@@ -45,6 +46,10 @@ on:
         options:
           - moeskin
           - vector2022
+      upload:
+        description: "silver-palace-images: upload files (unchecked = preview)"
+        type: boolean
+        default: false
 
 env:
   MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
@@ -276,6 +281,28 @@ jobs:
           name: announce-deploy-report-${{ github.run_attempt }}
           path: ${{ runner.temp }}/actions.md
           if-no-files-found: error
+
+  silver-palace-images:
+    permissions:
+      contents: write
+    concurrency:
+      queue: max
+      group: moegirl-silver-palace-images
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main' && inputs.task == 'silver-palace-images'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Setup Bot
+        uses: ./.github/actions/setup-bot
+      - name: Sync Silver Palace character images
+        env:
+          CM_ABOT: ${{ secrets.CM_ABOT }}
+        run: npm run bot -- silver-palace-images ${{ inputs.upload && '--apply' || '--preview' }}
 
   test:
     concurrency:
