@@ -1,0 +1,1994 @@
+{
+  "SilverPalace-Alf-Bust.webp": {
+    "blob": "116183df28e6bb57804ea6ae0710126ba1a23225",
+    "sha1": "9cce9efbf750a6b739f205a43b2a3f6aedfaa389"
+  },
+  "SilverPalace-Alf-FullBody.webp": {
+    "blob": "19aa66a7bd41f6c19e7c962785846914e71109b5",
+    "sha1": "fb32714aad76d3da289dc2e4bdf8f88c4b0f86a3"
+  },
+  "SilverPalace-Alf-Gacha.webp": {
+    "blob": "08272f176a7ce8ad62e7bd5140d3f7459b4fb340",
+    "sha1": "59757065a1b51595e27ea32bbd714afc3a7144e5"
+  },
+  "SilverPalace-Alf-Memoir-APerfectlyLiterateMaid.webp": {
+    "blob": "6b68cfc91443cd5202fa6322423d81e55ab343be",
+    "sha1": "b80621d7c7dfe566ad130860a42eeff440f84a0c"
+  },
+  "SilverPalace-Alf-Memoir-MasterChefMaid.webp": {
+    "blob": "b29e08e40408b166ac442be32804afd8c8d58862",
+    "sha1": "b0ba8d0bdf93a39e4a6724768d145eb61d8883a4"
+  },
+  "SilverPalace-Alf-Memoir-SleeplessAlf-Hugin.webp": {
+    "blob": "d76fa497bed4c74fcee3ac015490a3c634942fb1",
+    "sha1": "5ca43e8eb48dfacf8755048acf71317ccc04a20e"
+  },
+  "SilverPalace-Alf-Memoir-SleeplessAlf-Munin.webp": {
+    "blob": "0656be13c67d21abb548cbc1412e3516a30c345b",
+    "sha1": "f08010336193d26998675b8f7158e314c958fc2b"
+  },
+  "SilverPalace-Alf-Memoir-WellDoneAlf-Hugin.webp": {
+    "blob": "7978764c9da054994692e28b0ddd84b88d626a4d",
+    "sha1": "3b51abe6c52ca25a062741e720f965ed60137471"
+  },
+  "SilverPalace-Alf-Memoir-WellDoneAlf-Munin.webp": {
+    "blob": "d5f522c427a5e2a1376a9045acf97c55b0b809a6",
+    "sha1": "80039a1311e8d5d634d8a827986a6e3c6ed1ab6b"
+  },
+  "SilverPalace-Alf-Persona-1.webp": {
+    "blob": "afe0ca4f56c9fdf3c2f383e336e06f99df5f70d7",
+    "sha1": "6d1d5f119d34bcc6210a139093ccaeb8082b1c71"
+  },
+  "SilverPalace-Alf-Persona-3.webp": {
+    "blob": "be0231b3190054b767c1d002238d277cac4d9dd0",
+    "sha1": "4ab5c23ddef56a672b075630e1840f495a315fde"
+  },
+  "SilverPalace-Alf-Persona-6.webp": {
+    "blob": "4908ff085e26327fd5de778cfc7bad9e5630d780",
+    "sha1": "31ca8ed05de6e038a7c70fca050dbf377ec69205"
+  },
+  "SilverPalace-Alf-Persona.webp": {
+    "blob": "014dcaa2a1b3875d297f05d778ee2351304f26e6",
+    "sha1": "6386d3116fbee83b6a5e6e5d6ff205d86811098d"
+  },
+  "SilverPalace-Alf-Portrait.webp": {
+    "blob": "ffc7dc368616cc36cf36bb5ba33feae65df52d17",
+    "sha1": "8bccc359439ebeccfa6add4df31a1a6aba3ef9ae"
+  },
+  "SilverPalace-Argos-Bust.webp": {
+    "blob": "5fa14041e9e4678ab956add74c0d845979ccd9b7",
+    "sha1": "058e472d92780a7f72724f4e4c2d5a4251eebf70"
+  },
+  "SilverPalace-Argos-FullBody.webp": {
+    "blob": "028bb82e43a4a98d111ad8efb1e94f10c6ea9c82",
+    "sha1": "4b1a7a04637bf5799949d438c9e35d326831b510"
+  },
+  "SilverPalace-Argos-Gacha.webp": {
+    "blob": "7f59aad7008855129592255b245cf319dbc1665c",
+    "sha1": "e126b892eb28da45bbe78ba61ea877a4481de100"
+  },
+  "SilverPalace-Argos-Memoir-EyesOnMeBoss-Hugin.webp": {
+    "blob": "07bdcaa9e3abcc326c89bbcd0ca2cf2d80419ede",
+    "sha1": "a04c9e066ccdf5063088ae26379cce21cca94550"
+  },
+  "SilverPalace-Argos-Memoir-EyesOnMeBoss-Munin.webp": {
+    "blob": "8079f4b13d589528c0ef283adae9fe3ba840e40f",
+    "sha1": "14d4660904a08e3b8000e1366ab674efdb3a2420"
+  },
+  "SilverPalace-Argos-Persona-1.webp": {
+    "blob": "d8d5598d35bb3606e4e6da350d34cdb9d8920e38",
+    "sha1": "096f0e4945457153ccc7ed1bde261a385a05c512"
+  },
+  "SilverPalace-Argos-Persona-3.webp": {
+    "blob": "ca1693d90e8da92e7e22af4c30b206de4c1404cc",
+    "sha1": "9eb73d49c41157b35620439d6ef8003c495aa7da"
+  },
+  "SilverPalace-Argos-Persona-6.webp": {
+    "blob": "f4736983763923d0fdb3415fcf2874c34419f94d",
+    "sha1": "8a6b97e6fbf50bc643c0352eee76142d6a6cb42a"
+  },
+  "SilverPalace-Argos-Persona.webp": {
+    "blob": "cbdc708021e967f9d0ddb6d219278367f0e8aef2",
+    "sha1": "69fc5c67e7e2947ee7cfa183f1321f8a22e60197"
+  },
+  "SilverPalace-Argos-Portrait.webp": {
+    "blob": "133d2a564ec07bc32784af9e992d42067b6fd3fd",
+    "sha1": "0d0ec475474e7f66a5c482cd3861c0cdc86a2e06"
+  },
+  "SilverPalace-Ashley-Bust-NightOfEnchantment.webp": {
+    "blob": "822fac1da6278cd0f0e8dacc3db025898607448f",
+    "sha1": "9648a83d7f0036ee957a8a0b7f78ca50bcbe0319"
+  },
+  "SilverPalace-Ashley-Bust-TheNewAssistant.webp": {
+    "blob": "8137191267479773ad0ec1dec6d4f2e7dcfb1ac4",
+    "sha1": "4f0a03dfa9b7a547d0c06fd8299cbd5dd9ad9803"
+  },
+  "SilverPalace-Ashley-Bust.webp": {
+    "blob": "9a031f156fcd1ae25f3813b67441fddc4896443a",
+    "sha1": "faf7e8e868af1d6a9c7668b4efba9ac8391268de"
+  },
+  "SilverPalace-Ashley-FullBody-NightOfEnchantment.webp": {
+    "blob": "edc02235333ce9ac86f30f8f8612fa872b2c5f14",
+    "sha1": "b6ca3a42d3820cc95c2bfadeddee0a3ba7563e15"
+  },
+  "SilverPalace-Ashley-FullBody-TheNewAssistant.webp": {
+    "blob": "5b1b762c3ce00040c3cd6232207cdf8bf64225a4",
+    "sha1": "197731189109ff4af39cb8bb9f830b7e16c09f86"
+  },
+  "SilverPalace-Ashley-FullBody.webp": {
+    "blob": "a7e2bd6fd0ada4e584319382d5b3bbfce25a3cdb",
+    "sha1": "bb2df584152e79caa651d82b0dad43a58edf52ef"
+  },
+  "SilverPalace-Ashley-Gacha.webp": {
+    "blob": "e8010f1d5e55e77766484660c4d6cabab07576c5",
+    "sha1": "c0549439adcbe11d8136d9ebb6e178bec9e4caa4"
+  },
+  "SilverPalace-Ashley-Memoir-PierreForThePalate.webp": {
+    "blob": "aa520f1444bc1ab02f2ed150d29c6a681323b965",
+    "sha1": "ef852ec8f8c64c8faec862ff9fd0777f5ece5177"
+  },
+  "SilverPalace-Ashley-Persona-1.webp": {
+    "blob": "702c3291266c66fcd1e6ed3a7a2dfb1e487dab6f",
+    "sha1": "8915785f3adced00a34c3e0c2ae4294c76b967e6"
+  },
+  "SilverPalace-Ashley-Persona-3.webp": {
+    "blob": "66322cacc7596d009ded0d541cf87b5c5c5910b8",
+    "sha1": "042cb9e5b5a88d9f7c1f6efb55a2cac1c1d6f100"
+  },
+  "SilverPalace-Ashley-Persona-6.webp": {
+    "blob": "183dc61292cd2f685559435dee936600d218199f",
+    "sha1": "cde412c0128ab0879826048935a236e8db30dd51"
+  },
+  "SilverPalace-Ashley-Persona.webp": {
+    "blob": "12a18314972a34b24b71ebe7e9dc53563407dea8",
+    "sha1": "77cd593fb853b35cd9f4c2d3fcced762f2744ccc"
+  },
+  "SilverPalace-Ashley-Portrait-NightOfEnchantment.webp": {
+    "blob": "09515a40ef27c37675227cb672bde75090302beb",
+    "sha1": "687d1fc116d60d0043226a0530c9a5deab45d704"
+  },
+  "SilverPalace-Ashley-Portrait-TheNewAssistant.webp": {
+    "blob": "32e73420edd3ecc75eb276d76306f2524c6f4737",
+    "sha1": "c4714adabf69aa8dfd61fbfed5fbafdff6973159"
+  },
+  "SilverPalace-Ashley-Portrait.webp": {
+    "blob": "af83bb66264a85ffef82d862fbbadeefaf1b2811",
+    "sha1": "65de99a7931adb65a4c466db9b3eddcde1d871e7"
+  },
+  "SilverPalace-Bentham-Bust.webp": {
+    "blob": "fc3130dfd1b67877a9605bbe6c95f38eacaeb7da",
+    "sha1": "752bdd32c6062a59371a5ca3e05c9011a147e7ea"
+  },
+  "SilverPalace-Bentham-FullBody.webp": {
+    "blob": "8c962a7b9dbfd1a75a90f2b51bb47bd4ffb6e6ee",
+    "sha1": "ab994b26523c503fa1dfb6cc57757568679494ae"
+  },
+  "SilverPalace-Bentham-Gacha.webp": {
+    "blob": "365cea6011427ab477309af8577e877c060431df",
+    "sha1": "b949b5aa80595bc52e4fa03b9113fd560f5aa100"
+  },
+  "SilverPalace-Bentham-Memoir-LeanOnYou-Hugin.webp": {
+    "blob": "22c91ecbfd94ee72dcb708784c734dea63d1e679",
+    "sha1": "ec1668f76cb3ce828f17127f957a1a0526119bd4"
+  },
+  "SilverPalace-Bentham-Memoir-LeanOnYou-Munin.webp": {
+    "blob": "a957f59c7a52beccb5712b06ffb7bab688b87d3d",
+    "sha1": "a30330ee16bc3e73ccb83895fcdf179c44e47b18"
+  },
+  "SilverPalace-Bentham-Persona-1.webp": {
+    "blob": "7f2a20ea3a0f1ac6e91702d5970fce2f6768bf23",
+    "sha1": "afd278de565419b61bd74fc4bd9d4e11d13ef28a"
+  },
+  "SilverPalace-Bentham-Persona-3.webp": {
+    "blob": "4de54b13e4c2bc091299963ca6109f39e4eff0f0",
+    "sha1": "a7dd84555e7d6c095cafc174e3d9d57d86095022"
+  },
+  "SilverPalace-Bentham-Persona-6.webp": {
+    "blob": "d615b431d7e3b83da4423c8c546c0370682068b9",
+    "sha1": "65beca8ea9d75fe2785e55c9315127252b3f08f1"
+  },
+  "SilverPalace-Bentham-Persona.webp": {
+    "blob": "a9572500d3eba1aae76affd91526fac5f9e36d4c",
+    "sha1": "d09956778f7470cf40ce036f3f722c59397a8ba8"
+  },
+  "SilverPalace-Bentham-Portrait.webp": {
+    "blob": "54432aa67371a8988a409e75c5cfd020ff311af1",
+    "sha1": "12735266759e27fd3cf4a7a18cad1f0308e16e56"
+  },
+  "SilverPalace-CaptainKaboom-Bust.webp": {
+    "blob": "37ad23260c4fc0100467ff8f02c875301e69778a",
+    "sha1": "526c15a9cd96d0e450c6d3decb83f76364342385"
+  },
+  "SilverPalace-CaptainKaboom-FullBody.webp": {
+    "blob": "76428be1c7a206121af9eea4efa465ccc5c65c1c",
+    "sha1": "d54a6c8421292bffc64230c7aa5c3f7f8f3f2a30"
+  },
+  "SilverPalace-CaptainKaboom-Gacha.webp": {
+    "blob": "d3100f12d44ee3f2f117d81ef5afa6741ed99ccc",
+    "sha1": "8a805adbb1843af307339e94b854740a507df7b1"
+  },
+  "SilverPalace-CaptainKaboom-Persona-1.webp": {
+    "blob": "c73906c5ab31b519490ac48c8b0787cdf02a4fb2",
+    "sha1": "802e1d3054a8c55c4b6bc77ff7dd8d219b246779"
+  },
+  "SilverPalace-CaptainKaboom-Persona-3.webp": {
+    "blob": "5bae222093551d4788e98fb7b54c4dd43cbc2862",
+    "sha1": "b3ce8c387576e5feb16363c0ab77ad05a160d0c1"
+  },
+  "SilverPalace-CaptainKaboom-Persona-6.webp": {
+    "blob": "a7adc351be24fe50d87ae4c229626cf66827a540",
+    "sha1": "de0a785699b76421d80a64d5224d79b7d04819c8"
+  },
+  "SilverPalace-CaptainKaboom-Persona.webp": {
+    "blob": "ddb712d1ea34211fa70c4196dceda9addc281051",
+    "sha1": "0a8e3d07317bdeb256a44a850c448dea43fad325"
+  },
+  "SilverPalace-CaptainKaboom-Portrait.webp": {
+    "blob": "46a2e0a0c91387aecbdfbb43cc1816244257df74",
+    "sha1": "5fbec0c6414b6e84f441cc79be53bf69e3b5b6aa"
+  },
+  "SilverPalace-Cordelia-Bust.webp": {
+    "blob": "6cc57baa825cc1fa59d4ff09db760ab62f45fac6",
+    "sha1": "4e30d7f1b201153ef86d6b429501d72e8e5c0a25"
+  },
+  "SilverPalace-Cordelia-FullBody.webp": {
+    "blob": "eac23766499a16c424c0aead8431559f126c68e5",
+    "sha1": "246ac2b26702a2935ec6ea31865b5bd037ab5d07"
+  },
+  "SilverPalace-Cordelia-Gacha.webp": {
+    "blob": "78a51cad417c9d2eb791ec58c7b2479f84d94f43",
+    "sha1": "f5858205dafffb15ee2eeade1efdb0e90e48525c"
+  },
+  "SilverPalace-Cordelia-Memoir-Joker'sGambit-Hugin.webp": {
+    "blob": "4e0b9898a5aa34298c87dd5f7a453edaf875d3e8",
+    "sha1": "bc506536a68d45a902bb734ea12d2fa0a24585e5"
+  },
+  "SilverPalace-Cordelia-Memoir-Joker'sGambit-Munin.webp": {
+    "blob": "acd0e90dc0fa2c499590d37cdb1edc0f65c56785",
+    "sha1": "3a53f77690a09aca75c1ba5e40c72554422c85e7"
+  },
+  "SilverPalace-Cordelia-Persona-1.webp": {
+    "blob": "f4c29011f0f1fbf71b769eafb87d22f3c822c7c1",
+    "sha1": "bf51cd0900b25a585d95bb919ae4b6d3696742ed"
+  },
+  "SilverPalace-Cordelia-Persona-3.webp": {
+    "blob": "da3f44b2eb0f72592bdb440a26fc13afbde36c2a",
+    "sha1": "a9febb330e97c13b7fec77c7b145371bd2a11231"
+  },
+  "SilverPalace-Cordelia-Persona-6.webp": {
+    "blob": "5013fa5ce74d399bb171528a793e2af8eac497e1",
+    "sha1": "0ade9e2c26b2d0b040d587d8ddcf421d51249004"
+  },
+  "SilverPalace-Cordelia-Persona.webp": {
+    "blob": "47b3d6f4c91502512a17ca0172939108edd112f3",
+    "sha1": "089fa1e9f61342a1c26d940c0c8621cb63d6cc1c"
+  },
+  "SilverPalace-Cordelia-Portrait.webp": {
+    "blob": "584817396f3f5f4e970573e2a8409e407925b705",
+    "sha1": "ed68043054209c074b72d83bbabea4ec4de0c13a"
+  },
+  "SilverPalace-CynthiaII-Bust.webp": {
+    "blob": "bf92bc6c7572f5c46e3ea00463419d7eecf5eebf",
+    "sha1": "ebbb31817a7a30b568f451529f49f5249fd07d51"
+  },
+  "SilverPalace-CynthiaII-FullBody.webp": {
+    "blob": "a56f00b5d1fb68639fb7440387488ccfbd3f67c2",
+    "sha1": "2cf2284b03884cedbc5dc000e9a40d293a407f54"
+  },
+  "SilverPalace-CynthiaII-Gacha.webp": {
+    "blob": "59b1b60a30904783d7fe11d6f5fb4df303dec462",
+    "sha1": "510205a3f8e27ad5f68b533d371d39a9994b814e"
+  },
+  "SilverPalace-CynthiaII-Memoir-ACosySit-DownNap-Hugin.webp": {
+    "blob": "3db1b262be697ead98e0f6a36c8f7874b9d66f8c",
+    "sha1": "8f84436bb79bd85f7dcf4d91df42b58b2080e5f1"
+  },
+  "SilverPalace-CynthiaII-Memoir-ACosySit-DownNap-Munin.webp": {
+    "blob": "8b29e460df119bbb17a396593029b0d181190bc9",
+    "sha1": "7e43d054a55449260fcf72cd051e11690ee11063"
+  },
+  "SilverPalace-CynthiaII-Memoir-GoodnightGoldbud.webp": {
+    "blob": "d208d9b3f8c84f7d0e593fc7a9031b00370bd160",
+    "sha1": "4ba919b10bd63fcb721e29478e1087573a8b0dc9"
+  },
+  "SilverPalace-CynthiaII-Persona-1.webp": {
+    "blob": "270b3af772159e28fa8c787e6e4fd78f5124aa7b",
+    "sha1": "58da4d7414219fd48830b05994269642830134de"
+  },
+  "SilverPalace-CynthiaII-Persona-3.webp": {
+    "blob": "2b1fcb3c014e1e5b88710dcce506913f4e453633",
+    "sha1": "62c32ec6ecbe4b60fd3a9861170a78c7d703a043"
+  },
+  "SilverPalace-CynthiaII-Persona-6.webp": {
+    "blob": "1483916a4650c025fca47843711a73e158ded0b3",
+    "sha1": "9e8a1bb3f02326b02af00d7ce6307063b2f5bfc9"
+  },
+  "SilverPalace-CynthiaII-Persona.webp": {
+    "blob": "7670ed3d086844823047351e7524f02667a797b2",
+    "sha1": "2ab3ed84074da7aa4b4be5f3bc14bcc0cdce4198"
+  },
+  "SilverPalace-CynthiaII-Portrait.webp": {
+    "blob": "074123232bea370d87da218feecb0e4a9f52b2bc",
+    "sha1": "840ea02d9b0faa9721bb3142b9d45cc54fdc6109"
+  },
+  "SilverPalace-Detective-Persona.webp": {
+    "blob": "90e0e0834b4211142a6997fbba9f74d435e9ce6a",
+    "sha1": "fdd8a26bf61927ea8f39b0935f06836aad4df67c"
+  },
+  "SilverPalace-Element-Alba.webp": {
+    "blob": "dcd34a7901be944605299cd7fdb62bbcc5ec16ac",
+    "sha1": "e03822ee7a6b7816427412b0cea37a5a1c3c681f"
+  },
+  "SilverPalace-Element-Ferrugo.webp": {
+    "blob": "38e18c354cd532beac9dabafceb74750381772b2",
+    "sha1": "703d28a5f9f495b30f99c9885ab7f4254fd91a20"
+  },
+  "SilverPalace-Element-Fulmen.webp": {
+    "blob": "c18811d152631329ade532ef6823d54988f51050",
+    "sha1": "a5c072685d3c7410cf05989299b41f030c75f1f9"
+  },
+  "SilverPalace-Element-Glacies.webp": {
+    "blob": "88f8a34db82014c3354f55b043ef03b5717a6a8c",
+    "sha1": "fa485ee48b2a77a171a6795c807f0826f5604e67"
+  },
+  "SilverPalace-Element-Gravitas.webp": {
+    "blob": "714c1b399f86db6849089eebe49162f51596b259",
+    "sha1": "d714daba1ae26500e3025ca28afa4041d5bbb007"
+  },
+  "SilverPalace-Element-Ignis.webp": {
+    "blob": "c2a7e6c525d1a06a682e3fe3301cfaa880596642",
+    "sha1": "05b21aa6d4212b72542696f0e4a91306936aa47f"
+  },
+  "SilverPalace-Element-Radiatio.webp": {
+    "blob": "dedad4636063a2adecc09c0292f9f3a9139f1471",
+    "sha1": "1f6bb9b1d6305cc12dbb838e4105624b727c9ac0"
+  },
+  "SilverPalace-Feys-Bust.webp": {
+    "blob": "0bfc7012db30ebf82373ea87540904e87a82b84c",
+    "sha1": "a22fc57e9136964a91ff49a43557bcff42a90ea4"
+  },
+  "SilverPalace-Feys-FullBody.webp": {
+    "blob": "aa11a318eca7c674570d98d66610888b946bfe8c",
+    "sha1": "1b8d8d3ac7fbb2089a2fd97f4e48c442a7488156"
+  },
+  "SilverPalace-Feys-Gacha.webp": {
+    "blob": "8c447bfe8c22dac2799d23014ececde444b0f062",
+    "sha1": "dbab58179e7a01fceb1968dd0b8da5039080f2ad"
+  },
+  "SilverPalace-Feys-Memoir-SpecialWages-Hugin.webp": {
+    "blob": "0b15d0a7979f6c5734a6833cf6e8554c757ec2a7",
+    "sha1": "253ebe937afba064163300df6f1f3ff981e7c1b8"
+  },
+  "SilverPalace-Feys-Memoir-SpecialWages-Munin.webp": {
+    "blob": "42e1eeb76515415ebed65ddeceb017f012513092",
+    "sha1": "71a1d3fd08a5c19ac1955974672db913755b0271"
+  },
+  "SilverPalace-Feys-Persona-1.webp": {
+    "blob": "71089eb7a8fb217068fbb02aa09641975b90754a",
+    "sha1": "29fd2ae0932839a90fb12f6491e875392627e08f"
+  },
+  "SilverPalace-Feys-Persona-3.webp": {
+    "blob": "66e6eeb68f66accc97d1e2188102b8a0df3e064e",
+    "sha1": "36cf09ddfcf1abba635cb93a60c788e9594fb425"
+  },
+  "SilverPalace-Feys-Persona-6.webp": {
+    "blob": "9485bf81bf72aface008776a116a2bf6cfe7557f",
+    "sha1": "8a5731afbe905acb6660163af504958a255e8ce1"
+  },
+  "SilverPalace-Feys-Persona.webp": {
+    "blob": "f0584f4024b1aae8ab510388ab10e5dd3a9ce9e9",
+    "sha1": "2734628397bf3f81ba06c8bf6d2aab1e9eb372c4"
+  },
+  "SilverPalace-Feys-Portrait.webp": {
+    "blob": "c8e5007e9437c783cd0eb1bfc91c145b7edb2e57",
+    "sha1": "8d54a95698505da2d30c2e3d5d55999dd1a84453"
+  },
+  "SilverPalace-Firtho-Bust.webp": {
+    "blob": "f3367a6233a0df58401a177b4a3d53b574d90f4a",
+    "sha1": "89dd06182de707695c32b07f23a7702e8f4b5235"
+  },
+  "SilverPalace-Firtho-FullBody.webp": {
+    "blob": "b1e0d01ee102fb88aea6c3b18a9815d068836d08",
+    "sha1": "2c58956e9aecc4c0fa1295c7aef933b462b55723"
+  },
+  "SilverPalace-Firtho-Gacha.webp": {
+    "blob": "5a61cb927c9feae367696f849c50dfeb7ee7752b",
+    "sha1": "45abc39b1342a90ce6e67bd69910ccb5edd90342"
+  },
+  "SilverPalace-Firtho-Memoir-PhysicalExam-Hugin.webp": {
+    "blob": "5d911410cf69e6f464e38b4bb36cf74b744f9571",
+    "sha1": "3e8768d5c2340a1a533d369c5e85a003760af664"
+  },
+  "SilverPalace-Firtho-Memoir-PhysicalExam-Munin.webp": {
+    "blob": "6230210ac3722c54a04ff5f1831b89c35a2fd3aa",
+    "sha1": "bed9863eaafb924357f570d1adbc037cbaab0adc"
+  },
+  "SilverPalace-Firtho-Persona-1.webp": {
+    "blob": "ef67845f64aa5329520ad202c12a9743cac708b4",
+    "sha1": "5ce5ec7a90e3a9e06ac7580b750e8a8ad2c8bce9"
+  },
+  "SilverPalace-Firtho-Persona-3.webp": {
+    "blob": "68777da9590b459a9281c34f06599fe89b614ebd",
+    "sha1": "4c609198d553f272b55cfc88fa6cd2e14282bcb6"
+  },
+  "SilverPalace-Firtho-Persona-6.webp": {
+    "blob": "6017c09f312db2e63c870f567a57fcdc42efa2aa",
+    "sha1": "bc0ba35de4fa1cf22de43ece967a2338ddeaa190"
+  },
+  "SilverPalace-Firtho-Persona.webp": {
+    "blob": "1ee5db53e5cbe3563d20d9689d57762fe3e9ca7f",
+    "sha1": "420531d1b923bf3c569fc484c59de2d43e920f0d"
+  },
+  "SilverPalace-Firtho-Portrait.webp": {
+    "blob": "ff8d4ec37d13182d8f32735bedd640f40c156ef0",
+    "sha1": "1f3142c95a7d75d1f8600e6bf1efc58049d8c9c2"
+  },
+  "SilverPalace-Gratia-Bust.webp": {
+    "blob": "9896817a070d7e38e8df89dbeea29640798c08d6",
+    "sha1": "560ecf7bb09a1c647b7e8c9b0cbaf93b7c56cb39"
+  },
+  "SilverPalace-Gratia-FullBody.webp": {
+    "blob": "e832500b10555b23fc583007e131a92287bc8ea2",
+    "sha1": "84b69b4d6dd86fa028dbfe8f3b7c4988cce1a8ff"
+  },
+  "SilverPalace-Gratia-Gacha.webp": {
+    "blob": "6785476717c80fbc68bb5cd8e2d45b9defa1502e",
+    "sha1": "e310e9ac40e811cc9d10d953bd789bb69c39899f"
+  },
+  "SilverPalace-Gratia-Memoir-Ear-BrushingRitual-Hugin.webp": {
+    "blob": "c5b5593a9939c4651358b0203e2251e35c0bbfa3",
+    "sha1": "8e016590575748a2826d4ff679e6b1a1f779e985"
+  },
+  "SilverPalace-Gratia-Memoir-Ear-BrushingRitual-Munin.webp": {
+    "blob": "66b264042825bf9d759566eb26b835eb01f32c0d",
+    "sha1": "cdac8b2d6ec7275e055a81dd660cde30bab62540"
+  },
+  "SilverPalace-Gratia-Persona-1.webp": {
+    "blob": "ccad7050597be95743152b6fbec6d4b41a76b32c",
+    "sha1": "316aee476d6d22703b76e56b15cd66b9abe9d0db"
+  },
+  "SilverPalace-Gratia-Persona-3.webp": {
+    "blob": "3170a45af6b4b7531721266853552c85a94b5922",
+    "sha1": "d23b82c4258fd358f24df1d40977734ae41873dd"
+  },
+  "SilverPalace-Gratia-Persona-6.webp": {
+    "blob": "31e9a7ade99492acf08588db7a6cc7701b280936",
+    "sha1": "5d654dfd682dd19ed1f85e8fc61abea82ec3fb92"
+  },
+  "SilverPalace-Gratia-Persona.webp": {
+    "blob": "c338770518ddd527dfcd5eb01fd636eafe537f20",
+    "sha1": "ddad8952851dc3e7ab818ba1efe2719d152c3c1b"
+  },
+  "SilverPalace-Gratia-Portrait.webp": {
+    "blob": "6f13af1f8854a6de33be7102b0b90c2595197d2b",
+    "sha1": "9a40b316d4968c3f6dedbff606f89c8d5af06630"
+  },
+  "SilverPalace-Grimm-Bust.webp": {
+    "blob": "b1f4c25c3b7a12997f9182b8a298be16df40176c",
+    "sha1": "2790105df48a476b4e0e9f2f2e522761b59a3b13"
+  },
+  "SilverPalace-Grimm-FullBody.webp": {
+    "blob": "ef969db841b9dde6fabfafa4a68571f3bb2e331a",
+    "sha1": "233b585be7144abfb2798e51b46112b7a9cb92bd"
+  },
+  "SilverPalace-Grimm-Gacha.webp": {
+    "blob": "1b2ecd418d1090b5548a4daa40b9becae027c51c",
+    "sha1": "acff3fa080c9b16ce52986135be3aec06fbc6e96"
+  },
+  "SilverPalace-Grimm-Memoir-HeadlineDetective-Hugin.webp": {
+    "blob": "b8774223beb08a0314df247216af6366658ff046",
+    "sha1": "323728c0c51005f016d4fd8a3857d4e07385961d"
+  },
+  "SilverPalace-Grimm-Memoir-HeadlineDetective-Munin.webp": {
+    "blob": "fd558776286e7990139e9b10e638a83e7bfff928",
+    "sha1": "39e974f589567e6e105915e3ee5b8d28fd6a2209"
+  },
+  "SilverPalace-Grimm-Persona-1.webp": {
+    "blob": "96ec1f08de9b707f747ce5a0fd6dc121b5b88fab",
+    "sha1": "47337ae176914a3797c1d4a891c77c3922d1fc27"
+  },
+  "SilverPalace-Grimm-Persona-3.webp": {
+    "blob": "6ac0fc425948b2fed3e3d902e71a2515df4ee9f0",
+    "sha1": "492b6c4061c43152ce9ab4b70b874558f4f4ac82"
+  },
+  "SilverPalace-Grimm-Persona-6.webp": {
+    "blob": "2ccd22ddd6729b05957dd5ee5d7263d1bcbe22f9",
+    "sha1": "e25bd48df7110b05bb3fd3803c2dfdd5fdb2df1b"
+  },
+  "SilverPalace-Grimm-Persona.webp": {
+    "blob": "bf507cb9bd3dd091c2159f6d8af064fa1c18026c",
+    "sha1": "f11963cce5452d00e1c96edbd297edf0e802e72f"
+  },
+  "SilverPalace-Grimm-Portrait.webp": {
+    "blob": "06cc924818fbb80e036925db67cb16833a3f2351",
+    "sha1": "ef29a92be328316b7ffcc82c8a6347404776a3fb"
+  },
+  "SilverPalace-Gucia-Bust.webp": {
+    "blob": "90ed4ec513bd6feec7e77526361c60d77cd35c55",
+    "sha1": "97390df39e2a83c9077d1ce7fe04d3beb6c2b152"
+  },
+  "SilverPalace-Gucia-FullBody.webp": {
+    "blob": "a2919f2cfe9ac7543cb9b11563c455be964c9837",
+    "sha1": "3b95cb6975c816136b0a6ed24883aacb4a4239e4"
+  },
+  "SilverPalace-Gucia-Gacha.webp": {
+    "blob": "fb24155ff480503b3153f3831daa176217289b64",
+    "sha1": "fae494da41bc4efb4eb298dac6d4678552b1d6cb"
+  },
+  "SilverPalace-Gucia-Memoir-PersonalResearchSubject-Hugin.webp": {
+    "blob": "48bd291b843ab2f28acf0afcd5afb940f57094a4",
+    "sha1": "318867a38600d4a6f69507dcda3b456eda7062a5"
+  },
+  "SilverPalace-Gucia-Memoir-PersonalResearchSubject-Munin.webp": {
+    "blob": "bbd7e67dec012da7cba0bbb14cd01a628d059b1c",
+    "sha1": "ae7a4a419828d1e7462d08c0044ca55792a74bbf"
+  },
+  "SilverPalace-Gucia-Persona-1.webp": {
+    "blob": "6023679c1706673e3a5e68ff68cc854895757f46",
+    "sha1": "67e94ed826596c98deeaa85dd5b845eef47c07f7"
+  },
+  "SilverPalace-Gucia-Persona-3.webp": {
+    "blob": "f109914dad59b6f8884a6cfd0c1891ff025724fd",
+    "sha1": "c041e8bfc7c2c717009ab70b196b8f1413146b4e"
+  },
+  "SilverPalace-Gucia-Persona-6.webp": {
+    "blob": "740b05632f1d24fa77a5ee82087b7c668662ba8f",
+    "sha1": "2b75e1a1baeb005c6c58cd9d97368507876ab770"
+  },
+  "SilverPalace-Gucia-Persona.webp": {
+    "blob": "75a1593bad6b3340cb78ae098431ef8d4451a9e4",
+    "sha1": "911ef181c74c895a0c3fc7336a0ddeff2faec78f"
+  },
+  "SilverPalace-Gucia-Portrait.webp": {
+    "blob": "7cc060d3918b62affdae7cf0c7bdd6b4a9ce04eb",
+    "sha1": "c59463cbfda54f2a0dc25c8ff5882ba21bc94bed"
+  },
+  "SilverPalace-Hugin-Bust.webp": {
+    "blob": "a917ec15b629654ff88caf370fe49fc74daee18b",
+    "sha1": "1012a42a5935b150d38379e30403eff3a0710307"
+  },
+  "SilverPalace-Hugin-FullBody.webp": {
+    "blob": "e1d3bfee8b7dd8576138fc842201f7bbfc4f63a8",
+    "sha1": "71c21912ce8bd748f606bc092d37832dbaddd5fd"
+  },
+  "SilverPalace-Hugin-Gacha.webp": {
+    "blob": "8d26fa7f90efd814235f5de7be85bebf33c1463e",
+    "sha1": "1a1e9f449740cf5df5e50a40d43a40453bafda95"
+  },
+  "SilverPalace-Hugin-Persona-1.webp": {
+    "blob": "75024fdf34f9e821d52f8055bb7cbde6a556cd14",
+    "sha1": "9d81ef2f8cd6ea4dc5613c3922730ca32603f095"
+  },
+  "SilverPalace-Hugin-Portrait.webp": {
+    "blob": "e9dcff0eb8b2774d67634a2070e5da51c2c18e14",
+    "sha1": "6b54db09e4afeb74e2b461c192f69152bdbcbbe3"
+  },
+  "SilverPalace-Identity-Guardian.webp": {
+    "blob": "ece783aca9d57ad395bfdde7c86e640f7f10d3d4",
+    "sha1": "87833a1152ad207ed44755a1603710f152749d1d"
+  },
+  "SilverPalace-Identity-Hero.webp": {
+    "blob": "75e9a999764dc6a721b28af6b56843d2d8d858c5",
+    "sha1": "c79c1fa6c99fbd5f8ba6f15b51fbf7ddd2776e44"
+  },
+  "SilverPalace-Identity-Outlaw.webp": {
+    "blob": "c56ac3952a62232a69ce042cda3db009ac9011da",
+    "sha1": "8e40a43625ad6031074fcb76bc341bcca7294e1e"
+  },
+  "SilverPalace-Identity-Saviour.webp": {
+    "blob": "daa6bc691b3e9a370de7f39107f044c981c8e368",
+    "sha1": "375d088143a004dc3f0087ec981bea79b9a9f362"
+  },
+  "SilverPalace-Identity-Victim.webp": {
+    "blob": "6fa02a010172d6ea58701e4dd25cb433399a1d43",
+    "sha1": "10816825d4f352f1ee11577379a5149fc910b30d"
+  },
+  "SilverPalace-Identity-Witness.webp": {
+    "blob": "f4f65bc012856cc183305a7be6ee279da2c0c6c5",
+    "sha1": "e157291fb633de7ec0bce54262deadb3dfb0ea03"
+  },
+  "SilverPalace-Location-FleaMarket.webp": {
+    "blob": "329d5d196a2f0dc2233784da3f41805581b83289",
+    "sha1": "88b35ba004aaac970d41e2790ecdfbf4bba29538"
+  },
+  "SilverPalace-Location-FreemenSquare.webp": {
+    "blob": "5ab20db5274195eb5760babcff940e24693cc21f",
+    "sha1": "5563150e65ae1cf93864b9ba107510568f57f3b7"
+  },
+  "SilverPalace-Location-GourmetMarket.webp": {
+    "blob": "d8f6d38dc44e15855d233974e16645ca6c0295f9",
+    "sha1": "7b15657fd7efa6cf150f6c228903ba2d6752d644"
+  },
+  "SilverPalace-Location-PerfumesAndVanity.webp": {
+    "blob": "347d0d7495e22d7c0dc206282c5eae65ab1cee7c",
+    "sha1": "07417be6159d8a7a3706fe5beb27b64111de3b3d"
+  },
+  "SilverPalace-Location-QuadricEmporium.webp": {
+    "blob": "911f6737303f98464c0429ea19b4f0eab24f6b70",
+    "sha1": "a34e7215af1d8a6bf33b9f4b38a2bfc46f7352b3"
+  },
+  "SilverPalace-Location-RiverbankPark.webp": {
+    "blob": "bccb858d78f97de1c8127ea748469a8fc1cae686",
+    "sha1": "56912315516fb73d179a2a9657c8a80c1e92313d"
+  },
+  "SilverPalace-Location-ToroidSpine.webp": {
+    "blob": "2912e90a7c9404ba77b8269aec7bc064e3dada99",
+    "sha1": "f7472f5408793d7f3a5ca456765a59392b886f1d"
+  },
+  "SilverPalace-Location-VoicepipeCafe.webp": {
+    "blob": "d5cda500901cabf6042b38e6727977744ca6cfbf",
+    "sha1": "a25f77fa55e92dbd1a64a27bd73d6dd881aa5409"
+  },
+  "SilverPalace-Lorin-Bust.webp": {
+    "blob": "e47f0e3ffff48589a4a0ffdae1b0ddc648380a46",
+    "sha1": "9e317618cec9e278b63fca09986c9a006b63d37a"
+  },
+  "SilverPalace-Lorin-FullBody.webp": {
+    "blob": "bbc9f4a32857bd7ff6f5fc767cdf2a19cb1e021a",
+    "sha1": "e028904cf521fae8ae90682a2d4b6b2553ab4921"
+  },
+  "SilverPalace-Lorin-Gacha.webp": {
+    "blob": "17d0337cff021e826aa734d2067e401d799b8e9b",
+    "sha1": "cd0f0d22cfc25b28e588d98848d06cd55a8f3ffe"
+  },
+  "SilverPalace-Lorin-Memoir-UnspokenUnderstanding-Hugin.webp": {
+    "blob": "60368c99a21e4c8181a9d760a407f04f0f4ffba7",
+    "sha1": "67f9ffc99d324b25343ff705256441c7b29737e4"
+  },
+  "SilverPalace-Lorin-Memoir-UnspokenUnderstanding-Munin.webp": {
+    "blob": "d490605fe520a3d7a1010ad01cd13c2559a22f5d",
+    "sha1": "1c26adc28859ca8aa65561486a631bbf63bf8cb1"
+  },
+  "SilverPalace-Lorin-Persona-1.webp": {
+    "blob": "d2548e6d1903de7acb779f2e184c1192b8f3a5e3",
+    "sha1": "45c7c9a0ce0479bcaa93c1ce641480520da676a4"
+  },
+  "SilverPalace-Lorin-Persona-3.webp": {
+    "blob": "1dead8a7a0d14fda55acb4ee169a8af519835369",
+    "sha1": "78ec2f7b3d92e8364b3d2e7eb658d98489d97f10"
+  },
+  "SilverPalace-Lorin-Persona-6.webp": {
+    "blob": "712c734d5177579c322814fec080bab05b87d08e",
+    "sha1": "978ca8fe4790d45336775f70852f5bd2b4631380"
+  },
+  "SilverPalace-Lorin-Persona.webp": {
+    "blob": "9b85f9ea14b99b33495b24c26edb33117da99401",
+    "sha1": "6e41ff4b4e3140a5481d62a12d51d61b1c3ab351"
+  },
+  "SilverPalace-Lorin-Portrait.webp": {
+    "blob": "a3ba17065afd438410bd37a7b2876c26ab58c158",
+    "sha1": "d05ae524021bb8558b33f55b7b1b97651f173b84"
+  },
+  "SilverPalace-Morgane-Bust.webp": {
+    "blob": "9518aa0f2d6242bcae532ad93737ba58f308c9a5",
+    "sha1": "8ba1b7da5ddd46aeb36b83711dba499e652da473"
+  },
+  "SilverPalace-Morgane-FullBody.webp": {
+    "blob": "3f7464f33f3384a912ae34ac8fde14c080db3826",
+    "sha1": "82dd172fc30e79d0c16f7a835337ce1408148583"
+  },
+  "SilverPalace-Morgane-Gacha.webp": {
+    "blob": "be46324e8046bdf060ac7044fd83e8313898c5d8",
+    "sha1": "3887b7770387f3f796d5aa3b5805daa2baee22c2"
+  },
+  "SilverPalace-Morgane-Memoir-CloseYourEyesAndComeCloser.webp": {
+    "blob": "64c5658eb6a1331ef51af2b6cb81172cacaf9ccc",
+    "sha1": "b1bbec2f1a8acef2989af3b96503e4d80ec9ff8d"
+  },
+  "SilverPalace-Morgane-Memoir-MentalMassage-Hugin.webp": {
+    "blob": "3c350f2b797feeea6800138de833d441dcaa765c",
+    "sha1": "56c04b95f71f0fee45ce4397a238075301b591b9"
+  },
+  "SilverPalace-Morgane-Memoir-MentalMassage-Munin.webp": {
+    "blob": "96abee87c7bcc896c7a12da39f526bb7de1438bc",
+    "sha1": "928224ec52e44821c34d4f4933f56b4093a414e4"
+  },
+  "SilverPalace-Morgane-Persona-1.webp": {
+    "blob": "6b68e106e9d8c17db7dd01264e08684af1890425",
+    "sha1": "5537fdb5c43e27cf95af39cc4af81c5d8ab43199"
+  },
+  "SilverPalace-Morgane-Persona-3.webp": {
+    "blob": "9e6e84b2082a47872576551c9e50fdc06cf174d3",
+    "sha1": "4d857a84df56004e108b41757e9aa8b66743bfee"
+  },
+  "SilverPalace-Morgane-Persona-6.webp": {
+    "blob": "ab0de4ed0fb735de9dcddba0671d278cdcf05b60",
+    "sha1": "6112a1ad4d7c0f594c30b390b1b14ea4d1490f82"
+  },
+  "SilverPalace-Morgane-Persona.webp": {
+    "blob": "b6271ddffbb371ed61e15a90a1ff613206be8207",
+    "sha1": "e0b85db0e3191ce4de2cdbce9e593d56df770ca9"
+  },
+  "SilverPalace-Morgane-Portrait.webp": {
+    "blob": "d3046d98c2aca9fc4d7d1042c26bd34f30769853",
+    "sha1": "9e7a4e3e66e8faf529ca60e84acc280bcf56ba37"
+  },
+  "SilverPalace-Motive-TheAberrantMystery-Artwork.webp": {
+    "blob": "3ce209545bfb09d8ed20899bf75f5cfb6250c229",
+    "sha1": "d42ae8f9157bca072392f1d5209da0c137c80ae4"
+  },
+  "SilverPalace-Motive-TheAberrantMystery-Icon-Ascended.webp": {
+    "blob": "dcc3f847e92911ada155e3f79ce96f479bae88db",
+    "sha1": "cd596a66ba68e63a2d336c88e294fea20d46e990"
+  },
+  "SilverPalace-Motive-TheAberrantMystery-Icon.webp": {
+    "blob": "bab1ed09181de7c1a73ddc9a003d0a8107e11024",
+    "sha1": "b2da91d8e7d19b149e74fd07c965ed1d40200616"
+  },
+  "SilverPalace-Motive-TheAdolescenceMystery-Artwork-Ascended.webp": {
+    "blob": "103c375532719921db91c8e91e403c196c0bc077",
+    "sha1": "dafba029bef2549088b68d796a971b5e6329c29a"
+  },
+  "SilverPalace-Motive-TheAdolescenceMystery-Artwork.webp": {
+    "blob": "a34ea4fd20de4977f1af00cd68827520ca53550c",
+    "sha1": "38957a7e58947f84116a058fa6a82a273afb2eea"
+  },
+  "SilverPalace-Motive-TheAdolescenceMystery-Icon-Ascended.webp": {
+    "blob": "2b35a54547651ca1e9df684d73c7f870ea699af5",
+    "sha1": "a79abda592fa8363368f1f79f5d4bf783b60b979"
+  },
+  "SilverPalace-Motive-TheAdolescenceMystery-Icon.webp": {
+    "blob": "4879798b986a40ef7bd3b90ddf19d1c001fbba28",
+    "sha1": "a74e11168d6df27d596c4019e0bdd6c4db3a7e5d"
+  },
+  "SilverPalace-Motive-TheBellowingMystery-Artwork.webp": {
+    "blob": "eabb9c5f0e90b61784033db96dd0c3524cc8bd7f",
+    "sha1": "2ddd3b02fbf27e7d9bb980a24687af1fd538e483"
+  },
+  "SilverPalace-Motive-TheBellowingMystery-Icon-Ascended.webp": {
+    "blob": "d91b6259769bde3d9d6919dff3a09b92d95731f1",
+    "sha1": "8c7c167cfdd9d51398793dcefcd781c0c6cc6e78"
+  },
+  "SilverPalace-Motive-TheBellowingMystery-Icon.webp": {
+    "blob": "7d27d4e5a02d89b4d4ad041ca56f9c0c8deddb33",
+    "sha1": "c9fb6a00aefce6946c7878e3332041fd31150749"
+  },
+  "SilverPalace-Motive-TheBladeWindMystery-Artwork.webp": {
+    "blob": "be4caf4039cb3c4415ab7ffdd59925098cc0a4c5",
+    "sha1": "c5f0f19bcba9ef8739771e327f283fd4ad17e1b6"
+  },
+  "SilverPalace-Motive-TheBladeWindMystery-Icon-Ascended.webp": {
+    "blob": "c00a43a03fa1067086b37dc26382109aba405abe",
+    "sha1": "eb270a85e637238f206f36e0cdc29bae39c0ba8f"
+  },
+  "SilverPalace-Motive-TheBladeWindMystery-Icon.webp": {
+    "blob": "62961a0a66a3388c366550e8bb53c46b682a5b0b",
+    "sha1": "03f623c1293f61c9a3232ee545ac3d3b86b0c17b"
+  },
+  "SilverPalace-Motive-TheBloodbathMystery-Artwork-Ascended.webp": {
+    "blob": "3a10971d802c53acb3b40d6142100f88377066eb",
+    "sha1": "f460ed808d067384429f1fb1e10914f5e95bba84"
+  },
+  "SilverPalace-Motive-TheBloodbathMystery-Artwork.webp": {
+    "blob": "c85d7d0ae08edfefc3a0f5d89db642bff8a0aec0",
+    "sha1": "eaffbc93b40da361d9d68c2466d4ed5ba0bc386a"
+  },
+  "SilverPalace-Motive-TheBloodbathMystery-Icon-Ascended.webp": {
+    "blob": "1e66f6e91d0c2ac26aa8ca7bc630c8d898a81ef0",
+    "sha1": "839a2c6bcf489d10f0c7220b1661e9ac5c21e636"
+  },
+  "SilverPalace-Motive-TheBloodbathMystery-Icon.webp": {
+    "blob": "92afa67ad86a94a6f299b803151dc5a7c2c689b8",
+    "sha1": "8895d90fe40e223e90b43060422452aa9a500e71"
+  },
+  "SilverPalace-Motive-TheBulletMystery-Artwork.webp": {
+    "blob": "b403b50564b10e27d76ffc3052ffb62717f31602",
+    "sha1": "bd21ae2146d779fa034848b35206c013cdb07d99"
+  },
+  "SilverPalace-Motive-TheBulletMystery-Icon-Ascended.webp": {
+    "blob": "06d67df7440cf66ed7ec8d1556a9e8700fe9450f",
+    "sha1": "4e3f6d5f6a19898ac864d9a3f7831a2ec3e144aa"
+  },
+  "SilverPalace-Motive-TheBulletMystery-Icon.webp": {
+    "blob": "0a4f64ea54de4ab9bbbf43f86a71141cf7f633b4",
+    "sha1": "407d456738133a378e4f24279b49ace673e810b7"
+  },
+  "SilverPalace-Motive-TheBuriedCoffinMystery-Artwork-Ascended.webp": {
+    "blob": "4a0ce431be1003f7f5335dc247d4c9a01b9d1cea",
+    "sha1": "de848f8c552d7f1cb7a95cac382966c5a3c10deb"
+  },
+  "SilverPalace-Motive-TheBuriedCoffinMystery-Artwork.webp": {
+    "blob": "377fd5b65fc3c26b7251b274d6e6d7458c05e67f",
+    "sha1": "5dd9dde312914ef5ecce6f603454fff8fef44b9f"
+  },
+  "SilverPalace-Motive-TheBuriedCoffinMystery-Icon-Ascended.webp": {
+    "blob": "70124ffffe0e9f00d1093eb3a6207e5d7be2f256",
+    "sha1": "1513b3884b668529dca02d4f46f381b925171ca5"
+  },
+  "SilverPalace-Motive-TheBuriedCoffinMystery-Icon.webp": {
+    "blob": "5f711972df3ae4210b1fef9bde3b5da97f6464d0",
+    "sha1": "be833fb68ade27f61caa2cf7195dc2d5dfcbb0e7"
+  },
+  "SilverPalace-Motive-TheBurnedToCindersMystery-Artwork.webp": {
+    "blob": "fbbbbd314d004752e149a10c7da567ae76fc7328",
+    "sha1": "8a93f087b977b1afd741d8c5a1780612c3315b46"
+  },
+  "SilverPalace-Motive-TheBurnedToCindersMystery-Icon.webp": {
+    "blob": "a8e48429877ad1eabeec5a8989253a109524b4bc",
+    "sha1": "a15dc943bded83f499d479757fdd2c413d1e0a48"
+  },
+  "SilverPalace-Motive-TheBurningStoneMystery-Artwork-Ascended.webp": {
+    "blob": "1a612e6365efbe5229954ced59996de91db233ba",
+    "sha1": "a2cbdf3f994986eb83cdae8c7db68a9510fe862a"
+  },
+  "SilverPalace-Motive-TheBurningStoneMystery-Artwork.webp": {
+    "blob": "753321c9e187d7e36782adf878310c90ecfb051d",
+    "sha1": "4fe2c5aee63f577052fa1ec9b14ab008aba7366c"
+  },
+  "SilverPalace-Motive-TheBurningStoneMystery-Icon-Ascended.webp": {
+    "blob": "02e2af5571207a329d2e5e78f071d9fb50f79a3e",
+    "sha1": "eb6cf112294242f4a27c7c0f38eb52cd2162fc01"
+  },
+  "SilverPalace-Motive-TheBurningStoneMystery-Icon.webp": {
+    "blob": "4b6145632c16673a1bdcd18969e588a8dfff83f5",
+    "sha1": "2e2189cbe49bd8e820c1f7da63ce45d285f78962"
+  },
+  "SilverPalace-Motive-TheBygoneSaintMystery-Artwork-Ascended.webp": {
+    "blob": "aa8408a9345796d48085a5ada61c4a5dd9db30a1",
+    "sha1": "554616f7a1a9996f3c4399c54f4dcced6e337658"
+  },
+  "SilverPalace-Motive-TheBygoneSaintMystery-Artwork.webp": {
+    "blob": "29fce5f400a384b0b02cdcf3aa2933910aa33ae4",
+    "sha1": "bf6a04cfef894a40565ab825ae7ec42164410e89"
+  },
+  "SilverPalace-Motive-TheBygoneSaintMystery-Icon-Ascended.webp": {
+    "blob": "e39a05f271dc5b42b12c24d19229c894340cf36d",
+    "sha1": "0d429f79422abf74db54e385791238d509682aee"
+  },
+  "SilverPalace-Motive-TheBygoneSaintMystery-Icon.webp": {
+    "blob": "baf668e003c9bf1e24503da28294ff0a216a582c",
+    "sha1": "6613ef6ec1b1800d6fc45f11d1ef19c0513e4261"
+  },
+  "SilverPalace-Motive-TheCannonFireMystery-Artwork.webp": {
+    "blob": "fc4df72d328751e0d2eb4532da025743f0f14f3d",
+    "sha1": "8e63ac0bdfe6178bb01c81727a91e0df50cfc78d"
+  },
+  "SilverPalace-Motive-TheCannonFireMystery-Icon-Ascended.webp": {
+    "blob": "d1ae2f1edf27b851a40c78bca5858f561972b109",
+    "sha1": "2ad139efa61a8d834a8c83021a1f3f5373f51726"
+  },
+  "SilverPalace-Motive-TheCannonFireMystery-Icon.webp": {
+    "blob": "23596c88534d6763bdc82dc070592fa53a0d530e",
+    "sha1": "f087b56af7389c26d09727afed593e43f5327bd0"
+  },
+  "SilverPalace-Motive-TheChivalryMystery-Artwork-Ascended.webp": {
+    "blob": "d4141edae29cf9436b6c6a094da88ab37ce802a7",
+    "sha1": "bf63c8faf91dbec3e5ca6d2ff45fb45e809c1f5d"
+  },
+  "SilverPalace-Motive-TheChivalryMystery-Artwork.webp": {
+    "blob": "eb280f6959dc17586b9e9b6b023d272bca699fab",
+    "sha1": "f26194b3d49303bf3a11a62fc2f2101fe7754bf6"
+  },
+  "SilverPalace-Motive-TheChivalryMystery-Icon-Ascended.webp": {
+    "blob": "0c9d9a2212658c0d162578f9285c642daa3f8be4",
+    "sha1": "e725d63ac604737ab314ce3e3845cfd35271bbc3"
+  },
+  "SilverPalace-Motive-TheChivalryMystery-Icon.webp": {
+    "blob": "c4820cac73aea9e5ae8d9fed518ead68f09c748f",
+    "sha1": "1947314fe3f769b319101a68a156fa25345be136"
+  },
+  "SilverPalace-Motive-TheCinderellaMystery-Artwork-Ascended.webp": {
+    "blob": "0d2037cbee32e9819b5af5c5d3436aace3a06eac",
+    "sha1": "228c5dac5d1b12289218228bf93c627e10fa8c1f"
+  },
+  "SilverPalace-Motive-TheCinderellaMystery-Artwork.webp": {
+    "blob": "c287c3a94354d1c41515ad907980793c7d07921b",
+    "sha1": "d26149724009f8d5cdefdb372461fdb88d95e9cd"
+  },
+  "SilverPalace-Motive-TheCinderellaMystery-Icon-Ascended.webp": {
+    "blob": "c46d48a6e3140ec62134a66d9055634e82211b13",
+    "sha1": "98a9f747cdc5bbda125878acc9f18070235697bb"
+  },
+  "SilverPalace-Motive-TheCinderellaMystery-Icon.webp": {
+    "blob": "6479b4749dca912f69128cc689e3dee3dd30f70f",
+    "sha1": "a61b01b09aa8e097283895b67cde1dde98132cfd"
+  },
+  "SilverPalace-Motive-TheCleverTricksMystery-Artwork-Ascended.webp": {
+    "blob": "6cf15b1496907f355ce8197c24b76499e4d03bc8",
+    "sha1": "273f92b30b82919bff8db9fc88152a5b7ecf86eb"
+  },
+  "SilverPalace-Motive-TheCleverTricksMystery-Artwork.webp": {
+    "blob": "012a3977e9ff9d76aaa1f161e9e7d0c732d3225f",
+    "sha1": "6e246b857906b388af604031ae5c397ff8471060"
+  },
+  "SilverPalace-Motive-TheCleverTricksMystery-Icon-Ascended.webp": {
+    "blob": "395cf2160574b498504abbf2a6fc29eeba0ee62c",
+    "sha1": "f3d8a65c004aa52103de529338337c4d92e19c9a"
+  },
+  "SilverPalace-Motive-TheCleverTricksMystery-Icon.webp": {
+    "blob": "26eaf262348ed7afa0ffd9c1b99706c7d198dd44",
+    "sha1": "4e3d876e7fe47176b8073f437f3595f85396b065"
+  },
+  "SilverPalace-Motive-TheCoinMystery-Artwork.webp": {
+    "blob": "8d40c8c7cd9fcb8bb4c4b4408ebd7834153e0a5d",
+    "sha1": "ee8c17f0bd2a73a257d656ac826b10352736a75c"
+  },
+  "SilverPalace-Motive-TheCoinMystery-Icon-Ascended.webp": {
+    "blob": "32e1b86ddd168a96da185ea364856fcf91a50ee4",
+    "sha1": "9a6ea287eb242fcfbfd2997b34f2026d4559052a"
+  },
+  "SilverPalace-Motive-TheCoinMystery-Icon.webp": {
+    "blob": "1dae7f2d1bb90c2f077a0c914e4aef1b9573aa6d",
+    "sha1": "a7546ac83b5130efad9ecc34b0abe3028991685f"
+  },
+  "SilverPalace-Motive-TheConjuringMystery-Artwork-Ascended.webp": {
+    "blob": "5c30dab78ba098102a938e8396ec664a2a0cd0a7",
+    "sha1": "20fe395a118c27641bff7ef2eb27f6ab36e0e34a"
+  },
+  "SilverPalace-Motive-TheConjuringMystery-Artwork.webp": {
+    "blob": "49c873d7e7bc3e12f29bede08296bf32f4c55f8f",
+    "sha1": "4aa043e838f7bdbb0cd68183acff814fdf154fa9"
+  },
+  "SilverPalace-Motive-TheConjuringMystery-Icon-Ascended.webp": {
+    "blob": "f63034087df1e8a2da096a0e4531c74e5fb33922",
+    "sha1": "425ff16ef96645d42f62f0ccb59861edfe7d81a7"
+  },
+  "SilverPalace-Motive-TheConjuringMystery-Icon.webp": {
+    "blob": "47bcf8372026450db0b2cf74a8dc625aa37565c2",
+    "sha1": "aacb88e7417b859cf9d1ce018fb889091f3edce4"
+  },
+  "SilverPalace-Motive-TheCuriosityMystery-Artwork-Ascended.webp": {
+    "blob": "6d5e852240f51a7baa19aedd5d8ec1ce45c481a4",
+    "sha1": "e1effe7cd4ff09c78a9db735058b190ad06c42e2"
+  },
+  "SilverPalace-Motive-TheCuriosityMystery-Artwork.webp": {
+    "blob": "23732bd6697bd523f5221bc35a46b7c8fe4fd7c1",
+    "sha1": "4b72475729543d3e95c6dcbed1472aa649cb8b93"
+  },
+  "SilverPalace-Motive-TheCuriosityMystery-Icon-Ascended.webp": {
+    "blob": "8906be67d2d91d35708846b6b7891cb8826bbc54",
+    "sha1": "15b38960940f8081e9ab75f2934e2cd2d64e44b0"
+  },
+  "SilverPalace-Motive-TheCuriosityMystery-Icon.webp": {
+    "blob": "2a06c96caaea00d02d46c28ba2627fb8376d246b",
+    "sha1": "07a108d70cf1beb331937eff30ad463c3e9e23b9"
+  },
+  "SilverPalace-Motive-TheDaydreamMystery-Artwork-Ascended.webp": {
+    "blob": "a4ff19e215ddfaccd97cc14539b884264799cbfd",
+    "sha1": "7c28c7de1df2f0152b25c8887bb037977a40f4dd"
+  },
+  "SilverPalace-Motive-TheDaydreamMystery-Artwork.webp": {
+    "blob": "dee2eb0d8ac44f4d5b5bcee8c6f1a9459a3394f9",
+    "sha1": "78c37457f6ac5a7c4a5aa4fbba72f21b84069e27"
+  },
+  "SilverPalace-Motive-TheDaydreamMystery-Icon-Ascended.webp": {
+    "blob": "2702c14bed7538c2fe5476dc627ca49a0dc0265c",
+    "sha1": "9ae1d6b115c205eb7cce611c84f58ae0c4f9073a"
+  },
+  "SilverPalace-Motive-TheDaydreamMystery-Icon.webp": {
+    "blob": "9446ab6515e3360e3747b4e033dd343c0db253dd",
+    "sha1": "c393a170e0a4586e46f95c4cea86bf0634d4755d"
+  },
+  "SilverPalace-Motive-TheDoppelgangerMystery-Artwork-Ascended.webp": {
+    "blob": "acf55358002ba0537d6480190dbb718ab5cb4b67",
+    "sha1": "e0aad16315f305f3d70aec05f61becbb61c47b25"
+  },
+  "SilverPalace-Motive-TheDoppelgangerMystery-Artwork.webp": {
+    "blob": "db98f872fa78751a0150a0663d7449e4e16967a8",
+    "sha1": "a7a5fa3e42008b97b021694930d6b9b32fbd542c"
+  },
+  "SilverPalace-Motive-TheDoppelgangerMystery-Icon-Ascended.webp": {
+    "blob": "3420e9e0d743ca9e209d24971d89bc8b20b3dc08",
+    "sha1": "d78e78363fa0fae9ab2b9b9a5dc6da4ad1030e69"
+  },
+  "SilverPalace-Motive-TheDoppelgangerMystery-Icon.webp": {
+    "blob": "e992dc33bf4f4776470da0fb3b8b715232995ab7",
+    "sha1": "845b8d4ca9dc81aa88b0bc7b3b6cabad42ff6c00"
+  },
+  "SilverPalace-Motive-TheDuplicityMystery-Artwork-Ascended.webp": {
+    "blob": "39a55e0ac74199d6c19696568246661aa72edf8f",
+    "sha1": "a7d726e20045efcaf21c27b920749a63a304a146"
+  },
+  "SilverPalace-Motive-TheDuplicityMystery-Artwork.webp": {
+    "blob": "afa6c244f4a85b9e4d0ad62050f8c4849b40936f",
+    "sha1": "9e52fd747c471d309f3dc52f098962a26e8d72ec"
+  },
+  "SilverPalace-Motive-TheDuplicityMystery-Icon-Ascended.webp": {
+    "blob": "eadf6e54fe3fb30c3936bc4afe72be027060aa21",
+    "sha1": "68d7673fbdb9b6744f7a967b95d3335eec418a7d"
+  },
+  "SilverPalace-Motive-TheDuplicityMystery-Icon.webp": {
+    "blob": "53368cd67036dc0d8fd0df2219adbf012ea73477",
+    "sha1": "3b8fe87ffda38615bfb8ba7ef3b7b6f604460eac"
+  },
+  "SilverPalace-Motive-TheEmptyArmourMystery-Artwork-Ascended.webp": {
+    "blob": "4051e10f11dbf01d6e15fdb1eb5ef3b06f90733e",
+    "sha1": "39dec61511fdc6c878aee485e14293490dace853"
+  },
+  "SilverPalace-Motive-TheEmptyArmourMystery-Artwork.webp": {
+    "blob": "30fce874cd3847706bd106c0f7f753dafd0ecaeb",
+    "sha1": "a8fa7017d4d2feb2b17260f065bf6906eb5687bc"
+  },
+  "SilverPalace-Motive-TheEmptyArmourMystery-Icon-Ascended.webp": {
+    "blob": "ba7c21f88d79a8c8fc25d505eb8938781486b771",
+    "sha1": "40cea6a8e7da2bb04f61c641da70e2c3d8ecce89"
+  },
+  "SilverPalace-Motive-TheEmptyArmourMystery-Icon.webp": {
+    "blob": "6feabc766139769a4b927254368973361def89e3",
+    "sha1": "b3e6fee382fe4397af2b1357c72100a908205808"
+  },
+  "SilverPalace-Motive-TheEntwinedFatesMystery-Artwork-Ascended.webp": {
+    "blob": "7e9f80ebf64f353666b558db369c0ac0a88a5ee3",
+    "sha1": "54c169daaedd1bc682b022250947ab2f5fc7e4f6"
+  },
+  "SilverPalace-Motive-TheEntwinedFatesMystery-Artwork.webp": {
+    "blob": "5049baf12628e240ccc7b8a45f69257a6c1bdf39",
+    "sha1": "0ee06a3a7d74e63e54546ae5524170315c6828e7"
+  },
+  "SilverPalace-Motive-TheEntwinedFatesMystery-Icon-Ascended.webp": {
+    "blob": "ba29d77d110d9824590252ff15cce840aa9a54e1",
+    "sha1": "942cfdfc5a40822aeb67f682249cfe9eaa2f76a3"
+  },
+  "SilverPalace-Motive-TheEntwinedFatesMystery-Icon.webp": {
+    "blob": "146e4fc992e7cd9ab7c17698ca7d9820c9f04732",
+    "sha1": "dc61f6df5c73997c3474c4f5a69515baa37cc2e9"
+  },
+  "SilverPalace-Motive-TheEvermoreMystery-Artwork-Ascended.webp": {
+    "blob": "f409c98ae66c4666b70f6d8ba5a9c5f85c2b0985",
+    "sha1": "6237fc98e4ec788af0da4874251ff1acadc70fbf"
+  },
+  "SilverPalace-Motive-TheEvermoreMystery-Artwork.webp": {
+    "blob": "cf5f22dfc8ae2f1606cdf56ef2f916f287c1d6c4",
+    "sha1": "db757cf36d0c40d5c2669a2a7a9203392cfc19e6"
+  },
+  "SilverPalace-Motive-TheEvermoreMystery-Icon-Ascended.webp": {
+    "blob": "2491b749b81759de8eff7cc625df045ff4d512b7",
+    "sha1": "64a0c8035e5e516871b9ec2c26d70a90ec1b2d61"
+  },
+  "SilverPalace-Motive-TheEvermoreMystery-Icon.webp": {
+    "blob": "8db1ad2413e0c2946c188625aade69c42cf143a3",
+    "sha1": "49a917b376ae71aa8fa11415f7d1b929cc507a3f"
+  },
+  "SilverPalace-Motive-TheFatuityMystery-Artwork.webp": {
+    "blob": "b360853fc22d1930c853b0e4e4a01d6453cecc62",
+    "sha1": "696c1a067c78ed0ee9957d15042cd23a7827cde8"
+  },
+  "SilverPalace-Motive-TheFatuityMystery-Icon-Ascended.webp": {
+    "blob": "f682dbdb7186792862014915f9ba11084c67ee62",
+    "sha1": "5f0a5f321ba4aadc9c87f76ab0187192cf1797d9"
+  },
+  "SilverPalace-Motive-TheFatuityMystery-Icon.webp": {
+    "blob": "1a8d4b80371767617291fc6280d138adde67d973",
+    "sha1": "aeddb0edad17bee285d1cd82d76468b0be122027"
+  },
+  "SilverPalace-Motive-TheFestivalDrinksMystery-Artwork-Ascended.webp": {
+    "blob": "74ca3bb12149cd84b738ab5088f547ef7bcde478",
+    "sha1": "57aa9c282c3875c3ffaf083301949884784c78a8"
+  },
+  "SilverPalace-Motive-TheFestivalDrinksMystery-Artwork.webp": {
+    "blob": "55c2d173a10b81028eea853a35a2fce6ec804c96",
+    "sha1": "1e4073740e3604023fe2304e913784248f4c1a52"
+  },
+  "SilverPalace-Motive-TheFestivalDrinksMystery-Icon-Ascended.webp": {
+    "blob": "48c37344ba008398f4e453efee159e7aa0e1301a",
+    "sha1": "6d2d919be8717f00c2c3b920a38edb40c27a36b8"
+  },
+  "SilverPalace-Motive-TheFestivalDrinksMystery-Icon.webp": {
+    "blob": "9246229a8c8b8b5f355b82826ccb117365a1d43f",
+    "sha1": "81350d1c85b314480300f574f29d30bbf5c9df4d"
+  },
+  "SilverPalace-Motive-TheFineStitchesMystery-Artwork-Ascended.webp": {
+    "blob": "a5c3efe448279e984875c6ae1c01de296ea00adf",
+    "sha1": "13685ed9a91d9c15ba979d069ad8a0dc2450d579"
+  },
+  "SilverPalace-Motive-TheFineStitchesMystery-Artwork.webp": {
+    "blob": "ba7476e545127bbe05164aee788bc6c882015a70",
+    "sha1": "2b4d56a190ad9cd59a5598e4cae94e72233dfa0c"
+  },
+  "SilverPalace-Motive-TheFineStitchesMystery-Icon-Ascended.webp": {
+    "blob": "41413c5f6c21c3740ce931e67f08e0a6f154f085",
+    "sha1": "f0aba29abfc57d38bc3133c5a91ffbb54907332b"
+  },
+  "SilverPalace-Motive-TheFineStitchesMystery-Icon.webp": {
+    "blob": "f8302bb952c5aef276ac1761533c045e553ac951",
+    "sha1": "752cca0202947ac14199c311f88faf298298f7b5"
+  },
+  "SilverPalace-Motive-TheFlashbulbMystery-Artwork-Ascended.webp": {
+    "blob": "bcbb9b889ee18f2510b4083378c2a2a1fe11569c",
+    "sha1": "465aa6662ccc3e3050f15f4c48fad8d74e47cb48"
+  },
+  "SilverPalace-Motive-TheFlashbulbMystery-Artwork.webp": {
+    "blob": "ab0a7a875a7b912a3246980aa0740451b1be3329",
+    "sha1": "235418f6f78b32c9e817dbc02a12db049d32687b"
+  },
+  "SilverPalace-Motive-TheFlashbulbMystery-Icon-Ascended.webp": {
+    "blob": "4d3be394b580b145e0dd4b8e69b336bbc4021d9a",
+    "sha1": "3d3565af8fabe948d725f099b50ed121b2a59285"
+  },
+  "SilverPalace-Motive-TheFlashbulbMystery-Icon.webp": {
+    "blob": "f78f28684f42e779310b10a1566c364bd20bb882",
+    "sha1": "88c33d96b7690b272645d4051f51593375a46fbc"
+  },
+  "SilverPalace-Motive-TheFormalismMystery-Artwork-Ascended.webp": {
+    "blob": "0e30c4c148f5791fa3d683064f44fa5c8dbd3668",
+    "sha1": "d80750161816ab5661c4865bbaa80a5a019bf6b3"
+  },
+  "SilverPalace-Motive-TheFormalismMystery-Artwork.webp": {
+    "blob": "b53ea56c22be62cb4bd97b4272cfb5f7a3b23a8f",
+    "sha1": "82a6c321f6e8597f4177ac6e904565b59cd2811b"
+  },
+  "SilverPalace-Motive-TheFormalismMystery-Icon-Ascended.webp": {
+    "blob": "cdf3449fe36812dc9367808d656e2e55523f2377",
+    "sha1": "d8d6337247b3f61d631c8230752666fea1459da9"
+  },
+  "SilverPalace-Motive-TheFormalismMystery-Icon.webp": {
+    "blob": "f733054015a54d84dfd1e121244c55d570d7d647",
+    "sha1": "cc7b9c7f4e6f6befd8c26f6844d8fa27fb5fd661"
+  },
+  "SilverPalace-Motive-TheFuriousSpeedMystery-Artwork.webp": {
+    "blob": "d2bdbe5631128f78130830100cebef04fa383088",
+    "sha1": "5222cdc80de71391a028c6053af04b23a9d80388"
+  },
+  "SilverPalace-Motive-TheFuriousSpeedMystery-Icon-Ascended.webp": {
+    "blob": "2cf75bb16c87b68658b4e3c542ee695f943b8acf",
+    "sha1": "039efa71c620e5a64bf70fcf9db8dd9d16d00d93"
+  },
+  "SilverPalace-Motive-TheFuriousSpeedMystery-Icon.webp": {
+    "blob": "e397a3f6f0975276517e40941a64ec13cbfb8e6c",
+    "sha1": "82452fee4c7975b09856f371b25a76e4758b1e72"
+  },
+  "SilverPalace-Motive-TheHatchingFledglingMystery-Artwork-Ascended.webp": {
+    "blob": "1d3b6ebb1cba7eb6e27bddffd30c56b40b2866cf",
+    "sha1": "f077365f35d4d2ec95607b12178a0bf5a7f7ddcd"
+  },
+  "SilverPalace-Motive-TheHatchingFledglingMystery-Artwork.webp": {
+    "blob": "381e3114c0cceef5793580e2b7492d701b422d90",
+    "sha1": "fa17dd98a857598db54293c580363fe2e338de7a"
+  },
+  "SilverPalace-Motive-TheHatchingFledglingMystery-Icon-Ascended.webp": {
+    "blob": "f4d7d9e017266d4e8d764e82622c19f83cb6dc63",
+    "sha1": "138c6a8136fc6937512bcb21a6a972937d905bad"
+  },
+  "SilverPalace-Motive-TheHatchingFledglingMystery-Icon.webp": {
+    "blob": "110137bb6ddefb7c4f3ed418cecf3e8bb9febdec",
+    "sha1": "24ec405533b74c86beb66deebf43bdf44f79714d"
+  },
+  "SilverPalace-Motive-TheHeartRateMystery-Artwork-Ascended.webp": {
+    "blob": "8da8d10da73720fb82b85dc5017196decdea9e39",
+    "sha1": "43d7e7bde39ed21b40fa6b14af6219f825918e4c"
+  },
+  "SilverPalace-Motive-TheHeartRateMystery-Artwork.webp": {
+    "blob": "2b4d5b735638a155705f6f6202337875161f8d30",
+    "sha1": "b79b71a962974429bfed04482ec0e446f9df5924"
+  },
+  "SilverPalace-Motive-TheHeartRateMystery-Icon-Ascended.webp": {
+    "blob": "eff4cbed64410616f344a5801470f6dfb30f6d6b",
+    "sha1": "ecaae258ac72260b1a0ec5914f5658b03d74f9e6"
+  },
+  "SilverPalace-Motive-TheHeartRateMystery-Icon.webp": {
+    "blob": "04ed166e908ca112bbcdfdd3dbb4d34374a6ee1a",
+    "sha1": "310f9964fada94cb83d9995a407027798fecad20"
+  },
+  "SilverPalace-Motive-TheHuntedHunterMystery-Artwork-Ascended.webp": {
+    "blob": "449ac7ac912c771ddf316c652064a5742d6785e9",
+    "sha1": "dd1f840612d71d95d11c0400d9d62ad32f1c4282"
+  },
+  "SilverPalace-Motive-TheHuntedHunterMystery-Artwork.webp": {
+    "blob": "24ec67813a6f31fa512f554a594c37b0b39f266a",
+    "sha1": "80f07419b982a719ea4cbc268b78db208087a9a8"
+  },
+  "SilverPalace-Motive-TheHuntedHunterMystery-Icon-Ascended.webp": {
+    "blob": "608823d404361483c18e8274205697c8334f679e",
+    "sha1": "62170e3182ff09bd6562e519d233a9550f060163"
+  },
+  "SilverPalace-Motive-TheHuntedHunterMystery-Icon.webp": {
+    "blob": "f780c0adf60ff0581526ddd9db3f9c686ff76d37",
+    "sha1": "f0499298513a0b938182e326e85b9b5ff656bc51"
+  },
+  "SilverPalace-Motive-TheHuntingEyeMystery-Artwork-Ascended.webp": {
+    "blob": "ad4b4b45a44d3838a0d5311554fd632c2d150eba",
+    "sha1": "a598697c2d26fef26ec1dbffee8949e793a5a8f9"
+  },
+  "SilverPalace-Motive-TheHuntingEyeMystery-Artwork.webp": {
+    "blob": "b4491e79bd0c903023271908d38d5624dcd3694b",
+    "sha1": "2801b8ff75bd9e362d285c19998d7c2e6f5d23d3"
+  },
+  "SilverPalace-Motive-TheHuntingEyeMystery-Icon-Ascended.webp": {
+    "blob": "843fa0e0dd3b5f0331621cae04cd17fe06bf3002",
+    "sha1": "b3bff2c84dbb4774ac056b57c0c9f37b049eb69e"
+  },
+  "SilverPalace-Motive-TheHuntingEyeMystery-Icon.webp": {
+    "blob": "283fc1d299edda23e879b10d305305fd38808d45",
+    "sha1": "20fa4882b6d62de4f159e56a735c0264ceaaba5e"
+  },
+  "SilverPalace-Motive-TheIvoryTowerMystery-Artwork-Ascended.webp": {
+    "blob": "22c7b18547fc6c96118895d67068e44a262b49c6",
+    "sha1": "6e9ed3d96af3e57b2097b23b743755a0e0661e23"
+  },
+  "SilverPalace-Motive-TheIvoryTowerMystery-Artwork.webp": {
+    "blob": "e8c109b8d2db0592439bd3ca9e2956e3e34aa67d",
+    "sha1": "3e33c646d0e2b9a70de14f75fb4f52f2662b803e"
+  },
+  "SilverPalace-Motive-TheIvoryTowerMystery-Icon-Ascended.webp": {
+    "blob": "777d3f87428b1664ec0a782d6903cd298c7a82d8",
+    "sha1": "eeee4a58dd2f2fb550148ee6378308b228fd2255"
+  },
+  "SilverPalace-Motive-TheIvoryTowerMystery-Icon.webp": {
+    "blob": "b3a1ec3a2e6aabd238458220a94af5482b903242",
+    "sha1": "024e0ac3c18b8120d9df27619251395ba0e1434c"
+  },
+  "SilverPalace-Motive-TheLittleMermaidMystery-Artwork-Ascended.webp": {
+    "blob": "525ed53d9b5355d61e4705cd957a95d629c8c493",
+    "sha1": "9d8c12f8360d2a59b38a5838a7d25b720ec53aef"
+  },
+  "SilverPalace-Motive-TheLittleMermaidMystery-Artwork.webp": {
+    "blob": "55723587df9eaa5311cff424a52cff948546092c",
+    "sha1": "5c54efef6936d1e06f6cc033410af25e33fbb5f1"
+  },
+  "SilverPalace-Motive-TheLittleMermaidMystery-Icon-Ascended.webp": {
+    "blob": "b3cc6dd799cb2763c9b6951ed991bd4de17548c1",
+    "sha1": "09dc38c3f63ac622ca83803dc165625046681a01"
+  },
+  "SilverPalace-Motive-TheLittleMermaidMystery-Icon.webp": {
+    "blob": "9fd943f512d88eb88830f174f53201148c02a8c6",
+    "sha1": "af90c41e0615ee156b52d9cabd9a978cb1d56acb"
+  },
+  "SilverPalace-Motive-TheLittleRedRidingHoodMystery-Artwork-Ascended.webp": {
+    "blob": "e9983ad6209885c8c7e1bce3a003ed619ddd4bb1",
+    "sha1": "e83f8293148597be278a421368cd85a051f6b361"
+  },
+  "SilverPalace-Motive-TheLittleRedRidingHoodMystery-Artwork.webp": {
+    "blob": "2ccfd2d4e3c26c6dedc923ad2c75093cadf6f69e",
+    "sha1": "8131f9fb345e19501c9443bd8136abdf42c27bf3"
+  },
+  "SilverPalace-Motive-TheLittleRedRidingHoodMystery-Icon-Ascended.webp": {
+    "blob": "d2e0b3ad094c4ea18ca654dd6cd5783d808ff606",
+    "sha1": "2972666aa6581dc7a5871097d1779c123ad80b51"
+  },
+  "SilverPalace-Motive-TheLittleRedRidingHoodMystery-Icon.webp": {
+    "blob": "12c65f5126600278a4a95a5edc0f255a988d82ec",
+    "sha1": "845d772e4a0c81700d897e40256118ce534f61e3"
+  },
+  "SilverPalace-Motive-TheLoveAndDeathMystery-Artwork-Ascended.webp": {
+    "blob": "9bc594367e5ff2f9f64913b938f7e698ed66c166",
+    "sha1": "330fa6227f4abda2a931d946addd69bab4c69ac6"
+  },
+  "SilverPalace-Motive-TheLoveAndDeathMystery-Artwork.webp": {
+    "blob": "fa936829e7b30d9cb9e3963ed87a923f81149d67",
+    "sha1": "7a076609332cabab304583b0c757ff301a5541ff"
+  },
+  "SilverPalace-Motive-TheLoveAndDeathMystery-Icon-Ascended.webp": {
+    "blob": "850cea98196570dca7b7d974694d508bb1c25800",
+    "sha1": "6be9981b1babd2a642b8e01a416963d46ec51d25"
+  },
+  "SilverPalace-Motive-TheLoveAndDeathMystery-Icon.webp": {
+    "blob": "443051e45fb5814f4219162d33f39eadbb992a74",
+    "sha1": "82a5123c7f9578effb1c7110536d1680479de44f"
+  },
+  "SilverPalace-Motive-TheLucidityMystery-Artwork-Ascended-Hugin.webp": {
+    "blob": "78a9ecf01a748f2931e9874659cd1fccaf1e0ebd",
+    "sha1": "3c6c6d260853c4fd255918035eb62a17e7d0aca3"
+  },
+  "SilverPalace-Motive-TheLucidityMystery-Artwork-Ascended-Munin.webp": {
+    "blob": "66b0f4b3f84ae0b9596bb6a4cdca6b36d7f5dd64",
+    "sha1": "834a16bbb4897863ee2966010f4a2df2a5d686f3"
+  },
+  "SilverPalace-Motive-TheLucidityMystery-Artwork-Hugin.webp": {
+    "blob": "688472f881aac7bd7a9401475b9249d89f7613e9",
+    "sha1": "f1bb67f98cc32b1795832d501d6f9d5a62550e8b"
+  },
+  "SilverPalace-Motive-TheLucidityMystery-Artwork-Munin.webp": {
+    "blob": "768cbf5510156b9f10144b02a9ef88b6eadffba8",
+    "sha1": "738acbbaa2448246a61de647a93272514c5a5e35"
+  },
+  "SilverPalace-Motive-TheLucidityMystery-Icon-Ascended-Hugin.webp": {
+    "blob": "5ccdd7db42d445a295a6dbd1637f4956f5050d33",
+    "sha1": "a641ab1090c12d4556ba638a76b18d8dda366ab8"
+  },
+  "SilverPalace-Motive-TheLucidityMystery-Icon-Ascended-Munin.webp": {
+    "blob": "aceb334ac9c0c2d1eed14572457956b939067803",
+    "sha1": "d4f75453c31da4dcb7c20ac3b21acf372b4e3a5c"
+  },
+  "SilverPalace-Motive-TheLucidityMystery-Icon-Hugin.webp": {
+    "blob": "7c829355630af8de65e2f7dbccce0adeb6bfb2e0",
+    "sha1": "cb6693e2b141e17a4d5eb629aa215df01e978228"
+  },
+  "SilverPalace-Motive-TheLucidityMystery-Icon-Munin.webp": {
+    "blob": "c5dd8148084977a53887b3538342accda878cc50",
+    "sha1": "f7db5a9ff7aa461d8f2c0c9dfacf07b4435273ef"
+  },
+  "SilverPalace-Motive-TheMechanicalCreationsMystery-Artwork-Ascended.webp": {
+    "blob": "1cbfcec07a09207575664d3742dcaf8ee38803b5",
+    "sha1": "425de7e61f8ba858b45c1b952bb2a7cae9c22d31"
+  },
+  "SilverPalace-Motive-TheMechanicalCreationsMystery-Artwork.webp": {
+    "blob": "7cabfccd0abcb2c720164c0486e9cefb6ab5c1c9",
+    "sha1": "59e605116c3e56b6d116198b8b8eecbf5afc0ab8"
+  },
+  "SilverPalace-Motive-TheMechanicalCreationsMystery-Icon-Ascended.webp": {
+    "blob": "47405d65cc31f559a1abf56978e1df87676704bb",
+    "sha1": "d0ca196e975bf7f450bebb4f0615adb45814bc08"
+  },
+  "SilverPalace-Motive-TheMechanicalCreationsMystery-Icon.webp": {
+    "blob": "e6472b3045bd4463310193f61a728f1cc19b9641",
+    "sha1": "80a43e2e85d4619f60e8d8371a8762dc66924440"
+  },
+  "SilverPalace-Motive-TheMindPalaceMystery-Artwork-Ascended.webp": {
+    "blob": "335fbb182557e7ea1d8b778dd221460c0621e9f0",
+    "sha1": "aa4378b29a90f183b5c3c0be96b5d528690011a7"
+  },
+  "SilverPalace-Motive-TheMindPalaceMystery-Artwork.webp": {
+    "blob": "564154c195fa7aa1a062295137d610185561151d",
+    "sha1": "0392fe0b030d462f24872b531bbed4ffa03df4e4"
+  },
+  "SilverPalace-Motive-TheMindPalaceMystery-Icon-Ascended.webp": {
+    "blob": "46add4e10d24874f54ccf45b3a786a8cbcee847a",
+    "sha1": "0c94c930e837bda49005de504761e42f4f5829c6"
+  },
+  "SilverPalace-Motive-TheMindPalaceMystery-Icon.webp": {
+    "blob": "35dea56204c05aad4cb575ac18b3c913628326c3",
+    "sha1": "99b0c660ab0cdd7b01eb04cc2c27d79700d00beb"
+  },
+  "SilverPalace-Motive-TheOfficeMystery-Artwork-Ascended.webp": {
+    "blob": "aed588d13abb3d04b248db744ec83d9243f46ec8",
+    "sha1": "d12aa16a8b8a8508fa5ec98f05eabcb6edcc75b9"
+  },
+  "SilverPalace-Motive-TheOfficeMystery-Artwork.webp": {
+    "blob": "3b70cff9af40f1ea1b3a4d112cc6f8458fffd5a4",
+    "sha1": "9bed33a7d44fb1820f19f82fd9cedc344b3a11ad"
+  },
+  "SilverPalace-Motive-TheOfficeMystery-Icon-Ascended.webp": {
+    "blob": "6b914046cb2a0a1221e27a211ff2633f9a0176cc",
+    "sha1": "d833c799d5dd6c80b9679ac7d80162ab4db6d4fc"
+  },
+  "SilverPalace-Motive-TheOfficeMystery-Icon.webp": {
+    "blob": "5cae8c30fea29694396122639f72ecdd7818de85",
+    "sha1": "f5f79deeee396febaf21850198177f0288b40df7"
+  },
+  "SilverPalace-Motive-TheOrdinanceMystery-Artwork-Ascended.webp": {
+    "blob": "45126b98093366320094b00d37af55765463af58",
+    "sha1": "dc8b5da7503064b61983b93faa5ce08cbaf17dce"
+  },
+  "SilverPalace-Motive-TheOrdinanceMystery-Artwork.webp": {
+    "blob": "2b8e675236e3ff44ca741afb0d354c3d2a5ab2fe",
+    "sha1": "e5c3a89416632d2170fe0bf4be8a23c612a60c3d"
+  },
+  "SilverPalace-Motive-TheOrdinanceMystery-Icon-Ascended.webp": {
+    "blob": "48fc27eb30636a3fa17269986781d84ef62ecf3e",
+    "sha1": "e53f0639c38c86122042036572a209fbd5c19ac5"
+  },
+  "SilverPalace-Motive-TheOrdinanceMystery-Icon.webp": {
+    "blob": "c89c6dacd51aedad82200b73a63ba584d4fa757f",
+    "sha1": "d6199da5bdc16f86d8723dcc25241ed08f5af120"
+  },
+  "SilverPalace-Motive-ThePeterPanMystery-Artwork-Ascended.webp": {
+    "blob": "814ab8d207e503581e72e77db47c6d0357cbc8fc",
+    "sha1": "64f8f90fbebbe2fc2a5ee6564f93f9eecb6ebd92"
+  },
+  "SilverPalace-Motive-ThePeterPanMystery-Artwork.webp": {
+    "blob": "514f80f7170c0c6ee27865a4383c283b1b068941",
+    "sha1": "391669893045ed1e0173ecd112eb232bf3e517ea"
+  },
+  "SilverPalace-Motive-ThePeterPanMystery-Icon-Ascended.webp": {
+    "blob": "1e528a988d9ec67eda8d459bc17df8350b9eda1b",
+    "sha1": "5c577321ae0608cc8e07f127f63ab86a52d878c1"
+  },
+  "SilverPalace-Motive-ThePeterPanMystery-Icon.webp": {
+    "blob": "d5e54b1911d6ee43876c46b5dd90ccfb93fe6722",
+    "sha1": "fee29ec96466aba29830212d4a1c65c7bb2b4640"
+  },
+  "SilverPalace-Motive-ThePincersMystery-Artwork.webp": {
+    "blob": "975817abcc1131d69751a365cc2b439fd5992c3b",
+    "sha1": "78934e85e1ffebb24f0c0e66d67b90a5bc20aa39"
+  },
+  "SilverPalace-Motive-ThePincersMystery-Icon-Ascended.webp": {
+    "blob": "291f563b75b8420f3b7fbf7d220d308be1c5b970",
+    "sha1": "aea333724b55bf650a243b2285a4d2947b5a0850"
+  },
+  "SilverPalace-Motive-ThePincersMystery-Icon.webp": {
+    "blob": "b2f693a0fe86812d3e109957a3d726ae8c63e708",
+    "sha1": "b30167739d36f23466d0d11fd526a4be447f8454"
+  },
+  "SilverPalace-Motive-ThePrimordialMotherMystery-Artwork-Ascended.webp": {
+    "blob": "1bf524f4cd2c01ad19f1a70a8bf10a645a2ac0da",
+    "sha1": "cc63b9b9f5c87e3ab53951e6beb1ba4092633924"
+  },
+  "SilverPalace-Motive-ThePrimordialMotherMystery-Artwork.webp": {
+    "blob": "a4a7e4a6f8e72f0cae1f8dd46d7e36232a9711ed",
+    "sha1": "be01af70a6ca410ebe081053587dddc1a9890fdf"
+  },
+  "SilverPalace-Motive-ThePrimordialMotherMystery-Icon-Ascended.webp": {
+    "blob": "99f95b5d668fdecd23e0848edaa480497881053f",
+    "sha1": "fe4fb53b0562895e887ae38416ad704baa89c374"
+  },
+  "SilverPalace-Motive-ThePrimordialMotherMystery-Icon.webp": {
+    "blob": "aa1040c9567acfd84cbf5a562a8aa616505d6a8b",
+    "sha1": "bc8644e8186bae46c80436431926986a28ba7a7a"
+  },
+  "SilverPalace-Motive-TheProsperityMystery-Artwork-Ascended.webp": {
+    "blob": "c74cd1678f40e84ee71488318951b33b5348092b",
+    "sha1": "048f721f74f4380859454859ec48539f93c277a5"
+  },
+  "SilverPalace-Motive-TheProsperityMystery-Artwork.webp": {
+    "blob": "848d8008b1cb763d92a81307482bd21a737bd4c5",
+    "sha1": "64ef44c4c22369a441cf1683f11daa623ab26c6d"
+  },
+  "SilverPalace-Motive-TheProsperityMystery-Icon-Ascended.webp": {
+    "blob": "d81b59b90a55b9a544b8aab53535e7253287ccfe",
+    "sha1": "06cd918844ef2f69baf0a58c8d8325e7abf05aea"
+  },
+  "SilverPalace-Motive-TheProsperityMystery-Icon.webp": {
+    "blob": "0cfa95f605ccaa72b6d1b2c67e0cb8c3815f784f",
+    "sha1": "7df612b0336b15fd80582e4a25e9eee3b6f6b205"
+  },
+  "SilverPalace-Motive-TheProtectionMystery-Artwork.webp": {
+    "blob": "14aba04819553fd3f50a493f8c37e5b94f9de1d9",
+    "sha1": "102b499826f80d7b367da15df35e1ddf08ab9eb9"
+  },
+  "SilverPalace-Motive-TheProtectionMystery-Icon-Ascended.webp": {
+    "blob": "4d5673922e83846d5a14ea298361edcdea433406",
+    "sha1": "8ea297834952508aff024f9e9e5565528eb193ab"
+  },
+  "SilverPalace-Motive-TheProtectionMystery-Icon.webp": {
+    "blob": "d016aca9e8bd7a870f6a36c9f2de7921069e117e",
+    "sha1": "95b4c25beafd862998f5b3fb3d7213a466304ea5"
+  },
+  "SilverPalace-Motive-TheRememberedFigureMystery-Artwork-Ascended.webp": {
+    "blob": "1804e82b04ec440d1d6782446ea22b2667bfb9d8",
+    "sha1": "208d08f59df8dec23f27cfd696e2894bffa17eed"
+  },
+  "SilverPalace-Motive-TheRememberedFigureMystery-Artwork.webp": {
+    "blob": "958be8bd97813cb6ec94edf97545bb24accbb25b",
+    "sha1": "238fca1e6c350db2850ab952c07b7f289d4bfcc6"
+  },
+  "SilverPalace-Motive-TheRememberedFigureMystery-Icon-Ascended.webp": {
+    "blob": "0fc101b2a758c82c9af03eccf4c14266192e3768",
+    "sha1": "8b599e8ec675acbcf74a32da357805a28090be18"
+  },
+  "SilverPalace-Motive-TheRememberedFigureMystery-Icon.webp": {
+    "blob": "97b6d2f9f2f2ede3b7c945e20070a33f74ef387c",
+    "sha1": "2e3ea2fbad58e6a594ba6fe130c967c03ba57d61"
+  },
+  "SilverPalace-Motive-TheResurrectionMystery-Artwork.webp": {
+    "blob": "b694107097b63a15fd7a9b8b6cd179552ec8a235",
+    "sha1": "8a302cc28e3fceee264256a0f2e74e7dadbb9877"
+  },
+  "SilverPalace-Motive-TheResurrectionMystery-Icon.webp": {
+    "blob": "1d213865c0015a2ec8724525fb58e7e6cc9529f7",
+    "sha1": "9b7c89e0ea97d8e83085cadd1ebf541fd8e46cc6"
+  },
+  "SilverPalace-Motive-TheRichFragranceMystery-Artwork.webp": {
+    "blob": "5fb1ce692847d0762800b5fd84ff9694e4afe413",
+    "sha1": "d8a0277463bbee7e8e40ce5017787d9c5775ee5d"
+  },
+  "SilverPalace-Motive-TheRichFragranceMystery-Icon-Ascended.webp": {
+    "blob": "e40a3c353487ccc75c2348d98afacead5f5dd21d",
+    "sha1": "2315305e815da0b2e2024c896a97d5c2a6db1cc2"
+  },
+  "SilverPalace-Motive-TheRichFragranceMystery-Icon.webp": {
+    "blob": "647ef7a4480711ca20eb2ef49b430b05e0b2035a",
+    "sha1": "54385a7a98841cc8b3745428448b1251c67cd54b"
+  },
+  "SilverPalace-Motive-TheRichnessMystery-Artwork.webp": {
+    "blob": "79027cba42ca09ed0647c4870c9c28d2f6371974",
+    "sha1": "d495ba274a93e35c7c315b271af628f1e35c49dc"
+  },
+  "SilverPalace-Motive-TheRichnessMystery-Icon-Ascended.webp": {
+    "blob": "8fb86c0e5f42cfcd0b755a7c60d923d1b9f4d19f",
+    "sha1": "355c58c3a9e51e37ce769c69c56fcc49eead15d8"
+  },
+  "SilverPalace-Motive-TheRichnessMystery-Icon.webp": {
+    "blob": "313a9198cd54e2adac30e985c98614073b0d923d",
+    "sha1": "c48718bc93fbf96eae0264485f5a6d7acce02970"
+  },
+  "SilverPalace-Motive-TheRiteOfAwakeningMystery-Artwork-Ascended.webp": {
+    "blob": "3df75271e683d38040f2bd61d5e80edce891f86e",
+    "sha1": "013c9665341d2fb49e9b62f988d499b9a36c40b3"
+  },
+  "SilverPalace-Motive-TheRiteOfAwakeningMystery-Artwork.webp": {
+    "blob": "5ddf21e127f20d671e9dbbf729b70f78ee7ea495",
+    "sha1": "499dfe04f8af12e5b8ef27dcb00cec8c7dd8f3af"
+  },
+  "SilverPalace-Motive-TheRiteOfAwakeningMystery-Icon-Ascended.webp": {
+    "blob": "1e3badb3f150b6d999ace8c35298949d07d28f08",
+    "sha1": "162beb2195823a7a0960e92807a8740f2edaaf61"
+  },
+  "SilverPalace-Motive-TheRiteOfAwakeningMystery-Icon.webp": {
+    "blob": "4fe95d69f97d729d0f738eb3372b387ab6da8c94",
+    "sha1": "aa50173412ef0d1a7b5b48afef0289b075c8516e"
+  },
+  "SilverPalace-Motive-TheScaledSojournerMystery-Artwork-Ascended.webp": {
+    "blob": "2f37a94e981625fd5cdfd5e99e10c15a08cde6eb",
+    "sha1": "6f933913d5a26187b977f5f344675d2aa33aacde"
+  },
+  "SilverPalace-Motive-TheScaledSojournerMystery-Artwork.webp": {
+    "blob": "f840a8276a05c4079fe29fdd69ea050c5724ae58",
+    "sha1": "1e2808d0c9cb15f1b422f8d4b5bef9c313d83e28"
+  },
+  "SilverPalace-Motive-TheScaledSojournerMystery-Icon-Ascended.webp": {
+    "blob": "e7064b03622f26fd06358ea540409a2ac13c5d66",
+    "sha1": "05f19638b4e61c34a7c08c0f5671467ac06c2e70"
+  },
+  "SilverPalace-Motive-TheScaledSojournerMystery-Icon.webp": {
+    "blob": "12dc99be1f8a83b54558db74e0ce07f6fc8d7550",
+    "sha1": "2fa797dcff484339b6a6c352d910f8c338b537cd"
+  },
+  "SilverPalace-Motive-TheSealedFortuneMystery-Artwork.webp": {
+    "blob": "1506a8a79ef50ca7ed311afe4127753a8f0fe897",
+    "sha1": "d2df461c20c26f12e682790ad04648dc032323f7"
+  },
+  "SilverPalace-Motive-TheSealedFortuneMystery-Icon-Ascended.webp": {
+    "blob": "7e991839b59d164deec2c3d28be2bd62f83c4a2a",
+    "sha1": "17cdda17110e334d0ae2cb53db5193ac3f690536"
+  },
+  "SilverPalace-Motive-TheSealedFortuneMystery-Icon.webp": {
+    "blob": "25fc36264679b619eaded0ab9ad2f156515a645d",
+    "sha1": "160d8f003cd28753c867446555d4e5404f7a9dac"
+  },
+  "SilverPalace-Motive-TheShadowedCultMystery-Artwork.webp": {
+    "blob": "4bf960aebddcb5999c0bddaea7b5aefa611572fe",
+    "sha1": "825b58fde3dc78860d794111eb521b428af28623"
+  },
+  "SilverPalace-Motive-TheShadowedCultMystery-Icon-Ascended.webp": {
+    "blob": "dd53b5a8833cb6140ab2f69ac04c0f0977e42891",
+    "sha1": "7bdcf3f2c3980070012080d9891bdc2bfb19dbd7"
+  },
+  "SilverPalace-Motive-TheShadowedCultMystery-Icon.webp": {
+    "blob": "ddb815ac8122b5297cb94a3477357a60a15ff8bf",
+    "sha1": "66035ba17acf9177ca8f64a6d4ed8387cc221080"
+  },
+  "SilverPalace-Motive-TheSilentRainMystery-Artwork-Ascended.webp": {
+    "blob": "6433fa5ee0daafa4eabf49907e04981c2922861b",
+    "sha1": "330b991fedbdd726a64916304732c8fa2a932e2d"
+  },
+  "SilverPalace-Motive-TheSilentRainMystery-Artwork.webp": {
+    "blob": "5de24e877139796dea6881c9b355ca603d6d255f",
+    "sha1": "78a2fa04c5c239daa266f07cd4e67e09c66acb1c"
+  },
+  "SilverPalace-Motive-TheSilentRainMystery-Icon-Ascended.webp": {
+    "blob": "8ff5c82b654c53f02472e36d5e08e626a2d03f7f",
+    "sha1": "ff1abce1e8b9836de0252383870367b9e6084c68"
+  },
+  "SilverPalace-Motive-TheSilentRainMystery-Icon.webp": {
+    "blob": "2ff5abd644544bfcec2a46509ccfb960c6249fd8",
+    "sha1": "96e7548bd3531de2edaac0ef7996fce874264bc4"
+  },
+  "SilverPalace-Motive-TheSleepingBeautyMystery-Artwork-Ascended.webp": {
+    "blob": "8ba81895cbac4a2ef734a50ee8804e71d2c799ae",
+    "sha1": "5e3bcde841a206608f1594754ddf5861ba77ff51"
+  },
+  "SilverPalace-Motive-TheSleepingBeautyMystery-Artwork.webp": {
+    "blob": "0ec51b10216be921b617bd61fe4cc91515efdebc",
+    "sha1": "b4cb1f7f73f0f603b34c5773d7d494d1671fb074"
+  },
+  "SilverPalace-Motive-TheSleepingBeautyMystery-Icon-Ascended.webp": {
+    "blob": "ba7c7b563adcb3e95bdf90eca271d3541a15c820",
+    "sha1": "cd36a0a40a10fc62da9eb4da9f9581baf9a741e2"
+  },
+  "SilverPalace-Motive-TheSleepingBeautyMystery-Icon.webp": {
+    "blob": "2f87d2ea9dddb76337be1a0a3aa5dd1d99324e93",
+    "sha1": "1f719eac61bc0918ae3927560ddba08d2753ec6e"
+  },
+  "SilverPalace-Motive-TheSnowWhiteMystery-Artwork-Ascended.webp": {
+    "blob": "b135450627dae77089a45fcae356e4699d678fcb",
+    "sha1": "7bf3aac767f1493df852405fc55b66597d482396"
+  },
+  "SilverPalace-Motive-TheSnowWhiteMystery-Artwork.webp": {
+    "blob": "7f2987f4d13b1c9031f19ec10356183ce382097d",
+    "sha1": "4722c017c03771ccf5ddf3c5394c96a341ca1b46"
+  },
+  "SilverPalace-Motive-TheSnowWhiteMystery-Icon-Ascended.webp": {
+    "blob": "3367432136199ee5c1dbd45e8cbbc736a7636ba6",
+    "sha1": "23a93112ec18842194e240c0459513082a48cc33"
+  },
+  "SilverPalace-Motive-TheSnowWhiteMystery-Icon.webp": {
+    "blob": "04f72bc04e139a2c0b3435a55e564eeafe0fb1ad",
+    "sha1": "9f2c953ed3bfedc5e61bda946975e055f6bb7e9c"
+  },
+  "SilverPalace-Motive-TheSoftSongsMystery-Artwork.webp": {
+    "blob": "77960299a38b1ae908d7797185290f038dac7c99",
+    "sha1": "a76af548ac2e48012c4dac204b0aa5ffdfbe49ab"
+  },
+  "SilverPalace-Motive-TheSoftSongsMystery-Icon-Ascended.webp": {
+    "blob": "c47659faa32dec3cbbdf9e83e677b5356c16b656",
+    "sha1": "75a912fd19f7f3d5663f22cb66dd4bc8b5001e23"
+  },
+  "SilverPalace-Motive-TheSoftSongsMystery-Icon.webp": {
+    "blob": "463b2583ed8c48572862b10e06c9d0bbaaafa434",
+    "sha1": "a9815d65d5df86330e0c5b5561306de52b5c2be8"
+  },
+  "SilverPalace-Motive-TheSoullessMystery-Artwork-Ascended.webp": {
+    "blob": "df3675a5ab8447039643e453b59c5f9f0ddcb4c4",
+    "sha1": "994a951eb75f6d8ceb8134b83eed92d3cd83b5b0"
+  },
+  "SilverPalace-Motive-TheSoullessMystery-Artwork.webp": {
+    "blob": "16ee53901e737bdb51e5ecc5300f3aede93983e9",
+    "sha1": "29167b7a1ade1028d61b4f97a94c9b17117d5624"
+  },
+  "SilverPalace-Motive-TheSoullessMystery-Icon-Ascended.webp": {
+    "blob": "4e97502e6ca9276681e3a2788f0ecde94125ec2e",
+    "sha1": "44c79b18c689e72cf5f39ab95f3a5f1f696c43a3"
+  },
+  "SilverPalace-Motive-TheSoullessMystery-Icon.webp": {
+    "blob": "b66c8aacc262237487d817fdd62b7e0392d065b8",
+    "sha1": "80b20e88c0a97cdaa0f54656212b15afdacf7cda"
+  },
+  "SilverPalace-Motive-TheStolenSilverMystery-Artwork-Ascended.webp": {
+    "blob": "b343303e06a1713ab17808d3c079d57b147a938c",
+    "sha1": "eaf0916cbbc4714764faff2ee2a69ede5554bcf3"
+  },
+  "SilverPalace-Motive-TheStolenSilverMystery-Artwork.webp": {
+    "blob": "af38ef275d6fb3d2ec71f10cf7e5d3ce0de7e22d",
+    "sha1": "08a60f94969eb36f3d6fc5fdf99ad5b92ca3c94e"
+  },
+  "SilverPalace-Motive-TheStolenSilverMystery-Icon-Ascended.webp": {
+    "blob": "24eda0f0d0fb5850169c696a7e6c3bbeefcd2cce",
+    "sha1": "c20b11aa0e1f8d9ebc0f350ec71d40950b02527c"
+  },
+  "SilverPalace-Motive-TheStolenSilverMystery-Icon.webp": {
+    "blob": "22af7393316e9cca148f0af83a3d54d45bcee347",
+    "sha1": "11566f47ea190d17bf5413ffd03efb114312863a"
+  },
+  "SilverPalace-Motive-TheTailbreakMystery-Artwork.webp": {
+    "blob": "0d35dc4a6fedd79ff5661fc2cc4f8e3780ea10f1",
+    "sha1": "165eb6579f4daa31d052fd4f911eec30f8b3eada"
+  },
+  "SilverPalace-Motive-TheTailbreakMystery-Icon-Ascended.webp": {
+    "blob": "6d2c7287a01b6917cd1ffdca1b002717fef7c79d",
+    "sha1": "db6379b01ddaf5e6197022711f5ef3173ca80baa"
+  },
+  "SilverPalace-Motive-TheTailbreakMystery-Icon.webp": {
+    "blob": "1763387ea072319f37c9ba6546180594c014035b",
+    "sha1": "54af3bb04c6ae2f3943163468bc8df085a8fe237"
+  },
+  "SilverPalace-Motive-TheToilingBeesMystery-Artwork-Ascended.webp": {
+    "blob": "7b454d62dd04e9581929caba6353e24ee1d7c8c3",
+    "sha1": "bf98e7f2512914003b3780d6e7844d548fcd087b"
+  },
+  "SilverPalace-Motive-TheToilingBeesMystery-Artwork.webp": {
+    "blob": "8a8b9cce9a9c8ea21838e8b15ef709ae75806f52",
+    "sha1": "90b8b1369024499e6b971f3f027c50dc78c017c2"
+  },
+  "SilverPalace-Motive-TheToilingBeesMystery-Icon-Ascended.webp": {
+    "blob": "bf3bf2f7fd38b1f1065022d8ee557e2ab40cff1f",
+    "sha1": "a473da4cd31687fc1fa5a5b70e8c0053f012e2ff"
+  },
+  "SilverPalace-Motive-TheToilingBeesMystery-Icon.webp": {
+    "blob": "421536b13aa83db25076f1230de23db82c1a3468",
+    "sha1": "695990861f9a3616724dafe94ce6f8538aea6426"
+  },
+  "SilverPalace-Motive-TheTreasureCasketMystery-Artwork.webp": {
+    "blob": "bc49dcbc5cfded50a161075658b01652f3b962f7",
+    "sha1": "22ad285484997aa36c93251721e5f65054ddef09"
+  },
+  "SilverPalace-Motive-TheTreasureCasketMystery-Icon-Ascended.webp": {
+    "blob": "681a4968c8dd16ee3041363641e689e6815a3051",
+    "sha1": "069d1008c4b8f0affb464b427b42c1a73cfc0d6b"
+  },
+  "SilverPalace-Motive-TheTreasureCasketMystery-Icon.webp": {
+    "blob": "f390bb40d019d3fc26be5e30f50a7fe739c38cca",
+    "sha1": "58a346296f106e39f22c8b4e561309f78b5c6c21"
+  },
+  "SilverPalace-Motive-TheUndyingFleshMystery-Artwork-Ascended.webp": {
+    "blob": "42bafb27a81502ec0893d11fb993aa2cdd289215",
+    "sha1": "1b6791dd0a75f4c4383ec481fb34f29e74adaab1"
+  },
+  "SilverPalace-Motive-TheUndyingFleshMystery-Artwork.webp": {
+    "blob": "711c72bd86e166130288746b895d12df2365934f",
+    "sha1": "47012d766b2b8f8525268aef9f34c173f1767225"
+  },
+  "SilverPalace-Motive-TheUndyingFleshMystery-Icon-Ascended.webp": {
+    "blob": "68b2e429cd6bb9192f3b8382cc5046dc4cd958b5",
+    "sha1": "c54fc6b2c414acd07599b426b3299f751a2a7faa"
+  },
+  "SilverPalace-Motive-TheUndyingFleshMystery-Icon.webp": {
+    "blob": "50e56a9e5c4f5bf90c5df9cda5cce8ef29791740",
+    "sha1": "ec627fe815f2914d7b80f405a7f44fd7c9c6a430"
+  },
+  "SilverPalace-Motive-TheUnrecognisedGearMystery-Artwork-Ascended.webp": {
+    "blob": "079baf064c2c0e0eabcbab6ecbf29d9e37964611",
+    "sha1": "736f2fb42644b4202dba0cdb596dfc3c008336cf"
+  },
+  "SilverPalace-Motive-TheUnrecognisedGearMystery-Artwork.webp": {
+    "blob": "e000a5ea51acf2a35a2211f11edcf12522e20e74",
+    "sha1": "0a4f30e2c64b9f9225b4178c6cd001091e73456e"
+  },
+  "SilverPalace-Motive-TheUnrecognisedGearMystery-Icon-Ascended.webp": {
+    "blob": "2bb22fec47d1817229ca3008ffd63c45d05b0dec",
+    "sha1": "f084f36d251b83cde7e2f863d3cb97fd6a2bbe7f"
+  },
+  "SilverPalace-Motive-TheUnrecognisedGearMystery-Icon.webp": {
+    "blob": "7d0fe81ff9bec4e811703a3123e43d885d1c444d",
+    "sha1": "69a77caa2b331e90836d08d92898811a08164bc9"
+  },
+  "SilverPalace-Motive-TheUnsungMeritMystery-Artwork.webp": {
+    "blob": "7c52a5c43849fb10cdf28c9045f3233e955890e9",
+    "sha1": "d76859088cfba1ede9516ab5c5a8217b334561d8"
+  },
+  "SilverPalace-Motive-TheUnsungMeritMystery-Icon-Ascended.webp": {
+    "blob": "bb00e3927bb91537911c7b3c93707c0280adbdee",
+    "sha1": "f5c1cb25454bf664e248d3c9225a3b91b57a317a"
+  },
+  "SilverPalace-Motive-TheUnsungMeritMystery-Icon.webp": {
+    "blob": "2588520b8070e5ddc59655caadc8bf09bb089c4a",
+    "sha1": "6c48b30fe98b0227dc620367e824d058c9bc5392"
+  },
+  "SilverPalace-Motive-TheWildOnesMystery-Artwork-Ascended.webp": {
+    "blob": "62073c02153ea20d723a98d05fa8d69d73a49cda",
+    "sha1": "7534c895ea09787b0317a605c66612a5d340e2d8"
+  },
+  "SilverPalace-Motive-TheWildOnesMystery-Artwork.webp": {
+    "blob": "36b3008f5be4207243ab11e5ea4ef168b925a468",
+    "sha1": "a5e96eb3f1941fb55933011789474e19a90bac9c"
+  },
+  "SilverPalace-Motive-TheWildOnesMystery-Icon-Ascended.webp": {
+    "blob": "bf9b07737179ded9f61f7a5681c366cf37841c9d",
+    "sha1": "0741195a657b1004f149bfb5da1949217d7429d5"
+  },
+  "SilverPalace-Motive-TheWildOnesMystery-Icon.webp": {
+    "blob": "23051a721f19677726782f612e9829c1576c5416",
+    "sha1": "08f5dbea05b94dedefa1780dc545a95ef3024cb0"
+  },
+  "SilverPalace-Motive-TheWingbeatsAmongTowersMystery-Artwork-Ascended.webp": {
+    "blob": "ca034bbbc0112fa2dcea7f26193ce2abaa5321c5",
+    "sha1": "ec8223c7241ff6ae44d14e33b2130a1326bbb7ed"
+  },
+  "SilverPalace-Motive-TheWingbeatsAmongTowersMystery-Artwork.webp": {
+    "blob": "f6caa1824179b1ff2c9b7217aeae51e993a10891",
+    "sha1": "958304d5a6071277f6c33e25c96aea65b32d2088"
+  },
+  "SilverPalace-Motive-TheWingbeatsAmongTowersMystery-Icon-Ascended.webp": {
+    "blob": "53b339ab4f3c8dfc30d95d1cac3ed2c8fea72ce8",
+    "sha1": "4e3a8245d1d5792f6d96ed20a74dfca6a83b79da"
+  },
+  "SilverPalace-Motive-TheWingbeatsAmongTowersMystery-Icon.webp": {
+    "blob": "517af5ef2d157b166e13f4c30c467886e22afedf",
+    "sha1": "746a8fcf60ae5d474cd074bb0b961d69b81b0ced"
+  },
+  "SilverPalace-Motive-TheWitheringVioletsMystery-Artwork-Ascended.webp": {
+    "blob": "d7613dd93b78bf45fe07bec08417dfdf92374fbd",
+    "sha1": "62588cfad8479b22cf1f7c8084d4922777e8f5f6"
+  },
+  "SilverPalace-Motive-TheWitheringVioletsMystery-Artwork.webp": {
+    "blob": "3cc18050a1d1e2df53ae39df714c4e59a9029f5c",
+    "sha1": "713ea7a09897599b1ea71fb85c4579aa6bf040c9"
+  },
+  "SilverPalace-Motive-TheWitheringVioletsMystery-Icon-Ascended.webp": {
+    "blob": "e3b65e78eeff859336d7d1f536e88180073ea732",
+    "sha1": "2341ff5d38258fa113cbecd69c9d9decd675f7fc"
+  },
+  "SilverPalace-Motive-TheWitheringVioletsMystery-Icon.webp": {
+    "blob": "777a86dd5feda2e7dece39852b1d03d08e9df52c",
+    "sha1": "d158c8808b4b5fab87b19106a21a240feffbfd0f"
+  },
+  "SilverPalace-Motive-TheWould-BeAdultMystery-Artwork-Ascended.webp": {
+    "blob": "5ed87929c3b419a576f49281cf74b124ef6eac37",
+    "sha1": "2e54b01723de33ee2e781716e11f66869fd41a13"
+  },
+  "SilverPalace-Motive-TheWould-BeAdultMystery-Artwork.webp": {
+    "blob": "22020e29c93c530b996632c7ac8384abd07c44ba",
+    "sha1": "7ddcb1ccaa1349cf46a9c10acf2ea585ed93cf79"
+  },
+  "SilverPalace-Motive-TheWould-BeAdultMystery-Icon-Ascended.webp": {
+    "blob": "eb739aa251b6e4e410985a89c11f8841daff691d",
+    "sha1": "c92857a1bc0a2decfd65ac160684896c98c9daa7"
+  },
+  "SilverPalace-Motive-TheWould-BeAdultMystery-Icon.webp": {
+    "blob": "4f2c545b3f385b97003073424bfc32a012c66957",
+    "sha1": "4dac6e95e7aa9f79ae7694eab8c9c99679d4be40"
+  },
+  "SilverPalace-Munin-Bust.webp": {
+    "blob": "eac74b5420f698f83f5d4f17b12d0d8712f5ba43",
+    "sha1": "ced41a9b21b3defdb3c8a7d6faf61b94b3a803a6"
+  },
+  "SilverPalace-Munin-FullBody.webp": {
+    "blob": "783ae64ef94704cbe10b57a9bb64f4f0d44761ca",
+    "sha1": "1292757286873c2a1c84881d0a4795275b843d11"
+  },
+  "SilverPalace-Munin-Gacha.webp": {
+    "blob": "e3458d6c6f7c466d3528d5d675d4d28e4ea009ad",
+    "sha1": "d7bd71dc7b07ef1b206d96ffb0da57ee851ed165"
+  },
+  "SilverPalace-Munin-Persona-1.webp": {
+    "blob": "8b2de78c25c640910bb12764d07d2961f5599d61",
+    "sha1": "df5212195e336ba3a04c0f586884ae6b2c711a57"
+  },
+  "SilverPalace-Munin-Portrait.webp": {
+    "blob": "467e22ab9ad9483ce8d9d409363194ed9fac8b8a",
+    "sha1": "4f7f2badf82866c9cdf540ed000e65fb2f0df712"
+  },
+  "SilverPalace-RedRose-Bust.webp": {
+    "blob": "e5c46af25a89076c7ea42e551206950d6213b710",
+    "sha1": "a9bca3460f6b33fe1eee4a90f8933345f3f0b2a1"
+  },
+  "SilverPalace-RedRose-FullBody.webp": {
+    "blob": "aa33e13b663d695b782f305fb00e127a1dc2f0cc",
+    "sha1": "7e317a5e516aaf382c697daa5c9e627884fa771b"
+  },
+  "SilverPalace-RedRose-Gacha.webp": {
+    "blob": "43961a7678f3a4d1b0034d72166608b17913d071",
+    "sha1": "686ab3729f951498d4b1dfd90695118edaaa45a0"
+  },
+  "SilverPalace-RedRose-Memoir-ADanceForTwo-Hugin.webp": {
+    "blob": "f058d66c41a357be5d16d93310ee47abba41a3d6",
+    "sha1": "ef0bda50c14e67bdd7fc28ae8e96db4c7ab0b871"
+  },
+  "SilverPalace-RedRose-Memoir-ADanceForTwo-Munin.webp": {
+    "blob": "2b7ea1c2f1024931ab13e62561937d41c320d412",
+    "sha1": "ca288b382b96a011962aea93ef8be737e455e612"
+  },
+  "SilverPalace-RedRose-Memoir-FlowersAndDance.webp": {
+    "blob": "50e94a89f2713e806b05a963ad8818880c40ebf5",
+    "sha1": "f56a907709d19fdb3da492718e89fcbd313f17d0"
+  },
+  "SilverPalace-RedRose-Persona-1.webp": {
+    "blob": "9629433d86e00b2c4ebd518defbd30e4ff1d1b8d",
+    "sha1": "4b911f8b84c0be6ed286ed64b841d2e37ee8d2d5"
+  },
+  "SilverPalace-RedRose-Persona-3.webp": {
+    "blob": "3d1b5269f8da7ca62921fe78084c2094e7085fe0",
+    "sha1": "2152c66fa0eb7572626781e066f802ceea6592a8"
+  },
+  "SilverPalace-RedRose-Persona-6.webp": {
+    "blob": "fd3d145443d678b0d61bb7ce48a86caf3c61132a",
+    "sha1": "9ac762c51663af052d5093e925403ad2dd322967"
+  },
+  "SilverPalace-RedRose-Persona.webp": {
+    "blob": "8f2539f8f0707ddc31f46d384f4828d1ebb09143",
+    "sha1": "e1c2874766449c536d9125a544e47205046406c5"
+  },
+  "SilverPalace-RedRose-Portrait.webp": {
+    "blob": "6231e297d6fd4b0d64d5f15251eb6a2601885e89",
+    "sha1": "fe4664f082298d6102e505e736a522d29941592b"
+  },
+  "SilverPalace-Rex-Bust.webp": {
+    "blob": "4bef15b2eee98538348f97cff5b6707397af97a1",
+    "sha1": "9384e707fe12ba5bfbfce4edff5f788ac0c1a332"
+  },
+  "SilverPalace-Rex-FullBody.webp": {
+    "blob": "faafcb7d369b2fa14ab3fdefd23cc232f262c47d",
+    "sha1": "a9829a3858729c28108f843fe4eb8fd4430449bc"
+  },
+  "SilverPalace-Rex-Gacha.webp": {
+    "blob": "21babad9cc48b4ff7f03a8f4bea6fa78e9b6416a",
+    "sha1": "f2926dabe32fe45de4f1c7cf924ea40daec905ea"
+  },
+  "SilverPalace-Rex-Memoir-ComeChalky-Hugin.webp": {
+    "blob": "aa42ccd4d5a3e60cfe34672f002d3edca790540f",
+    "sha1": "72ce7f5b28ce272cf6fc3b12172165ae62800bed"
+  },
+  "SilverPalace-Rex-Memoir-ComeChalky-Munin.webp": {
+    "blob": "3d9e97de55db8be8712ffe7820626456ca6f644e",
+    "sha1": "7f069c5a46523652d5f877da23960a1d1603594c"
+  },
+  "SilverPalace-Rex-Persona-1.webp": {
+    "blob": "5117b6a12805f1a2b7b0182b9b289ed5b6c8faba",
+    "sha1": "59d5bcab0d541c03cad54f86aa5738305189f835"
+  },
+  "SilverPalace-Rex-Persona-3.webp": {
+    "blob": "83a2e7d75b55fb65375e8bf949ba690fa5845456",
+    "sha1": "2e6fcba05fc138364f7399fc207ceb247ea32e74"
+  },
+  "SilverPalace-Rex-Persona-6.webp": {
+    "blob": "76074b2b311fac61744267ceac2bb340f25b7600",
+    "sha1": "9032d6319e4f629dd8006e744ed8820208ddfd68"
+  },
+  "SilverPalace-Rex-Persona.webp": {
+    "blob": "fa2a6843779e053577ce2dd4a7bffa5cd4feb4de",
+    "sha1": "8cbeb7961c6af0e41771b4cd634dd426bd36d9f6"
+  },
+  "SilverPalace-Rex-Portrait.webp": {
+    "blob": "60b30f536f81cd2de16823840a56a52c35cd93a8",
+    "sha1": "0ae34459e822f0a86303f22ac7d948ba98b29f26"
+  },
+  "SilverPalace-Skink-Bust.webp": {
+    "blob": "82399de646a5ea865d9e0bda8343ccdebe92e157",
+    "sha1": "073fa9783767fd2dd61e4dcc758aa86435d75296"
+  },
+  "SilverPalace-Skink-FullBody.webp": {
+    "blob": "3055d2b750f2fc98046b50f4890053d86d30b31f",
+    "sha1": "adbed77981bbc09e08f12718580e7c795f68b392"
+  },
+  "SilverPalace-Skink-Gacha.webp": {
+    "blob": "274223733b78cd437e1a46ded0e97a4f640ebcd1",
+    "sha1": "cbb80dbeac60e562916493369c6b75090eecac9b"
+  },
+  "SilverPalace-Skink-Memoir-Strategist'sTouch-Hugin.webp": {
+    "blob": "662943d733eda73b8a2c2a4462acb3aecd5fbf15",
+    "sha1": "4cfd86b4f526b6f69af306a42bec3e40bdcba3ba"
+  },
+  "SilverPalace-Skink-Memoir-Strategist'sTouch-Munin.webp": {
+    "blob": "18f7659e5cbf679b4a51d6b78e4702f2503830a6",
+    "sha1": "cff17bfff3af2108e6c17b9b160f5673fc844549"
+  },
+  "SilverPalace-Skink-Persona-1.webp": {
+    "blob": "2a0c17b867aa490c84453e5adfabb21c6e4933f9",
+    "sha1": "d31a78c947aa351a5cfd2333af01eaf089f2ee18"
+  },
+  "SilverPalace-Skink-Persona-3.webp": {
+    "blob": "4111a97291020858948ab90b7ab825de17ba0900",
+    "sha1": "50acce4a8d4fe908f7d1b237e001a2c43e8b76bb"
+  },
+  "SilverPalace-Skink-Persona-6.webp": {
+    "blob": "3e02835ff501ef08051e9e51a0308857e419c118",
+    "sha1": "be7242bc3b356357d64c77f7f80c010ac5a214c1"
+  },
+  "SilverPalace-Skink-Persona.webp": {
+    "blob": "fc36b00d88a70415ec6103f158f69167d61944f0",
+    "sha1": "42747791499b79887c41f2dc2546fa2acd306961"
+  },
+  "SilverPalace-Skink-Portrait.webp": {
+    "blob": "5f5ae0f47f4e94f27601bd24f9d94089c14c34f3",
+    "sha1": "57099285f53a3e6a564e3e3f63f184224504e7ac"
+  },
+  "SilverPalace-Susan-Bust.webp": {
+    "blob": "d57e10c7342afce6f75d8ae07a3d06a7f02f277f",
+    "sha1": "4faa05efe22a1685858614943de78015b306007c"
+  },
+  "SilverPalace-Susan-FullBody.webp": {
+    "blob": "752ec648f8371740b7f08f31922b23173af7d52e",
+    "sha1": "c229e12356ac374c83bcbf4c4ed89a65d8d6d97b"
+  },
+  "SilverPalace-Susan-Gacha.webp": {
+    "blob": "21403935ef9962bcb34049a9bb1cc842f4c16ed9",
+    "sha1": "39f08c3e26e8f91745182bd5207de27a83b18f0a"
+  },
+  "SilverPalace-Susan-Memoir-MessengerForADay-Hugin.webp": {
+    "blob": "da96650da3d6b027412cd9f568f0150018dd29bb",
+    "sha1": "7249ed7caa37eb91c9246fb57a0185e022f0bd60"
+  },
+  "SilverPalace-Susan-Memoir-MessengerForADay-Munin.webp": {
+    "blob": "c3891fdc4e9199205bf0d2f64088379857295656",
+    "sha1": "e40459742ca4265935db3069169358d0b27a8d5e"
+  },
+  "SilverPalace-Susan-Persona-1.webp": {
+    "blob": "2c37fc9b3d6d7c79fa0e8d76e27b2ff84d94ebb5",
+    "sha1": "28fcd4103fe9bce635a6e9823d887c02776fabc5"
+  },
+  "SilverPalace-Susan-Persona-3.webp": {
+    "blob": "ab3f328e32ab001cc207a56602a1eb02cf3b4017",
+    "sha1": "a2a136974d0c22ffade11820197bd1bc0ab22f29"
+  },
+  "SilverPalace-Susan-Persona-6.webp": {
+    "blob": "f749ace2584f2952c0c9bcdafb643a29277aefb8",
+    "sha1": "9d7bbc69e78a30c8fc806112ff9c6689178044bd"
+  },
+  "SilverPalace-Susan-Persona.webp": {
+    "blob": "2ed62fdc764d310ac3ebe18dbced95ea2b3390ea",
+    "sha1": "ea5861fb5651127539759ec6443746ccde558526"
+  },
+  "SilverPalace-Susan-Portrait.webp": {
+    "blob": "3f7119d2ba982add1bf6d6f742af58eee7b674a7",
+    "sha1": "5336176f7207e7670be73df7b877e66ef1b2a0f9"
+  },
+  "SilverPalace-Tinsley-Bust.webp": {
+    "blob": "9987b1948d126dc74ee200fb927a18120eb74658",
+    "sha1": "f98d32e34fae689ae502af322723bd7a0d996733"
+  },
+  "SilverPalace-Tinsley-FullBody.webp": {
+    "blob": "48bdc5626e5da299e6f30bdc4b1c24c585724cbb",
+    "sha1": "c87e8ad3f58f66e924d87b2508754adcdc1c490c"
+  },
+  "SilverPalace-Tinsley-Gacha.webp": {
+    "blob": "d9c98168a0236ce0a72527cec1b0367025bd3b6e",
+    "sha1": "3863b0176bfe0c6e9bd5cf96313ed0bcb8ea4792"
+  },
+  "SilverPalace-Tinsley-Memoir-HeartRateExperiment-Hugin.webp": {
+    "blob": "2be89154d099e48825dcac1a6e663ca69defc238",
+    "sha1": "a6cc27610a6ea78d95912072aaf1632afa6a38a4"
+  },
+  "SilverPalace-Tinsley-Memoir-HeartRateExperiment-Munin.webp": {
+    "blob": "0524af90db00b396e66312e34753bd88157bfa65",
+    "sha1": "315f59a2218c4609de5449b971b0685515a23446"
+  },
+  "SilverPalace-Tinsley-Persona-1.webp": {
+    "blob": "c34909f0f02b93f7526eef1e26f67a22432be707",
+    "sha1": "91086f50950a30b075dbec2b9ce2a917b3e78b14"
+  },
+  "SilverPalace-Tinsley-Persona-3.webp": {
+    "blob": "70cb9fc9bfd846b29d5a2977f21f5b7c437c336b",
+    "sha1": "06a9fd8d277ebadcc2012ceaaaa1a17b2c726bc9"
+  },
+  "SilverPalace-Tinsley-Persona-6.webp": {
+    "blob": "c210f1b9d1708cfafe9cc47d72d309eb733802fc",
+    "sha1": "4b4683e83204dc1d2a7cbeffbfd3db33f290cbf6"
+  },
+  "SilverPalace-Tinsley-Persona.webp": {
+    "blob": "9aa88482a637c6ef1942d6686c10d2160f43b70d",
+    "sha1": "9c5a0c11d1aa0902b6c9b7600c709350b943da03"
+  },
+  "SilverPalace-Tinsley-Portrait.webp": {
+    "blob": "6abb23d431344a264caf4b3d836b7cc481f19569",
+    "sha1": "c845483512cd9a8713a8efacf8d9c9bf2a50e6fc"
+  }
+}
