@@ -4,7 +4,7 @@ import process from 'node:process';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
-import { getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
+import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import { queryWithRetry, safePostWithToken } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -29,7 +29,8 @@ import {
 	type WikiFile,
 } from './lib/silver-palace-images.ts';
 
-const STATE_PATH = 'data/moegirl/silver-palace-images.json';
+const STATE_PATH = 'moegirl/silver-palace-images.json';
+const STATE_REPO = { branch: 'time' };
 const GITHUB_API = `https://api.github.com/repos/${SOURCE_REPOSITORY}`;
 const REPO_OPTIONS = { owner: 'mc-ctrl', repo: 'SilverPalaceWiki' };
 const HEADERS = {
@@ -212,7 +213,12 @@ await runTask('File/silverPalaceImages', async () => {
 	if (!bot?.name || !bot.rights?.includes('upload') || !bot.rights.includes('reupload')) {
 		throw new Error('共享站 adminbot 未登录或没有所需上传权限');
 	}
-	const checkpoint = await getRepoFile(STATE_PATH, { branch: 'main' });
+	const checkpoint = await getRepoFile(STATE_PATH, STATE_REPO).catch((error: unknown) => {
+		if (getHttpStatus(error) !== 404) {
+			throw error;
+		}
+		return { content: '{}', sha: undefined };
+	});
 	const state = parseState(checkpoint.content);
 	const initialState = JSON.stringify(state);
 	const titles = images.map((image) => `File:${image.filename}`);
@@ -307,7 +313,7 @@ await runTask('File/silverPalaceImages', async () => {
 		}
 	}
 	if (JSON.stringify(state) !== initialState) {
-		await putRepoFile(STATE_PATH, { branch: 'main', sha: checkpoint.sha, content: `${JSON.stringify(state, null, 2)}\n`, message: 'chore(data): update Silver Palace image checkpoint' });
+		await putRepoFile(STATE_PATH, { ...STATE_REPO, sha: checkpoint.sha, content: `${JSON.stringify(state, null, 2)}\n`, message: 'auto: update Silver Palace image checkpoint' });
 	}
 	const result = `新增 ${counts.new}，更新 ${counts.update}，未变更 ${counts.unchanged}，冲突 ${counts.conflict}，失败 ${counts.failed}`;
 	console.log(result);
