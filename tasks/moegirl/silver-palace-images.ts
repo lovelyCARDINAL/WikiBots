@@ -7,6 +7,7 @@ import { fetchJson } from '#lib/api/fetchJson.ts';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
 import { queryWithRetry, safePostWithToken } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { markTaskIncomplete, recordPageChange, recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
@@ -234,14 +235,14 @@ await runTask('File/silverPalaceImages', async () => {
 		cllimit: 500,
 		clcategories: [`Category:${ROLE_CATEGORY}`, `Category:${GAME_CATEGORY}`],
 	});
-	const categoryReady = new Map<string, boolean>();
+	const categoryReady = new Map<string, Promise<boolean>>();
 	for (const name of [ROLE_CATEGORY, GAME_CATEGORY]) {
 		const parent = categories.get(`Category:${name}`)!;
 		if (parent.redirect || parent.missing) {
 			throw new Error(`共享站总分类不存在或已重定向：${parent.title}`);
 		}
 	}
-	for (const image of images) {
+	const updates = await mapLimit(images, 3, async (image) => {
 		const title = `File:${image.filename}`;
 		const page = files.get(title)!;
 		const last = state[image.filename];
@@ -253,16 +254,13 @@ await runTask('File/silverPalaceImages', async () => {
 				decision = decideImage(image, page, last, fileSha(bytes));
 			}
 			if (decision === 'unchanged') {
-				if (last?.blob !== image.sha) {
-					state[image.filename] = { blob: image.sha, sha1: page.imageinfo![0]!.sha1! };
-				}
 				counts.unchanged++;
-				continue;
+				return last?.blob !== image.sha ? { blob: image.sha, sha1: page.imageinfo![0]!.sha1! } : undefined;
 			}
 			if (decision === 'conflict') {
 				counts.conflict++;
 				markTaskIncomplete(title, '目标为非文件页、重定向或无法确认文件状态，保留原样。');
-				continue;
+				return;
 			}
 			if (decision !== 'new' && decision !== 'update') {
 				throw new Error('Invalid upload decision');
@@ -273,13 +271,13 @@ await runTask('File/silverPalaceImages', async () => {
 				const name = `Category:${category}`;
 				if (!categoryReady.has(name)) {
 					const parent = [MOTIVE_CATEGORY, LOCATION_CATEGORY, SYMBOL_CATEGORY].includes(category) ? GAME_CATEGORY : ROLE_CATEGORY;
-					categoryReady.set(name, await prepareCategory(api, categories.get(name)!, parent));
+					categoryReady.set(name, prepareCategory(api, categories.get(name)!, parent));
 				}
 			}
-			if (!categoryNames.every((name) => categoryReady.get(name))) {
+			if (!(await Promise.all(categoryNames.map((name) => categoryReady.get(name)!))).every(Boolean)) {
 				counts.conflict++;
 				markTaskIncomplete(title, `分类冲突或创建失败：${categoryTitle}`);
-				continue;
+				return;
 			}
 			const label = decision === 'new' ? '新增' : '更新';
 			console.log(`${label}：${title} → ${categoryTitle}（${image.path}）`);
@@ -289,9 +287,8 @@ await runTask('File/silverPalaceImages', async () => {
 			const current = (await readFiles(api, [title])).get(title)!;
 			const currentDecision = decideImage(image, current, last, sha1);
 			if (currentDecision === 'unchanged') {
-				state[image.filename] = { blob: image.sha, sha1: current.imageinfo![0]!.sha1! };
 				counts.unchanged++;
-				continue;
+				return { blob: image.sha, sha1: current.imageinfo![0]!.sha1! };
 			}
 			if (currentDecision !== decision || decision === 'update' && current.imageinfo?.[0]?.sha1 !== page.imageinfo?.[0]?.sha1) {
 				throw new Error('目标文件自预检后发生变化，跳过上传');
@@ -312,15 +309,20 @@ await runTask('File/silverPalaceImages', async () => {
 					throw new Error('未能确认上传结果，下次运行重新检查');
 				}
 			}
-			state[image.filename] = { blob: image.sha, sha1 };
 			counts[decision]++;
 			uploaded.push(`- \`${title}\`${decision === 'update' ? '（覆盖）' : ''}`);
+			return { blob: image.sha, sha1 };
 		} catch (error) {
 			counts.failed++;
 			const reason = error instanceof Error ? error.message : String(error);
 			recordWriteFailure(title, reason);
 			console.error(`${title}: ${reason}`);
 			process.exitCode = 1;
+		}
+	});
+	for (const [index, entry] of updates.entries()) {
+		if (entry) {
+			state[images[index]!.filename] = entry;
 		}
 	}
 	if (JSON.stringify(state) !== initialState) {
@@ -335,7 +337,7 @@ const markdown = `${[
 	'\n### 成功上传的文件',
 	...sourceCommit ? [`上游提交：\`${sourceCommit}\``] : [],
 	result,
-	uploaded.length ? uploaded.join('\n') : '无。',
+	uploaded.length ? uploaded.sort().join('\n') : '无。',
 ].join('\n\n') }\n`;
 for (const path of new Set([process.env.GITHUB_STEP_SUMMARY, process.env.ACTIONS_REPORT])) {
 	if (path) {
