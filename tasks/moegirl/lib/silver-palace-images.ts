@@ -66,7 +66,6 @@ export interface CharacterImage extends SourceBlob {
 export interface WikiImage {
 	sha1?: string;
 	user?: string;
-	comment?: string;
 }
 
 export interface WikiFile {
@@ -323,34 +322,28 @@ export type ImageDecision = 'new' | 'unchanged' | 'update' | 'inspect' | 'confli
 export interface Checkpoint {
 	blob: string;
 	sha1: string;
-	managed: boolean;
 }
 
 export function parseState(content: string): Record<string, Checkpoint> {
 	const state = JSON.parse(content);
 	if (!state || typeof state !== 'object' || Array.isArray(state) || !Object.entries(state).every(([name, record]) => {
 		const entry = record as Checkpoint | null;
-		return name.startsWith('SilverPalace-') && name.endsWith('.webp') && entry && SHA_PATTERN.test(entry.blob) && SHA_PATTERN.test(entry.sha1) && typeof entry.managed === 'boolean';
+		return name.startsWith('SilverPalace-') && name.endsWith('.webp') && entry && SHA_PATTERN.test(entry.blob) && SHA_PATTERN.test(entry.sha1);
 	})) {
 		throw new Error('Invalid Silver Palace sync checkpoint');
 	}
 	return state;
 }
 
-// MediaWiki can replace line breaks in edit summaries with spaces.
-export function ownedUpload(image: CharacterImage, current: WikiImage, bot: string): boolean {
-	return current.user === bot && current.comment?.replace(/\s+/gu, ' ').trim() === fileDescription(image).replace(/\s+/gu, ' ');
-}
-
-export function decideImage(image: CharacterImage, page: WikiFile, bot: string, last?: Checkpoint, downloadedSha?: string): ImageDecision {
+export function decideImage(image: CharacterImage, page: WikiFile, last?: Checkpoint, downloadedSha?: string): ImageDecision {
 	if (page.redirect) {
 		return 'conflict';
 	}
 	const current = page.imageinfo?.[0];
 	if (!current) {
-		return page.missing && !last ? 'new' : 'conflict';
+		return page.missing ? 'new' : 'conflict';
 	}
-	if (!current.sha1) {
+	if (!current.sha1 || !SHA_PATTERN.test(current.sha1)) {
 		return 'conflict';
 	}
 	if (last?.blob === image.sha && last.sha1 === current.sha1) {
@@ -362,5 +355,5 @@ export function decideImage(image: CharacterImage, page: WikiFile, bot: string, 
 	if (current.sha1 === downloadedSha) {
 		return 'unchanged';
 	}
-	return last?.managed && last.sha1 === current.sha1 && current.user === bot ? 'update' : 'conflict';
+	return 'update';
 }

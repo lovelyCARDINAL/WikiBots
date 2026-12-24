@@ -21,7 +21,6 @@ import {
 	SYMBOL_CATEGORY,
 	ROLE_CATEGORY,
 	SOURCE_REPOSITORY,
-	ownedUpload,
 	parseState,
 	validateImageBytes,
 	type CharacterImage,
@@ -119,7 +118,7 @@ async function readPages<T extends { title: string }>(api: MediaWikiApi, titles:
 
 const readFiles = (api: MediaWikiApi, titles: string[]): Promise<Map<string, WikiFile>> => readPages(api, titles, {
 	prop: 'info|imageinfo',
-	iiprop: 'sha1|user|comment',
+	iiprop: 'sha1|user',
 	iilimit: 1,
 });
 
@@ -168,7 +167,7 @@ interface UploadResponse {
 }
 
 /** New uploads honor every warning; an update may confirm only the expected exact-title collision. */
-async function uploadImage(api: MediaWikiApi, image: CharacterImage, bytes: Buffer, expected?: { sha1: string; user: string }): Promise<void> {
+async function uploadImage(api: MediaWikiApi, image: CharacterImage, bytes: Buffer, expectedSha?: string): Promise<void> {
 	const fields = { action: 'upload', filename: image.filename, text: fileDescription(image), comment: fileDescription(image), watchlist: 'nochange' };
 	const form = new FormData();
 	for (const [key, value] of Object.entries(fields)) {
@@ -177,11 +176,11 @@ async function uploadImage(api: MediaWikiApi, image: CharacterImage, bytes: Buff
 	form.set('file', new Blob([Uint8Array.from(bytes)], { type: 'image/webp' }), image.filename);
 	let { data } = await api.postWithToken<UploadResponse>('csrf', form);
 	const warning = data.upload;
-	if (expected && warning?.result === 'Warning' && warning.filekey && Object.keys(warning.warnings ?? {}).length === 1 && warning.warnings?.exists === image.filename) {
+	if (expectedSha && warning?.result === 'Warning' && warning.filekey && Object.keys(warning.warnings ?? {}).length === 1 && warning.warnings?.exists === image.filename) {
 		const title = `File:${image.filename}`;
 		const page = (await readFiles(api, [title])).get(title)!;
 		const current = page.imageinfo?.[0];
-		if (page.redirect || current?.sha1 !== expected.sha1 || current.user !== expected.user) {
+		if (page.redirect || current?.sha1 !== expectedSha) {
 			throw new Error('目标文件已被修改，不确认覆盖');
 		}
 		({ data } = await api.postWithToken<UploadResponse>('csrf', { ...fields, filekey: warning.filekey, ignorewarnings: true }));
@@ -243,21 +242,21 @@ await runTask('File/silverPalaceImages', async () => {
 		const page = files.get(title)!;
 		const last = state[image.filename];
 		try {
-			let decision = decideImage(image, page, bot.name, last);
+			let decision = decideImage(image, page, last);
 			let bytes: Buffer | undefined;
 			if (decision === 'inspect') {
 				bytes = await readImage(image);
-				decision = decideImage(image, page, bot.name, last, fileSha(bytes));
+				decision = decideImage(image, page, last, fileSha(bytes));
 			}
 			if (decision === 'unchanged') {
 				const current = page.imageinfo![0]!;
-				state[image.filename] = { blob: image.sha, sha1: current.sha1!, managed: last && last.sha1 === current.sha1 ? last.managed && current.user === bot.name : ownedUpload(image, current, bot.name) };
+				state[image.filename] = { blob: image.sha, sha1: current.sha1! };
 				counts.unchanged++;
 				continue;
 			}
 			if (decision === 'conflict') {
 				counts.conflict++;
-				markTaskIncomplete(title, '同名文件或重定向不是脚本管理的版本，保留原样。');
+				markTaskIncomplete(title, '目标为非文件页、重定向或无法确认文件状态，保留原样。');
 				summary.push(`- 冲突：${title}`);
 				continue;
 			}
@@ -284,20 +283,21 @@ await runTask('File/silverPalaceImages', async () => {
 			const content = bytes ?? await readImage(image);
 			// Recheck the destination before writing, in case a human edited it since planning.
 			const current = (await readFiles(api, [title])).get(title)!;
-			const currentDecision = decideImage(image, current, bot.name, last, fileSha(content));
+			const currentDecision = decideImage(image, current, last, fileSha(content));
 			if (currentDecision === 'unchanged') {
+				state[image.filename] = { blob: image.sha, sha1: current.imageinfo![0]!.sha1! };
 				counts.unchanged++;
 				continue;
 			}
 			if (currentDecision !== decision || decision === 'update' && current.imageinfo?.[0]?.sha1 !== page.imageinfo?.[0]?.sha1) {
 				throw new Error('目标文件自预检后发生变化，跳过上传');
 			}
-			await uploadImage(api, image, content, decision === 'update' ? { sha1: last!.sha1, user: bot.name } : undefined);
+			await uploadImage(api, image, content, decision === 'update' ? current.imageinfo![0]!.sha1 : undefined);
 			const confirmed = (await readFiles(api, [title])).get(title)?.imageinfo?.[0];
 			if (confirmed?.sha1 !== fileSha(content) || confirmed.user !== bot.name) {
 				throw new Error('未能确认上传结果，下次运行重新检查');
 			}
-			state[image.filename] = { blob: image.sha, sha1: confirmed.sha1, managed: true };
+			state[image.filename] = { blob: image.sha, sha1: confirmed.sha1 };
 			if (decision === 'new') {
 				recordPageChange('created', 'cm', title);
 			}

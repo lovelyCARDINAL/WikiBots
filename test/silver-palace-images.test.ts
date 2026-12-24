@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
-import { collectCharacterImages, collectImages, decideImage, fileDescription, fileSha, gitBlobSha, ownedUpload, parseState, validateImageBytes, type CharacterImage, type SourceBlob } from '#moegirl/lib/silver-palace-images.ts';
+import { collectCharacterImages, collectImages, decideImage, fileDescription, fileSha, gitBlobSha, parseState, validateImageBytes, type CharacterImage, type SourceBlob } from '#moegirl/lib/silver-palace-images.ts';
 
 const hash = 'a'.repeat(40);
 const otherHash = 'b'.repeat(40);
-const bot = '星海-adminbot';
 const root = 'wiki/public/icons/Character/';
 const relative = 'TransparentIllustration/T_TransparentIllustration_1501';
 const image: CharacterImage = {
@@ -76,27 +75,23 @@ test('uses separate protagonist categories and disambiguates the two existing co
 	});
 });
 
-test('skips matching bytes and protects untracked, changed or deleted files', () => {
+test('skips matching bytes, updates all matching filenames and rejects unsafe destinations', () => {
 	const title = `File:${image.filename}`;
-	const current = { user: bot, comment: fileDescription(image).replaceAll('\n', ' '), sha1: otherHash };
-	const existing = { title, imageinfo: [current] };
-	const last = { managed: true, blob: hash, sha1: otherHash };
+	const existing = { title, imageinfo: [{ sha1: otherHash }] };
+	const last = { blob: hash, sha1: otherHash };
 	const changed = { ...image, sha: otherHash };
-	assert.equal(decideImage(image, { title, missing: true }, bot), 'new');
-	assert.equal(decideImage(image, { title, missing: true }, bot, last), 'conflict');
-	assert.equal(decideImage(image, existing, bot, last), 'unchanged');
-	assert.equal(decideImage(changed, existing, bot, last), 'inspect');
-	assert.equal(decideImage(changed, existing, bot, last, otherHash), 'unchanged');
-	assert.equal(decideImage(changed, existing, bot, last, hash), 'update');
-	assert.equal(decideImage(changed, existing, bot, { ...last, managed: false }, hash), 'conflict');
-	assert.equal(decideImage(changed, existing, bot, { ...last, sha1: hash }, hash), 'conflict');
-	assert.equal(decideImage(changed, existing, 'someone else', last, hash), 'conflict');
-	assert.equal(decideImage(image, { ...existing, redirect: true }, bot, last), 'conflict');
-	assert.equal(decideImage(image, existing, bot, undefined, hash), 'conflict');
-	assert.equal(decideImage(image, existing, bot, undefined, otherHash), 'unchanged');
-	assert.ok(ownedUpload(image, current, bot));
-	assert.ok(!ownedUpload(image, { ...current, comment: 'other' }, bot));
-	assert.ok(!ownedUpload(image, current, 'someone else'));
+	assert.equal(decideImage(image, { title, missing: true }), 'new');
+	assert.equal(decideImage(image, { title, missing: true }, last), 'new');
+	assert.equal(decideImage(image, existing, last), 'unchanged');
+	assert.equal(decideImage(changed, existing, last), 'inspect');
+	assert.equal(decideImage(changed, existing, last, otherHash), 'unchanged');
+	assert.equal(decideImage(changed, existing, last, hash), 'update');
+	assert.equal(decideImage(changed, existing, { ...last, sha1: hash }, hash), 'update');
+	assert.equal(decideImage(changed, existing, undefined, hash), 'update');
+	assert.equal(decideImage(image, { ...existing, redirect: true }, last), 'conflict');
+	assert.equal(decideImage(image, { title }, last), 'conflict');
+	assert.equal(decideImage(image, { title, imageinfo: [{}] }, last), 'conflict');
+	assert.equal(decideImage(image, existing, undefined, otherHash), 'unchanged');
 	assert.deepEqual(parseState(JSON.stringify({ [image.filename]: last })), { [image.filename]: last });
 	assert.throws(() => parseState('{"SilverPalace-test.webp":{}}'), /checkpoint/u);
 });
