@@ -168,7 +168,7 @@ interface UploadResponse {
 
 /** New uploads honor every warning; an update may confirm only the expected exact-title collision. */
 async function uploadImage(api: MediaWikiApi, image: CharacterImage, bytes: Buffer, expectedSha?: string): Promise<void> {
-	const fields = { action: 'upload', filename: image.filename, text: fileDescription(image), comment: `协议：Copyright，分类：${image.categories.join('、')}`, watchlist: 'nochange', tags: 'Bot', assert: 'bot' };
+	const fields = { action: 'upload', filename: image.filename, text: fileDescription(image), comment: `协议：Copyright，分类：${image.categories.map((category) => `[[:分类:${category}|${category}]]`).join('、')}`, watchlist: 'nochange', tags: 'Bot', assert: 'bot' };
 	const form = new FormData();
 	for (const [key, value] of Object.entries(fields)) {
 		form.set(key, value);
