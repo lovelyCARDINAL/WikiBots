@@ -287,7 +287,6 @@ jobs:
       cancel-in-progress: false
     if: github.ref == 'refs/heads/main' && inputs.task == 'silver-palace-images'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -296,9 +295,18 @@ jobs:
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
       - name: Sync Silver Palace images
+        id: sync
         env:
+          ACTIONS_REPORT: ${{ runner.temp }}/actions.md
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- silver-palace-images
+      - name: Upload sync report
+        if: ${{ !cancelled() && (steps.sync.outcome == 'success' || steps.sync.outcome == 'failure') }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: silver-palace-images-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/actions.md
+          if-no-files-found: error
 
   test:
     concurrency:

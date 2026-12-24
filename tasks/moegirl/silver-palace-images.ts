@@ -190,6 +190,10 @@ async function uploadImage(api: MediaWikiApi, image: CharacterImage, bytes: Buff
 	}
 }
 
+const counts = { 'new': 0, update: 0, unchanged: 0, conflict: 0, failed: 0 };
+const uploaded: string[] = [];
+let sourceCommit: string | undefined;
+
 await runTask('File/silverPalaceImages', async () => {
 	const args = process.argv.slice(2);
 	if (args.length) {
@@ -199,6 +203,7 @@ await runTask('File/silverPalaceImages', async () => {
 		throw new Error('上传模式需要可写入仓库断点的 GITHUB_TOKEN 或 GH_TOKEN；未执行站点写入');
 	}
 	const { commit, images } = await readSource();
+	sourceCommit = commit;
 	const types = Object.groupBy(images, ({ filename }) => filename.startsWith('SilverPalace-Identity-') ? '身份' : filename.startsWith('SilverPalace-Element-') ? '战斗属性' : filename.startsWith('SilverPalace-Motive-') ? '动机' : filename.startsWith('SilverPalace-Location-') ? '地点' : filename.includes('-Memoir-') ? '纪念' : /-Persona(?:-\d+)?\.webp$/u.test(filename) ? '本性' : '角色美术');
 	console.log(`上游版本 ${commit}：${images.length} 个图片候选（上传）`);
 	console.log(Object.entries(types).map(([name, entries]) => `${name} ${entries?.length ?? 0}`).join('，'));
@@ -235,8 +240,6 @@ await runTask('File/silverPalaceImages', async () => {
 			throw new Error(`共享站总分类不存在或已重定向：${parent.title}`);
 		}
 	}
-	const counts = { 'new': 0, update: 0, unchanged: 0, conflict: 0, failed: 0 };
-	const summary: string[] = [];
 	for (const image of images) {
 		const title = `File:${image.filename}`;
 		const page = files.get(title)!;
@@ -257,7 +260,6 @@ await runTask('File/silverPalaceImages', async () => {
 			if (decision === 'conflict') {
 				counts.conflict++;
 				markTaskIncomplete(title, '目标为非文件页、重定向或无法确认文件状态，保留原样。');
-				summary.push(`- 冲突：${title}`);
 				continue;
 			}
 			if (decision !== 'new' && decision !== 'update') {
@@ -275,7 +277,6 @@ await runTask('File/silverPalaceImages', async () => {
 			if (!categoryNames.every((name) => categoryReady.get(name))) {
 				counts.conflict++;
 				markTaskIncomplete(title, `分类冲突或创建失败：${categoryTitle}`);
-				summary.push(`- 分类冲突：${title} → ${categoryTitle}`);
 				continue;
 			}
 			const label = decision === 'new' ? '新增' : '更新';
@@ -298,26 +299,32 @@ await runTask('File/silverPalaceImages', async () => {
 				throw new Error('未能确认上传结果，下次运行重新检查');
 			}
 			state[image.filename] = { blob: image.sha, sha1: confirmed.sha1 };
-			if (decision === 'new') {
-				recordPageChange('created', 'cm', title);
-			}
 			counts[decision]++;
-			summary.push(`- ${label}：${title} → ${categoryTitle}`);
+			uploaded.push(`- \`${title}\`${decision === 'update' ? '（覆盖）' : ''}`);
 		} catch (error) {
 			counts.failed++;
 			const reason = error instanceof Error ? error.message : String(error);
 			recordWriteFailure(title, reason);
 			console.error(`${title}: ${reason}`);
 			process.exitCode = 1;
-			summary.push(`- 失败：${title}`);
 		}
 	}
 	if (JSON.stringify(state) !== initialState) {
 		await putRepoFile(STATE_PATH, { ...STATE_REPO, sha: checkpoint.sha, content: `${JSON.stringify(state, null, 2)}\n`, message: 'auto: update Silver Palace image checkpoint' });
 	}
-	const result = `新增 ${counts.new}，更新 ${counts.update}，未变更 ${counts.unchanged}，冲突 ${counts.conflict}，失败 ${counts.failed}`;
-	console.log(result);
-	if (process.env.GITHUB_STEP_SUMMARY) {
-		await appendFile(process.env.GITHUB_STEP_SUMMARY, `## 白银之城图片（上传）\n\n上游提交：\`${commit}\`\n\n${result}\n\n${summary.join('\n')}\n`);
+}, { pageChanges: { title: '白银之城图片同步', siteUrls: { cm: 'https://commons.moegirl.org.cn' } } });
+
+const total = counts.new + counts.update;
+const result = `已上传 ${total} 张（新增 ${counts.new}、覆盖 ${counts.update}），未变更 ${counts.unchanged}，冲突 ${counts.conflict}，失败 ${counts.failed}`;
+console.log(result);
+const markdown = `${[
+	'\n### 成功上传的文件',
+	...sourceCommit ? [`上游提交：\`${sourceCommit}\``] : [],
+	result,
+	uploaded.length ? uploaded.join('\n') : '无。',
+].join('\n\n') }\n`;
+for (const path of new Set([process.env.GITHUB_STEP_SUMMARY, process.env.ACTIONS_REPORT])) {
+	if (path) {
+		await appendFile(path, markdown);
 	}
-}, { pageChanges: { title: '白银之城图片', siteUrls: { cm: 'https://commons.moegirl.org.cn' } } });
+}

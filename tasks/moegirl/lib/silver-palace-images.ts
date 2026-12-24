@@ -10,10 +10,7 @@ export const SYMBOL_CATEGORY = `${GAME_CATEGORY}标志`;
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 
 // Two undifferentiated categories already contain images of unrelated characters.
-const CATEGORY_OVERRIDES: Readonly<Record<number, string>> = {
-	1005: '格林(白银之城)',
-	1014: '菲斯(白银之城)',
-};
+const DISAMBIGUATED_CHARACTERS = new Set([1005, 1014]);
 
 const MOTIVE_VARIANTS: Readonly<Record<number, string>> = {
 	12041002: '-Munin',
@@ -90,6 +87,10 @@ function validateCategory(name: string): string {
 	return name;
 }
 
+function characterCategory(character: Character): string {
+	return validateCategory(DISAMBIGUATED_CHARACTERS.has(character.id) ? `${character.names.zh}(${GAME_CATEGORY})` : character.names.zh);
+}
+
 function sourceImage(path: string, directory: string, blobs: ReadonlyMap<string, SourceBlob>): SourceBlob {
 	const prefix = `/icons/${directory}/`;
 	if (!path.startsWith(prefix) || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:png|webp)$/u.test(path.slice(prefix.length))) {
@@ -122,7 +123,7 @@ export function collectCharacterImages(data: unknown, blobs: ReadonlyMap<string,
 			continue;
 		}
 		const characterName = englishFilenamePart(character.names.en);
-		const category = validateCategory(CATEGORY_OVERRIDES[character.id] ?? character.names.zh);
+		const category = characterCategory(character);
 		const variants = [
 			{ icons: character.icons, skin: undefined },
 			...(character.skins ?? []).filter((skin) => !skin.is_default).map((skin) => ({ icons: skin.icons, skin })),
@@ -188,10 +189,6 @@ interface Location {
 function cleanEnglishName(name: string): string {
 	// Normalize Latin accents and omit punctuation that is not usable in wiki filenames.
 	return englishFilenamePart(name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/&/gu, ' And ').replace(/[^A-Za-z0-9' -]+/gu, ' '));
-}
-
-function characterCategory(character: Character): string {
-	return validateCategory(CATEGORY_OVERRIDES[character.id] ?? character.names.zh);
 }
 
 /** Collect the selected art types from their explicit relationships in the game data. */
