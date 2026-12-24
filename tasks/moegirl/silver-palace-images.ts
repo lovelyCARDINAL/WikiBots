@@ -168,7 +168,7 @@ interface UploadResponse {
 
 /** New uploads honor every warning; an update may confirm only the expected exact-title collision. */
 async function uploadImage(api: MediaWikiApi, image: CharacterImage, bytes: Buffer, expectedSha?: string): Promise<void> {
-	const fields = { action: 'upload', filename: image.filename, text: fileDescription(image), comment: fileDescription(image), watchlist: 'nochange' };
+	const fields = { action: 'upload', filename: image.filename, text: fileDescription(image), comment: fileDescription(image), watchlist: 'nochange', tags: 'Bot', assert: 'bot' };
 	const form = new FormData();
 	for (const [key, value] of Object.entries(fields)) {
 		form.set(key, value);
@@ -209,8 +209,8 @@ await runTask('File/silverPalaceImages', async () => {
 		uiprop: 'rights',
 	}, { label: '共享站 adminbot 权限' });
 	const bot = data.query?.userinfo;
-	if (!bot?.name || !bot.rights?.includes('upload') || !bot.rights.includes('reupload')) {
-		throw new Error('共享站 adminbot 未登录或没有所需上传权限');
+	if (!bot?.name || !bot.rights?.includes('upload') || !bot.rights.includes('reupload') || !bot.rights.includes('bot')) {
+		throw new Error('共享站 adminbot 未登录或没有所需上传/机器人权限');
 	}
 	const checkpoint = await getRepoFile(STATE_PATH, STATE_REPO).catch((error: unknown) => {
 		if (getHttpStatus(error) !== 404) {
