@@ -253,8 +253,9 @@ await runTask('File/silverPalaceImages', async () => {
 				decision = decideImage(image, page, last, fileSha(bytes));
 			}
 			if (decision === 'unchanged') {
-				const current = page.imageinfo![0]!;
-				state[image.filename] = { blob: image.sha, sha1: current.sha1! };
+				if (last?.blob !== image.sha) {
+					state[image.filename] = { blob: image.sha, sha1: page.imageinfo![0]!.sha1! };
+				}
 				counts.unchanged++;
 				continue;
 			}

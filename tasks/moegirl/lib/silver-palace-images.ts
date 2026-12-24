@@ -334,6 +334,9 @@ export function parseState(content: string): Record<string, Checkpoint> {
 }
 
 export function decideImage(image: CharacterImage, page: WikiFile, last?: Checkpoint, downloadedSha?: string): ImageDecision {
+	if (last?.blob === image.sha) {
+		return 'unchanged';
+	}
 	if (page.redirect) {
 		return 'conflict';
 	}
@@ -343,9 +346,6 @@ export function decideImage(image: CharacterImage, page: WikiFile, last?: Checkp
 	}
 	if (!current.sha1 || !SHA_PATTERN.test(current.sha1)) {
 		return 'conflict';
-	}
-	if (last?.blob === image.sha && last.sha1 === current.sha1) {
-		return 'unchanged';
 	}
 	if (!downloadedSha) {
 		return 'inspect';
