@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
+import { MediaWikiApiError } from 'wiki-saikou';
 
 export const SOURCE_REPOSITORY = 'mc-ctrl/SilverPalaceWiki';
 export const GAME_CATEGORY = '白银之城';
@@ -353,4 +354,10 @@ export function decideImage(image: CharacterImage, page: WikiFile, last?: Checkp
 		return 'unchanged';
 	}
 	return 'update';
+}
+
+// Moderation reports successful queueing through a machine-readable API error.
+export function isUploadQueued(error: unknown): boolean {
+	return MediaWikiApiError.is(error) && error.errors.length > 0
+		&& error.errors.every(({ code }) => code === 'moderation-image-queued');
 }

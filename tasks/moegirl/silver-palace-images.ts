@@ -15,6 +15,7 @@ import {
 	decideImage,
 	fileDescription,
 	fileSha,
+	isUploadQueued,
 	GAME_CATEGORY,
 	LOCATION_CATEGORY,
 	MOTIVE_CATEGORY,
@@ -293,14 +294,26 @@ await runTask('File/silverPalaceImages', async () => {
 			if (currentDecision !== decision || decision === 'update' && current.imageinfo?.[0]?.sha1 !== page.imageinfo?.[0]?.sha1) {
 				throw new Error('目标文件自预检后发生变化，跳过上传');
 			}
-			await uploadImage(api, image, content, decision === 'update' ? current.imageinfo![0]!.sha1 : undefined);
-			const confirmed = (await readFiles(api, [title])).get(title)?.imageinfo?.[0];
-			if (confirmed?.sha1 !== fileSha(content) || confirmed.user !== bot.name) {
-				throw new Error('未能确认上传结果，下次运行重新检查');
+			let queued = false;
+			try {
+				await uploadImage(api, image, content, decision === 'update' ? current.imageinfo![0]!.sha1 : undefined);
+			} catch (error) {
+				if (!isUploadQueued(error)) {
+					throw error;
+				}
+				queued = true;
+				console.log(`已提交审核：${title}`);
 			}
-			state[image.filename] = { blob: image.sha, sha1: confirmed.sha1 };
+			if (!queued) {
+				const confirmed = (await readFiles(api, [title])).get(title)?.imageinfo?.[0];
+				if (confirmed?.sha1 !== fileSha(content) || confirmed.user !== bot.name) {
+					throw new Error('未能确认上传结果，下次运行重新检查');
+				}
+				state[image.filename] = { blob: image.sha, sha1: confirmed.sha1 };
+			}
+			// A queued upload succeeded, but is not yet an externally visible file revision.
 			counts[decision]++;
-			uploaded.push(`- \`${title}\`${decision === 'update' ? '（覆盖）' : ''}`);
+			uploaded.push(`- \`${title}\`${decision === 'update' ? '（覆盖）' : ''}${queued ? '（已送审）' : ''}`);
 		} catch (error) {
 			counts.failed++;
 			const reason = error instanceof Error ? error.message : String(error);
