@@ -291,7 +291,7 @@ jobs:
       cancel-in-progress: false
     if: github.ref == 'refs/heads/main' && inputs.task == 'silver-palace-images'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -299,7 +299,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         uses: ./.github/actions/setup-bot
-      - name: Sync Silver Palace character images
+      - name: Sync Silver Palace images
         env:
           CM_ABOT: ${{ secrets.CM_ABOT }}
         run: npm run bot -- silver-palace-images ${{ inputs.upload && '--apply' || '--preview' }}

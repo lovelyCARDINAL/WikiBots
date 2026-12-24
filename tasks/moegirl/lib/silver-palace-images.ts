@@ -4,7 +4,8 @@ import { createHash } from 'node:crypto';
 export const SOURCE_REPOSITORY = 'mc-ctrl/SilverPalaceWiki';
 export const GAME_CATEGORY = '白银之城';
 export const ROLE_CATEGORY = `${GAME_CATEGORY}角色`;
-const ICON_ROOT = 'wiki/public/icons/Character/';
+export const MOTIVE_CATEGORY = `${GAME_CATEGORY}动机`;
+export const LOCATION_CATEGORY = `${GAME_CATEGORY}地点`;
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 
 // Two undifferentiated categories already contain images of unrelated characters.
@@ -41,6 +42,8 @@ interface Character {
 	icons: Record<string, string | null>;
 	skills: unknown[];
 	skins?: Skin[];
+	persona?: Array<{ point: number; art: string }>;
+	bio?: { memoirs?: Array<{ id: number; source_name: LocalizedName; female_img: string; male_img: string }> } | null;
 }
 
 export interface SourceBlob {
@@ -50,9 +53,9 @@ export interface SourceBlob {
 }
 
 export interface CharacterImage extends SourceBlob {
-	characterId: number;
+	characterId?: number;
 	skinId?: number;
-	category: string;
+	categories: string[];
 	filename: string;
 }
 
@@ -85,11 +88,11 @@ function validateCategory(name: string): string {
 }
 
 function sourceImage(path: string, directory: string, blobs: ReadonlyMap<string, SourceBlob>): SourceBlob {
-	const prefix = `/icons/Character/${directory}/`;
-	if (!path.startsWith(prefix) || !/^[A-Za-z0-9_-]+\.(?:png|webp)$/u.test(path.slice(prefix.length))) {
+	const prefix = `/icons/${directory}/`;
+	if (!path.startsWith(prefix) || !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.(?:png|webp)$/u.test(path.slice(prefix.length))) {
 		throw new Error(`Unexpected character image path: ${path}`);
 	}
-	const webp = `${ICON_ROOT + directory }/${ path.slice(prefix.length).replace(/\.(?:png|webp)$/u, '.webp')}`;
+	const webp = `wiki/public${path.replace(/\.(?:png|webp)$/u, '.webp')}`;
 	// The source publishes separate display and full-resolution variants. Only import the latter.
 	const result = blobs.get(webp.replace(/\.webp$/u, '-full.webp')) ?? blobs.get(webp);
 	if (!result || !SHA_PATTERN.test(result.sha) || !Number.isSafeInteger(result.size) || result.size <= 0) {
@@ -134,12 +137,12 @@ export function collectCharacterImages(data: unknown, blobs: ReadonlyMap<string,
 				if (!path) {
 					continue;
 				}
-				const blob = sourceImage(path, directory, blobs);
+				const blob = sourceImage(path, `Character/${directory}`, blobs);
 				const filename = `SilverPalace-${characterName}-${type}${skinSuffix}.webp`;
-				const image = { ...blob, characterId: character.id, ...skin && { skinId: skin.id }, category, filename };
+				const image = { ...blob, characterId: character.id, ...skin && { skinId: skin.id }, categories: [category], filename };
 				const normalized = filename.toLowerCase();
 				const previous = images.get(normalized);
-				if (previous && (previous.path !== image.path || previous.category !== image.category || previous.characterId !== image.characterId || previous.skinId !== image.skinId)) {
+				if (previous && (previous.path !== image.path || previous.categories[0] !== image.categories[0] || previous.characterId !== image.characterId || previous.skinId !== image.skinId)) {
 					throw new Error(`Filename collision: ${filename}`);
 				}
 				images.set(normalized, image);
@@ -152,8 +155,120 @@ export function collectCharacterImages(data: unknown, blobs: ReadonlyMap<string,
 	return [...images.values()].sort((a, b) => a.filename.localeCompare(b.filename, 'en'));
 }
 
+interface MotiveArt {
+	IconPath?: string | null;
+	ArtworkPath?: string | null;
+}
+
+interface Motive extends MotiveArt {
+	ID: number;
+	Name: LocalizedName;
+	BreakSkin?: MotiveArt | null;
+}
+
+interface Location {
+	id: number;
+	name: LocalizedName;
+	bg: string;
+}
+
+function cleanEnglishName(name: string): string {
+	// Normalize Latin accents and omit punctuation that is not usable in wiki filenames.
+	return englishFilenamePart(name.normalize('NFKD').replace(/\p{M}/gu, '').replace(/&/gu, ' And ').replace(/[^A-Za-z0-9' -]+/gu, ' '));
+}
+
+function characterCategory(character: Character): string {
+	return validateCategory(CATEGORY_OVERRIDES[character.id] ?? character.names.zh);
+}
+
+/** Collect the selected art types from their explicit relationships in the game data. */
+export function collectImages(data: unknown, motiveData: unknown, blobs: ReadonlyMap<string, SourceBlob>): CharacterImage[] {
+	const images = collectCharacterImages(data, blobs);
+	const { characters, affinity_locations: locations } = data as { characters: Character[]; affinity_locations: Location[] };
+	const { motives } = motiveData as { motives: Motive[] };
+	if (!Array.isArray(motives) || !motives.length || !Array.isArray(locations) || !locations.length) {
+		throw new Error('Missing upstream motive or location data');
+	}
+	const add = (filename: string, categories: string[], path: string, directory: string) => {
+		images.push({ ...sourceImage(path, directory, blobs), filename: `SilverPalace-${filename}.webp`, categories });
+	};
+	const personas = new Map<string, Map<Character, number[]>>();
+	for (const character of characters.filter(({ skills }) => skills.length)) {
+		const name = englishFilenamePart(character.names.en);
+		const categories = [characterCategory(character)];
+		if (!Array.isArray(character.persona) || !character.persona.length) {
+			throw new Error(`Missing persona data: ${character.id}`);
+		}
+		for (const { point, art } of character.persona) {
+			if (!Number.isInteger(point) || point < 1 || !art) {
+				throw new Error(`Invalid persona data: ${character.id}`);
+			}
+			const roles = personas.get(art) ?? new Map<Character, number[]>();
+			const points = roles.get(character) ?? [];
+			points.push(point);
+			roles.set(character, points);
+			personas.set(art, roles);
+		}
+		// Identical female/male CGs produce just one image.
+		for (const { source_name, female_img, male_img } of character.bio?.memoirs ?? []) {
+			const base = `${name}-Memoir-${cleanEnglishName(source_name.en)}`;
+			if (female_img && female_img === male_img) {
+				add(base, categories, female_img, 'AffinityUI/Photo');
+			} else {
+				if (female_img) {
+					add(`${base}-Munin`, categories, female_img, 'AffinityUI/Photo');
+				}
+				if (male_img) {
+					add(`${base}-Hugin`, categories, male_img, 'AffinityUI/Photo');
+				}
+			}
+		}
+	}
+	for (const [path, roles] of personas) {
+		const entries = [...roles];
+		if (entries.length === 1) {
+			const [character, points] = entries[0]!;
+			const suffix = points.length === 1 ? `-${points[0]}` : '';
+			add(`${englishFilenamePart(character.names.en)}-Persona${suffix}`, [characterCategory(character)], path, 'ConstellationArt');
+		} else if (entries.length === 2 && entries.every(([{ id }]) => id === 1001 || id === 1002)) {
+			add('Detective-Persona', entries.sort(([a], [b]) => a.id - b.id).map(([character]) => characterCategory(character)), path, 'ConstellationArt');
+		} else {
+			throw new Error(`Unexpected shared persona art: ${path}`);
+		}
+	}
+	const motiveNames = motives.map(({ Name }) => cleanEnglishName(Name.en));
+	for (const [index, motive] of motives.entries()) {
+		const name = motiveNames[index]!;
+		const duplicate = motiveNames.some((other, otherIndex) => otherIndex !== index && other.toLowerCase() === name.toLowerCase());
+		const base = `Motive-${name}${duplicate ? `-${motive.ID}` : ''}`;
+		for (const [art, suffix] of [ [motive, ''], [motive.BreakSkin, '-Ascended'] ] as const) {
+			if (art?.IconPath) {
+				add(`${base}-Icon${suffix}`, [MOTIVE_CATEGORY], art.IconPath, 'Character/CharacterWeapon');
+			}
+			if (art?.ArtworkPath) {
+				add(`${base}-Artwork${suffix}`, [MOTIVE_CATEGORY], art.ArtworkPath, 'Character/Bg');
+			}
+		}
+	}
+	for (const location of locations) {
+		if (location.name.zh === '？？？' && location.name.en === '???') {
+			continue;
+		}
+		add(`Location-${cleanEnglishName(location.name.en)}`, [LOCATION_CATEGORY], location.bg, 'AffinityUI/OutDoor');
+	}
+	const names = new Set<string>();
+	for (const { filename } of images) {
+		const key = filename.toLowerCase();
+		if (names.has(key)) {
+			throw new Error(`Filename collision: ${filename}`);
+		}
+		names.add(key);
+	}
+	return images.sort((a, b) => a.filename.localeCompare(b.filename, 'en'));
+}
+
 export function fileDescription(image: CharacterImage): string {
-	return `== 文件说明 ==\n[[分类:${image.category}]]\n== 授权协议 ==\n{{Copyright}}`;
+	return `== 文件说明 ==\n${image.categories.map((category) => `[[分类:${category}]]`).join('\n')}\n== 授权协议 ==\n{{Copyright}}`;
 }
 
 export function gitBlobSha(bytes: Uint8Array): string {

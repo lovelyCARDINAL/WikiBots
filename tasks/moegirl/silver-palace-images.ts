@@ -11,11 +11,13 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { markTaskIncomplete, recordPageChange, recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
 import {
-	collectCharacterImages,
+	collectImages,
 	decideImage,
 	fileDescription,
 	fileSha,
 	GAME_CATEGORY,
+	LOCATION_CATEGORY,
+	MOTIVE_CATEGORY,
 	ROLE_CATEGORY,
 	SOURCE_REPOSITORY,
 	ownedUpload,
@@ -57,12 +59,15 @@ async function readSource() {
 		}
 		return new Map(result.tree.filter((entry) => entry.type === 'blob').map((entry) => [entry.path, entry]));
 	});
-	const path = 'WikiOutput/characters.json';
-	const file = await getRepoFile(path, { ...REPO_OPTIONS, branch: head.commit });
-	if (file.sha !== blobs.get(path)?.sha) {
-		throw new Error('Upstream character data does not match the pinned Git tree');
-	}
-	return { commit: head.commit, images: collectCharacterImages(JSON.parse(file.content), blobs) };
+	const readData = async (path: string): Promise<unknown> => {
+		const file = await getRepoFile(path, { ...REPO_OPTIONS, branch: head.commit });
+		if (file.sha !== blobs.get(path)?.sha) {
+			throw new Error(`Upstream data does not match the pinned Git tree: ${path}`);
+		}
+		return JSON.parse(file.content);
+	};
+	const [characters, motives] = await Promise.all([readData('WikiOutput/characters.json'), readData('WikiOutput/motives.json')]);
+	return { commit: head.commit, images: collectImages(characters, motives, blobs) };
 }
 
 async function readImage(image: CharacterImage): Promise<Buffer> {
@@ -116,15 +121,14 @@ const readFiles = (api: MediaWikiApi, titles: string[]): Promise<Map<string, Wik
 	iilimit: 1,
 });
 
-async function prepareCategory(api: MediaWikiApi, page: CategoryPage, apply: boolean): Promise<boolean> {
+async function prepareCategory(api: MediaWikiApi, page: CategoryPage, parent: string, apply: boolean): Promise<boolean> {
 	const { title } = page;
 	if (page.redirect) {
 		return false;
 	}
 	if (!page.missing) {
 		// An unrelated existing category is never modified or used.
-		// clcategories restricts this result to the designated parent.
-		return Boolean(page.categories?.length);
+		return page.categories?.some(({ title: name }) => name.slice(name.indexOf(':') + 1).replaceAll('_', ' ') === parent) ?? false;
 	}
 	if (page.categoryinfo?.size) {
 		// A red-linked category may already contain files unrelated to Silver Palace.
@@ -148,8 +152,8 @@ async function prepareCategory(api: MediaWikiApi, page: CategoryPage, apply: boo
 	const result = await safePostWithToken(api, 'csrf', {
 		action: 'edit',
 		title,
-		text: `{{虚拟角色/作|${GAME_CATEGORY}}}`,
-		summary: '建立白银之城角色文件分类',
+		text: parent === ROLE_CATEGORY ? `{{虚拟角色/作|${GAME_CATEGORY}}}` : `[[分类:${GAME_CATEGORY}]]`,
+		summary: '建立白银之城文件分类',
 		createonly: true,
 		bot: true,
 		tags: 'Bot',
@@ -198,7 +202,9 @@ await runTask('File/silverPalaceImages', async () => {
 		throw new Error('上传模式需要可写入仓库断点的 GITHUB_TOKEN 或 GH_TOKEN；未执行站点写入');
 	}
 	const { commit, images } = await readSource();
-	console.log(`上游版本 ${commit}：${images.length} 个角色图片候选（${apply ? '上传' : '预览'}）`);
+	const types = Object.groupBy(images, ({ filename }) => filename.startsWith('SilverPalace-Motive-') ? '动机' : filename.startsWith('SilverPalace-Location-') ? '地点' : filename.includes('-Persona') ? '本性' : filename.includes('-Memoir-') ? '纪念' : '角色美术');
+	console.log(`上游版本 ${commit}：${images.length} 个图片候选（${apply ? '上传' : '预览'}）`);
+	console.log(Object.entries(types).map(([name, entries]) => `${name} ${entries?.length ?? 0}`).join('，'));
 	const api = await createAndLogin('cm', 'abot');
 	const { data } = await queryWithRetry<{ query?: { userinfo?: { name: string; rights?: string[] } } }>(api, {
 		action: 'query',
@@ -214,16 +220,18 @@ await runTask('File/silverPalaceImages', async () => {
 	const initialState = JSON.stringify(state);
 	const titles = images.map((image) => `File:${image.filename}`);
 	const files = await readFiles(api, titles);
-	const categoryTitles = [...new Set(images.map((image) => `Category:${image.category}`)), `Category:${ROLE_CATEGORY}`];
+	const categoryTitles = [...new Set(images.flatMap((image) => image.categories.map((category) => `Category:${category}`))), `Category:${ROLE_CATEGORY}`, `Category:${GAME_CATEGORY}`];
 	const categories = await readPages<CategoryPage>(api, categoryTitles, {
 		prop: 'info|categoryinfo|categories',
 		cllimit: 500,
-		clcategories: `Category:${ROLE_CATEGORY}`,
+		clcategories: [`Category:${ROLE_CATEGORY}`, `Category:${GAME_CATEGORY}`],
 	});
 	const categoryReady = new Map<string, boolean>();
-	const parent = categories.get(`Category:${ROLE_CATEGORY}`)!;
-	if (parent.redirect || parent.missing) {
-		throw new Error(`共享站角色总分类不存在或已重定向：${parent.title}`);
+	for (const name of [ROLE_CATEGORY, GAME_CATEGORY]) {
+		const parent = categories.get(`Category:${name}`)!;
+		if (parent.redirect || parent.missing) {
+			throw new Error(`共享站总分类不存在或已重定向：${parent.title}`);
+		}
 	}
 	const counts = { 'new': 0, update: 0, unchanged: 0, conflict: 0, failed: 0 };
 	const summary: string[] = [];
@@ -253,12 +261,16 @@ await runTask('File/silverPalaceImages', async () => {
 			if (decision !== 'new' && decision !== 'update') {
 				throw new Error('Invalid upload decision');
 			}
-			const categoryTitle = `Category:${image.category}`;
-			if (!categoryReady.has(categoryTitle)) {
-				const ready = await prepareCategory(api, categories.get(categoryTitle)!, apply);
-				categoryReady.set(categoryTitle, ready);
+			const categoryNames = image.categories.map((category) => `Category:${category}`);
+			const categoryTitle = categoryNames.join('、');
+			for (const category of image.categories) {
+				const name = `Category:${category}`;
+				if (!categoryReady.has(name)) {
+					const parent = [MOTIVE_CATEGORY, LOCATION_CATEGORY].includes(category) ? GAME_CATEGORY : ROLE_CATEGORY;
+					categoryReady.set(name, await prepareCategory(api, categories.get(name)!, parent, apply));
+				}
 			}
-			if (!categoryReady.get(categoryTitle)) {
+			if (!categoryNames.every((name) => categoryReady.get(name))) {
 				counts.conflict++;
 				markTaskIncomplete(title, `分类冲突或创建失败：${categoryTitle}`);
 				summary.push(`- 分类冲突：${title} → ${categoryTitle}`);
@@ -305,6 +317,6 @@ await runTask('File/silverPalaceImages', async () => {
 	const result = `新增 ${counts.new}，更新 ${counts.update}，未变更 ${counts.unchanged}，冲突 ${counts.conflict}，失败 ${counts.failed}`;
 	console.log(result);
 	if (process.env.GITHUB_STEP_SUMMARY) {
-		await appendFile(process.env.GITHUB_STEP_SUMMARY, `## 白银之城角色图片（${apply ? '上传' : '预览'}）\n\n上游提交：\`${commit}\`\n\n${result}\n\n${summary.join('\n')}\n`);
+		await appendFile(process.env.GITHUB_STEP_SUMMARY, `## 白银之城图片（${apply ? '上传' : '预览'}）\n\n上游提交：\`${commit}\`\n\n${result}\n\n${summary.join('\n')}\n`);
 	}
-}, { pageChanges: { title: '白银之城角色图片', siteUrls: { cm: 'https://commons.moegirl.org.cn' } } });
+}, { pageChanges: { title: '白银之城图片', siteUrls: { cm: 'https://commons.moegirl.org.cn' } } });
