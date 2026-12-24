@@ -79,18 +79,3 @@ Archive tasks previously listed at 06:55: 🔴 `log-archive` and 🔴 `talk-arch
 | Manual | 🟢 [news-sender](./news-sender.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | 🔴 [silver-palace-images](./silver-palace-images.ts) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
 | Manual | 🟢 [test](./test.ts) (queued) | [moegirl-manual](../../.github/workflows/moegirl-manual.yaml) |
-
-### Silver Palace images
-
-The manual `silver-palace-images` task reads public [SilverPalaceWiki](https://github.com/mc-ctrl/SilverPalaceWiki) data and a pinned Git tree. It imports selected WebP files to Commons with the admin bot, preferring full resolution:
-
-- Character art: `SilverPalace-Character-Type[-Skin].webp`, with Bust, Gacha, Portrait and FullBody (no alternate outfit Gacha).
-- Persona: `SilverPalace-Character-Persona[-Stage].webp`; art shared by stages has no stage suffix. The detective's shared art belongs to both protagonist categories.
-- Memoir: `SilverPalace-Character-Memoir-Event[-Munin/-Hugin].webp`; identical protagonist variants use one file without suffix, categorized only by the associated character.
-- Motive: `SilverPalace-Motive-Name-Icon/Artwork[-Ascended].webp` (Icon or Artwork), categorized under 白银之城动机. The two detective variants of The Lucidity Mystery use a final -Munin/-Hugin suffix (after -Ascended for ascended art); other duplicate motive names use the motive ID before the type.
-- Named affinity location: `SilverPalace-Location-Name.webp`, categorized under 白银之城地点.
-- Identity and combat element: `SilverPalace-Identity-Name.webp` and `SilverPalace-Element-Name.webp`; identity gold emblems and colored combat element icons, categorized under 白银之城标志.
-
-The character category follows the Chinese game name, except `格林(白银之城)` and `菲斯(白银之城)`. Missing character categories are created with `{{虚拟角色/作|白银之城}}`, while missing motive, location and emblem categories use `[[分类:白银之城]]`. The parent categories must already exist. The [checkpoint](../../data/moegirl/silver-palace-images.json) stores the upstream blob SHA, Commons SHA-1 and ownership. Identical existing files are skipped, including human uploads; only a verified previous bot upload may be updated. File descriptions and upload summaries contain only the file categories and `{{Copyright}}` in their respective sections. The task never overwrites human/unmanaged uploads, renames or deletes files, or rewrites article image links.
-
-The manual workflow uploads when triggered. Locally: `npm run bot -- silver-palace-images`. The Commons admin bot (`CM_ABOT`) needs upload/reupload permissions. The sync also requires a GitHub token with repository contents write access for the checkpoint. The game artwork is not licensed under the upstream site's GPL code license: newly uploaded descriptions use the site's `{{Copyright}}` notice. The pinned upstream commit is reported in the run summary, not on the file page.
