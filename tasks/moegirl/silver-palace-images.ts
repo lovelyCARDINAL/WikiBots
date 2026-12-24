@@ -194,6 +194,9 @@ await runTask('File/silverPalaceImages', async () => {
 		throw new Error('Usage: npm run bot -- silver-palace-images [--preview|--apply]');
 	}
 	const apply = args.includes('--apply');
+	if (apply && !config.ghaccess) {
+		throw new Error('上传模式需要可写入仓库断点的 GITHUB_TOKEN 或 GH_TOKEN；未执行站点写入');
+	}
 	const { commit, images } = await readSource();
 	console.log(`上游版本 ${commit}：${images.length} 个角色图片候选（${apply ? '上传' : '预览'}）`);
 	const api = await createAndLogin('cm', 'abot');
