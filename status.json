@@ -1,19 +1,28 @@
 {
   "scheduledOnly": true,
-  "generatedAt": "2026-12-24T22:15:11Z",
-  "buildStartedAt": "2026-12-24T22:14:59Z",
+  "generatedAt": "2026-12-24T22:33:40Z",
+  "buildStartedAt": "2026-12-24T22:33:31Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 51674688412,
-    "workflow": "moegirl-daily.yaml",
-    "runName": "[moegirl:daily] 01:20 delete-broken-redirect / activity-maintainer",
-    "plannedAt": "2026-12-24T17:20:00Z",
-    "startedAt": "2026-12-24T22:01:34Z",
-    "delaySeconds": 16894,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51674688412"
+    "runId": 51679059823,
+    "workflow": "deploy-status.yaml",
+    "runName": "[status] 02:01 Build \u0026 Deploy Status Page",
+    "plannedAt": "2026-12-24T18:01:00Z",
+    "startedAt": "2026-12-24T22:33:10Z",
+    "delaySeconds": 16330,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51679059823"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 51679059823,
+      "workflow": "deploy-status.yaml",
+      "runName": "[status] 02:01 Build \u0026 Deploy Status Page",
+      "plannedAt": "2026-12-24T18:01:00Z",
+      "startedAt": "2026-12-24T22:33:10Z",
+      "delaySeconds": 16330,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51679059823"
+    },
     {
       "runId": 51674688412,
       "workflow": "moegirl-daily.yaml",
@@ -31,15 +40,6 @@
       "startedAt": "2026-12-24T21:34:43Z",
       "delaySeconds": 17083,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51671009310"
-    },
-    {
-      "runId": 51668479900,
-      "workflow": "qiuwen.yaml",
-      "runName": "[qiuwen:daily] 00:10 category-redirect-fix",
-      "plannedAt": "2026-12-24T16:10:00Z",
-      "startedAt": "2026-12-24T21:16:43Z",
-      "delaySeconds": 18403,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51668479900"
     }
   ],
   "sites": {
