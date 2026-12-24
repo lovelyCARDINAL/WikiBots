@@ -11,8 +11,6 @@ const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 
 // Two undifferentiated categories already contain images of unrelated characters.
 const CATEGORY_OVERRIDES: Readonly<Record<number, string>> = {
-	1001: '雾宁',
-	1002: '海基',
 	1005: '格林(白银之城)',
 	1014: '菲斯(白银之城)',
 };
