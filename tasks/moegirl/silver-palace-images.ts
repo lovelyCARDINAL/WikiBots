@@ -18,6 +18,7 @@ import {
 	GAME_CATEGORY,
 	LOCATION_CATEGORY,
 	MOTIVE_CATEGORY,
+	SYMBOL_CATEGORY,
 	ROLE_CATEGORY,
 	SOURCE_REPOSITORY,
 	ownedUpload,
@@ -121,7 +122,7 @@ const readFiles = (api: MediaWikiApi, titles: string[]): Promise<Map<string, Wik
 	iilimit: 1,
 });
 
-async function prepareCategory(api: MediaWikiApi, page: CategoryPage, parent: string, apply: boolean): Promise<boolean> {
+async function prepareCategory(api: MediaWikiApi, page: CategoryPage, parent: string): Promise<boolean> {
 	const { title } = page;
 	if (page.redirect) {
 		return false;
@@ -145,10 +146,7 @@ async function prepareCategory(api: MediaWikiApi, page: CategoryPage, parent: st
 			return false;
 		}
 	}
-	console.log(`${apply ? '创建分类' : '将创建分类'}：${title}`);
-	if (!apply) {
-		return true;
-	}
+	console.log(`创建分类：${title}`);
 	const result = await safePostWithToken(api, 'csrf', {
 		action: 'edit',
 		title,
@@ -194,16 +192,15 @@ async function uploadImage(api: MediaWikiApi, image: CharacterImage, bytes: Buff
 
 await runTask('File/silverPalaceImages', async () => {
 	const args = process.argv.slice(2);
-	if (args.length > 1 || args.some((arg) => arg !== '--apply' && arg !== '--preview')) {
-		throw new Error('Usage: npm run bot -- silver-palace-images [--preview|--apply]');
+	if (args.length) {
+		throw new Error('Usage: npm run bot -- silver-palace-images');
 	}
-	const apply = args.includes('--apply');
-	if (apply && !config.ghaccess) {
+	if (!config.ghaccess) {
 		throw new Error('上传模式需要可写入仓库断点的 GITHUB_TOKEN 或 GH_TOKEN；未执行站点写入');
 	}
 	const { commit, images } = await readSource();
-	const types = Object.groupBy(images, ({ filename }) => filename.startsWith('SilverPalace-Motive-') ? '动机' : filename.startsWith('SilverPalace-Location-') ? '地点' : filename.includes('-Persona') ? '本性' : filename.includes('-Memoir-') ? '纪念' : '角色美术');
-	console.log(`上游版本 ${commit}：${images.length} 个图片候选（${apply ? '上传' : '预览'}）`);
+	const types = Object.groupBy(images, ({ filename }) => filename.startsWith('SilverPalace-Identity-') ? '身份' : filename.startsWith('SilverPalace-Element-') ? '战斗属性' : filename.startsWith('SilverPalace-Motive-') ? '动机' : filename.startsWith('SilverPalace-Location-') ? '地点' : filename.includes('-Memoir-') ? '纪念' : /-Persona(?:-\d+)?\.webp$/u.test(filename) ? '本性' : '角色美术');
+	console.log(`上游版本 ${commit}：${images.length} 个图片候选（上传）`);
 	console.log(Object.entries(types).map(([name, entries]) => `${name} ${entries?.length ?? 0}`).join('，'));
 	const api = await createAndLogin('cm', 'abot');
 	const { data } = await queryWithRetry<{ query?: { userinfo?: { name: string; rights?: string[] } } }>(api, {
@@ -212,7 +209,7 @@ await runTask('File/silverPalaceImages', async () => {
 		uiprop: 'rights',
 	}, { label: '共享站 adminbot 权限' });
 	const bot = data.query?.userinfo;
-	if (!bot?.name || !bot.rights?.includes('upload') || apply && !bot.rights.includes('reupload')) {
+	if (!bot?.name || !bot.rights?.includes('upload') || !bot.rights.includes('reupload')) {
 		throw new Error('共享站 adminbot 未登录或没有所需上传权限');
 	}
 	const checkpoint = await getRepoFile(STATE_PATH, { branch: 'main' });
@@ -220,7 +217,7 @@ await runTask('File/silverPalaceImages', async () => {
 	const initialState = JSON.stringify(state);
 	const titles = images.map((image) => `File:${image.filename}`);
 	const files = await readFiles(api, titles);
-	const categoryTitles = [...new Set(images.flatMap((image) => image.categories.map((category) => `Category:${category}`))), `Category:${ROLE_CATEGORY}`, `Category:${GAME_CATEGORY}`];
+	const categoryTitles = [...new Set([...images.flatMap((image) => image.categories.map((category) => `Category:${category}`)), `Category:${ROLE_CATEGORY}`, `Category:${GAME_CATEGORY}`])];
 	const categories = await readPages<CategoryPage>(api, categoryTitles, {
 		prop: 'info|categoryinfo|categories',
 		cllimit: 500,
@@ -266,8 +263,8 @@ await runTask('File/silverPalaceImages', async () => {
 			for (const category of image.categories) {
 				const name = `Category:${category}`;
 				if (!categoryReady.has(name)) {
-					const parent = [MOTIVE_CATEGORY, LOCATION_CATEGORY].includes(category) ? GAME_CATEGORY : ROLE_CATEGORY;
-					categoryReady.set(name, await prepareCategory(api, categories.get(name)!, parent, apply));
+					const parent = [MOTIVE_CATEGORY, LOCATION_CATEGORY, SYMBOL_CATEGORY].includes(category) ? GAME_CATEGORY : ROLE_CATEGORY;
+					categoryReady.set(name, await prepareCategory(api, categories.get(name)!, parent));
 				}
 			}
 			if (!categoryNames.every((name) => categoryReady.get(name))) {
@@ -277,31 +274,29 @@ await runTask('File/silverPalaceImages', async () => {
 				continue;
 			}
 			const label = decision === 'new' ? '新增' : '更新';
-			console.log(`${apply ? label : `将${label}`}：${title} → ${categoryTitle}（${image.path}）`);
-			if (apply) {
-				const content = bytes ?? await readImage(image);
-				// Recheck the destination before writing, in case a human edited it since planning.
-				const current = (await readFiles(api, [title])).get(title)!;
-				const currentDecision = decideImage(image, current, bot.name, last, fileSha(content));
-				if (currentDecision === 'unchanged') {
-					counts.unchanged++;
-					continue;
-				}
-				if (currentDecision !== decision || decision === 'update' && current.imageinfo?.[0]?.sha1 !== page.imageinfo?.[0]?.sha1) {
-					throw new Error('目标文件自预检后发生变化，跳过上传');
-				}
-				await uploadImage(api, image, content, decision === 'update' ? { sha1: last!.sha1, user: bot.name } : undefined);
-				const confirmed = (await readFiles(api, [title])).get(title)?.imageinfo?.[0];
-				if (confirmed?.sha1 !== fileSha(content) || confirmed.user !== bot.name) {
-					throw new Error('未能确认上传结果，下次运行重新检查');
-				}
-				state[image.filename] = { blob: image.sha, sha1: confirmed.sha1, managed: true };
-				if (decision === 'new') {
-					recordPageChange('created', 'cm', title);
-				}
+			console.log(`${label}：${title} → ${categoryTitle}（${image.path}）`);
+			const content = bytes ?? await readImage(image);
+			// Recheck the destination before writing, in case a human edited it since planning.
+			const current = (await readFiles(api, [title])).get(title)!;
+			const currentDecision = decideImage(image, current, bot.name, last, fileSha(content));
+			if (currentDecision === 'unchanged') {
+				counts.unchanged++;
+				continue;
+			}
+			if (currentDecision !== decision || decision === 'update' && current.imageinfo?.[0]?.sha1 !== page.imageinfo?.[0]?.sha1) {
+				throw new Error('目标文件自预检后发生变化，跳过上传');
+			}
+			await uploadImage(api, image, content, decision === 'update' ? { sha1: last!.sha1, user: bot.name } : undefined);
+			const confirmed = (await readFiles(api, [title])).get(title)?.imageinfo?.[0];
+			if (confirmed?.sha1 !== fileSha(content) || confirmed.user !== bot.name) {
+				throw new Error('未能确认上传结果，下次运行重新检查');
+			}
+			state[image.filename] = { blob: image.sha, sha1: confirmed.sha1, managed: true };
+			if (decision === 'new') {
+				recordPageChange('created', 'cm', title);
 			}
 			counts[decision]++;
-			summary.push(`- ${apply ? label : `将${label}`}：${title} → ${categoryTitle}`);
+			summary.push(`- ${label}：${title} → ${categoryTitle}`);
 		} catch (error) {
 			counts.failed++;
 			const reason = error instanceof Error ? error.message : String(error);
@@ -311,12 +306,12 @@ await runTask('File/silverPalaceImages', async () => {
 			summary.push(`- 失败：${title}`);
 		}
 	}
-	if (apply && JSON.stringify(state) !== initialState) {
+	if (JSON.stringify(state) !== initialState) {
 		await putRepoFile(STATE_PATH, { branch: 'main', sha: checkpoint.sha, content: `${JSON.stringify(state, null, 2)}\n`, message: 'chore(data): update Silver Palace image checkpoint' });
 	}
 	const result = `新增 ${counts.new}，更新 ${counts.update}，未变更 ${counts.unchanged}，冲突 ${counts.conflict}，失败 ${counts.failed}`;
 	console.log(result);
 	if (process.env.GITHUB_STEP_SUMMARY) {
-		await appendFile(process.env.GITHUB_STEP_SUMMARY, `## 白银之城图片（${apply ? '上传' : '预览'}）\n\n上游提交：\`${commit}\`\n\n${result}\n\n${summary.join('\n')}\n`);
+		await appendFile(process.env.GITHUB_STEP_SUMMARY, `## 白银之城图片（上传）\n\n上游提交：\`${commit}\`\n\n${result}\n\n${summary.join('\n')}\n`);
 	}
 }, { pageChanges: { title: '白银之城图片', siteUrls: { cm: 'https://commons.moegirl.org.cn' } } });

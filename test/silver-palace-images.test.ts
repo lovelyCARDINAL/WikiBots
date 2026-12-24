@@ -118,7 +118,11 @@ test('collects shared personas, memoir variants, motives and named locations', (
 	const background = '/icons/Character/Bg/Bg.png';
 	const ascended = '/icons/Character/CharacterWeapon/Ascended.png';
 	const locationPath = '/icons/AffinityUI/OutDoor/Loc.png';
-	const paths = [bust, shared, female, male, weapon, background, ascended, locationPath, '/icons/ConstellationArt/Munin/first.png', '/icons/ConstellationArt/Hugin/first.png'];
+	const identityPath = '/icons/Character/CharacterAcquisition/icon_complex_career_05.png';
+	const elementPath = '/icons/Character/CharacterElement/icon_attribute_fire.png';
+	const identities = [{ names: { en: 'Hero' }, new_icon: identityPath }];
+	const elements = [{ names: { en: 'Ignis' }, icon: elementPath }];
+	const paths = [identityPath, elementPath, bust, shared, female, male, weapon, background, ascended, locationPath, '/icons/ConstellationArt/Munin/first.png', '/icons/ConstellationArt/Hugin/first.png'];
 	const blobs = new Map<string, SourceBlob>(paths.map((path) => {
 		const webp = `wiki/public${path.replace('.png', '-full.webp')}`;
 		return [webp, { path: webp, sha: hash, size: 100 }];
@@ -136,11 +140,13 @@ test('collects shared personas, memoir variants, motives and named locations', (
 		{ id: 1, name: { zh: '传声管咖啡厅', en: 'Voicepipe Café' }, bg: locationPath },
 		{ id: 2, name: { zh: '？？？', en: '???' }, bg: '/ignored.png' },
 	];
-	const result = collectImages({ characters, affinity_locations: locations }, { motives }, blobs);
+	const result = collectImages({ characters, affinity_locations: locations, identities, elements }, { motives }, blobs);
 	assert.deepEqual(result.map(({ filename }) => filename), [
 		'SilverPalace-Detective-Persona.webp',
+		'SilverPalace-Element-Ignis.webp',
 		'SilverPalace-Hugin-Bust.webp',
 		'SilverPalace-Hugin-Persona-1.webp',
+		'SilverPalace-Identity-Hero.webp',
 		'SilverPalace-Location-VoicepipeCafe.webp',
 		'SilverPalace-Motive-CoinMystery-Artwork.webp',
 		'SilverPalace-Motive-CoinMystery-Icon-Ascended.webp',
@@ -154,9 +160,15 @@ test('collects shared personas, memoir variants, motives and named locations', (
 	assert.equal(fileDescription(result[0]!), '== 文件说明 ==\n[[分类:雾宁]]\n[[分类:海基]]\n== 授权协议 ==\n{{Copyright}}');
 	assert.deepEqual(result.find(({ filename }) => filename.includes('Motive'))?.categories, ['白银之城动机']);
 	assert.deepEqual(result.find(({ filename }) => filename.includes('Location'))?.categories, ['白银之城地点']);
+	assert.deepEqual(result.find(({ filename }) => filename.includes('Identity'))?.categories, ['白银之城标志']);
 	assert.ok(result.every(({ path }) => path.endsWith('-full.webp')));
-	const duplicates = collectImages({ characters, affinity_locations: locations }, { motives: [...motives, { ...motives[0], ID: 2 }] }, blobs);
+	const duplicates = collectImages({ characters, affinity_locations: locations, identities, elements }, { motives: [...motives, { ...motives[0], ID: 2 }] }, blobs);
 	assert.ok(duplicates.some(({ filename }) => filename === 'SilverPalace-Motive-CoinMystery-1-Icon.webp'));
 	assert.ok(duplicates.some(({ filename }) => filename === 'SilverPalace-Motive-CoinMystery-2-Icon.webp'));
 	assert.ok(!duplicates.some(({ filename }) => filename === 'SilverPalace-Motive-CoinMystery-Icon.webp'));
+	const detectiveMotives = collectImages({ characters, affinity_locations: locations, identities, elements }, {
+		motives: [{ ...motives[0], ID: 12041002 }, { ...motives[0], ID: 12041003 }],
+	}, blobs);
+	assert.ok(detectiveMotives.some(({ filename }) => filename === 'SilverPalace-Motive-CoinMystery-Icon-Ascended-Munin.webp'));
+	assert.ok(detectiveMotives.some(({ filename }) => filename === 'SilverPalace-Motive-CoinMystery-Icon-Hugin.webp'));
 });

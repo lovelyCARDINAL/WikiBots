@@ -6,6 +6,7 @@ export const GAME_CATEGORY = '白银之城';
 export const ROLE_CATEGORY = `${GAME_CATEGORY}角色`;
 export const MOTIVE_CATEGORY = `${GAME_CATEGORY}动机`;
 export const LOCATION_CATEGORY = `${GAME_CATEGORY}地点`;
+export const SYMBOL_CATEGORY = `${GAME_CATEGORY}标志`;
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
 
 // Two undifferentiated categories already contain images of unrelated characters.
@@ -14,6 +15,11 @@ const CATEGORY_OVERRIDES: Readonly<Record<number, string>> = {
 	1002: '海基',
 	1005: '格林(白银之城)',
 	1014: '菲斯(白银之城)',
+};
+
+const MOTIVE_VARIANTS: Readonly<Record<number, string>> = {
+	12041002: '-Munin',
+	12041003: '-Hugin',
 };
 
 const ICON_TYPES = {
@@ -166,6 +172,16 @@ interface Motive extends MotiveArt {
 	BreakSkin?: MotiveArt | null;
 }
 
+interface Identity {
+	names: LocalizedName;
+	new_icon: string;
+}
+
+interface Element {
+	names: LocalizedName;
+	icon: string;
+}
+
 interface Location {
 	id: number;
 	name: LocalizedName;
@@ -184,10 +200,15 @@ function characterCategory(character: Character): string {
 /** Collect the selected art types from their explicit relationships in the game data. */
 export function collectImages(data: unknown, motiveData: unknown, blobs: ReadonlyMap<string, SourceBlob>): CharacterImage[] {
 	const images = collectCharacterImages(data, blobs);
-	const { characters, affinity_locations: locations } = data as { characters: Character[]; affinity_locations: Location[] };
+	const { characters, affinity_locations: locations, identities, elements } = data as {
+		characters: Character[];
+		affinity_locations: Location[];
+		identities: Identity[];
+		elements: Element[];
+	};
 	const { motives } = motiveData as { motives: Motive[] };
-	if (!Array.isArray(motives) || !motives.length || !Array.isArray(locations) || !locations.length) {
-		throw new Error('Missing upstream motive or location data');
+	if (!Array.isArray(motives) || !motives.length || !Array.isArray(locations) || !locations.length || !Array.isArray(identities) || !identities.length || !Array.isArray(elements) || !elements.length) {
+		throw new Error('Missing upstream motive, location, identity or element data');
 	}
 	const add = (filename: string, categories: string[], path: string, directory: string) => {
 		images.push({ ...sourceImage(path, directory, blobs), filename: `SilverPalace-${filename}.webp`, categories });
@@ -240,13 +261,14 @@ export function collectImages(data: unknown, motiveData: unknown, blobs: Readonl
 	for (const [index, motive] of motives.entries()) {
 		const name = motiveNames[index]!;
 		const duplicate = motiveNames.some((other, otherIndex) => otherIndex !== index && other.toLowerCase() === name.toLowerCase());
-		const base = `Motive-${name}${duplicate ? `-${motive.ID}` : ''}`;
+		const variant = MOTIVE_VARIANTS[motive.ID] ?? '';
+		const base = `Motive-${name}${duplicate && !variant ? `-${motive.ID}` : ''}`;
 		for (const [art, suffix] of [ [motive, ''], [motive.BreakSkin, '-Ascended'] ] as const) {
 			if (art?.IconPath) {
-				add(`${base}-Icon${suffix}`, [MOTIVE_CATEGORY], art.IconPath, 'Character/CharacterWeapon');
+				add(`${base}-Icon${suffix}${variant}`, [MOTIVE_CATEGORY], art.IconPath, 'Character/CharacterWeapon');
 			}
 			if (art?.ArtworkPath) {
-				add(`${base}-Artwork${suffix}`, [MOTIVE_CATEGORY], art.ArtworkPath, 'Character/Bg');
+				add(`${base}-Artwork${suffix}${variant}`, [MOTIVE_CATEGORY], art.ArtworkPath, 'Character/Bg');
 			}
 		}
 	}
@@ -255,6 +277,18 @@ export function collectImages(data: unknown, motiveData: unknown, blobs: Readonl
 			continue;
 		}
 		add(`Location-${cleanEnglishName(location.name.en)}`, [LOCATION_CATEGORY], location.bg, 'AffinityUI/OutDoor');
+	}
+	for (const { names, new_icon } of identities) {
+		if (!/\/icon_complex_career_\d+\.png$/u.test(new_icon)) {
+			throw new Error(`Unexpected identity emblem: ${new_icon}`);
+		}
+		add(`Identity-${cleanEnglishName(names.en)}`, [SYMBOL_CATEGORY], new_icon, 'Character/CharacterAcquisition');
+	}
+	for (const { names, icon } of elements) {
+		if (!/\/icon_attribute_(?:fire|ice|thunder|gravity|radiation|burst|corrosion)\.png$/u.test(icon)) {
+			throw new Error(`Unexpected element icon: ${icon}`);
+		}
+		add(`Element-${cleanEnglishName(names.en)}`, [SYMBOL_CATEGORY], icon, 'Character/CharacterElement');
 	}
 	const names = new Set<string>();
 	for (const { filename } of images) {

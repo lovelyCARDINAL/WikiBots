@@ -46,10 +46,6 @@ on:
         options:
           - moeskin
           - vector2022
-      upload:
-        description: "silver-palace-images: upload files (unchecked = preview)"
-        type: boolean
-        default: false
 
 env:
   MOEGIRL_API_USER_AGENT: ${{ secrets.MOEGIRL_API_USER_AGENT }}
@@ -302,7 +298,7 @@ jobs:
       - name: Sync Silver Palace images
         env:
           CM_ABOT: ${{ secrets.CM_ABOT }}
-        run: npm run bot -- silver-palace-images ${{ inputs.upload && '--apply' || '--preview' }}
+        run: npm run bot -- silver-palace-images
 
   test:
     concurrency:
