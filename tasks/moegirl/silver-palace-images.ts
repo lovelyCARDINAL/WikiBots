@@ -283,9 +283,10 @@ await runTask('File/silverPalaceImages', async () => {
 			const label = decision === 'new' ? '新增' : '更新';
 			console.log(`${label}：${title} → ${categoryTitle}（${image.path}）`);
 			const content = bytes ?? await readImage(image);
+			const sha1 = fileSha(content);
 			// Recheck the destination before writing, in case a human edited it since planning.
 			const current = (await readFiles(api, [title])).get(title)!;
-			const currentDecision = decideImage(image, current, last, fileSha(content));
+			const currentDecision = decideImage(image, current, last, sha1);
 			if (currentDecision === 'unchanged') {
 				state[image.filename] = { blob: image.sha, sha1: current.imageinfo![0]!.sha1! };
 				counts.unchanged++;
@@ -306,14 +307,13 @@ await runTask('File/silverPalaceImages', async () => {
 			}
 			if (!queued) {
 				const confirmed = (await readFiles(api, [title])).get(title)?.imageinfo?.[0];
-				if (confirmed?.sha1 !== fileSha(content) || confirmed.user !== bot.name) {
+				if (confirmed?.sha1 !== sha1 || confirmed.user !== bot.name) {
 					throw new Error('未能确认上传结果，下次运行重新检查');
 				}
-				state[image.filename] = { blob: image.sha, sha1: confirmed.sha1 };
 			}
-			// A queued upload succeeded, but is not yet an externally visible file revision.
+			state[image.filename] = { blob: image.sha, sha1 };
 			counts[decision]++;
-			uploaded.push(`- \`${title}\`${decision === 'update' ? '（覆盖）' : ''}${queued ? '（已送审）' : ''}`);
+			uploaded.push(`- \`${title}\`${decision === 'update' ? '（覆盖）' : ''}`);
 		} catch (error) {
 			counts.failed++;
 			const reason = error instanceof Error ? error.message : String(error);
