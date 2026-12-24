@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
-import { collectCharacterImages, collectImages, decideImage, fileDescription, fileSha, gitBlobSha, parseState, validateImageBytes, type CharacterImage, type SourceBlob } from '#moegirl/lib/silver-palace-images.ts';
+import { MediaWikiApiError } from 'wiki-saikou';
+import { collectCharacterImages, collectImages, decideImage, fileDescription, fileSha, gitBlobSha, isUploadQueued, parseState, validateImageBytes, type CharacterImage, type SourceBlob } from '#moegirl/lib/silver-palace-images.ts';
 
 const hash = 'a'.repeat(40);
 const otherHash = 'b'.repeat(40);
@@ -81,16 +82,17 @@ test('skips matching bytes, updates all matching filenames and rejects unsafe de
 	const last = { blob: hash, sha1: otherHash };
 	const changed = { ...image, sha: otherHash };
 	assert.equal(decideImage(image, { title, missing: true }), 'new');
-	assert.equal(decideImage(image, { title, missing: true }, last), 'new');
+	assert.equal(decideImage(image, { title, missing: true }, last), 'unchanged');
+	assert.equal(decideImage(image, { title, imageinfo: [{ sha1: hash }] }, last), 'unchanged');
 	assert.equal(decideImage(image, existing, last), 'unchanged');
 	assert.equal(decideImage(changed, existing, last), 'inspect');
 	assert.equal(decideImage(changed, existing, last, otherHash), 'unchanged');
 	assert.equal(decideImage(changed, existing, last, hash), 'update');
 	assert.equal(decideImage(changed, existing, { ...last, sha1: hash }, hash), 'update');
 	assert.equal(decideImage(changed, existing, undefined, hash), 'update');
-	assert.equal(decideImage(image, { ...existing, redirect: true }, last), 'conflict');
-	assert.equal(decideImage(image, { title }, last), 'conflict');
-	assert.equal(decideImage(image, { title, imageinfo: [{}] }, last), 'conflict');
+	assert.equal(decideImage(changed, { ...existing, redirect: true }, last), 'conflict');
+	assert.equal(decideImage(changed, { title }, last), 'conflict');
+	assert.equal(decideImage(changed, { title, imageinfo: [{}] }, last), 'conflict');
 	assert.equal(decideImage(image, existing, undefined, otherHash), 'unchanged');
 	assert.deepEqual(parseState(JSON.stringify({ [image.filename]: last })), { [image.filename]: last });
 	assert.throws(() => parseState('{"SilverPalace-test.webp":{}}'), /checkpoint/u);
@@ -166,4 +168,13 @@ test('collects shared personas, memoir variants, motives and named locations', (
 	}, blobs);
 	assert.ok(detectiveMotives.some(({ filename }) => filename === 'SilverPalace-Motive-CoinMystery-Icon-Ascended-Munin.webp'));
 	assert.ok(detectiveMotives.some(({ filename }) => filename === 'SilverPalace-Motive-CoinMystery-Icon-Hugin.webp'));
+});
+
+test('recognizes only the Moderation successful-upload queue code', () => {
+	const queued = { code: 'moderation-image-queued', text: '图片已提交审核，请耐心等待通过后即可被其他用户看到。' };
+	const denied = { code: 'permissiondenied', text: 'Permission denied' };
+	assert.equal(isUploadQueued(new MediaWikiApiError([queued])), true);
+	assert.equal(isUploadQueued(new MediaWikiApiError([denied])), false);
+	assert.equal(isUploadQueued(new MediaWikiApiError([queued, denied])), false);
+	assert.equal(isUploadQueued(new Error(queued.text)), false);
 });
