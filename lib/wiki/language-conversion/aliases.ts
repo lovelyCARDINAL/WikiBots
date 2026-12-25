@@ -1,6 +1,6 @@
-import { load as loadHtml } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { isParseUnavailable } from '#lib/api/mediaWikiApi.ts';
+import { parseHtml, selectAll, textContent } from '#lib/wiki/html.ts';
 import { getSupportedLangCodes, normalizeGroupName } from './helpers.ts';
 
 function renderGroupNames(names: string[]): string {
@@ -29,16 +29,16 @@ async function fetchVariantAliasesForChunk(
 	}, { retry: 25 });
 	const parseText = data?.parse?.text;
 	const html = typeof parseText === 'string' ? parseText : parseText?.['*'] ?? '';
-	const $ = loadHtml(html);
+	const root = parseHtml(html);
 	const seenIndices = new Set<number>();
-	for (const element of $('[data-idx]')) {
-		const index = Number.parseInt($(element).attr('data-idx') ?? '', 10);
+	for (const element of selectAll('[data-idx]', root)) {
+		const index = Number.parseInt(element.attribs['data-idx'] ?? '', 10);
 		const groupName = chunk[index];
 		if (!groupName || seenIndices.has(index)) {
 			throw new Error(`Unexpected group name index in alias conversion for ${variant}`);
 		}
 		seenIndices.add(index);
-		registerAlias($(element).text().trim(), groupName);
+		registerAlias(textContent(element).trim(), groupName);
 	}
 	if (seenIndices.size !== chunk.length) {
 		throw new Error(`Incomplete group name conversion for ${variant}: ${seenIndices.size}/${chunk.length}`);

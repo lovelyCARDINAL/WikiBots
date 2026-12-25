@@ -1,10 +1,10 @@
-import { load } from 'cheerio';
 import { MediaWikiApiError, type MediaWikiApi } from 'wiki-saikou';
 import { WRITE_MAX_ATTEMPTS, isRetryableReadError, isRetryableWriteTransportError } from '#lib/api/mediaWikiApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { withRetry } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import logger, { c } from '#lib/runtime/logger.ts';
+import { parseHtml, selectAll, selectOne, textContent } from '#lib/wiki/html.ts';
 
 const avatarDeletionReason = '被隐藏的用户';
 
@@ -75,8 +75,8 @@ const deleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<void>
 		'deleteUserPage:get',
 		isRetryableReadError,
 	);
-	const $ = load(htmlString);
-	const wpEditToken = $('[name="wpEditToken"]').get(0)?.attribs.value;
+	const root = parseHtml(htmlString);
+	const wpEditToken = selectOne('[name="wpEditToken"]', root)?.attribs.value;
 	if (!wpEditToken) {
 		const { data } = await zhapi.post<{ query?: { pages?: Array<{ missing?: boolean }> } }>({ titles: title });
 		if (data.query?.pages?.[0]?.missing === true) {
@@ -84,7 +84,7 @@ const deleteUserPage = async (zhapi: MediaWikiApi, title: string): Promise<void>
 		}
 		throw new Error('Missing delete form');
 	}
-	const wpConfirmationRevId = $('[name="wpConfirmationRevId"]').attr('value');
+	const wpConfirmationRevId = selectOne('[name="wpConfirmationRevId"]', root)?.attribs.value;
 	const { response: { status, data } } = await withRetry(
 		() => zhapi.request.post('/index.php', {
 			title,
@@ -149,9 +149,9 @@ export const hideAbuseLogIds = async (api: MediaWikiApi, ids: number[], reason: 
 			responseType: 'text',
 		});
 
-		const $ = load(typeof data === 'string' ? data : '');
-		const successMsg = $('.cdx-message--success, .mw-message-box-success, .successbox').text().trim();
-		const errorMsg = $('.cdx-message--error, .mw-message-box-error, .errorbox, .error').text().trim();
+		const root = parseHtml(typeof data === 'string' ? data : '');
+		const successMsg = textContent(selectAll('.cdx-message--success, .mw-message-box-success, .successbox', root)).trim();
+		const errorMsg = textContent(selectAll('.cdx-message--error, .mw-message-box-error, .errorbox, .error', root)).trim();
 		if (errorMsg) {
 			throw Object.assign(new Error('Failed to hide abuse logs'), { status });
 		}
