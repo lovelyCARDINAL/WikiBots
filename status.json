@@ -1,45 +1,45 @@
 {
   "scheduledOnly": true,
-  "generatedAt": "2026-12-27T12:34:18Z",
-  "buildStartedAt": "2026-12-27T12:34:07Z",
+  "generatedAt": "2026-12-27T15:48:26Z",
+  "buildStartedAt": "2026-12-27T15:48:15Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 52109163643,
+    "runId": 52132650515,
     "workflow": "deploy-status.yaml",
-    "runName": "[status] 14:01 Build \u0026 Deploy Status Page",
-    "plannedAt": "2026-12-27T06:01:00Z",
-    "startedAt": "2026-12-27T12:33:33Z",
-    "delaySeconds": 23553,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52109163643"
+    "runName": "[status] 17:01 Build \u0026 Deploy Status Page",
+    "plannedAt": "2026-12-27T09:01:00Z",
+    "startedAt": "2026-12-27T15:47:45Z",
+    "delaySeconds": 24405,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52132650515"
   },
   "ghaDelayRecent": [
     {
-      "runId": 52109163643,
+      "runId": 52132650515,
       "workflow": "deploy-status.yaml",
-      "runName": "[status] 14:01 Build \u0026 Deploy Status Page",
-      "plannedAt": "2026-12-27T06:01:00Z",
-      "startedAt": "2026-12-27T12:33:33Z",
-      "delaySeconds": 23553,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52109163643"
+      "runName": "[status] 17:01 Build \u0026 Deploy Status Page",
+      "plannedAt": "2026-12-27T09:01:00Z",
+      "startedAt": "2026-12-27T15:47:45Z",
+      "delaySeconds": 24405,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52132650515"
     },
     {
-      "runId": 52104619189,
-      "workflow": "moegirl-daily.yaml",
-      "runName": "[moegirl:daily] 13:20 anchor-fix",
-      "plannedAt": "2026-12-27T05:20:00Z",
-      "startedAt": "2026-12-27T11:54:30Z",
-      "delaySeconds": 23670,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52104619189"
+      "runId": 52125659896,
+      "workflow": "moegirl-scheduled.yaml",
+      "runName": "[moegirl:weekly] 15:50 suppress-user-log",
+      "plannedAt": "2026-12-27T07:50:00Z",
+      "startedAt": "2026-12-27T14:51:30Z",
+      "delaySeconds": 25290,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52125659896"
     },
     {
-      "runId": 52100131046,
-      "workflow": "moegirl-daily.yaml",
-      "runName": "[moegirl:daily] 12:20 delete-userpage / delete-redirect / invisible-character",
-      "plannedAt": "2026-12-27T04:20:00Z",
-      "startedAt": "2026-12-27T11:14:50Z",
-      "delaySeconds": 24890,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52100131046"
+      "runId": 52124986110,
+      "workflow": "bwiki.yaml",
+      "runName": "[bwiki:valorant:daily] 15:40 userpage-delete",
+      "plannedAt": "2026-12-27T07:40:00Z",
+      "startedAt": "2026-12-27T14:46:01Z",
+      "delaySeconds": 25561,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52124986110"
     }
   ],
   "sites": {
@@ -65,12 +65,12 @@
       "tasks": {
         "valorant-userpage-delete": {
           "status": "success",
-          "timestamp": "2026-12-27T07:45:32Z",
-          "startedAt": "2026-12-27T07:45:30Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52076871277/job/161024195933",
+          "timestamp": "2026-12-27T14:46:16Z",
+          "startedAt": "2026-12-27T14:46:13Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52124986110/job/161178347428",
           "precision": "Step 精确",
           "detail": "valorant-userpage-delete → Run valorant-userpage-delete",
-          "runId": 52076871277
+          "runId": 52124986110
         }
       }
     },
@@ -710,21 +710,21 @@
         },
         "delete-redirect": {
           "status": "success",
-          "timestamp": "2026-12-27T11:15:31Z",
-          "startedAt": "2026-12-27T11:15:29Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52100131046/job/161099044587",
+          "timestamp": "2026-12-27T14:42:12Z",
+          "startedAt": "2026-12-27T14:42:08Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52124383135/job/161176654151",
           "precision": "Step 精确",
           "detail": "delete-redirect → Run delete-redirect",
-          "runId": 52100131046
+          "runId": 52124383135
         },
         "delete-userpage": {
           "status": "success",
-          "timestamp": "2026-12-27T11:15:13Z",
-          "startedAt": "2026-12-27T11:15:11Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52100131046/job/161098889512",
+          "timestamp": "2026-12-27T14:41:38Z",
+          "startedAt": "2026-12-27T14:41:34Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52124383135/job/161176413790",
           "precision": "Step 精确",
           "detail": "delete-userpage → Run delete-userpage",
-          "runId": 52100131046
+          "runId": 52124383135
         },
         "file-info": {
           "status": "success",
@@ -953,12 +953,12 @@
         },
         "sandbox-clean": {
           "status": "success",
-          "timestamp": "2026-12-26T23:45:57Z",
-          "startedAt": "2026-12-26T23:45:54Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52026893053/job/160863861516",
+          "timestamp": "2026-12-27T14:42:38Z",
+          "startedAt": "2026-12-27T14:42:31Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52124383135/job/161176868333",
           "precision": "Step 精确",
           "detail": "sandbox-clean → Run sandbox-clean",
-          "runId": 52026893053
+          "runId": 52124383135
         },
         "song-counter": {
           "status": "success",
@@ -989,12 +989,12 @@
         },
         "suppress-user-log": {
           "status": "success",
-          "timestamp": "2026-12-23T15:15:29Z",
-          "startedAt": "2026-12-23T15:15:22Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/51366129225/job/158698679696",
+          "timestamp": "2026-12-27T14:51:49Z",
+          "startedAt": "2026-12-27T14:51:45Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52125659896/job/161180486953",
           "precision": "Step 精确",
           "detail": "suppress-user-log → Run suppress-user-log",
-          "runId": 51366129225
+          "runId": 52125659896
         },
         "update-override-category": {
           "status": "success",
