@@ -23,7 +23,6 @@ import {
 	countDistinctBrokenFiles,
 	groupByType,
 	packVolumes,
-	renderBlock,
 	TYPE_ORDER,
 	volumeText,
 	volumeTitle,
@@ -209,7 +208,7 @@ await runTask('Report/brokenFileLinks', async () => {
 			stats.push({ type, files: 0, pages: 0, volumes: [] });
 			continue;
 		}
-		const volumes = packVolumes(rows.map(renderBlock), capacity);
+		const volumes = packVolumes(rows, capacity);
 		const titles = volumes.map((_, i) => volumeTitle(type, i + 1));
 		volumes.forEach((vol, i) => plan.push({
 			title: titles[i],

@@ -5,6 +5,7 @@ export const CATEGORY = 'Category:含有受损文件链接的页面';
 export const brokenFileVolumePrefix = '萌娘百科:受损文件详细信息/';
 export const brokenFileVolumeMarker = '<!-- WikiBots: broken-file-volume -->';
 export const legacyBrokenFileVolumeHeader = `* 本页面为[[U:星海-interfacebot|机器人]]生成的[[:${CATEGORY}|受损文件]]详细信息（`;
+const maxVolumeRows = 1_000;
 const TIME_LOCAL = '{{subst:#time:Y年n月j日 (D) H:i (T)}}';
 const TIME_UTC = '{{subst:#time:Y年n月j日 (D) H:i (T)|||1}}';
 
@@ -91,22 +92,30 @@ export function renderBlock({ title, ns, files }: BrokenFileRow): string {
 		: `|rowspan=${rowspan}|[[${title}]]\n|rowspan=${rowspan} ${namespace}\n${results}\n`;
 }
 
-export function packVolumes(blocks: string[], capacity: number): string[][] {
+export function packVolumes(rows: BrokenFileRow[], capacity: number): string[][] {
 	const volumes: string[][] = [];
 	let current: string[] = [];
 	let size = 0;
-	for (const block of blocks) {
-		const len = bytes(block);
-		if (len > capacity) {
-			console.warn(`  ! 单个页面块即有 ${len} 字节，超过单卷容量 ${capacity}，将独占一卷（可能被 contenttoobig 拒绝）`);
+	let rowCount = 0;
+	for (const row of rows) {
+		// 同一页面的文件通常放在一起；单个页面超过行数上限时才拆开 rowspan。
+		for (let offset = 0; offset < row.files.length; offset += maxVolumeRows) {
+			const files = row.files.slice(offset, offset + maxVolumeRows);
+			const block = renderBlock({ ...row, files });
+			const len = bytes(block);
+			if (len > capacity) {
+				console.warn(`  ! 单个页面块即有 ${len} 字节，超过单卷容量 ${capacity}，将独占一卷（可能被 contenttoobig 拒绝）`);
+			}
+			if (current.length && (size + len > capacity || rowCount + files.length > maxVolumeRows)) {
+				volumes.push(current);
+				current = [];
+				size = 0;
+				rowCount = 0;
+			}
+			current.push(block);
+			size += len;
+			rowCount += files.length;
 		}
-		if (current.length && size + len > capacity) {
-			volumes.push(current);
-			current = [];
-			size = 0;
-		}
-		current.push(block);
-		size += len;
 	}
 	if (current.length) {
 		volumes.push(current);
@@ -138,7 +147,7 @@ ${blocks.join('')}|}
 }
 
 export function buildIndexText({ stats, totalPages, totalFiles }: { stats: VolumeStat[]; totalPages: number; totalFiles: number }): string {
-	let text = `* 本页面为[[U:星海-interfacebot|机器人]]生成的[[:${CATEGORY}|受损文件]]报告'''索引'''。因单页大小限制（${Math.round(SIZE_LIMIT / 1000)} KB），明细已按文件类型拆分至下列子页面。
+	let text = `* 本页面为[[U:星海-interfacebot|机器人]]生成的[[:${CATEGORY}|受损文件]]报告'''索引'''。因单页大小（${Math.round(SIZE_LIMIT / 1000)} KB）及表格行数（${maxVolumeRows} 行）限制，明细已按文件类型拆分至下列子页面。
 * 生成时间：${TIME_LOCAL}｜${TIME_UTC}
 * 合计：'''${totalPages}''' 个页面、'''${totalFiles}''' 个受损文件。
 
