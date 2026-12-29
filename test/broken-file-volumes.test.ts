@@ -9,6 +9,8 @@ import {
 	countDistinctBrokenFiles,
 	groupByType,
 	legacyBrokenFileVolumeHeader,
+	packVolumes,
+	renderBlock,
 	volumeText,
 	volumeTitle,
 } from '#moegirl/lib/broken-file-links-format.ts';
@@ -103,4 +105,24 @@ test('broken file totals deduplicate titles across pages without dropping refere
 	assert.equal(countDistinctBrokenFiles(images), 2);
 	assert.equal(images.flatMap(({ files }) => files).length, 3);
 	assert.equal([...groups.values()].reduce((total, rows) => total + countDistinctBrokenFiles(rows), 0), 3);
+});
+
+test('Broken file volumes cap data rows, splitting an oversized page without losing files', () => {
+	const row = (title: string, count: number) => ({
+		title, ns: 0,
+		files: Array.from({ length: count }, (_, i) => ({ name: `File:${title}-${i}.png`, status: 'missing' })),
+	});
+	const countRows = (blocks: string[]) => blocks.join('').split('\n|-\n').length - 1;
+	const first = row('A', 999);
+	const second = row('B', 2);
+	assert.deepEqual(packVolumes([first, second], 496_000).map(countRows), [999, 2]);
+
+	const oversized = row('C', 1_001);
+	const volumes = packVolumes([oversized], 496_000);
+	assert.deepEqual(volumes.map(countRows), [1_000, 1]);
+	assert.equal(volumes[0][0], renderBlock({ ...oversized, files: oversized.files.slice(0, 1_000) }));
+	assert.equal(volumes[1][0], renderBlock({ ...oversized, files: oversized.files.slice(1_000) }));
+
+	const small = row('D', 1);
+	assert.equal(packVolumes([small, small], Buffer.byteLength(renderBlock(small))).length, 2);
 });
