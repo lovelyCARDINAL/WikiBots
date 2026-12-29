@@ -1,19 +1,37 @@
 {
   "scheduledOnly": true,
-  "generatedAt": "2026-12-29T05:14:10Z",
-  "buildStartedAt": "2026-12-29T05:14:00Z",
+  "generatedAt": "2026-12-29T08:41:11Z",
+  "buildStartedAt": "2026-12-29T08:41:01Z",
   "mode": "incremental",
   "lookbackHours": 48,
   "ghaDelay": {
-    "runId": 52454754509,
-    "workflow": "deploy-status.yaml",
-    "runName": "[status] 08:01 Build \u0026 Deploy Status Page",
-    "plannedAt": "2026-12-29T00:01:00Z",
-    "startedAt": "2026-12-29T05:13:34Z",
-    "delaySeconds": 18754,
-    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52454754509"
+    "runId": 52481399754,
+    "workflow": "moegirl-daily.yaml",
+    "runName": "[moegirl:daily] 09:20 song-counter / url-unquote",
+    "plannedAt": "2026-12-29T01:20:00Z",
+    "startedAt": "2026-12-29T08:25:36Z",
+    "delaySeconds": 25536,
+    "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52481399754"
   },
   "ghaDelayRecent": [
+    {
+      "runId": 52481399754,
+      "workflow": "moegirl-daily.yaml",
+      "runName": "[moegirl:daily] 09:20 song-counter / url-unquote",
+      "plannedAt": "2026-12-29T01:20:00Z",
+      "startedAt": "2026-12-29T08:25:36Z",
+      "delaySeconds": 25536,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52481399754"
+    },
+    {
+      "runId": 52468783512,
+      "workflow": "qiuwen.yaml",
+      "runName": "[qiuwen:daily] 08:10 anchor-fix",
+      "plannedAt": "2026-12-29T00:10:00Z",
+      "startedAt": "2026-12-29T06:58:42Z",
+      "delaySeconds": 24522,
+      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52468783512"
+    },
     {
       "runId": 52454754509,
       "workflow": "deploy-status.yaml",
@@ -22,24 +40,6 @@
       "startedAt": "2026-12-29T05:13:34Z",
       "delaySeconds": 18754,
       "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52454754509"
-    },
-    {
-      "runId": 52452880494,
-      "workflow": "moegirl-daily.yaml",
-      "runName": "[moegirl:daily] 07:50 category-redirect-fix",
-      "plannedAt": "2026-12-28T23:50:00Z",
-      "startedAt": "2026-12-29T04:59:14Z",
-      "delaySeconds": 18554,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52452880494"
-    },
-    {
-      "runId": 52450398060,
-      "workflow": "moegirl-daily.yaml",
-      "runName": "[moegirl:daily] 07:20 delete-userpage / delete-redirect",
-      "plannedAt": "2026-12-28T23:20:00Z",
-      "startedAt": "2026-12-29T04:39:49Z",
-      "delaySeconds": 19189,
-      "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52450398060"
     }
   ],
   "sites": {
@@ -971,12 +971,12 @@
         },
         "song-counter": {
           "status": "success",
-          "timestamp": "2026-12-28T08:18:16Z",
-          "startedAt": "2026-12-28T08:18:02Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52255248516/job/161595693309",
+          "timestamp": "2026-12-29T08:26:08Z",
+          "startedAt": "2026-12-29T08:25:54Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52481399754/job/162356595876",
           "precision": "Step 精确",
           "detail": "song-counter → Run song-counter",
-          "runId": 52255248516
+          "runId": 52481399754
         },
         "suppress-page-log": {
           "status": "failure",
@@ -1016,12 +1016,12 @@
         },
         "url-unquote": {
           "status": "success",
-          "timestamp": "2026-12-28T08:18:33Z",
-          "startedAt": "2026-12-28T08:18:31Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52255248516/job/161595919254",
+          "timestamp": "2026-12-29T08:26:35Z",
+          "startedAt": "2026-12-29T08:26:34Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52481399754/job/162356880599",
           "precision": "Step 精确",
           "detail": "url-unquote → Run url-unquote",
-          "runId": 52255248516
+          "runId": 52481399754
         },
         "watch": {
           "status": "success",
@@ -1117,13 +1117,13 @@
       },
       "tasks": {
         "anchor-fix": {
-          "status": "success",
-          "timestamp": "2026-12-28T08:26:08Z",
-          "startedAt": "2026-12-28T06:12:28Z",
-          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52237473855/job/161539021760",
+          "status": "failure",
+          "timestamp": "2026-12-29T07:50:08Z",
+          "startedAt": "2026-12-29T06:59:07Z",
+          "url": "https://github.com/lovelyCARDINAL/WikiBots/actions/runs/52468783512/job/162315160698",
           "precision": "Step 精确",
           "detail": "anchor-fix-1 → Run anchor-fix",
-          "runId": 52237473855
+          "runId": 52468783512
         },
         "anchor-fix-archive": {
           "status": "success",
