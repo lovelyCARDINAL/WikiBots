@@ -12,6 +12,30 @@ const searchQueries = [
 	'hastemplate:"大家族" insource:"name" insource:"大家族"',
 ];
 
+/** Keep the last effective name and remove earlier duplicates, even when the name itself cannot be rewritten. */
+function rewriteNavboxName(navbox: TranscludeToken, normalizedTitle: string, titleValue: string): boolean {
+	const args = navbox.getAllArgs().filter((arg) => !arg.anon && arg.name === 'name');
+	// Only the last occurrence of a named parameter takes effect in MediaWiki.
+	const arg = args.pop();
+	if (!arg) {
+		return false;
+	}
+	for (const duplicate of args) {
+		duplicate.remove();
+	}
+	const [field] = readParameterFields(arg);
+	const original = literalFieldValue(field);
+	const name = original?.trim();
+	if (original !== undefined && name) {
+		const oldTitle = Parser.normalizeTitle(`Template:${name}`);
+		if (oldTitle.valid && oldTitle.fragment === undefined && oldTitle.getTitle() !== normalizedTitle) {
+			arg.setValue(replaceLiteralField(field, original, titleValue, false));
+			return true;
+		}
+	}
+	return args.length > 0;
+}
+
 export function planMoegirlNavboxName(content: string, title: string): { text: string; count: number } | undefined {
 	Parser.config = 'moegirl';
 	if (!title.startsWith('Template:')) {
@@ -31,29 +55,7 @@ export function planMoegirlNavboxName(content: string, title: string): { text: s
 		if (navbox.getRootNode() !== wikitext) {
 			continue;
 		}
-		const args = navbox.getAllArgs().filter((arg) => !arg.anon && arg.name === 'name');
-		// Only the last occurrence of a named parameter takes effect in MediaWiki.
-		const arg = args.pop();
-		if (!arg) {
-			continue;
-		}
-		for (const duplicate of args) {
-			duplicate.remove();
-		}
-		const [field] = readParameterFields(arg);
-		const original = literalFieldValue(field);
-		const name = original?.trim();
-		if (original !== undefined && name) {
-			const oldTitle = Parser.normalizeTitle(`Template:${name}`);
-			if (oldTitle.valid && oldTitle.fragment === undefined && oldTitle.getTitle() !== normalizedTitle) {
-				arg.setValue(replaceLiteralField(field, original, titleValue, false));
-				count++;
-				continue;
-			}
-		}
-		if (args.length) {
-			count++;
-		}
+		count += Number(rewriteNavboxName(navbox, normalizedTitle, titleValue));
 	}
 	const text = wikitext.toString();
 	return text === content ? undefined : { text, count };

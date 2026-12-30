@@ -9,7 +9,7 @@ import { literalFieldValue, readParameterFields, replaceLiteralField } from '#li
 import { getNavboxNameContinuation, processNavboxNameBatches } from '#lib/wiki/navbox-name-continuation.ts';
 import type { TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 import { deniesBotEdit, withBotSummary } from '#qiuwen/lib/bot.ts';
-import { BATCH_SIZE, extendsSingleParameter, inspectNavboxWrapper, isNavboxNameParameter, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter } from '#qiuwen/lib/navbox.ts';
+import { BATCH_SIZE, extendsSingleParameter, inspectNavboxWrapper, isNavboxNameParameter, navboxLuaSelector, navboxNames, readRedirects, resolveTitles, sameNameParameter, type NavboxNameParameter, type WikiPage } from '#qiuwen/lib/navbox.ts';
 import { useQiuwenParser } from '#qiuwen/lib/parser.ts';
 import index from '../../data/qiuwen/navboxWrappers.json' with { type: 'json' };
 
@@ -31,21 +31,25 @@ interface Candidate {
 	revisions?: Array<{ revid: number; slots?: { main?: { content?: string; contentmodel?: string } } }>;
 }
 
-/** Only rewrite a single unambiguous, active Navbox call with an explicit literal name. */
-export function planNavboxName(content: string, title: string, calls: ReadonlyMap<string, NavboxCall>,
-	optedOut: (ast: WikiToken) => boolean = deniesBotEdit) {
-	useQiuwenParser();
-	if (!title.startsWith('Template:') || example.test(title)) {
+function getLiteralNameArgument(token: TranscludeToken, parameter: NavboxNameParameter) {
+	// Triple-brace defaults are selected only when the preferred key is
+	// absent. A present empty or dynamic argument still shadows later keys.
+	const selected = parameter.map((key) => ({ key, args: [...token.getArgs(key)] }))
+		.find(({ args }) => args.length);
+	if (!selected || selected.args.length !== 1 || selected.args[0].anon && !/^[1-9]\d*$/.test(selected.key)) {
 		return;
 	}
-	const name = title.slice('Template:'.length);
-	if (!name || /[{}<>|[\]&#\r\n]/.test(name) || name.includes("''")) {
+	const [arg] = selected.args;
+	const [field] = readParameterFields(arg);
+	const original = literalFieldValue(field);
+	const oldName = original?.trim();
+	if (original === undefined || !oldName) {
 		return;
 	}
-	const ast = Parser.parse(content, true);
-	if (ast.toString() !== content) {
-		return;
-	}
+	return { arg, field, original, oldName };
+}
+
+function selectTopLevelCall(ast: WikiToken, title: string, calls: ReadonlyMap<string, NavboxCall>) {
 	const topLevel = (token: TranscludeToken) => token.parentNode?.type === 'root'
 		|| token.parentNode?.type === 'onlyinclude' && token.parentNode.parentNode?.type === 'root';
 	const navboxes = [
@@ -67,20 +71,34 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 	if (canonical === templateKey(title) || border === 'child' || border === 'subgroup') {
 		return;
 	}
-	// Triple-brace defaults are selected only when the preferred key is
-	// absent. A present empty or dynamic argument still shadows later keys.
-	const selected = parameter.map((key) => ({ key, args: [...token.getArgs(key)] }))
-		.find(({ args }) => args.length);
-	if (!selected || selected.args.length !== 1 || selected.args[0].anon && !/^[1-9]\d*$/.test(selected.key)) {
+	return { token, parameter };
+}
+
+/** Only rewrite a single unambiguous, active Navbox call with an explicit literal name. */
+export function planNavboxName(content: string, title: string, calls: ReadonlyMap<string, NavboxCall>,
+	optedOut: (ast: WikiToken) => boolean = deniesBotEdit) {
+	useQiuwenParser();
+	if (!title.startsWith('Template:') || example.test(title)) {
 		return;
 	}
-	const [arg] = selected.args;
-	const [field] = readParameterFields(arg);
-	const original = literalFieldValue(field);
-	const oldName = original?.trim();
-	if (original === undefined || !oldName) {
+	const name = title.slice('Template:'.length);
+	if (!name || /[{}<>|[\]&#\r\n]/.test(name) || name.includes("''")) {
 		return;
 	}
+	const ast = Parser.parse(content, true);
+	if (ast.toString() !== content) {
+		return;
+	}
+	const call = selectTopLevelCall(ast, title, calls);
+	if (!call) {
+		return;
+	}
+	const { token, parameter } = call;
+	const selected = getLiteralNameArgument(token, parameter);
+	if (!selected) {
+		return;
+	}
+	const { arg, field, original, oldName } = selected;
 	const oldTitle = Parser.normalizeTitle(`Template:${oldName}`);
 	if (!oldTitle.valid || oldTitle.fragment !== undefined || oldTitle.getTitle() === templateKey(title) || optedOut(Parser.parse(content))) {
 		return;
@@ -88,6 +106,39 @@ export function planNavboxName(content: string, title: string, calls: ReadonlyMa
 	arg.setValue(replaceLiteralField(field, original, name, arg.anon));
 	const text = ast.toString();
 	return text === content ? undefined : { text, oldName, name };
+}
+
+function registerLiveWrapper(
+	calls: Map<string, NavboxCall>,
+	resolved: ReadonlyMap<string, WikiPage>,
+	[title, { parameter, redirects, variants }]: [string, typeof index.wrappers[keyof typeof index.wrappers]],
+	resolveBase: (title: string) => string,
+): void {
+	const page = resolved.get(title);
+	// Don't trust an old alias that now points somewhere else, or a
+	// canonical index entry that has since become a redirect.
+	if (!page?.pageid || page.title !== title) {
+		console.warn(`跳过已变更或不存在的 Navbox 包装模板：${title}`);
+		return;
+	}
+	const revision = page.revisions?.[0];
+	const revid = revision?.revid;
+	const content = revision?.slots?.main?.content;
+	const live = typeof content === 'string' ? inspectNavboxWrapper(content, resolveBase) : undefined;
+	if (!revid || live?.kind !== 'wrapper' || !sameNameParameter(parameter, live.parameter) && !extendsSingleParameter(parameter, live.parameter)) {
+		console.warn(`跳过 Navbox 包装模板 ${title}：索引参数 ${parameter}，当前${live?.kind === 'wrapper' ? `参数为 ${live.parameter}` : '无法确认转发参数'}`);
+		return;
+	}
+	for (const alias of [title, ...redirects, ...variants]) {
+		if (resolved.get(alias)?.pageid !== page.pageid) {
+			console.warn(`跳过已失效的 Navbox 包装模板别名：${alias}（原目标 ${title}）`);
+		} else if (!calls.has(templateKey(alias))) {
+			calls.set(templateKey(alias), {
+				canonical: templateKey(title),
+				parameter: live.parameter,
+			});
+		}
+	}
 }
 
 async function loadCalls(api: MediaWikiApi): Promise<Map<string, NavboxCall>> {
@@ -111,32 +162,8 @@ async function loadCalls(api: MediaWikiApi): Promise<Map<string, NavboxCall>> {
 		const canonical = calls.get(title)?.canonical;
 		return canonical && navboxNames.has(canonical) ? canonical : title;
 	};
-	for (const [title, { parameter, redirects, variants }] of wrappers) {
-		const page = resolved.get(title);
-		// Don't trust an old alias that now points somewhere else, or a
-		// canonical index entry that has since become a redirect.
-		if (!page?.pageid || page.title !== title) {
-			console.warn(`跳过已变更或不存在的 Navbox 包装模板：${title}`);
-			continue;
-		}
-		const revision = page.revisions?.[0];
-		const revid = revision?.revid;
-		const content = revision?.slots?.main?.content;
-		const live = typeof content === 'string' ? inspectNavboxWrapper(content, resolveBase) : undefined;
-		if (!revid || live?.kind !== 'wrapper' || !sameNameParameter(parameter, live.parameter) && !extendsSingleParameter(parameter, live.parameter)) {
-			console.warn(`跳过 Navbox 包装模板 ${title}：索引参数 ${parameter}，当前${live?.kind === 'wrapper' ? `参数为 ${live.parameter}` : '无法确认转发参数'}`);
-			continue;
-		}
-		for (const alias of [title, ...redirects, ...variants]) {
-			if (resolved.get(alias)?.pageid !== page.pageid) {
-				console.warn(`跳过已失效的 Navbox 包装模板别名：${alias}（原目标 ${title}）`);
-			} else if (!calls.has(templateKey(alias))) {
-				calls.set(templateKey(alias), {
-					canonical: templateKey(title),
-					parameter: live.parameter,
-				});
-			}
-		}
+	for (const wrapper of wrappers) {
+		registerLiveWrapper(calls, resolved, wrapper, resolveBase);
 	}
 	return calls;
 }
