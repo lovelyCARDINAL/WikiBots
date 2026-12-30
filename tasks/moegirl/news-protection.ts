@@ -17,6 +17,11 @@ interface ArchivePage {
 	protection?: Protection[];
 }
 
+function isValidProjectPage({ ns, pageid, title, invalid, missing }: ArchivePage): boolean {
+	const projectPage = ns === 4 && Number.isSafeInteger(pageid) && pageid > 0;
+	return projectPage && typeof title === 'string' && !invalid && !missing;
+}
+
 export async function protectNewsArchives(api: MediaWikiApi, now = new Date()): Promise<void> {
 	const month = `${now.getFullYear()}年${now.getMonth() + 1}月`;
 	const pages = (await Promise.all(prefixes.map((prefix) => fetchPaginatedPages<ArchivePage>(api, {
@@ -29,9 +34,7 @@ export async function protectNewsArchives(api: MediaWikiApi, now = new Date()): 
 		formatversion: 2,
 	}, { retry: 15 })))).flat();
 
-	const candidates = new Map(pages.filter(({ pageid, ns, title, invalid, missing }) => ns === 4
-		&& Number.isSafeInteger(pageid) && pageid > 0 && typeof title === 'string' && !title.includes(month)
-		&& !invalid && !missing).map((page) => [page.pageid, page]));
+	const candidates = new Map(pages.filter((page) => isValidProjectPage(page) && !page.title.includes(month)).map((page) => [page.pageid, page]));
 
 	await mapLimit([...candidates.values()], 5, async ({ pageid, title, protection }) => {
 		if (!Array.isArray(protection)) {
