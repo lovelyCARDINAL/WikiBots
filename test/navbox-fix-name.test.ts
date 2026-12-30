@@ -90,7 +90,8 @@ test('repairs positional wrapper names without shifting arguments or consuming a
 		'{{周期表框架|Title|2= A=B }}');
 });
 
-function mockNavboxApi(generator: (params: MwApiParams) => unknown) {
+function mockNavboxApi(generator: (params: MwApiParams) => unknown,
+	latestRevisions?: (params: MwApiParams) => unknown) {
 	const writes: MwApiParams[] = [];
 	const reads: MwApiParams[] = [];
 	const wrapperChecks: string[][] = [];
@@ -108,6 +109,10 @@ function mockNavboxApi(generator: (params: MwApiParams) => unknown) {
 			if (params.generator === 'transcludedin') {
 				reads.push(params);
 				return { data: generator(params) };
+			}
+			if (params.pageids) {
+				assert.ok(latestRevisions);
+				return { data: latestRevisions(params) };
 			}
 			const titles = Array.isArray(params.titles) ? params.titles : String(params.titles).split('|');
 			if (params.rvprop === 'ids') {
@@ -229,6 +234,7 @@ test('accepts documented empty generator results but rejects incomplete response
 	context.mock.method(console, 'warn', () => {});
 	const valid = mockNavboxApi(() => ({ batchcomplete: true }));
 	await fixNavboxNames(valid.api);
+	await fixNavboxNames(valid.api, { canStart: () => true });
 	assert.deepEqual(valid.writes, []);
 	assert.deepEqual(valid.wrapperChecks, []);
 	for (const response of [
@@ -239,6 +245,7 @@ test('accepts documented empty generator results but rejects incomplete response
 	]) {
 		const invalid = mockNavboxApi(() => response);
 		await assert.rejects(fixNavboxNames(invalid.api), /未返回完整/);
+		await assert.rejects(fixNavboxNames(invalid.api, { canStart: () => true }), /未返回完整/);
 		assert.deepEqual(invalid.writes, []);
 	}
 });
@@ -263,6 +270,26 @@ test('Qiuwen keeps candidates already returned when discovery expires on a conti
 	assert.equal(mock.reads.length, 1);
 	assert.deepEqual(mock.writes, []);
 	assert.deepEqual(outputs, ['[5,7]']);
+});
+
+test('resumes using latest revisions without rediscovering candidates', async (context) => {
+	context.mock.method(console, 'warn', () => {});
+	const pages = [5, 7].map((pageid) => ({
+		pageid, ns: 10, title: `Template:Caller ${pageid}`,
+		revisions: [{ revid: 2100 + pageid, slots: { main: { contentmodel: 'wikitext', content: '{{Navbox|name=Old}}' } } }],
+	}));
+	const mock = mockNavboxApi(() => assert.fail('Unexpected discovery'), (params) => {
+		assert.deepEqual(params.pageids, ['5', '7']);
+		assert.equal(params.prop, 'info|revisions');
+		assert.equal(params.rvprop, 'ids|contentmodel|content');
+		return { query: { pages } };
+	});
+	await fixNavboxNames(mock.api, { pending: [5, 7], canStart: () => true });
+	assert.deepEqual(mock.writes.map(({ title, baserevid }) => ({ title, baserevid })), [
+		{ title: 'Template:Caller 5', baserevid: 2105 },
+		{ title: 'Template:Caller 7', baserevid: 2107 },
+	]);
+	assert.equal(mock.maxActiveWrites, 1);
 });
 
 test('Source lookup batches 500 Qiuwen titles and retains redirects and revisions across continuation', async () => {
