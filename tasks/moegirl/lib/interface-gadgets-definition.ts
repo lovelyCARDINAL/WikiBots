@@ -13,6 +13,28 @@ const optionOrder = [
 const deployMetadata = ['_sites', '_section', '_files'];
 const allowedKey = /^[\w.-]+$/;
 
+function renderOption(name: string, key: string, value: unknown): string | undefined {
+	if (flags.includes(key)) {
+		if (typeof value !== 'boolean') {
+			throw new Error(`${name} 的 ${key} 必须是布尔值`);
+		}
+		return value ? key : undefined;
+	}
+	if (key === 'type') {
+		if (value !== 'styles' && value !== 'general') {
+			throw new Error(`${name} 的 type 无效`);
+		}
+		// CSS-only gadgets default to styles; general still needs an explicit type.
+		return `type=${value}`;
+	}
+	if (!Array.isArray(value) || value.some((entry: unknown) => key === 'namespaces'
+		? typeof entry !== 'number' || !Number.isInteger(entry)
+		: typeof entry !== 'string' || !entry.trim() || /[\r\n|=,[\]]/.test(entry))) {
+		throw new Error(`${name} 的 ${key} 列表无效`);
+	}
+	return value.length ? `${key}=${value.join(',')}` : undefined;
+}
+
 function renderGadget(name: string, config: Record<string, unknown>): string {
 	const options: string[] = [];
 	for (const key of Object.keys(config)) {
@@ -21,39 +43,43 @@ function renderGadget(name: string, config: Record<string, unknown>): string {
 		}
 	}
 	for (const key of optionOrder) {
-		const value = config[key];
-		if (flags.includes(key)) {
-			if (typeof value !== 'boolean') {
-				throw new Error(`${name} 的 ${key} 必须是布尔值`);
-			}
-			if (value) {
-				options.push(key);
-			}
-			continue;
-		}
-		if (key === 'type') {
-			if (value !== 'styles' && value !== 'general') {
-				throw new Error(`${name} 的 type 无效`);
-			}
-			// CSS-only gadgets default to styles; general still needs an explicit type.
-			options.push(`type=${value}`);
-			continue;
-		}
-		if (!Array.isArray(value) || value.some((entry: unknown) => key === 'namespaces'
-			? typeof entry !== 'number' || !Number.isInteger(entry)
-			: typeof entry !== 'string' || !entry.trim() || /[\r\n|=,[\]]/.test(entry))) {
-			throw new Error(`${name} 的 ${key} 列表无效`);
-		}
-		if (value.length) {
-			options.push(`${key}=${value.join(',')}`);
+		const option = renderOption(name, key, config[key]);
+		if (option !== undefined) {
+			options.push(option);
 		}
 	}
+
 	const files = config._files;
 	if (!Array.isArray(files) || !files.length || files.some((file: unknown) => typeof file !== 'string' || !file.startsWith('Gadget-') || !isInterfaceResourceTitle(`MediaWiki:${file}`))) {
 		throw new Error(`${name} 的 _files 无效`);
 	}
 	// MediaWiki's parser prepends Gadget-, so _files uses the wiki filename minus that prefix.
 	return `* ${name}[${options.join('|')}]|${files.map((file: string) => file.slice('Gadget-'.length)).join('|')}`;
+}
+
+async function renderSiteGadget(root: string, name: string, section: string, site: InterfaceSite): Promise<string | undefined> {
+	const dir = path.join(root, name);
+	const base = parse(await readFile(path.join(dir, 'definition.yaml'), 'utf8')) as Record<string, unknown>;
+	if (base._section !== section || !Array.isArray(base._sites)
+		|| base._sites.some((candidate) => candidate !== 'zh' && candidate !== 'commons')) {
+		throw new Error(`${name} 的站点或分组无效`);
+	}
+	if (!base._sites.includes(site)) {
+		return;
+	}
+	let override: Record<string, unknown> = {};
+	try {
+		override = parse(await readFile(path.join(dir, `definition.${site}.yaml`), 'utf8')) as Record<string, unknown>;
+	} catch (error) {
+		if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+			throw error;
+		}
+	}
+	if (override === null || Array.isArray(override) || typeof override !== 'object'
+		|| Object.keys(override).some((key) => key.startsWith('_'))) {
+		throw new Error(`${name} 的站点覆盖配置无效`);
+	}
+	return renderGadget(name, { ...base, ...override });
 }
 
 export async function generateGadgetsDefinition(repo: string, site: InterfaceSite): Promise<string> {
@@ -74,28 +100,10 @@ export async function generateGadgetsDefinition(repo: string, site: InterfaceSit
 				throw new Error(`小工具名无效或重复：${name}`);
 			}
 			seen.add(name);
-			const dir = path.join(root, name);
-			const base = parse(await readFile(path.join(dir, 'definition.yaml'), 'utf8')) as Record<string, unknown>;
-			if (base._section !== section.name || !Array.isArray(base._sites)
-				|| base._sites.some((candidate) => candidate !== 'zh' && candidate !== 'commons')) {
-				throw new Error(`${name} 的站点或分组无效`);
+			const entry = await renderSiteGadget(root, name, section.name, site);
+			if (entry !== undefined) {
+				entries.push(entry);
 			}
-			if (!base._sites.includes(site)) {
-				continue;
-			}
-			let override: Record<string, unknown> = {};
-			try {
-				override = parse(await readFile(path.join(dir, `definition.${site}.yaml`), 'utf8')) as Record<string, unknown>;
-			} catch (error) {
-				if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
-					throw error;
-				}
-			}
-			if (override === null || Array.isArray(override) || typeof override !== 'object'
-				|| Object.keys(override).some((key) => key.startsWith('_'))) {
-				throw new Error(`${name} 的站点覆盖配置无效`);
-			}
-			entries.push(renderGadget(name, { ...base, ...override }));
 		}
 		if (entries.length) {
 			lines.push(`== ${section.name} ==\n${entries.join('\n')}`);
