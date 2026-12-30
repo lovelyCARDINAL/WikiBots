@@ -103,12 +103,56 @@ export function queueCategoryRedirectEdit(
 	return true;
 }
 
+/** Recompute all planned rewrites on a fresh revision after an edit conflict. */
+async function refreshCategoryRedirectEdit(
+	api: MediaWikiApi,
+	pageid: string,
+	edit: CategoryRedirectEdit,
+	{ site, deniesBotEdit }: CategoryRedirectEditOptions,
+): Promise<CategoryRedirectEdit | undefined> {
+	const label = `${site} ${pageid}`;
+	const { data } = await queryWithRetry<{
+		query?: { pages?: Record<string, CategoryRedirectMember> | CategoryRedirectMember[] };
+	}>(api, {
+		action: 'query',
+		pageids: pageid,
+		prop: 'revisions',
+		rvprop: 'ids|content|contentmodel',
+		rvslots: 'main',
+	}, { label: `${label} 获取最新版本` });
+	const latestPage = Object.values(data?.query?.pages ?? {})[0];
+	const revision = latestPage?.revisions?.[0];
+	if (edit.rewrites.some(({ transcludedDoc }) => transcludedDoc) && latestPage?.title !== edit.expectedTitle) {
+		console.warn(`${label} 跳过: 文档页名已变化或无法确认`);
+		return;
+	}
+	const latestContent = categoryRedirectSource(revision);
+	if (typeof latestContent !== 'string' || !revision?.revid || revision.revid === edit.revid) {
+		console.warn(`${label} 跳过: 编辑冲突后未取得可用的新版本`);
+		return;
+	}
+
+	const rewrites: CategoryRedirectRewrite[] = [];
+	let content = latestContent;
+	for (const rewrite of edit.rewrites) {
+		const updated = rewriteCategoryRedirect(content, rewrite, latestPage?.title, deniesBotEdit);
+		if (updated !== undefined) {
+			({ content } = updated);
+			rewrites.push(rewrite);
+		}
+	}
+	if (content !== latestContent) {
+		return { content, revid: revision.revid, rewrites };
+	}
+	return undefined;
+}
+
 export async function applyCategoryRedirectEdits(
 	api: MediaWikiApi,
 	edits: Record<number, CategoryRedirectEdit>,
 	options: CategoryRedirectEditOptions,
 ): Promise<void> {
-	const { site, concurrency, changeTag, formatSummary, deniesBotEdit } = options;
+	const { site, concurrency, changeTag, formatSummary } = options;
 	const applyOne = async ([pageid, edit]: [string, CategoryRedirectEdit]) => {
 		const label = `${site} ${pageid}`;
 		const submit = async ({ content, revid, rewrites }: CategoryRedirectEdit) => {
@@ -139,38 +183,9 @@ export async function applyCategoryRedirectEdits(
 				}
 			}
 
-			const { data } = await queryWithRetry<{
-				query?: { pages?: Record<string, CategoryRedirectMember> | CategoryRedirectMember[] };
-			}>(api, {
-				action: 'query',
-				pageids: pageid,
-				prop: 'revisions',
-				rvprop: 'ids|content|contentmodel',
-				rvslots: 'main',
-			}, { label: `${label} 获取最新版本` });
-			const latestPage = Object.values(data?.query?.pages ?? {})[0];
-			const revision = latestPage?.revisions?.[0];
-			if (edit.rewrites.some(({ transcludedDoc }) => transcludedDoc) && latestPage?.title !== edit.expectedTitle) {
-				console.warn(`${label} 跳过: 文档页名已变化或无法确认`);
-				return;
-			}
-			const latestContent = categoryRedirectSource(revision);
-			if (typeof latestContent !== 'string' || !revision?.revid || revision.revid === edit.revid) {
-				console.warn(`${label} 跳过: 编辑冲突后未取得可用的新版本`);
-				return;
-			}
-
-			const rewrites: CategoryRedirectRewrite[] = [];
-			let content = latestContent;
-			for (const rewrite of edit.rewrites) {
-				const updated = rewriteCategoryRedirect(content, rewrite, latestPage?.title, deniesBotEdit);
-				if (updated !== undefined) {
-					({ content } = updated);
-					rewrites.push(rewrite);
-				}
-			}
-			if (content !== latestContent) {
-				await submit({ content, revid: revision.revid, rewrites });
+			const refreshed = await refreshCategoryRedirectEdit(api, pageid, edit, options);
+			if (refreshed) {
+				await submit(refreshed);
 			}
 		} catch (error) {
 			if (warnPageProtection(error, label) || warnRestrictedPageRead(error, label)) {
