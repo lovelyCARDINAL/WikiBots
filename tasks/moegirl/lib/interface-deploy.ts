@@ -88,40 +88,15 @@ async function listFiles(dir: string): Promise<string[]> {
 	return files.sort();
 }
 
-export async function collectInterfacePages(
-	repo: string,
-	sites: readonly InterfaceSite[],
-	page: string,
-	includeEmpty = false,
-): Promise<InterfacePage[]> {
-	const dist = path.join(repo, 'dist');
-	const matches = new Map<string, InterfacePage>();
-	const matchFiles = new Map<string, string>();
-	const requestedPage = normalizeInterfacePage(page);
-	const add = async (site: InterfaceSite, title: string, file: string) => {
-		if (!isInterfaceResourceTitle(title) && !isInterfaceWidgetTitle(title)) {
-			throw new Error(`无法安全映射文件：${file}`);
-		}
-		if (requestedPage && canonicalInterfaceTitle(requestedPage) !== canonicalInterfaceTitle(title)) {
-			return;
-		}
-		const key = `${site}/${title}`;
-		const existing = matchFiles.get(key);
-		if (existing === file) {
-			return;
-		}
-		if (existing) {
-			throw new Error(`重复部署目标：${key}`);
-		}
-		const text = await readFile(file, 'utf8');
-		if (!includeEmpty && !text.trim()) {
-			console.warn(`跳过空的界面产物：${key}`);
-			return;
-		}
-		matches.set(key, { site, title, text });
-		matchFiles.set(key, file);
-	};
+type AddInterfacePage = (site: InterfaceSite, title: string, file: string) => Promise<void>;
 
+async function collectGadgetPages(
+	repo: string,
+	dist: string,
+	sites: readonly InterfaceSite[],
+	requestedPage: string,
+	add: AddInterfacePage,
+): Promise<void> {
 	// Gadget 的 _sites 和 _files 决定站点和资源。JSON 不经编译，使用 Git 中的源文件原文。
 	const gadgets = path.join(repo, 'src', 'gadgets');
 	const gadgetFiles = new Map<string, string>();
@@ -173,30 +148,75 @@ export async function collectInterfacePages(
 			}
 		}
 	}
+}
 
+async function collectSitePages(
+	repo: string,
+	dist: string,
+	site: InterfaceSite,
+	add: AddInterfacePage,
+): Promise<void> {
+	const widgetDist = path.join(dist, 'widgets', site);
+	const widgetFiles = await readdir(widgetDist, { withFileTypes: true });
+	for (const entry of widgetFiles) {
+		if (entry.isFile() && entry.name.endsWith('.wiki') && widgetName.test(entry.name.slice(0, -5))) {
+			await add(site, `Widget:${entry.name.slice(0, -5)}`, path.join(widgetDist, entry.name));
+		}
+	}
+	for (const scope of ['global', 'groups']) {
+		const base = path.join(dist, scope, site);
+		const files = (await listFiles(base)).filter((file) => !file.endsWith('.json'));
+		// TypeScript/PostCSS 不输出 JSON。仅全站脚本目录的 JSON 是站内资源。
+		if (scope === 'global') {
+			files.push(...(await listFiles(path.join(repo, 'src', scope, site))).filter((file) => file.endsWith('.json')));
+		}
+		for (const file of files.filter((file) => extension.test(file))) {
+			const filename = path.basename(file);
+			if (scope === 'groups' && !filename.startsWith('Group-')) {
+				throw new Error(`无法映射用户组文件：${file}`);
+			}
+			await add(site, `MediaWiki:${filename}`, file);
+		}
+	}
+}
+
+export async function collectInterfacePages(
+	repo: string,
+	sites: readonly InterfaceSite[],
+	page: string,
+	includeEmpty = false,
+): Promise<InterfacePage[]> {
+	const dist = path.join(repo, 'dist');
+	const matches = new Map<string, InterfacePage>();
+	const matchFiles = new Map<string, string>();
+	const requestedPage = normalizeInterfacePage(page);
+	const add = async (site: InterfaceSite, title: string, file: string) => {
+		if (!isInterfaceResourceTitle(title) && !isInterfaceWidgetTitle(title)) {
+			throw new Error(`无法安全映射文件：${file}`);
+		}
+		if (requestedPage && canonicalInterfaceTitle(requestedPage) !== canonicalInterfaceTitle(title)) {
+			return;
+		}
+		const key = `${site}/${title}`;
+		const existing = matchFiles.get(key);
+		if (existing === file) {
+			return;
+		}
+		if (existing) {
+			throw new Error(`重复部署目标：${key}`);
+		}
+		const text = await readFile(file, 'utf8');
+		if (!includeEmpty && !text.trim()) {
+			console.warn(`跳过空的界面产物：${key}`);
+			return;
+		}
+		matches.set(key, { site, title, text });
+		matchFiles.set(key, file);
+	};
+
+	await collectGadgetPages(repo, dist, sites, requestedPage, add);
 	for (const site of sites) {
-		const widgetDist = path.join(dist, 'widgets', site);
-		const widgetFiles = await readdir(widgetDist, { withFileTypes: true });
-		for (const entry of widgetFiles) {
-			if (entry.isFile() && entry.name.endsWith('.wiki') && widgetName.test(entry.name.slice(0, -5))) {
-				await add(site, `Widget:${entry.name.slice(0, -5)}`, path.join(widgetDist, entry.name));
-			}
-		}
-		for (const scope of ['global', 'groups']) {
-			const base = path.join(dist, scope, site);
-			const files = (await listFiles(base)).filter((file) => !file.endsWith('.json'));
-			// TypeScript/PostCSS 不输出 JSON。仅全站脚本目录的 JSON 是站内资源。
-			if (scope === 'global') {
-				files.push(...(await listFiles(path.join(repo, 'src', scope, site))).filter((file) => file.endsWith('.json')));
-			}
-			for (const file of files.filter((file) => extension.test(file))) {
-				const filename = path.basename(file);
-				if (scope === 'groups' && !filename.startsWith('Group-')) {
-					throw new Error(`无法映射用户组文件：${file}`);
-				}
-				await add(site, `MediaWiki:${filename}`, file);
-			}
-		}
+		await collectSitePages(repo, dist, site, add);
 	}
 
 	if (matches.size === 0 || !requestedPage && sites.some((site) => ![...matches.values()].some((entry) => entry.site === site))) {

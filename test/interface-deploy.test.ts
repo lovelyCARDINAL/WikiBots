@@ -69,6 +69,23 @@ test('interface fallback maps shared gadget assets, site globals, user groups an
 		await assert.rejects(collectInterfacePages(dir, ['commons'], 'Gadget-data.json'), /没有找到/);
 		await writeFile(path.join(dir, 'dist/global/zh/Common.js'), '');
 		await assert.rejects(collectInterfacePages(dir, ['zh'], 'Common.js'), /没有找到/);
+		assert.deepEqual(await collectInterfacePages(dir, ['zh'], 'Common.js', true), [
+			{ site: 'zh', title: 'MediaWiki:Common.js', text: '' },
+		]);
+		// The shared collector must still reject collisions across artifact types.
+		const duplicate = path.join(dir, 'dist/global/zh/Gadget-a.js');
+		await writeFile(duplicate, 'duplicate();');
+		await assert.rejects(collectInterfacePages(dir, ['zh'], 'Gadget-a.js'), /重复部署目标：zh\/MediaWiki:Gadget-a\.js/);
+		await rm(duplicate);
+		// File validation must fail even if a different specific page was requested.
+		const invalidGroup = path.join(dir, 'dist/groups/zh/sysop/Invalid.js');
+		await writeFile(invalidGroup, 'invalid();');
+		await assert.rejects(collectInterfacePages(dir, ['zh'], 'Gadget-a.js'), /无法映射用户组文件/);
+		await rm(invalidGroup);
+		const duplicateGadget = path.join(dir, 'dist/gadgets/b/Gadget-a.js');
+		await mkdir(path.dirname(duplicateGadget), { recursive: true });
+		await writeFile(duplicateGadget, 'duplicate();');
+		await assert.rejects(collectInterfacePages(dir, ['zh'], 'Widget:BatchEdit'), /重复小工具产物：Gadget-a\.js/);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
