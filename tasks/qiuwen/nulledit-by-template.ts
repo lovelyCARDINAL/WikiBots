@@ -1,4 +1,4 @@
-import type { MediaWikiApi } from 'wiki-saikou';
+import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
@@ -58,19 +58,12 @@ function parseRules(config: unknown): Rule[] {
 	});
 }
 
-async function selectPages(api: MediaWikiApi, rule: Rule): Promise<number[]> {
-	const { templates, namespaces, minAgeDays, excludeCategories } = rule;
-	const candidates = new Set<number>();
-	const excluded = new Set<number>();
+function transclusionQuery({ templates, namespaces, minAgeDays, excludeCategories }: Rule): MwApiParams {
 	const props = [
 		...minAgeDays === undefined ? [] : ['revisions'],
 		...excludeCategories.length ? ['categories'] : [],
 	];
-	let cutoff: number | undefined;
-	for await (const data of paginate<{
-		curtimestamp?: string;
-		query?: { pages?: TranscludingPage[] };
-	}>(api, {
+	return {
 		action: 'query',
 		generator: 'transcludedin',
 		titles: templates.join('|'),
@@ -81,7 +74,18 @@ async function selectPages(api: MediaWikiApi, rule: Rule): Promise<number[]> {
 		formatversion: 2,
 		...minAgeDays === undefined ? {} : { rvprop: 'timestamp', curtimestamp: true },
 		...excludeCategories.length ? { clcategories: excludeCategories.join('|'), cllimit: 'max' } : {},
-	})) {
+	};
+}
+
+async function selectPages(api: MediaWikiApi, rule: Rule): Promise<number[]> {
+	const { namespaces, minAgeDays } = rule;
+	const candidates = new Set<number>();
+	const excluded = new Set<number>();
+	let cutoff: number | undefined;
+	for await (const data of paginate<{
+		curtimestamp?: string;
+		query?: { pages?: TranscludingPage[] };
+	}>(api, transclusionQuery(rule))) {
 		if (data.warnings) {
 			throw new Error(`MediaWiki warned while querying template transclusions: ${JSON.stringify(data.warnings)}`);
 		}
