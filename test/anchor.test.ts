@@ -9,7 +9,7 @@ import Parser from 'wikiparser-node';
 import { BotMediaWikiApi, RateLimitBudgetExceededError } from '#lib/api/mediaWikiApi.ts';
 import logger from '#lib/runtime/logger.ts';
 import { isArchiveSubpagePath, runArchiveAnchorRepair } from '#lib/wiki/anchor/archive.ts';
-import { buildFuzzyAnchorMap, detectSectionChanges, extractAnchors, loadFixAnchorConfig, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
+import { buildFuzzyAnchorMap, detectSectionChanges, extractAnchors, findBrokenAnchorLinks, loadFixAnchorConfig, reduceSectionTitle, rewriteAnchorLinks } from '#lib/wiki/anchor/index.ts';
 import { runAnchorRepair } from '#lib/wiki/anchor/repair.ts';
 import { createVariantRenameResolver } from '#lib/wiki/anchor/variant.ts';
 import {
@@ -301,6 +301,30 @@ test('extractAnchors handles Moegirlpedia Template:Anchor, Template:锚, and Tem
 	assert.equal(all.has('多锚2'), true);
 	assert.equal(all.has('连续1'), true);
 	assert.equal(all.has('中断后'), false);
+});
+
+test('template anchor extraction preserves continuous and sparse positional parameter rules', () => {
+	const source = '{{MultiAnchor|一||3=三|named=忽略|7=七}}{{Anchor|八|忽略}}';
+	assert.deepEqual([...extractAnchors(source).all], ['一', '八']);
+	assert.deepEqual([...extractAnchors(source, { stopOnEmptyMultiArg: false }).all], ['一', '三', '七', '八']);
+});
+
+test('section links reject mixed archive targets and preserve explicit nopage', () => {
+	const titles = new Set(['Target']);
+	const templateNames = /^Template:Section_link$/i;
+	const archive = new Map([ ['Old', { title: 'Target/archive', anchor: 'New' }] ]);
+	const skipped: string[] = [];
+	const options = { templateNames, onMixedArchiveTargets: (template: string) => skipped.push(template) };
+	const mixed = '{{Section link|Target#Old|Keep}}';
+	assert.equal(rewriteAnchorLinks(mixed, titles, archive, false, undefined, options).content, mixed);
+	assert.deepEqual(skipped, [mixed]);
+	assert.equal(rewriteAnchorLinks('{{Section link||Old|nopage=no}}', titles, archive, true, undefined, options).content,
+		'{{Section link|Target/archive|New|nopage=no}}');
+	assert.equal(rewriteAnchorLinks('{{Section link||Old}}', titles, archive, true, undefined, options).content,
+		'{{Section link|Target/archive|New|nopage=yes}}');
+	assert.deepEqual(findBrokenAnchorLinks('[[Target#Old|label]] {{Section link|Target|Old}}', titles, new Set(['Old']), false, templateNames), [
+		'<nowiki>[[Target#Old|label]]</nowiki> 锚点（Old）已失效。',
+	]);
 });
 
 test('isArchiveSubpagePath matches date and prefixed archive paths while excluding drafts and normal subpages', () => {

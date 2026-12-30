@@ -43,6 +43,65 @@ function anchorDistanceScore(from: string, to: string): number {
 	return 2 * dist / (a.length + b.length || 1);
 }
 
+interface RenameCandidate {
+	score: number;
+	from: string;
+	to: string;
+}
+
+function buildRenameCandidates(removedList: string[], addedList: string[]): RenameCandidate[] {
+	const SIMILARITY_THRESHOLD = 0.75;
+	const candidates: RenameCandidate[] = [];
+	for (const from of removedList) {
+		for (const to of addedList) {
+			const score = anchorDistanceScore(from, to);
+			if (score < SIMILARITY_THRESHOLD) {
+				candidates.push({ score, from, to });
+			}
+		}
+	}
+	candidates.sort((x, y) => x.score - y.score);
+
+	return candidates;
+}
+
+function settleEqualScoreCandidates(
+	candidates: RenameCandidate[],
+	usedFrom: Set<string>,
+	usedTo: Set<string>,
+	renames: Map<string, string | null>,
+): void {
+	// Consider an equal-score group together, before claiming any of its endpoints.
+	const unsettled = candidates.filter(({ from }) => !usedFrom.has(from));
+	const fromCount = new Map<string, number>();
+	for (const { from } of unsettled) {
+		fromCount.set(from, (fromCount.get(from) ?? 0) + 1);
+	}
+	for (const [from, count] of fromCount) {
+		if (count > 1) {
+			// Null is an explicit veto, not an invitation to try a weaker candidate.
+			usedFrom.add(from);
+			renames.set(from, null);
+		}
+	}
+	const group = unsettled.filter(({ to }) => !usedTo.has(to));
+	const toCount = new Map<string, number>();
+	for (const { to } of group) {
+		toCount.set(to, (toCount.get(to) ?? 0) + 1);
+	}
+	for (const { from, to } of group) {
+		if (toCount.get(to) !== 1) {
+			usedFrom.add(from);
+			usedTo.add(to);
+			renames.set(from, null);
+		} else if (!usedFrom.has(from)) {
+			usedFrom.add(from);
+			usedTo.add(to);
+			renames.set(from, to);
+		}
+	}
+}
+
 /**
  * Compare two revisions of a page and return similarity-verified section renames and removed headings.
  */
@@ -58,17 +117,7 @@ function detectSectionChanges(
 		return { renames, removed: removedList };
 	}
 
-	const SIMILARITY_THRESHOLD = 0.75;
-	const candidates: Array<{ score: number; from: string; to: string }> = [];
-	for (const from of removedList) {
-		for (const to of addedList) {
-			const score = anchorDistanceScore(from, to);
-			if (score < SIMILARITY_THRESHOLD) {
-				candidates.push({ score, from, to });
-			}
-		}
-	}
-	candidates.sort((x, y) => x.score - y.score);
+	const candidates = buildRenameCandidates(removedList, addedList);
 
 	const usedFrom = new Set<string>();
 	const usedTo = new Set<string>();
@@ -77,35 +126,7 @@ function detectSectionChanges(
 		while (end < candidates.length && candidates[end].score === candidates[start].score) {
 			end++;
 		}
-		// Consider an equal-score group together, before claiming any of its endpoints.
-		const unsettled = candidates.slice(start, end).filter(({ from }) => !usedFrom.has(from));
-		const fromCount = new Map<string, number>();
-		for (const { from } of unsettled) {
-			fromCount.set(from, (fromCount.get(from) ?? 0) + 1);
-		}
-		for (const [from, count] of fromCount) {
-			if (count > 1) {
-				// Null is an explicit veto, not an invitation to try a weaker candidate.
-				usedFrom.add(from);
-				renames.set(from, null);
-			}
-		}
-		const group = unsettled.filter(({ to }) => !usedTo.has(to));
-		const toCount = new Map<string, number>();
-		for (const { to } of group) {
-			toCount.set(to, (toCount.get(to) ?? 0) + 1);
-		}
-		for (const { from, to } of group) {
-			if (toCount.get(to) !== 1) {
-				usedFrom.add(from);
-				usedTo.add(to);
-				renames.set(from, null);
-			} else if (!usedFrom.has(from)) {
-				usedFrom.add(from);
-				usedTo.add(to);
-				renames.set(from, to);
-			}
-		}
+		settleEqualScoreCandidates(candidates.slice(start, end), usedFrom, usedTo, renames);
 		start = end;
 	}
 
