@@ -142,6 +142,46 @@ export function checkedQuery(data: { query?: Query; warnings?: unknown }): Query
 	return data.query;
 }
 
+async function readTitleBatch(api: MediaWikiApi, batch: string[], revision?: 'content' | 'ids') {
+	const params: MwApiParams = {
+		titles: batch,
+		converttitles: true,
+		redirects: true,
+		prop: revision ? 'revisions' : 'info',
+		formatversion: 2,
+		...revision && { rvprop: revision === 'content' ? 'ids|content' : 'ids', rvslots: 'main' },
+	};
+	const links = new Map<string, string | undefined>();
+	const pages = new Map<string, WikiPage>();
+	for await (const data of paginate<{ query?: Query }>(api, params)) {
+		const query = checkedQuery(data);
+		if (!Array.isArray(query.pages) || revision !== 'content' && data.continue) {
+			throw new Error('读取模板时返回不完整的页面列表');
+		}
+		for (const { from, to, tofragment } of [...query.normalized ?? [], ...query.converted ?? [], ...query.redirects ?? []]) {
+			links.set(titleText(from), tofragment ? undefined : titleText(to));
+		}
+		for (const page of query.pages) {
+			const key = titleText(page.title);
+			// A metadata-only portion must not overwrite a revision already read.
+			if (page.revisions?.length || !pages.has(key)) {
+				pages.set(key, page);
+			}
+		}
+	}
+	return { links, pages };
+}
+
+function resolveTitleKey(title: string, links: ReadonlyMap<string, string | undefined>): string | undefined {
+	const visited = new Set<string>();
+	let key: string | undefined = title;
+	while (key && links.has(key) && !visited.has(key)) {
+		visited.add(key);
+		key = links.get(key);
+	}
+	return key && !visited.has(key) ? key : undefined;
+}
+
 /** Resolves only redirects without a section target, optionally accepting site-confirmed variants. */
 export async function resolveTitles(
 	api: MediaWikiApi,
@@ -152,46 +192,49 @@ export async function resolveTitles(
 	const uniqueTitles = sorted(titles);
 	const batchSize = revision === 'content' ? REVISION_CONTENT_BATCH_SIZE : BATCH_SIZE;
 	for (const batch of batches(uniqueTitles, batchSize)) {
-		const params: MwApiParams = {
-			titles: batch,
-			converttitles: true,
-			redirects: true,
-			prop: revision ? 'revisions' : 'info',
-			formatversion: 2,
-			...revision && { rvprop: revision === 'content' ? 'ids|content' : 'ids', rvslots: 'main' },
-		};
-		const links = new Map<string, string | undefined>();
-		const pages = new Map<string, WikiPage>();
-		for await (const data of paginate<{ query?: Query }>(api, params)) {
-			const query = checkedQuery(data);
-			if (!Array.isArray(query.pages) || revision !== 'content' && data.continue) {
-				throw new Error('读取模板时返回不完整的页面列表');
-			}
-			for (const { from, to, tofragment } of [...query.normalized ?? [], ...query.converted ?? [], ...query.redirects ?? []]) {
-				links.set(titleText(from), tofragment ? undefined : titleText(to));
-			}
-			for (const page of query.pages) {
-				const key = titleText(page.title);
-				// A metadata-only portion must not overwrite a revision already read.
-				if (page.revisions?.length || !pages.has(key)) {
-					pages.set(key, page);
-				}
-			}
-		}
+		const { links, pages } = await readTitleBatch(api, batch, revision);
 		for (const title of batch) {
-			const visited = new Set<string>();
-			let key: string | undefined = title;
-			while (key && links.has(key) && !visited.has(key)) {
-				visited.add(key);
-				key = links.get(key);
-			}
-			const page = key && !visited.has(key) ? pages.get(key) : undefined;
+			const key = resolveTitleKey(title, links);
+			const page = key ? pages.get(key) : undefined;
 			if (page && page.ns === 10 && page.pageid && !page.missing && !page.invalid) {
 				result.set(title, page);
 			}
 		}
 	}
 	return result;
+}
+
+function appendUnseenRedirects(pages: WikiPage[], visited: Set<string>, next: string[]): void {
+	for (const { redirects } of pages) {
+		for (const alias of redirects ?? []) {
+			const title = titleText(alias.title);
+			if (!alias.fragment && isTemplateTitle(title) && !visited.has(title)) {
+				visited.add(title);
+				next.push(title);
+			}
+		}
+	}
+}
+
+async function readRedirectLayer(api: MediaWikiApi, root: string, frontier: string[], visited: Set<string>): Promise<string[]> {
+	const next: string[] = [];
+	for (const batch of batches(frontier)) {
+		for await (const data of paginate<{ query?: Query }>(api, {
+			titles: batch,
+			prop: 'redirects',
+			rdnamespace: 10,
+			rdprop: 'title|fragment',
+			rdlimit: 'max',
+			formatversion: 2,
+		})) {
+			const { pages } = checkedQuery(data);
+			if (!Array.isArray(pages) || pages.some((page) => page.missing || page.invalid)) {
+				throw new Error(`无法完整读取 ${root} 的重定向`);
+			}
+			appendUnseenRedirects(pages, visited, next);
+		}
+	}
+	return next;
 }
 
 export async function readRedirects(api: MediaWikiApi, titles: string[]): Promise<Map<string, Set<string>>> {
@@ -202,31 +245,9 @@ export async function readRedirects(api: MediaWikiApi, titles: string[]): Promis
 		let frontier = [root];
 		const visited = new Set(frontier);
 		while (frontier.length) {
-			const next: string[] = [];
-			for (const batch of batches(frontier)) {
-				for await (const data of paginate<{ query?: Query }>(api, {
-					titles: batch,
-					prop: 'redirects',
-					rdnamespace: 10,
-					rdprop: 'title|fragment',
-					rdlimit: 'max',
-					formatversion: 2,
-				})) {
-					const { pages } = checkedQuery(data);
-					if (!Array.isArray(pages) || pages.some((page) => page.missing || page.invalid)) {
-						throw new Error(`无法完整读取 ${root} 的重定向`);
-					}
-					for (const { redirects } of pages) {
-						for (const alias of redirects ?? []) {
-							const title = titleText(alias.title);
-							if (!alias.fragment && isTemplateTitle(title) && !visited.has(title)) {
-								visited.add(title);
-								found.add(title);
-								next.push(title);
-							}
-						}
-					}
-				}
+			const next = await readRedirectLayer(api, root, frontier, visited);
+			for (const title of next) {
+				found.add(title);
 			}
 			frontier = next;
 		}
