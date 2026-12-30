@@ -2,11 +2,10 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import paginate from '#lib/api/paginate.ts';
-import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import type { MwAllUser, MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 import { deletePageById, removeDeletionTemplate } from '#lib/wiki/deletePage.ts';
-import { checkDeletionAuthors, isCurrentDeletionRevision } from '#lib/wiki/deletionEvidence.ts';
+import { processDeletionCandidates } from '#moegirl/lib/deletion-candidates.ts';
 
 async function pageDelete(api: MediaWikiApi, pageid: number) {
 	await deletePageById(api, pageid, '自动删除悬挂{{[[Template:ns2d|ns2d]]}}的用户页面');
@@ -50,19 +49,7 @@ await runTask('Clean/userpageDelete', async () => {
 	});
 	const pagelist = data?.query?.pages?.[0]?.transcludedin;
 	if (pagelist?.length) {
-		await mapLimit(
-			pagelist,
-			5,
-			async (page) => {
-				const { pageid } = page;
-				const result = await checkDeletionAuthors(api, pageid, 2, maintainlist);
-				if (result.status === 'eligible' && await isCurrentDeletionRevision(api, pageid, 2, result.title, result.revid)) {
-					await pageDelete(api, pageid);
-				} else if (result.status === 'ineligible') {
-					await cannotDelete(api, pageid);
-				}
-			},
-		);
+		await processDeletionCandidates(api, pagelist, 2, maintainlist, { 'delete': pageDelete, reject: cannotDelete });
 	} else {
 		console.log('The pages that embed the {{ns2d}} do not exist currently.');
 	}

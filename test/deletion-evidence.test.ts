@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
+import { saveOrDeleteTalkPage } from '#lib/wiki/deletePage.ts';
 import { checkOwnerNomination, checkDeletionAuthors, isCurrentDeletionRevision } from '#lib/wiki/deletionEvidence.ts';
+import { processDeletionCandidates } from '#moegirl/lib/deletion-candidates.ts';
 import { findNs2dNomination } from '../tasks/bwiki/valorant/lib/deleteNomination.ts';
 
 const owner = 'Example';
@@ -103,5 +105,66 @@ test('BWIKI requires the current revision, owner, and direct nomination to be vi
 	]) {
 		const { api } = mockApi(response);
 		assert.equal(await checkOwnerNomination(api, 1, findNs2dNomination), undefined);
+	}
+});
+
+test('talk-page deletion only falls back to revision-guarded blanking on pure permission denial', async () => {
+	for (const [codes, expected] of [
+		[ ['permissiondenied', 'cantdelete'], 'blank'],
+		[ ['missingtitle'], 'missing'],
+		[ ['permissiondenied', 'protectedpage'], 'throw'],
+		[ ['protectedpage'], 'throw'],
+	] as const) {
+		const writes: MwApiParams[] = [];
+		const api = {
+			post: () => Promise.resolve({ data: { query: { userinfo: { rights: ['delete'] } } } }),
+			postWithToken: (_token: string, params: MwApiParams) => {
+				writes.push(params);
+				if (params.action === 'delete') {
+					return Promise.reject(new MediaWikiApiError(codes.map((code) => ({ code, text: code }))));
+				}
+				return Promise.resolve({ data: { edit: { result: 'Success' } } });
+			},
+		} as unknown as MediaWikiApi;
+		const result = saveOrDeleteTalkPage(api, { title: 'Talk:Example', content: ' ', baseRevisionId: 4, allowDelete: true, summary: 'test' });
+		if (expected === 'throw') {
+			await assert.rejects(result, MediaWikiApiError);
+			assert.equal(writes.length, 1);
+		} else if (expected === 'missing') {
+			assert.deepEqual(await result, { deleted: true, alreadyMissing: true });
+			assert.equal(writes.length, 1);
+		} else {
+			assert.deepEqual(await result, { deleted: false });
+			assert.equal(writes.length, 2);
+			assert.equal(writes[1].baserevid, 4);
+			assert.equal(writes[1].nocreate, true);
+			assert.equal(writes[1].text, ' ');
+		}
+	}
+});
+
+test('shared deletion processing retains unknown and changed candidates and rejects only ineligible ones', async () => {
+	for (const [responses, expected] of [
+		[ [page([revision(1, owner), revision(3, maintainer, '', 1)]), page([], undefined)], ['delete'] ],
+		[ [page([revision(1, owner), revision(3, maintainer, '', 1)]), page([], undefined, { lastrevid: 4 })], [] ],
+		[ [page([revision(1, 'SomeoneElse')])], ['reject'] ],
+		[ [{}], [] ],
+	] as const) {
+		const { api, requests } = mockApi(...responses);
+		const actions: string[] = [];
+		await processDeletionCandidates(api, [{ pageid: 1 }], 2, new Set([maintainer]), {
+			'delete': (_api, pageid) => {
+				assert.equal(pageid, 1);
+				actions.push('delete');
+				return Promise.resolve();
+			},
+			reject: (_api, pageid) => {
+				assert.equal(pageid, 1);
+				actions.push('reject');
+				return Promise.resolve();
+			},
+		});
+		assert.deepEqual(actions, expected);
+		assert.equal(requests.length, responses.length);
 	}
 });
