@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { resolveTitles } from '#qiuwen/lib/navbox.ts';
+import { readRedirects, resolveTitles } from '#qiuwen/lib/navbox.ts';
 import { fixNavboxNames, planNavboxName } from '../tasks/qiuwen/navbox-fix-name.ts';
 
 const calls = new Map([
@@ -315,4 +315,41 @@ test('Source lookup batches 500 Qiuwen titles and retains redirects and revision
 	const pages = await resolveTitles(api, titles, 'content');
 	assert.equal(pages.get(titles[0])?.revisions?.[0].slots?.main?.content, 'source');
 	assert.deepEqual(requests, [500, 500]);
+});
+
+test('title resolution rejects cycles, fragment redirects and non-template targets', async () => {
+	const page = { title: 'Template:Good', ns: 10, pageid: 7 };
+	const api = {
+		post: () => Promise.resolve({ data: { query: {
+			redirects: [
+				{ from: 'Template:Alias', to: 'Template:Good' },
+				{ from: 'Template:A', to: 'Template:B' },
+				{ from: 'Template:B', to: 'Template:A' },
+				{ from: 'Template:Section', to: 'Template:Good', tofragment: 'X' },
+				{ from: 'Template:Other', to: 'Other' },
+			],
+			pages: [page, { title: 'Other', ns: 0, pageid: 8 }],
+		} } }),
+	} as unknown as MediaWikiApi;
+	const titles = ['Template:A', 'Template:Alias', 'Template:Section', 'Template:Other'];
+	assert.deepEqual([...await resolveTitles(api, titles)], [ ['Template:Alias', page] ]);
+});
+
+test('redirect discovery traverses each valid alias layer exactly once', async () => {
+	const queries: string[][] = [];
+	const api = {
+		post: (params: MwApiParams) => {
+			const titles = params.titles as string[];
+			queries.push(titles);
+			const redirects = titles[0] === 'Template:Root'
+				? [{ title: 'Template:A' }, { title: 'Template:Section', fragment: 'X' }, { title: 'Other' }]
+				: titles[0] === 'Template:A'
+					? [{ title: 'Template:B' }, { title: 'Template:Root' }]
+					: [{ title: 'Template:A' }];
+			return Promise.resolve({ data: { query: { pages: [{ redirects }] } } });
+		},
+	} as unknown as MediaWikiApi;
+	const result = await readRedirects(api, ['Template:Root']);
+	assert.deepEqual([...result.get('Template:Root')!], ['Template:A', 'Template:B']);
+	assert.deepEqual(queries, [ ['Template:Root'], ['Template:A'], ['Template:B'] ]);
 });
