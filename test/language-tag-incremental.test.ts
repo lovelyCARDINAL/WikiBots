@@ -20,6 +20,27 @@ const key = languageTagRulesKey(rules);
 const finding: Finding = { language: 'ja', template: 'Lj', reason: '疑似简体字', characters: '书', snippet: '书' };
 const snapshot = parseLanguageTagSnapshot(JSON.stringify({ rulesKey: key, reportPageId: 95, scannedPageIds: [1], findings: { 1: [finding], 2: [finding], 3: [finding] } }));
 
+test('Snapshot validates metadata, page IDs and individual findings independently', () => {
+	const valid = { rulesKey: key, scannedAt: start, reportPageId: 95, scannedPageIds: [1], findings: { 1: [{ ...finding, code: 'ja', part: 'text' }] } };
+	assert.deepEqual(parseLanguageTagSnapshot(JSON.stringify(valid)), valid);
+	for (const invalid of [
+		null,
+		[],
+		{ ...valid, rulesKey: 1 },
+		{ ...valid, scannedAt: null },
+		{ ...valid, reportPageId: -1 },
+		{ ...valid, scannedPageIds: [0] },
+		{ ...valid, findings: [] },
+		{ ...valid, findings: { '01': [finding] } },
+		{ ...valid, findings: { 9007199254740992: [finding] } },
+		{ ...valid, findings: { 1: [{ ...finding, language: 'invalid' }] } },
+		{ ...valid, findings: { 1: [{ ...finding, part: null }] } },
+		{ ...valid, findings: { 1: [{ ...finding, reason: 1 }] } },
+	]) {
+		assert.throws(() => parseLanguageTagSnapshot(JSON.stringify(invalid)), /无效/);
+	}
+});
+
 test('Only a compatible GitHub snapshot and checkpoint permit an incremental scan', () => {
 	assert.equal(getLanguageTagCutoff(undefined, start, key, key), undefined);
 	assert.equal(getLanguageTagCutoff(previous, start, undefined, key), undefined);

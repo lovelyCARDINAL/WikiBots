@@ -59,26 +59,47 @@ export function getLanguageTagCutoff(previous: string | undefined, current: stri
 	return timestamp <= Date.parse(current) && storedKey === key ? timestamp : undefined;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+const findingLanguages = new Set(['en', 'ja', 'ko', 'vi', 'zh']);
+
 function isFinding(value: unknown): value is Finding {
-	if (!value || typeof value !== 'object' || Array.isArray(value)) {
+	if (!isRecord(value) || typeof value.language !== 'string' || !findingLanguages.has(value.language)) {
 		return false;
 	}
-	const fields = value as Record<string, unknown>;
-	return (fields.language === 'en' || fields.language === 'ja' || fields.language === 'ko' || fields.language === 'vi' || fields.language === 'zh')
-		&& (fields.code === undefined || typeof fields.code === 'string')
-		&& (fields.part === undefined || typeof fields.part === 'string')
-		&& ['template', 'reason', 'characters', 'snippet'].every((key) => typeof fields[key] === 'string');
+	return ['code', 'part'].every((key) => value[key] === undefined || typeof value[key] === 'string')
+		&& ['template', 'reason', 'characters', 'snippet'].every((key) => typeof value[key] === 'string');
+}
+
+function hasValidSnapshotMetadata(value: Record<string, unknown>): boolean {
+	const { rulesKey, scannedAt, reportPageId } = value;
+	if (typeof rulesKey !== 'string') {
+		return false;
+	}
+	if (scannedAt !== undefined && (typeof scannedAt !== 'string' || !Number.isFinite(Date.parse(scannedAt)))) {
+		return false;
+	}
+	return reportPageId === undefined || isValidLanguageTagPageId(reportPageId);
+}
+
+function hasValidSnapshotFindings(value: unknown): boolean {
+	if (!isRecord(value)) {
+		return false;
+	}
+	return Object.entries(value).every(([id, entries]) => {
+		const validId = /^[1-9]\d*$/u.test(id) && isValidLanguageTagPageId(Number(id));
+		return validId && Array.isArray(entries) && entries.every(isFinding);
+	});
 }
 
 export function parseLanguageTagSnapshot(content: string): StoredFindings {
 	const value: unknown = JSON.parse(content);
-	if (value && typeof value === 'object' && 'rulesKey' in value && typeof value.rulesKey === 'string'
-		&& (!('scannedAt' in value) || typeof value.scannedAt === 'string' && Number.isFinite(Date.parse(value.scannedAt)))
-		&& (!('reportPageId' in value) || isValidLanguageTagPageId(value.reportPageId))
-		&& 'scannedPageIds' in value && Array.isArray(value.scannedPageIds) && value.scannedPageIds.every(isValidLanguageTagPageId)
-		&& 'findings' in value && value.findings && typeof value.findings === 'object' && !Array.isArray(value.findings)
-		&& Object.entries(value.findings).every(([id, entries]) => /^[1-9]\d*$/u.test(id) && Number.isSafeInteger(Number(id)) && Array.isArray(entries) && entries.every(isFinding))) {
-		return value as StoredFindings;
+	if (isRecord(value) && hasValidSnapshotMetadata(value)
+		&& Array.isArray(value.scannedPageIds) && value.scannedPageIds.every(isValidLanguageTagPageId)
+		&& hasValidSnapshotFindings(value.findings)) {
+		return value as unknown as StoredFindings;
 	}
 	throw new Error(`无效的语言标记巡查数据：${snapshotPath}`);
 }
