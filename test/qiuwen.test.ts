@@ -334,6 +334,32 @@ describe('qiuwen tasks', () => {
 			'<noinclude>[[Category:新分类]]</noinclude>\n<includeonly>[[Category:新分类|用户排序键]]</includeonly>');
 	});
 
+	it('does not retry a moved documentation page after an edit conflict', async () => {
+		const title = 'Template:Example/doc';
+		const content = '<includeonly>[[Category:旧分类]]</includeonly>';
+		const submitted: FormData[] = [];
+		const api = client(async (request) => {
+			assert.ok(request instanceof Request);
+			if (request.method === 'GET') {
+				return json({ query: { tokens: { csrftoken: 'test-token' } } });
+			}
+			const body = await request.formData();
+			if (body.get('prop') === 'info') {
+				return json({ query: { pages: [{ pageid: 47, title }] } });
+			}
+			if (body.get('prop') === 'revisions') {
+				return json({ query: { pages: [{ pageid: 47, title: 'Template:Moved/doc', revisions: [{ revid: 200, slots: { main: { content } } }] }] } });
+			}
+			submitted.push(body);
+			return json({ errors: [{ code: 'editconflict', text: 'A newer revision exists' }] });
+		});
+		const pending: Record<number, CategoryRedirectEdit> = {};
+		const rewrite = createQiuwenCategoryRedirectRewrite('Category:旧分类', '新分类', new Set(['旧分类']));
+		assert.ok(queueCategoryRedirectEdit(pending, { pageid: 47, title, ns: 10, revisions: [{ revid: 99, content }], transcludedDoc: true }, rewrite));
+		await applyRedirectEdits(api, pending);
+		assert.deepEqual(submitted.map((body) => body.get('baserevid')), ['99']);
+	});
+
 	it('reselects the Catnav parent using the current page title after an edit conflict', async () => {
 		const edits: FormData[] = [];
 		const source = '{{Catnav|旧分类|新页名}}';
