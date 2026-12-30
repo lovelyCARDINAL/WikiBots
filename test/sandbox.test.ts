@@ -109,3 +109,51 @@ for (const blockedAction of ['delete', 'edit']) {
 		}
 	});
 }
+
+test('Sunday cleanup deletes only sandbox subpages older than 90 days and preserves recent public edits', async (t) => {
+	const now = Date.parse('2026-11-29T12:00:00Z');
+	t.mock.method(Date, 'now', () => now);
+	const stamp = (days: number) => new Date(now - days * 86_400_000).toISOString();
+	const actions: Array<[string, string]> = [];
+	const api = new BotMediaWikiApi({
+		baseURL: 'https://wiki.example.invalid/api.php',
+		fexiosConfigs: {
+			fetch: async (request) => {
+				assert.ok(request instanceof Request);
+				if (request.method === 'GET') {
+					return Response.json({ query: { tokens: { csrftoken: 'mock-csrf' } } });
+				}
+				const params = await request.formData();
+				const action = String(params.get('action') ?? new URL(request.url).searchParams.get('action'));
+				if (action === 'delete') {
+					const title = String(params.get('title'));
+					actions.push([action, title]);
+					return Response.json({ 'delete': { title } });
+				}
+				assert.equal(action, 'query');
+				if (params.get('gapprefix') === '沙盒/') {
+					return Response.json({ query: { pages: [
+						{ title: 'Template:沙盒/old', revisions: [{ timestamp: stamp(91) }] },
+						{ title: 'Template:沙盒/edge', revisions: [{ timestamp: stamp(90) }] },
+						{ title: 'Template:沙盒/styles.css', revisions: [{ timestamp: stamp(120) }] },
+					] } });
+				}
+				if (params.get('gapprefix') === 'Sandbox/') {
+					return Response.json({ query: { pages: [
+						{ title: 'Template:Sandbox/new', revisions: [{ timestamp: stamp(5) }] },
+					] } });
+				}
+				if (!params.has('inprop')) {
+					return Response.json({ query: { pages: [{ revisions: [] }] } });
+				}
+				return Response.json({ query: { pages: [{
+					title: 'Draft:沙盒', revisions: [{ content: 'Recent manual edit' }],
+					touched: new Date(now - 5 * 60_000).toISOString(),
+					protection: [{ type: 'move', level: 'sysop' }],
+				}] } });
+			},
+		},
+	});
+	await cleanSandboxes(api);
+	assert.deepEqual(actions, [ ['delete', 'Template:沙盒/old'] ]);
+});
