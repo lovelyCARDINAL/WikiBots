@@ -47,93 +47,111 @@ function pageEdit(api: MediaWikiApi, title: string, recreating = false) {
 	});
 }
 
-export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
-	const skippedTitles = new Set<string>();
-	if (isUtcSunday()) {
-		const sandboxTitles = ['Draft:沙盒', 'Template:沙盒'];
-		const sandboxRevisions = await mapLimit(sandboxTitles, 2, async (title) => {
-			const { data } = await api.post<{
-				query?: { pages?: Array<{ revisions?: Array<unknown> }> };
-			}>({
-				prop: 'revisions',
-				titles: title,
-				rvprop: '',
-				rvlimit: 'max',
-			}, {
-				retry: 15,
-			});
-			const page = data.query?.pages?.[0];
-			if (!page) {
-				throw new Error(`Missing revision count response for ${title}`);
-			}
-			const count = page.revisions?.length ?? 0;
-			console.info(`${title} has ${count} revisions.`);
-			return { title, count };
+function readSandboxRevisionCounts(api: MediaWikiApi) {
+	const sandboxTitles = ['Draft:沙盒', 'Template:沙盒'];
+	return mapLimit(sandboxTitles, 2, async (title) => {
+		const { data } = await api.post<{
+			query?: { pages?: Array<{ revisions?: Array<unknown> }> };
+		}>({
+			prop: 'revisions',
+			titles: title,
+			rvprop: '',
+			rvlimit: 'max',
+		}, {
+			retry: 15,
 		});
+		const page = data.query?.pages?.[0];
+		if (!page) {
+			throw new Error(`Missing revision count response for ${title}`);
+		}
+		const count = page.revisions?.length ?? 0;
+		console.info(`${title} has ${count} revisions.`);
+		return { title, count };
+	});
+}
 
-		const prefix = ['沙盒/', 'Sandbox/'];
-		const deletePages = (await mapLimit(prefix, 2, async (gapprefix) => {
-			const result: Array<[string, string]> = [];
-			for await (const data of paginate<{
-				query?: { pages?: Array<{ title: string; revisions?: Array<{ timestamp?: string }> }> };
-			}>(api, {
-				prop: 'revisions',
-				generator: 'allpages',
-				rvprop: 'timestamp',
-				gapprefix,
-				gapnamespace: '10',
-				gaplimit: 'max',
-			})) {
-				for (const { title, revisions } of data?.query?.pages ?? []) {
-					const timestamp = revisions?.[0]?.timestamp;
-					if (timestamp && elapsedDays(timestamp) > 90 && !Object.keys(PAGE_MAP).includes(title)) {
-						result.push([title, timestamp]);
-					}
-				}
-			}
-			return result;
-		})).flat();
-
-		for (const { title, count } of sandboxRevisions) {
-			if (count > 2000) {
-				const deletion = await postWithTokenOrSkipProtected<{ delete?: { title?: string } }>(api, 'csrf', {
-					action: 'delete',
-					title,
-					reason: '沙盒清理作业：删除并重建版本过多的公共沙盒。',
-					tags: 'Bot',
-					watchlist: 'nochange',
-				}, {
-					retry: 50,
-					confirm(data) {
-						if (!data?.delete?.title) {
-							throw new Error(`Could not confirm deletion of ${title}`);
-						}
-					},
-				});
-				if (!deletion) {
-					warnWriteDependency(`重建 ${title}`, '原沙盒受保护，未删除。');
-					skippedTitles.add(title);
-					continue;
-				}
-				if (!await pageEdit(api, title, true)) {
-					markTaskIncomplete(`恢复 ${title}`, '原沙盒已删除，重建被保护拒绝；请人工恢复。');
-					skippedTitles.add(title);
+async function readStaleSandboxSubpages(api: MediaWikiApi): Promise<Array<[string, string]>> {
+	const prefix = ['沙盒/', 'Sandbox/'];
+	return (await mapLimit(prefix, 2, async (gapprefix) => {
+		const result: Array<[string, string]> = [];
+		for await (const data of paginate<{
+			query?: { pages?: Array<{ title: string; revisions?: Array<{ timestamp?: string }> }> };
+		}>(api, {
+			prop: 'revisions',
+			generator: 'allpages',
+			rvprop: 'timestamp',
+			gapprefix,
+			gapnamespace: '10',
+			gaplimit: 'max',
+		})) {
+			for (const { title, revisions } of data?.query?.pages ?? []) {
+				const timestamp = revisions?.[0]?.timestamp;
+				if (timestamp && elapsedDays(timestamp) > 90 && !Object.keys(PAGE_MAP).includes(title)) {
+					result.push([title, timestamp]);
 				}
 			}
 		}
+		return result;
+	})).flat();
+}
 
-		console.info(`There are ${deletePages.length} pages to delete.`);
-		await mapLimit(deletePages, 5, async ([title, timestamp]) => {
-			await safePostWithToken(api, 'csrf', {
+async function resetOversizedSandboxes(
+	api: MediaWikiApi,
+	sandboxRevisions: Awaited<ReturnType<typeof readSandboxRevisionCounts>>,
+	skippedTitles: Set<string>,
+): Promise<void> {
+	for (const { title, count } of sandboxRevisions) {
+		if (count > 2000) {
+			const deletion = await postWithTokenOrSkipProtected<{ delete?: { title?: string } }>(api, 'csrf', {
 				action: 'delete',
 				title,
-				reason: `沙盒清理作业：最后编辑时间 ${timestamp} 超过90日。如有需要请联系管理员恢复页面。`,
+				reason: '沙盒清理作业：删除并重建版本过多的公共沙盒。',
 				tags: 'Bot',
 				watchlist: 'nochange',
 			}, {
 				retry: 50,
+				confirm(data) {
+					if (!data?.delete?.title) {
+						throw new Error(`Could not confirm deletion of ${title}`);
+					}
+				},
 			});
+			if (!deletion) {
+				warnWriteDependency(`重建 ${title}`, '原沙盒受保护，未删除。');
+				skippedTitles.add(title);
+				continue;
+			}
+			if (!await pageEdit(api, title, true)) {
+				markTaskIncomplete(`恢复 ${title}`, '原沙盒已删除，重建被保护拒绝；请人工恢复。');
+				skippedTitles.add(title);
+			}
+		}
+	}
+}
+
+async function deleteStaleSandboxSubpages(api: MediaWikiApi, deletePages: Array<[string, string]>): Promise<void> {
+	console.info(`There are ${deletePages.length} pages to delete.`);
+	await mapLimit(deletePages, 5, async ([title, timestamp]) => {
+		await safePostWithToken(api, 'csrf', {
+			action: 'delete',
+			title,
+			reason: `沙盒清理作业：最后编辑时间 ${timestamp} 超过90日。如有需要请联系管理员恢复页面。`,
+			tags: 'Bot',
+			watchlist: 'nochange',
+		}, {
+			retry: 50,
 		});
+	});
+}
+
+export async function cleanSandboxes(api: MediaWikiApi): Promise<void> {
+	const skippedTitles = new Set<string>();
+	if (isUtcSunday()) {
+		// Complete both lookups before any destructive operation.
+		const sandboxRevisions = await readSandboxRevisionCounts(api);
+		const deletePages = await readStaleSandboxSubpages(api);
+		await resetOversizedSandboxes(api, sandboxRevisions, skippedTitles);
+		await deleteStaleSandboxSubpages(api, deletePages);
 	}
 
 	const pages = await fetchReadableRevisionPages<{
