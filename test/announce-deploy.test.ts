@@ -618,3 +618,19 @@ test('MoeSkin preserves manual group notes on expiry or aborts on unknown list c
 		assert.throws(() => renderAllnoticeForSkin('moeskin', items, {}, shell(unknown)), /topNotice-discussing.*中止/);
 	}
 });
+
+test('MoeSkin distinguishes partial activation of commented groups from standalone notes and duplicate active groups', () => {
+	const items = { pinnedAnnouncements: [], newAnnouncements: [], newNotices: [], discussing: [], voting: ['[[萌娘百科 talk:提案/讨论中提案/新提案|新提案]]'], voted: [], passedRecently: [], failedRecently: [] };
+	const discussing = '<div id="topNotice-discussing"><h2>讨论中事项</h2><ul></ul></div>';
+	const voting = '<div id="topNotice-voting"><h2>投票中事项</h2><ul></ul></div>';
+	const voted = '<div id="topNotice-voted"><h2>已结束投票</h2><ul></ul></div>';
+	const note = '<!--独立编者注-->';
+	const shell = (body: string) => '<div id="topNotice-pinnedAnnouncement"><h2>公告</h2><ul></ul></div>'
+		+ `\n<div id="topNotice">\n${body}\n<hr></div>`;
+	const next = renderAllnoticeForSkin('moeskin', items, {}, shell(`${discussing}\n${note}\n<!--${voting}\n${voted}-->`));
+	assert.ok(next.includes('<div id="topNotice-voting"><h2>投票中事项</h2><ul>\n<li>[[萌娘百科 talk:提案/讨论中提案/新提案|新提案]]</li>\n</ul></div>'));
+	assert.ok(next.includes(`<!--${voted}-->`));
+	assert.equal(next.split(note).length, 2);
+	assert.equal(renderAllnoticeForSkin('moeskin', items, {}, next), next);
+	assert.throws(() => renderAllnoticeForSkin('moeskin', items, {}, shell(`${discussing}\n${discussing}`)), /topNotice-discussing.*中止/);
+});

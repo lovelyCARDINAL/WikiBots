@@ -741,6 +741,40 @@ function findUncommentedDivStart(html: string, id: 'topNotice-pinnedAnnouncement
 	return null;
 }
 
+function parseMoeskinCommentBlock(raw: string): ParsedMoeskinCommentBlock | undefined {
+	const groups = new Set<MoeskinGroupKey>();
+	const groupDivs: Partial<Record<MoeskinGroupKey, string>> = {};
+	for (const inner of scanTopNoticeGroupTokens(raw.slice(4, -3))) {
+		if (inner.kind === 'group') {
+			groups.add(inner.group);
+			groupDivs[inner.group] = inner.raw;
+		}
+	}
+	return groups.size > 0 ? { raw, groups, groupDivs } : undefined;
+}
+
+function readActiveMoeskinGroup(result: ParsedMoeskinContent, group: MoeskinGroupKey, raw: string): void {
+	const parts = extractDivParts(raw);
+	if (!parts || result.groupBeforeUl[group] !== undefined) {
+		throw new Error(`#topNotice-${group} 结构异常，已中止以避免误覆写`);
+	}
+	result.groupBeforeUl[group] = parts.beforeUl;
+	result.groupAfterUl[group] = parts.afterUl;
+	for (const li of readListItems(parts.ulInner, `topNotice-${group}`)) {
+		if (li.startsWith('<!--')) {
+			result.manualGroupItems[group].push(li);
+			continue;
+		}
+		result.activeGroupLis[group].push(li);
+		const key = parseLinkTargetKey(li);
+		if (key && isBotTrackedTopNoticeKey(key)) {
+			result.existingTopNoticeLiByKey.set(key, li);
+		} else {
+			result.manualGroupItems[group].push(li);
+		}
+	}
+}
+
 function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 	const result: ParsedMoeskinContent = {
 		leadingPrefix: '',
@@ -828,43 +862,17 @@ function parseMoeskinContent(currentContent: string): ParsedMoeskinContent {
 	const standaloneComments: string[] = [];
 
 	for (const token of tokens) {
-		if (token.kind === 'comment') {
-			const groups = new Set<MoeskinGroupKey>();
-			const groupDivs: Partial<Record<MoeskinGroupKey, string>> = {};
-			for (const inner of scanTopNoticeGroupTokens(token.raw.slice(4, -3))) {
-				if (inner.kind === 'group') {
-					groups.add(inner.group);
-					groupDivs[inner.group] = inner.raw;
-				}
-			}
-			if (groups.size > 0) {
-				result.commentBlocks.push({ raw: token.raw, groups, groupDivs });
-				groupLikeRanges.push({ start: token.start, end: token.end });
-			} else {
-				standaloneComments.push(token.raw);
-			}
+		if (token.kind === 'group') {
+			readActiveMoeskinGroup(result, token.group, token.raw);
 		} else {
-			groupLikeRanges.push({ start: token.start, end: token.end });
-			const parts = extractDivParts(token.raw);
-			if (!parts || result.groupBeforeUl[token.group] !== undefined) {
-				throw new Error(`#topNotice-${token.group} 结构异常，已中止以避免误覆写`);
+			const block = parseMoeskinCommentBlock(token.raw);
+			if (!block) {
+				standaloneComments.push(token.raw);
+				continue;
 			}
-			result.groupBeforeUl[token.group] = parts.beforeUl;
-			result.groupAfterUl[token.group] = parts.afterUl;
-			for (const li of readListItems(parts.ulInner, `topNotice-${token.group}`)) {
-				if (li.startsWith('<!--')) {
-					result.manualGroupItems[token.group].push(li);
-					continue;
-				}
-				result.activeGroupLis[token.group].push(li);
-				const key = parseLinkTargetKey(li);
-				if (key && isBotTrackedTopNoticeKey(key)) {
-					result.existingTopNoticeLiByKey.set(key, li);
-				} else {
-					result.manualGroupItems[token.group].push(li);
-				}
-			}
+			result.commentBlocks.push(block);
 		}
+		groupLikeRanges.push({ start: token.start, end: token.end });
 	}
 
 	if (groupLikeRanges.length > 0) {
