@@ -316,6 +316,50 @@ function hoistOrDeduplicateConverter(
 	}
 }
 
+type LocalRule = { tpl: TranscludeToken; param: string; rule: NormalizedConversionRule };
+type ResolvedGroups = Map<string, { group: string; originalName: string }>;
+
+function collectTemplateRules(tpl: TranscludeToken, ctx: NoteTAContext, localRules: LocalRule[]): ResolvedGroups {
+	const resolvedGroups = new Map<string, { group: string; originalName: string }>();
+	for (const param of tpl.getKeys()) {
+		const arg = tpl.getArg(param);
+		const value = arg?.value.trim();
+		if (!arg || !value) {
+			continue;
+		}
+		if (/^G[1-9]\d*$/.test(param)) {
+			const group = resolveGroupParam(arg, value, ctx);
+			if (group && ACTIVE_GROUP_PARAM.test(param)) {
+				resolvedGroups.set(param, { group, originalName: value });
+			}
+		} else if (/^(?:[1-9]|[12]\d|30)$/.test(param)) {
+			const rule = normalizeConversionRule(value, ctx.allowedLangs);
+			if (rule) {
+				localRules.push({ tpl, param, rule });
+				ctx.seenNoteTARules.add(rule.normalized);
+				registerRuleTerms(rule, ctx);
+			}
+		}
+	}
+	return resolvedGroups;
+}
+
+function deduplicateTemplateGroups(tpl: TranscludeToken, resolvedGroups: ResolvedGroups, ctx: NoteTAContext): void {
+	// NoteTA applies groups in numeric order. Keep the last occurrence so an
+	// intervening group cannot change the winning conversion after deduplication.
+	const keptNames = new Map<string, string>();
+	for (const [param, { group, originalName }] of [...resolvedGroups].sort(([left], [right]) => Number(right.slice(1)) - Number(left.slice(1)))) {
+		const keptName = keptNames.get(group);
+		if (keptName === undefined) {
+			keptNames.set(group, originalName);
+		} else if (tpl.getArgs(param).size === 1 && !tpl.getArg(param)?.querySelector('comment')) {
+			tpl.removeArg(param);
+			ctx.summaryParts.push(`移除重复的公共转换组：${originalName}=${keptName}`);
+			ctx.changed = true;
+		}
+	}
+}
+
 /**
  * Clean up an article's `{{NoteTA}}` templates, hoist `-{A|...}-`/`-{H|...}-`
  * conversion blocks, and strip redundant inline `-{...}-` conversions when safe.
@@ -344,46 +388,14 @@ function processNoteTAArticle(
 	};
 
 	const noteTATokens: TranscludeToken[] = [];
-	const localRules: Array<{ tpl: TranscludeToken; param: string; rule: NormalizedConversionRule }> = [];
+	const localRules: LocalRule[] = [];
 	for (const tpl of root.querySelectorAll<TranscludeToken>('template')) {
 		if (!noteTATemplateSet.has(tpl.name)) {
 			continue;
 		}
 		noteTATokens.push(tpl);
-		const resolvedGroups = new Map<string, { group: string; originalName: string }>();
-		for (const param of tpl.getKeys()) {
-			const arg = tpl.getArg(param);
-			const value = arg?.value.trim();
-			if (!arg || !value) {
-				continue;
-			}
-			if (/^G[1-9]\d*$/.test(param)) {
-				const group = resolveGroupParam(arg, value, ctx);
-				if (group && ACTIVE_GROUP_PARAM.test(param)) {
-					resolvedGroups.set(param, { group, originalName: value });
-				}
-			} else if (/^(?:[1-9]|[12]\d|30)$/.test(param)) {
-				const rule = normalizeConversionRule(value, allowedLangs);
-				if (rule) {
-					localRules.push({ tpl, param, rule });
-					ctx.seenNoteTARules.add(rule.normalized);
-					registerRuleTerms(rule, ctx);
-				}
-			}
-		}
-		// NoteTA applies groups in numeric order. Keep the last occurrence so an
-		// intervening group cannot change the winning conversion after deduplication.
-		const keptNames = new Map<string, string>();
-		for (const [param, { group, originalName }] of [...resolvedGroups].sort(([left], [right]) => Number(right.slice(1)) - Number(left.slice(1)))) {
-			const keptName = keptNames.get(group);
-			if (keptName === undefined) {
-				keptNames.set(group, originalName);
-			} else if (tpl.getArgs(param).size === 1 && !tpl.getArg(param)?.querySelector('comment')) {
-				tpl.removeArg(param);
-				ctx.summaryParts.push(`移除重复的公共转换组：${originalName}=${keptName}`);
-				ctx.changed = true;
-			}
-		}
+		const resolvedGroups = collectTemplateRules(tpl, ctx, localRules);
+		deduplicateTemplateGroups(tpl, resolvedGroups, ctx);
 	}
 
 	for (const rule of ctx.activeGroupRules) {

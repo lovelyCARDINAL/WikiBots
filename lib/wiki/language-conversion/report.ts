@@ -186,6 +186,49 @@ async function writeNoteTAPage(title: string, write: () => Promise<unknown>): Pr
 	}
 }
 
+type DiscussionOptions = Required<Pick<ProcessSingleNoteTAOptions, 'deniesEdit' | 'unregisteredTemplate'>> & ProcessSingleNoteTAOptions;
+
+async function updateNoteTADiscussion(
+	api: MediaWikiApi,
+	talkTitle: string,
+	unregisteredGroups: string[],
+	{ deniesEdit, tags, formatSummary, formatDeleteReason, unregisteredTemplate, signal }: DiscussionOptions,
+): Promise<void> {
+	signal?.throwIfAborted();
+	const talkPage = await fetchRevisionPage(api, talkTitle);
+	const talkContent = talkPage.missing ? '' : talkPage.revisions?.[0]?.content;
+	if (typeof talkContent !== 'string') {
+		throw new Error(`无法读取讨论页内容：${talkTitle}`);
+	}
+	if (talkContent && deniesEdit(talkContent, unregisteredGroups.length > 0)) {
+		return;
+	}
+	if (!talkContent && !unregisteredGroups.length) {
+		return;
+	}
+
+	const talkRes = updateInvalidCGroupTalkPage(talkContent, unregisteredGroups, unregisteredTemplate);
+	if (!talkRes.changed) {
+		return;
+	}
+
+	const templateRef = `{{${Parser.normalizeTitle(unregisteredTemplate, 10).main}}}`;
+	const rawTalkSummary = talkRes.removed
+		? `移除${templateRef}`
+		: `标记未登记的公共转换组：${unregisteredGroups.join('、')}`;
+	const rawDeleteReason = `CGroup已全部修复，移除${templateRef}并删除空白讨论页`;
+	await writeNoteTAPage(talkTitle, () => saveOrDeleteTalkPage(api, {
+		title: talkTitle,
+		content: talkRes.content,
+		baseRevisionId: talkPage.missing ? undefined : requireBaseRevision(talkPage),
+		allowDelete: talkRes.removed,
+		summary: formatSummary ? formatSummary(rawTalkSummary) : rawTalkSummary,
+		deleteReason: formatDeleteReason?.(rawDeleteReason) ?? rawDeleteReason,
+		tags,
+		signal,
+	}));
+}
+
 export async function processSingleNoteTAPage(
 	api: MediaWikiApi,
 	page: QueryPage,
@@ -257,37 +300,7 @@ export async function processSingleNoteTAPage(
 		return;
 	}
 
-	signal?.throwIfAborted();
-	const talkPage = await fetchRevisionPage(api, talkTitle);
-	const talkContent = talkPage.missing ? '' : talkPage.revisions?.[0]?.content;
-	if (typeof talkContent !== 'string') {
-		throw new Error(`无法读取讨论页内容：${talkTitle}`);
-	}
-	if (talkContent && deniesEdit(talkContent, result.unregisteredGroups.length > 0)) {
-		return;
-	}
-	if (!talkContent && !result.unregisteredGroups.length) {
-		return;
-	}
-
-	const talkRes = updateInvalidCGroupTalkPage(talkContent, result.unregisteredGroups, unregisteredTemplate);
-	if (!talkRes.changed) {
-		return;
-	}
-
-	const templateRef = `{{${Parser.normalizeTitle(unregisteredTemplate, 10).main}}}`;
-	const rawTalkSummary = talkRes.removed
-		? `移除${templateRef}`
-		: `标记未登记的公共转换组：${result.unregisteredGroups.join('、')}`;
-	const rawDeleteReason = `CGroup已全部修复，移除${templateRef}并删除空白讨论页`;
-	await writeNoteTAPage(talkTitle, () => saveOrDeleteTalkPage(api, {
-		title: talkTitle,
-		content: talkRes.content,
-		baseRevisionId: talkPage.missing ? undefined : requireBaseRevision(talkPage),
-		allowDelete: talkRes.removed,
-		summary: formatSummary ? formatSummary(rawTalkSummary) : rawTalkSummary,
-		deleteReason: formatDeleteReason?.(rawDeleteReason) ?? rawDeleteReason,
-		tags,
-		signal,
-	}));
+	await updateNoteTADiscussion(api, talkTitle, result.unregisteredGroups, {
+		deniesEdit, tags, formatSummary, formatDeleteReason, unregisteredTemplate, signal,
+	});
 }

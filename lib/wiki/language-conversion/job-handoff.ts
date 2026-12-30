@@ -9,10 +9,13 @@ const MAX_BYTES = 64 * 1024 * 1024;
 // MediaWiki's 255-byte title limit excludes the namespace prefix.
 const MAX_FULL_TITLE_BYTES = 512;
 
+function isValidTitle(title: unknown): title is string {
+	return typeof title === 'string' && title.trim() === title && title.length > 0
+		&& Buffer.byteLength(title) <= MAX_FULL_TITLE_BYTES && !/[\p{Cc}<>[\]{}|#]/u.test(title);
+}
+
 function validateTitles(titles: unknown): asserts titles is string[] {
-	if (!Array.isArray(titles) || !titles.length || new Set(titles).size !== titles.length
-		|| !titles.every((title: unknown) => typeof title === 'string' && title.trim() === title && title.length > 0
-			&& Buffer.byteLength(title) <= MAX_FULL_TITLE_BYTES && !/[\p{Cc}<>[\]{}|#]/u.test(title))) {
+	if (!Array.isArray(titles) || !titles.length || new Set(titles).size !== titles.length || !titles.every(isValidTitle)) {
 		throw new Error('Invalid NoteTA handoff titles');
 	}
 }

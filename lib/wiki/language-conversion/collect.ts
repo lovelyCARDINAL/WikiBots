@@ -210,6 +210,19 @@ function isPageReadDenied(error: unknown): boolean {
 	return error instanceof Error && PAGE_READ_DENIAL_MESSAGE.test(error.message);
 }
 
+async function readRevisionBatch(api: MediaWikiApi, batch: string[], rvprop: string, pages: Map<string, QueryPage>): Promise<void> {
+	for await (const data of paginate<ConversionQueryResult>(
+		api,
+		{ prop: 'revisions', titles: batch, rvprop },
+	)) {
+		for (const page of Object.values(data?.query?.pages || {})) {
+			if (page.title && page.revisions?.length) {
+				pages.set(page.title, page);
+			}
+		}
+	}
+}
+
 /**
  * Fetch `prop=revisions` for a batch of titles, binary-splitting the batch on
  * read-permission errors to isolate and skip unreadable pages.
@@ -226,16 +239,7 @@ export async function fetchRevisionPages(
 			return;
 		}
 		try {
-			for await (const data of paginate<ConversionQueryResult>(
-				api,
-				{ prop: 'revisions', titles: batch, rvprop },
-			)) {
-				for (const page of Object.values(data?.query?.pages || {})) {
-					if (page.title && page.revisions?.length) {
-						pages.set(page.title, page);
-					}
-				}
-			}
+			await readRevisionBatch(api, batch, rvprop, pages);
 		} catch (err) {
 			if (!isPageReadDenied(err)) {
 				throw err;
@@ -262,6 +266,22 @@ export async function fetchRevisionPages(
 
 type WikiCGroupRedirects = Readonly<Record<string, { from: string; to: string }>>;
 
+function registerCGroupPageRedirects(page: QueryPage, redirects: Record<string, { from: string; to: string }>): void {
+	if (!page.title || !CGROUP_PAGE_TITLE.test(page.title) || !page.redirects?.length) {
+		return;
+	}
+	const targetGroup = getGroupNameFromTitle(page.title);
+	for (const rd of page.redirects) {
+		if (!rd.title || !CGROUP_PAGE_TITLE.test(rd.title)) {
+			continue;
+		}
+		const redirectGroup = getGroupNameFromTitle(rd.title);
+		if (redirectGroup && targetGroup && redirectGroup !== targetGroup && !(redirectGroup in redirects)) {
+			redirects[redirectGroup] = { from: rd.title, to: page.title };
+		}
+	}
+}
+
 /** Fetch direct Wiki redirects pointing to CGroup pages. */
 export async function fetchCGroupRedirects(
 	api: MediaWikiApi,
@@ -282,32 +302,24 @@ export async function fetchCGroupRedirects(
 			rdlimit: 'max',
 		})) {
 			for (const page of Object.values(data?.query?.pages || {}) as QueryPage[]) {
-				if (!page.title || !CGROUP_PAGE_TITLE.test(page.title) || !page.redirects?.length) {
-					continue;
-				}
-				const targetGroup = getGroupNameFromTitle(page.title);
-				for (const rd of page.redirects) {
-					if (!rd.title || !CGROUP_PAGE_TITLE.test(rd.title)) {
-						continue;
-					}
-					const redirectGroup = getGroupNameFromTitle(rd.title);
-					if (redirectGroup && targetGroup && redirectGroup !== targetGroup && !(redirectGroup in redirects)) {
-						redirects[redirectGroup] = { from: rd.title, to: page.title };
-					}
-				}
+				registerCGroupPageRedirects(page, redirects);
 			}
 		}
 	});
 	return redirects;
 }
 
+interface ConversionParseContext {
+	pageMetaByTitle: Map<string, ConversionPageMeta>;
+	conversionOfPage: Record<string, ConversionEntry>;
+	rawGroupData: Record<string, RawGroupEntry>;
+	vocabOwners: Map<string, Set<string>>;
+	activeCategoryTitles?: Set<string>;
+}
+
 function parseSingleConversionPage(
 	page: QueryPage,
-	pageMetaByTitle: Map<string, ConversionPageMeta>,
-	conversionOfPage: Record<string, ConversionEntry>,
-	rawGroupData: Record<string, RawGroupEntry>,
-	vocabOwners: Map<string, Set<string>>,
-	activeCategoryTitles?: Set<string>,
+	{ pageMetaByTitle, conversionOfPage, rawGroupData, vocabOwners, activeCategoryTitles }: ConversionParseContext,
 ): void {
 	const { title } = page;
 	if (!title) {
@@ -346,14 +358,9 @@ function parseSingleConversionPage(
 		vocabularies = extractVocabularies(rules);
 	}
 
-	if (
-		meta.ns !== 8
-		&& rules.length === 0
-		&& transclusions.length > 0
-		&& !redirectTo
-		&& activeCategoryTitles
-		&& !activeCategoryTitles.has(normalizedTitle)
-	) {
+	// Pure transclusion wrappers outside the active category are not group sources.
+	const transclusionOnly = meta.ns !== 8 && !rules.length && transclusions.length > 0 && !redirectTo;
+	if (transclusionOnly && activeCategoryTitles && !activeCategoryTitles.has(normalizedTitle)) {
 		return;
 	}
 
@@ -412,7 +419,7 @@ export async function parseAllConversionPages(
 			}
 		}
 		for (const page of pages.values()) {
-			parseSingleConversionPage(page, pageMetaByTitle, conversionOfPage, rawGroupData, vocabOwners, activeCategoryTitles);
+			parseSingleConversionPage(page, { pageMetaByTitle, conversionOfPage, rawGroupData, vocabOwners, activeCategoryTitles });
 		}
 	});
 
@@ -658,32 +665,31 @@ export function getNoteTAGroupPlan(
 	return { rules, aliasChecks };
 }
 
-/** Check the sources of aliases used by an impending edit. */
-export async function verifyNoteTAAliasSnapshot(
-	api: MediaWikiApi,
-	groups: ReadonlySet<string>,
-	checks: NoteTAAliasChecks,
-): Promise<boolean> {
+function mergeAliasSnapshots(groups: ReadonlySet<string>, checks: NoteTAAliasChecks): AliasSnapshot | null {
 	const expected = new Map<string, number | null>();
 	const redirects = new Map<string, string>();
 	for (const group of groups) {
 		const groupChecks = checks.get(group);
 		if (groupChecks === null) {
-			return false;
+			return null;
 		}
 		for (const [title, revid] of groupChecks?.revisions ?? []) {
 			if (expected.has(title) && expected.get(title) !== revid) {
-				return false;
+				return null;
 			}
 			expected.set(title, revid);
 		}
 		for (const [from, to] of groupChecks?.redirects ?? []) {
 			if (redirects.has(from) && redirects.get(from) !== to) {
-				return false;
+				return null;
 			}
 			redirects.set(from, to);
 		}
 	}
+	return { revisions: expected, redirects };
+}
+
+async function verifyAliasRevisions(api: MediaWikiApi, expected: AliasSnapshot['revisions']): Promise<boolean> {
 	for (const titles of splitAndJoin([...expected.keys()], 50)) {
 		const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles }, { retry: 25 });
 		const pages = new Map(
@@ -699,6 +705,10 @@ export async function verifyNoteTAAliasSnapshot(
 			}
 		}
 	}
+	return true;
+}
+
+async function verifyAliasRedirects(api: MediaWikiApi, redirects: AliasSnapshot['redirects']): Promise<boolean> {
 	for (const titles of splitAndJoin([...redirects.keys()], 50)) {
 		const { data } = await api.post<ConversionQueryResult>({ redirects: true, titles }, { retry: 25 });
 		const current = new Map<string, string>();
@@ -714,4 +724,15 @@ export async function verifyNoteTAAliasSnapshot(
 		}
 	}
 	return true;
+}
+
+/** Check the sources of aliases used by an impending edit. */
+export async function verifyNoteTAAliasSnapshot(
+	api: MediaWikiApi,
+	groups: ReadonlySet<string>,
+	checks: NoteTAAliasChecks,
+): Promise<boolean> {
+	const snapshot = mergeAliasSnapshots(groups, checks);
+	return snapshot !== null && await verifyAliasRevisions(api, snapshot.revisions)
+		&& await verifyAliasRedirects(api, snapshot.redirects);
 }

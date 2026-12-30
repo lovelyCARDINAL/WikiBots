@@ -45,15 +45,7 @@ async function fetchVariantAliasesForChunk(
 	}
 }
 
-/**
- * Use MediaWiki `action=parse` across zh variants to build simplified/traditional
- * alias mappings for all canonical CGroup names.
- */
-export async function buildConversionAliases(
-	api: MediaWikiApi,
-	groupNames: string[],
-	targetMap?: Record<string, string>,
-): Promise<Record<string, string>> {
+function createAliasRegistry(groupNames: string[], targetMap?: Record<string, string>) {
 	const redirects = Object.create(null) as Record<string, string>;
 	const aliases = Object.create(null) as Record<string, string>;
 	const exactNames = new Set(groupNames);
@@ -87,6 +79,19 @@ export async function buildConversionAliases(
 		}
 		registerAlias(groupName, groupName);
 	}
+	return { redirects, aliases, registerAlias };
+}
+
+/**
+ * Use MediaWiki `action=parse` across zh variants to build simplified/traditional
+ * alias mappings for all canonical CGroup names.
+ */
+export async function buildConversionAliases(
+	api: MediaWikiApi,
+	groupNames: string[],
+	targetMap?: Record<string, string>,
+): Promise<Record<string, string>> {
+	const { redirects, aliases, registerAlias } = createAliasRegistry(groupNames, targetMap);
 	const variants = [...getSupportedLangCodes()].filter((variant) => variant !== 'zh');
 	try {
 		for (let i = 0; i < groupNames.length; i += 100) {
