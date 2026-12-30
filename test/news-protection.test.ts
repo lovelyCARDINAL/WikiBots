@@ -42,3 +42,27 @@ test('archive protection paginates, normalizes managed rules and preserves unrel
 	assert.equal(writes[0].expiry, '2027-02-01T00:00:00Z|infinite|infinite');
 	assert.equal(writes[1].protections, 'edit=patrolleredit|move=sysop');
 });
+
+test('archive candidates exclude current-month, malformed and non-project pages before writes', async () => {
+	const page = { pageid: 123, ns: 4, title: '萌娘百科:萌娘百科月报/2026年1月', protection: [] };
+	const writes: MwApiParams[] = [];
+	const api = {
+		post: (params: MwApiParams) => Promise.resolve({ data: { query: { pages: params.gapprefix === '萌娘百科月报/20' ? [
+			page,
+			{ ...page, pageid: 124, ns: 0 },
+			{ ...page, pageid: 0 },
+			{ ...page, pageid: -1 },
+			{ ...page, pageid: 1.5 },
+			{ ...page, pageid: 125, title: undefined },
+			{ ...page, pageid: 126, title: '萌娘百科:萌娘百科月报/2026年12月' },
+			{ ...page, pageid: 127, invalid: true },
+			{ ...page, pageid: 128, missing: true },
+		] : [page] } } }),
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { protect: {} } });
+		},
+	} as unknown as MediaWikiApi;
+	await protectNewsArchives(api, new Date(2026, 11, 5));
+	assert.deepEqual(writes.map(({ pageid }) => pageid), [123]);
+});
