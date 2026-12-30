@@ -8,6 +8,22 @@ import { runTask } from '#lib/runtime/runTask.ts';
 import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 
+function readImageSrc(page: unknown): string | undefined {
+	if (!page || typeof page !== 'object' || Array.isArray(page)) {
+		throw new Error('Expected a page object in each homepage group');
+	}
+	if (!('imageSrc' in page) || page.imageSrc === undefined) {
+		if (!('title' in page) || typeof page.title !== 'string' || !page.title.trim()) {
+			throw new Error('Expected a title for a homepage entry without imageSrc');
+		}
+		return undefined;
+	}
+	if (typeof page.imageSrc !== 'string') {
+		throw new Error('Expected a string imageSrc on each homepage entry');
+	}
+	return page.imageSrc;
+}
+
 function findImageSrc(data: unknown): string[] {
 	if (!data || typeof data !== 'object' || !('index' in data) || !Array.isArray(data.index)) {
 		throw new Error('Expected a homepage index array');
@@ -18,19 +34,10 @@ function findImageSrc(data: unknown): string[] {
 			throw new Error('Expected a pages array in each homepage group');
 		}
 		for (const page of group.pages as unknown[]) {
-			if (!page || typeof page !== 'object' || Array.isArray(page)) {
-				throw new Error('Expected a page object in each homepage group');
+			const imageSrc = readImageSrc(page);
+			if (imageSrc !== undefined) {
+				matches.push(imageSrc);
 			}
-			if (!('imageSrc' in page) || page.imageSrc === undefined) {
-				if (!('title' in page) || typeof page.title !== 'string' || !page.title.trim()) {
-					throw new Error('Expected a title for a homepage entry without imageSrc');
-				}
-				continue;
-			}
-			if (typeof page.imageSrc !== 'string') {
-				throw new Error('Expected a string imageSrc on each homepage entry');
-			}
-			matches.push(page.imageSrc);
 		}
 	}
 	const regex = /(?:(?:app)\.moegirl\.org|aojiaostudio\.com|storage\.moegirl\.org(?=.*\/moegirl\/(?!commons\/|en\/|ja\/|library\/)))/i;
@@ -103,7 +110,7 @@ async function pageEdit(zhapi: MediaWikiApi, title: string, text: string, summar
 	return Boolean(result);
 }
 
-export async function main(login = createAndLogin): Promise<void> {
+async function collectHomepageImages(): Promise<{ newImgList: string[]; badImageInfo: string }> {
 	const partlist = ['banner-slider', 'topics-acgn', 'topics-weekly-bangumi', 'topics-vtubers', 'topics-music', 'topics-memes', 'topics-others', 'topics-weekly-bangumi-30'];
 	const imgSrcGroup = await mapLimit(
 		partlist,
@@ -133,14 +140,14 @@ export async function main(login = createAndLogin): Promise<void> {
 		throw new Error('Homepage feeds returned no recognizable images. Existing protections were not changed.');
 	}
 
-	const [cmapi, zhapi] = await Promise.all([
-		login('cm', 'abot'),
-		login('zh', 'abot'),
-	]);
-	
+	return { newImgList, badImageInfo };
+}
+
+async function ensureHomepageImageProtection(cmapi: MediaWikiApi, newImgList: string[], initialBadImageInfo: string): Promise<{ badImageInfo: string; protectionSkipped: boolean }> {
+	let badImageInfo = initialBadImageInfo;
 	const imgNameLists = splitAndJoin(newImgList, 500);
 	let protectionSkipped = false;
-	
+
 	await mapLimit(
 		imgNameLists,
 		5,
@@ -175,17 +182,10 @@ export async function main(login = createAndLogin): Promise<void> {
 		},
 	);
 
-	if (badImageInfo) {
-		await pageEdit(zhapi, 'User_talk:星海子/MainpageImage.json', badImageInfo, '报告问题图片', '{{subst:#time:Y年n月j日|||1}}');
-	} else {
-		console.log('No bad image!');
-	}
+	return { badImageInfo, protectionSkipped };
+}
 
-	if (protectionSkipped) {
-		markTaskIncomplete('发布首页图片名单及撤销旧保护', '部分首页图片受保护，无法设置所需保护；保留原名单及原保护。');
-		return;
-	}
-
+async function publishHomepageImageInventory(zhapi: MediaWikiApi, cmapi: MediaWikiApi, newImgList: string[]): Promise<void> {
 	const { data: { parse: { wikitext } } } = await zhapi.post<{
 		parse: { wikitext: string };
 	}>({
@@ -216,7 +216,31 @@ export async function main(login = createAndLogin): Promise<void> {
 			);
 		}
 	}
-	
+
+}
+
+export async function main(login = createAndLogin): Promise<void> {
+	const { newImgList, badImageInfo } = await collectHomepageImages();
+
+	const [cmapi, zhapi] = await Promise.all([
+		login('cm', 'abot'),
+		login('zh', 'abot'),
+	]);
+
+	const protectedImages = await ensureHomepageImageProtection(cmapi, newImgList, badImageInfo);
+	const { protectionSkipped } = protectedImages;
+	if (protectedImages.badImageInfo) {
+		await pageEdit(zhapi, 'User_talk:星海子/MainpageImage.json', protectedImages.badImageInfo, '报告问题图片', '{{subst:#time:Y年n月j日|||1}}');
+	} else {
+		console.log('No bad image!');
+	}
+
+	if (protectionSkipped) {
+		markTaskIncomplete('发布首页图片名单及撤销旧保护', '部分首页图片受保护，无法设置所需保护；保留原名单及原保护。');
+		return;
+	}
+
+	await publishHomepageImageInventory(zhapi, cmapi, newImgList);
 }
 
 if (import.meta.main) {
