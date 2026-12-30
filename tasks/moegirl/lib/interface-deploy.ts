@@ -403,6 +403,10 @@ function withoutInterfaceUnusedMarker(title: string, current: CurrentInterfacePa
 	return source.replace(metadata);
 }
 
+function isSafeInterfaceSourcePath(name: string): boolean {
+	return /^[\w@./-]+$/.test(name) && !name.split('/').some((part) => !part || part === '.' || part === '..');
+}
+
 export function findInterfaceSource(
 	page: Pick<InterfacePage, 'site' | 'title'>,
 	current: CurrentInterfacePage | undefined,
@@ -414,8 +418,9 @@ export function findInterfaceSource(
 		return { pkg };
 	}
 	const prior = current && readGhiaOriginalPath(page.title, current);
-	const valid = (name: string) => /^[\w@./-]+$/.test(name) && !name.split('/').some((part) => !part || part === '.' || part === '..')
-		&& (name.startsWith('src/gadgets/') || name.startsWith(`src/global/${page.site}/`) || name.startsWith(`src/groups/${page.site}/`))
+	const sourceDirectories = ['src/gadgets/', `src/global/${page.site}/`, `src/groups/${page.site}/`];
+	const valid = (name: string) => isSafeInterfaceSourcePath(name)
+		&& sourceDirectories.some((directory) => name.startsWith(directory))
 		&& name.endsWith(`/${filename}`);
 	if (prior && valid(prior) && (!provenance || provenance.tracked.has(prior))) {
 		return { file: prior };

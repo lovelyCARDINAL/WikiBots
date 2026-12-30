@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import {
-	collectInterfacePages, findInterfaceWidgetSource, formatInterfaceUnusedAt, interfaceSites, normalizeInterfaceEditText, normalizeInterfacePage, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaOriginalPath, retiredInterfaceTitle, selectInterfaceSites,
+	collectInterfacePages, findInterfaceSource, findInterfaceWidgetSource, formatInterfaceUnusedAt, interfaceSites, normalizeInterfaceEditText, normalizeInterfacePage, planInterfaceEdit, planInterfaceUnused, prepareInterfaceWrite, readGhiaOriginalPath, retiredInterfaceTitle, selectInterfaceSites,
 } from '../tasks/moegirl/lib/interface-deploy.ts';
 import { definitionResourceTitles, formatGadgetsDefinition, generateGadgetsDefinition, planGadgetsDefinition } from '../tasks/moegirl/lib/interface-gadgets-definition.ts';
 
@@ -128,9 +128,33 @@ test('Gadgets-definition uses compact live option order and respects site overri
 			`== browsing ==\n* test[${options}]|test.css|test.js\n* zhOnly[${options}]|test.css|test.js\n`);
 		await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), 'unknownOption: true\n');
 		await assert.rejects(generateGadgetsDefinition(dir, 'commons'), /不支持的选项/);
+		for (const [override, error] of [
+			['_files: [Gadget-other.js]', /站点覆盖配置无效/],
+			['hidden: yes', /hidden 必须是布尔值/],
+			['type: invalid', /type 无效/],
+			['namespaces: ["1"]', /namespaces 列表无效/],
+			['dependencies: ["x|y"]', /dependencies 列表无效/],
+		] as const) {
+			await writeFile(path.join(gadgets, 'test', 'definition.commons.yaml'), override);
+			await assert.rejects(generateGadgetsDefinition(dir, 'commons'), error);
+		}
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
+});
+
+test('interface source lookup restricts source paths and preserves package precedence', () => {
+	const page = { site: 'zh' as const, title: 'MediaWiki:Gadget-test.js' };
+	const valid = 'src/global/zh/Gadget-test.js';
+	const paths = ['src/global/commons/Gadget-test.js', 'src/groups/commons/Gadget-test.js',
+		'src/gadgets/../Gadget-test.js', 'src/gadgets//Gadget-test.js', 'src/gadgets/./Gadget-test.js',
+		'src/gadgets/valid/Other.js', 'src/gadgets/space name/Gadget-test.js'];
+	const provenance = { tracked: new Set([...paths, valid]), packageArtifacts: new Map<string, string>() };
+	assert.deepEqual(findInterfaceSource(page, undefined, provenance), { file: valid });
+	assert.deepEqual(findInterfaceSource(page, undefined, { ...provenance, tracked: new Set(paths) }), {});
+	assert.deepEqual(findInterfaceSource(page, undefined, {
+		...provenance, packageArtifacts: new Map([ ['Gadget-test.js', 'packages/test'] ]),
+	}), { pkg: 'packages/test' });
 });
 
 test('interface fallback skips only standalone _addText metadata changes', () => {
