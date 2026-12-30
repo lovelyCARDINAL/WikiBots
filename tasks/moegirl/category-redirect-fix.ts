@@ -33,23 +33,39 @@ interface RedirectCategoryPage {
 	varianttitles?: Record<string, string>;
 }
 
-async function processCategoryRedirect(
-	api: MediaWikiApi,
-	site: typeof SITE_LIST[number],
+interface CategoryRedirectBatch {
+	api: MediaWikiApi;
+	site: typeof SITE_LIST[number];
+	redirects: MwRedirectItem[];
+	contentData: Record<number, CategoryRedirectEdit>;
+	findAliases: ReturnType<typeof createDirectCategoryAliasFinder>;
+}
+
+function resolveRedirectTarget(title: string, redirects: MwRedirectItem[]): string | undefined {
+	const redirect = redirects.find(({ from }) => from === title);
+	if (!redirect || redirect.tofragment) {
+		return;
+	}
+	const normalized = Parser.normalizeTitle(redirect.to);
+	if (!normalized.valid || normalized.ns !== 14 || normalized.interwiki) {
+		return;
+	}
+	if (normalized.fragment !== undefined || !normalized.main || normalized.getTitle() === Parser.normalizeTitle(title).getTitle()) {
+		return;
+	}
+	return normalized.main;
+}
+
+export async function processCategoryRedirect(
+	{ api, site, redirects, contentData, findAliases }: CategoryRedirectBatch,
 	{ title, varianttitles }: RedirectCategoryPage,
-	redirects: MwRedirectItem[],
-	contentData: Record<number, CategoryRedirectEdit>,
-	findAliases: ReturnType<typeof createDirectCategoryAliasFinder>,
 ): Promise<void> {
 	try {
-		const redirect = redirects.find(({ from }) => from === title);
-		const normalized = redirect && Parser.normalizeTitle(redirect.to);
-		if (!normalized?.valid || normalized.ns !== 14 || normalized.interwiki || redirect?.tofragment
-			|| normalized.fragment !== undefined || !normalized.main || normalized.getTitle() === Parser.normalizeTitle(title).getTitle()) {
+		const target = resolveRedirectTarget(title, redirects);
+		if (!target) {
 			console.warn(`${site} ${title}：找不到重定向目标`);
 			return;
 		}
-		const target = normalized.main;
 
 		const variant = new Set<string>(
 			[title, ...Object.values(varianttitles ?? {})].map((item) => Parser.normalizeTitle(item).main),
@@ -135,7 +151,8 @@ async function processSite(
 
 		const contentData: Record<number, CategoryRedirectEdit> = {};
 		const findAliases = createDirectCategoryAliasFinder(api);
-		await mapLimit(batchPages, 5, (page) => processCategoryRedirect(api, site, page, redirects, contentData, findAliases));
+		const batch = { api, site, redirects, contentData, findAliases };
+		await mapLimit(batchPages, 5, (page) => processCategoryRedirect(batch, page));
 		const editCount = Object.keys(contentData).length;
 		if (editCount > 0) {
 			console.info(`${site}: 提交第 ${batchIndex}/${totalBatches} 批（${editCount}个页面）`);
@@ -144,24 +161,26 @@ async function processSite(
 	}
 }
 
-await runTask('Category/fixRedirect', async () => {
-	const zhapi = await createAndLogin('zh', 'bot', 75);
+if (import.meta.main) {
+	await runTask('Category/fixRedirect', async () => {
+		const zhapi = await createAndLogin('zh', 'bot', 75);
 
-	const { data } = await zhapi.post<MwQueryResponse<{ allusers?: MwAllUser[] }>>({
-		list: 'allusers',
-		augroup: ['sysop', 'bot', 'patroller', 'honoredmaintainer', 'goodeditor', 'extendedconfirmed', 'staff'],
-		aulimit: 'max',
-	}, { retry: 50 });
-	const userlist = (data?.query?.allusers ?? []).map(({ name }) => name);
-	console.info(`共${userlist.length}个延确或优编及以上用户`);
+		const { data } = await zhapi.post<MwQueryResponse<{ allusers?: MwAllUser[] }>>({
+			list: 'allusers',
+			augroup: ['sysop', 'bot', 'patroller', 'honoredmaintainer', 'goodeditor', 'extendedconfirmed', 'staff'],
+			aulimit: 'max',
+		}, { retry: 50 });
+		const userlist = (data?.query?.allusers ?? []).map(({ name }) => name);
+		console.info(`共${userlist.length}个延确或优编及以上用户`);
 
-	await Promise.all(SITE_LIST.map(async (site) => {
-		try {
-			await processSite(site, zhapi, userlist);
-		} catch (error) {
-			console.error(`${site} 执行失败:`, error instanceof Error ? error.message : String(error));
-			process.exitCode = 1;
-		}
-	}));
+		await Promise.all(SITE_LIST.map(async (site) => {
+			try {
+				await processSite(site, zhapi, userlist);
+			} catch (error) {
+				console.error(`${site} 执行失败:`, error instanceof Error ? error.message : String(error));
+				process.exitCode = 1;
+			}
+		}));
 
-});
+	});
+}
