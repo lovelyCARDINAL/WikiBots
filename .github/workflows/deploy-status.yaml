@@ -34,11 +34,7 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: write
-  checks: read
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: status-pages
@@ -48,6 +44,11 @@ jobs:
   build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: write
+      pages: read
     steps:
       - name: Checkout main (READMEs)
         uses: actions/checkout@v7
@@ -110,6 +111,9 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
