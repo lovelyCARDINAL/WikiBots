@@ -46,6 +46,35 @@ export interface SaveOrDeleteTalkPageOptions {
 	signal?: AbortSignal;
 }
 
+async function tryDeleteTalkPage(api: MediaWikiApi, title: string, reason: string, tags?: string | null, signal?: AbortSignal): Promise<{ deleted: true; alreadyMissing?: true } | undefined> {
+	const params: MwApiParams = { action: 'delete', title, reason, watchlist: 'nochange' };
+	if (tags) {
+		params.tags = tags;
+	}
+	try {
+		signal?.throwIfAborted();
+		const { data } = await api.postWithToken<{ delete?: { title?: string } }>('csrf', params, { retry: 25, signal });
+		throwWriteApiErrors(data);
+		if (!data?.delete?.title) {
+			throw new Error(`Could not confirm deletion of ${title}`);
+		}
+		console.log(JSON.stringify(data));
+		return { deleted: true };
+	} catch (error) {
+		if (!MediaWikiApiError.is(error) || !error.errors.length) {
+			throw error;
+		}
+		if (error.errors.every(({ code }) => code === 'missingtitle')) {
+			return { deleted: true, alreadyMissing: true };
+		}
+		if (!error.errors.every(({ code }) => DELETE_DENIAL_CODES.has(code))) {
+			throw error;
+		}
+		console.warn(`无法删除空白讨论页 ${title}，改为清空:`, error.message);
+		return undefined;
+	}
+}
+
 /**
  * Save updated talk-page wikitext, or delete the talk page when clearing it leaves
  * nothing behind and the current account can delete pages. Falls back to blanking on a
@@ -67,37 +96,9 @@ export async function saveOrDeleteTalkPage(
 ): Promise<{ deleted: boolean; alreadyMissing?: true }> {
 	signal?.throwIfAborted();
 	if (allowDelete && baseRevisionId !== undefined && !content.trim() && await hasDeleteRight(api)) {
-		const deleteParams: MwApiParams = {
-			action: 'delete',
-			title,
-			reason: deleteReason,
-			watchlist: 'nochange',
-		};
-		if (tags) {
-			deleteParams.tags = tags;
-		}
-		try {
-			signal?.throwIfAborted();
-			const { data } = await api.postWithToken<{ delete?: { title?: string } }>('csrf', deleteParams, { retry: 25, signal });
-			throwWriteApiErrors(data);
-			if (!data?.delete?.title) {
-				throw new Error(`Could not confirm deletion of ${title}`);
-			}
-			console.log(JSON.stringify(data));
-			return { deleted: true };
-		} catch (error) {
-			if (MediaWikiApiError.is(error) && error.errors.length > 0) {
-				if (error.errors.every(({ code }) => code === 'missingtitle')) {
-					return { deleted: true, alreadyMissing: true };
-				}
-				if (error.errors.every(({ code }) => DELETE_DENIAL_CODES.has(code))) {
-					console.warn(`无法删除空白讨论页 ${title}，改为清空:`, error.message);
-				} else {
-					throw error;
-				}
-			} else {
-				throw error;
-			}
+		const deleted = await tryDeleteTalkPage(api, title, deleteReason, tags, signal);
+		if (deleted) {
+			return deleted;
 		}
 	}
 
