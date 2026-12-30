@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { MediaWikiApi } from 'wiki-saikou';
-import { discoverMoegirlNavboxPages, planMoegirlNavboxName } from '#moegirl/lib/navbox-fix-name.ts';
+import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
+import { applyMoegirlNavboxBatch, discoverMoegirlNavboxPages, planMoegirlNavboxName } from '#moegirl/lib/navbox-fix-name.ts';
 
 test('edits only the selected Navbox name and preserves spacing and comments', () => {
 	const content = '{{Infobox|name=OldName}}{{Navbox| name = OldName <!--keep--> \n|title=Demo}}';
@@ -70,4 +70,33 @@ test('paginates every search, forwards all continuation fields and deduplicates 
 	assert.deepEqual(await discoverMoegirlNavboxPages(api), [1, 2, 3, 4]);
 	assert.equal(calls.length, 6);
 	assert.equal(new Set(calls.map(({ srsearch }) => srsearch)).size, 3);
+});
+
+test('batch entrypoint waits for all revisions and only edits eligible current templates', async () => {
+	const calls: MwApiParams[] = [];
+	const edits: MwApiParams[] = [];
+	const page = { ns: 10, title: 'Template:New', revisions: [{ revid: 101, content: '{{Navbox|name=Old}}' }] };
+	const api = {
+		post: (params: MwApiParams) => {
+			calls.push(params);
+			assert.equal(edits.length, 0);
+			return Promise.resolve({ data: calls.length === 1 ? {
+				'continue': { rvcontinue: 'next', 'continue': '||' },
+				query: { pages: [page, { ...page, ns: 0 }, { ...page, redirect: true }] },
+			} : {
+				query: { pages: [{ ...page, title: 'Template:Missing revision', revisions: [] }, { ...page, title: 'Template:Already', revisions: [{ revid: 102, content: '{{Navbox|name=Already}}' }] }] },
+			} });
+		},
+		postWithToken: (_type: string, params: MwApiParams) => {
+			edits.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	await applyMoegirlNavboxBatch(api, [1, 2, 3, 4, 5]);
+	assert.deepEqual(calls[0].pageids, ['1', '2', '3', '4', '5']);
+	assert.equal(calls[1].rvcontinue, 'next');
+	assert.deepEqual(edits, [{
+		action: 'edit', title: 'Template:New', text: '{{Navbox|name=New}}', baserevid: 101,
+		nocreate: true, bot: true, tags: 'Bot', watchlist: 'nochange', summary: '修复Navbox模板name参数',
+	}]);
 });

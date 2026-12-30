@@ -1,6 +1,9 @@
 import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import paginate from '#lib/api/paginate.ts';
+import { paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
+import { safePostWithToken } from '#lib/api/retry.ts';
+import mapLimit from '#lib/runtime/concurrency.ts';
 import { literalFieldValue, readParameterFields, replaceLiteralField } from '#lib/wiki/categoryParameters.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 
@@ -84,4 +87,50 @@ export async function discoverMoegirlNavboxPages(api: MediaWikiApi): Promise<num
 		return pageids;
 	}));
 	return [...new Set(search.flat())];
+}
+
+type NavboxPage = { ns: number; title: string; redirect?: boolean; revisions?: Array<{ revid: number; content?: string }> };
+
+async function readMoegirlNavboxBatch(api: MediaWikiApi, pageids: string | number[]): Promise<NavboxPage[]> {
+	const pages: NavboxPage[] = [];
+	for await (const data of paginateReadableRevisions<{ query?: { pages?: NavboxPage[] } }>(api, {
+		prop: 'info|revisions',
+		pageids: typeof pageids === 'string' ? pageids : pageids.map(String),
+		rvprop: 'ids|content',
+	}, { retry: 25 })) {
+		if (data.warnings || !Array.isArray(data.query?.pages)) {
+			throw new Error('萌百未返回完整的 Navbox 最新修订');
+		}
+		pages.push(...data.query.pages);
+	}
+	return pages;
+}
+
+async function applyMoegirlNavboxPage(api: MediaWikiApi, { ns, title, redirect, revisions }: NavboxPage): Promise<void> {
+	const revision = revisions?.[0];
+	if (ns !== 10 || redirect || !revision?.revid || typeof revision.content !== 'string') {
+		return;
+	}
+	const { content, revid } = revision;
+	const plan = planMoegirlNavboxName(content, title);
+	if (plan) {
+		await safePostWithToken(api, 'csrf', {
+			action: 'edit',
+			title,
+			text: plan.text,
+			baserevid: revid,
+			nocreate: true,
+			bot: true,
+			tags: 'Bot',
+			watchlist: 'nochange',
+			summary: `修复Navbox模板name参数${plan.count > 1 ? `：共${plan.count}个导航模板` : ''}`,
+		}, {
+			retry: 50,
+		});
+	}
+}
+
+export async function applyMoegirlNavboxBatch(api: MediaWikiApi, pageids: string | number[]): Promise<void> {
+	const pages = await readMoegirlNavboxBatch(api, pageids);
+	await mapLimit(pages, 5, (page) => applyMoegirlNavboxPage(api, page));
 }
