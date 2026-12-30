@@ -88,7 +88,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Checkout interface code from master
-        uses: ./.github/actions/checkout-interface-source
+        uses: $/.github/actions/checkout-interface-source
         with:
           fetch-depth: 0
       - name: Set Node.js from interface repository
@@ -104,7 +104,7 @@ jobs:
           npm ci
           npm run build
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Generate Gadgets-definition candidates
         id: definition
         env:
@@ -145,7 +145,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Load deployment plan from this run
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -220,7 +220,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run news-sender
         env:
           TYPE: ${{ github.event.inputs.number }}
@@ -262,7 +262,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run announce-deploy
         id: deploy
         env:
@@ -293,7 +293,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Sync Silver Palace images
         id: sync
         env:
@@ -321,7 +321,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run test
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}

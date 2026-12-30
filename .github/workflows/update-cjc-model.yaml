@@ -23,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Check upstream release and compare results
         id: model
         run: node scripts/check-language-tag-cjc.ts

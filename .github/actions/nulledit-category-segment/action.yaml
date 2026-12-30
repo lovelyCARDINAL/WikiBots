@@ -45,7 +45,7 @@ runs:
         name: ${{ inputs.checkpoint }}
         path: ${{ runner.temp }}/nulledit-previous
     - name: Setup Bot
-      uses: ./.github/actions/setup-bot
+      uses: $/.github/actions/setup-bot
     - name: Run nulledit-in-category
       id: nulledit
       shell: bash
