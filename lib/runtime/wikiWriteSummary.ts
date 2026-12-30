@@ -76,55 +76,70 @@ export function logProtectedRead(target: string, code: string, reason: string): 
 	console.warn(hasPrivateWikiLogs() ? `${PROTECTION_WARNING_PREFIX}跳过: 页面限制访问` : `${PROTECTION_WARNING_PREFIX}${singleLine(target)} 跳过: 页面限制访问（${code}）: ${singleLine(reason)}`);
 }
 
+function isPageChangeSection(kind: Section): boolean {
+	return kind === 'created' || kind === 'deleted';
+}
+
+function appendSectionRows(lines: string[], kind: Section, rows: string[][], pageChanges?: PageChangeReport): void {
+	const pageChange = isPageChangeSection(kind);
+	let bytes = 0;
+	for (const [i, fields] of rows.entries()) {
+		const row = `- ${pageChange && pageChanges ? pageChangeRow(fields, pageChanges) : fields.map(codeSpan).join(' · ')}\n`;
+		bytes += Buffer.byteLength(row);
+		if (bytes > MAX_SECTION_BYTES) {
+			const more = pageChange ? '未在汇总列出' : '见运行日志';
+			lines.push(`\n另有 ${rows.length - i} 条，${more}。\n`);
+			break;
+		}
+		lines.push(row);
+	}
+}
+
+function renderSummary(entries: Summary, pageChanges?: PageChangeReport): string {
+	const lines: string[] = pageChanges ? [`\n## ${pageChanges.title}\n`] : [];
+	for (const [kind, rows] of Object.entries(entries) as Array<[Section, string[][]]>) {
+		const pageChange = isPageChangeSection(kind);
+		if (!rows.length && !(pageChange && pageChanges)) {
+			continue;
+		}
+		lines.push(`\n### ${sections[kind]}（${rows.length} ${pageChange ? '页' : '次'}）\n\n`);
+		if (!rows.length) {
+			lines.push('无。\n');
+		} else if (!hasPrivateWikiLogs()) {
+			appendSectionRows(lines, kind, rows, pageChanges);
+		}
+	}
+	return lines.join('');
+}
+
+async function writeSummary(entries: Summary, pageChanges?: PageChangeReport): Promise<void> {
+	const path = process.env.GITHUB_STEP_SUMMARY;
+	const reportPath = pageChanges ? process.env.ACTIONS_REPORT : undefined;
+	if (!path && !reportPath) {
+		return;
+	}
+	const markdown = renderSummary(entries, pageChanges);
+	if (path && markdown) {
+		try {
+			await appendFile(path, markdown);
+		} catch {
+			console.warn('无法写入 Actions 页面写入汇总，请查看运行日志。');
+		}
+	}
+	if (reportPath && markdown) {
+		try {
+			await writeFile(reportPath, markdown);
+		} catch {
+			console.warn('无法写入供下载的页面变更报告。');
+		}
+	}
+}
+
 export async function withWikiWriteSummary<T>(fn: () => T | Promise<T>, pageChanges?: PageChangeReport): Promise<T> {
 	const entries: Summary = { created: [], deleted: [], protection: [], failure: [], dependency: [] };
 	try {
 		return await summaries.run(entries, fn);
 	} finally {
-		const path = process.env.GITHUB_STEP_SUMMARY;
-		const reportPath = pageChanges ? process.env.ACTIONS_REPORT : undefined;
-		if (path || reportPath) {
-			const lines: string[] = pageChanges ? [`\n## ${pageChanges.title}\n`] : [];
-			for (const [kind, rows] of Object.entries(entries) as Array<[Section, string[][]]>) {
-				const pageChange = kind === 'created' || kind === 'deleted';
-				if (!rows.length && !(pageChange && pageChanges)) {
-					continue;
-				}
-				lines.push(`\n### ${sections[kind]}（${rows.length} ${pageChange ? '页' : '次'}）\n\n`);
-				if (!rows.length) {
-					lines.push('无。\n');
-					continue;
-				}
-				if (hasPrivateWikiLogs()) {
-					continue;
-				}
-				let bytes = 0;
-				for (const [i, fields] of rows.entries()) {
-					const row = `- ${pageChange && pageChanges ? pageChangeRow(fields, pageChanges) : fields.map(codeSpan).join(' · ')}\n`;
-					bytes += Buffer.byteLength(row);
-					if (bytes > MAX_SECTION_BYTES) {
-						const more = pageChange ? '未在汇总列出' : '见运行日志';
-						lines.push(`\n另有 ${rows.length - i} 条，${more}。\n`);
-						break;
-					}
-					lines.push(row);
-				}
-			}
-			const markdown = lines.join('');
-			if (path && markdown) {
-				try {
-					await appendFile(path, markdown);
-				} catch {
-					console.warn('无法写入 Actions 页面写入汇总，请查看运行日志。');
-				}
-			}
-			if (reportPath && markdown) {
-				try {
-					await writeFile(reportPath, markdown);
-				} catch {
-					console.warn('无法写入供下载的页面变更报告。');
-				}
-			}
-		}
+		await writeSummary(entries, pageChanges);
 	}
 }

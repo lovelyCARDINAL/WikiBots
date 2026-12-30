@@ -127,6 +127,29 @@ function formatLogLine(args: unknown[]): { prefix: string; rest: string[] } {
 	};
 }
 
+function formatLogMethod(output: (...args: unknown[]) => void): (...args: unknown[]) => void {
+	return (...args: unknown[]): void => {
+		if (hasAnsi(args[0]) || typeof args[0] === 'string' && args[0].startsWith('::')) {
+			output(...args);
+			return;
+		}
+		const { prefix, rest } = formatLogLine(args);
+		output(prefix, ...rest);
+	};
+}
+
+function formatGroupMethod(output: (...labels: unknown[]) => void, log: (...args: unknown[]) => void): (...labels: unknown[]) => void {
+	return (...labels: unknown[]): void => {
+		const label = labels.map((l) => String(l)).join(' ');
+		const colored = paint(['bold', 'blueBright'], label);
+		if (process.env.GITHUB_ACTIONS === 'true') {
+			log(`::group::${colored}`);
+			return;
+		}
+		output(colored);
+	};
+}
+
 function installColorConsole(): void {
 	const g = globalThis as GlobalWithColorFlag;
 	if (g[INSTALLED_KEY]) {
@@ -144,23 +167,8 @@ function installColorConsole(): void {
 	const origGroupCollapsed = console.groupCollapsed.bind(console);
 	const origGroupEnd = console.groupEnd.bind(console);
 
-	console.log = (...args: unknown[]): void => {
-		if (hasAnsi(args[0]) || typeof args[0] === 'string' && args[0].startsWith('::')) {
-			origLog(...args);
-			return;
-		}
-		const { prefix, rest } = formatLogLine(args);
-		origLog(prefix, ...rest);
-	};
-
-	console.info = (...args: unknown[]): void => {
-		if (hasAnsi(args[0]) || typeof args[0] === 'string' && args[0].startsWith('::')) {
-			origInfo(...args);
-			return;
-		}
-		const { prefix, rest } = formatLogLine(args);
-		origInfo(prefix, ...rest);
-	};
+	console.log = formatLogMethod(origLog);
+	console.info = formatLogMethod(origInfo);
 
 	console.warn = (...args: unknown[]): void => {
 		if (typeof args[0] === 'string' && args[0].startsWith(PROTECTION_WARNING_PREFIX)) {
@@ -182,23 +190,8 @@ function installColorConsole(): void {
 		origError(`${timestamp()} ${paint(['bold', 'redBright'], '[ERROR]')}`, ...formatArgs(args, 'red'));
 	};
 
-	console.group = (...labels: unknown[]): void => {
-		const label = labels.map((l) => String(l)).join(' ');
-		if (process.env.GITHUB_ACTIONS === 'true') {
-			origLog(`::group::${paint(['bold', 'blueBright'], label)}`);
-			return;
-		}
-		origGroup(paint(['bold', 'blueBright'], label));
-	};
-
-	console.groupCollapsed = (...labels: unknown[]): void => {
-		const label = labels.map((l) => String(l)).join(' ');
-		if (process.env.GITHUB_ACTIONS === 'true') {
-			origLog(`::group::${paint(['bold', 'blueBright'], label)}`);
-			return;
-		}
-		origGroupCollapsed(paint(['bold', 'blueBright'], label));
-	};
+	console.group = formatGroupMethod(origGroup, origLog);
+	console.groupCollapsed = formatGroupMethod(origGroupCollapsed, origLog);
 
 	console.groupEnd = (): void => {
 		if (process.env.GITHUB_ACTIONS === 'true') {
