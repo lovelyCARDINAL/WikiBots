@@ -100,6 +100,26 @@ function extractHeadingAnchors(root: WikiToken, all: Set<string>): string[] {
 	return headings;
 }
 
+function* templateAnchorValues(template: TranscludeToken, stopOnEmpty: boolean): Generator<string> {
+	if (stopOnEmpty) {
+		for (let i = 1; ; i++) {
+			const raw = template.getValue(String(i))?.trim();
+			if (!raw) {
+				return;
+			}
+			yield raw;
+		}
+	}
+	for (const arg of template.getAllArgs()) {
+		if (/^[1-9]\d*$/.test(arg.name)) {
+			const raw = arg.value.trim();
+			if (raw) {
+				yield raw;
+			}
+		}
+	}
+}
+
 function extractTemplateAnchors(
 	root: WikiToken,
 	all: Set<string>,
@@ -120,27 +140,7 @@ function extractTemplateAnchors(
 		if (!multiArgTemplates?.test(temp.name)) {
 			continue;
 		}
-		if (stopOnEmptyMultiArg) {
-			for (let i = 1; ; i++) {
-				const raw = temp.getValue(String(i))?.trim();
-				if (!raw) {
-					break;
-				}
-				const val = normalizeAnchor(raw);
-				if (val) {
-					all.add(val);
-				}
-			}
-			continue;
-		}
-		for (const arg of temp.getAllArgs()) {
-			if (!/^[1-9]\d*$/.test(arg.name)) {
-				continue;
-			}
-			const raw = arg.value.trim();
-			if (!raw) {
-				continue;
-			}
+		for (const raw of templateAnchorValues(temp, stopOnEmptyMultiArg)) {
 			const val = normalizeAnchor(raw);
 			if (val) {
 				all.add(val);
@@ -275,6 +275,24 @@ function decodedSectionLinkParameter(value?: string): string {
 	return value?.trim().replaceAll('&#124;', '|').replaceAll('&#61;', '=') ?? '';
 }
 
+function sectionTemplateFragments(template: TranscludeToken, pageParam: string, hash: number): Array<{ parameter: string; fragment: string }> {
+	const sections: Array<{ parameter: string; fragment: string }> = [];
+	const firstFragment = hash < 0 ? '' : pageParam.slice(hash + 1).trim();
+	if (firstFragment) {
+		sections.push({ parameter: '1', fragment: firstFragment });
+	}
+	for (const parameter of template.getKeys()) {
+		if (!/^[1-9]\d*$/.test(parameter) || parameter === '1') {
+			continue;
+		}
+		const fragment = decodedSectionLinkParameter(template.getValue(parameter));
+		if (fragment) {
+			sections.push({ parameter, fragment });
+		}
+	}
+	return sections;
+}
+
 function* getSectionTemplateLinks(root: WikiToken, templateNames: RegExp) {
 	for (const template of root.querySelectorAll<TranscludeToken>('template')) {
 		if (!templateNames.test(template.name)) {
@@ -287,20 +305,7 @@ function* getSectionTemplateLinks(root: WikiToken, templateNames: RegExp) {
 		if (target && (!target.valid || target.interwiki || NON_LITERAL_SECTION_PARAMETER.test(page))) {
 			continue;
 		}
-		const sections: Array<{ parameter: string; fragment: string }> = [];
-		const firstFragment = hash < 0 ? '' : pageParam.slice(hash + 1).trim();
-		if (firstFragment) {
-			sections.push({ parameter: '1', fragment: firstFragment });
-		}
-		for (const parameter of template.getKeys()) {
-			if (!/^[1-9]\d*$/.test(parameter) || parameter === '1') {
-				continue;
-			}
-			const fragment = decodedSectionLinkParameter(template.getValue(parameter));
-			if (fragment) {
-				sections.push({ parameter, fragment });
-			}
-		}
+		const sections = sectionTemplateFragments(template, pageParam, hash);
 		if (sections.length) {
 			yield { template, page, title: target?.getTitle() ?? '', sections };
 		}
@@ -324,6 +329,47 @@ function* scanSectionLinks(content: string | WikiToken, pageTitle: string, templ
 	}
 }
 
+function applySectionTemplateTargets(
+	template: TranscludeToken,
+	page: string,
+	targets: Array<{ parameter: string; fragment: string; anchor: string; page: string }>,
+): void {
+	const destination = targets[0].page;
+	if (destination !== page && !targets.some(({ parameter }) => parameter === '1')) {
+		template.setValue('1', sectionLinkParameter(destination));
+	}
+	for (const { anchor, fragment, parameter } of targets) {
+		if (anchor === fragment && (parameter !== '1' || destination === page)) {
+			continue;
+		}
+		const value = parameter === '1' ? `${destination}#${anchor}` : anchor;
+		template.setValue(parameter, sectionLinkParameter(value));
+	}
+	if (!page && destination && template.getValue('nopage') === undefined) {
+		template.setValue('nopage', 'yes');
+	}
+}
+
+function planSectionTemplateTargets(
+	sections: Array<{ parameter: string; fragment: string }>,
+	page: string,
+	renameMap: Map<string, RenameTarget>,
+	finalAnchors?: Set<string>,
+	fuzzyMap?: Map<string, string>,
+) {
+	return sections.map(({ fragment, parameter }) => {
+		const mapping = NON_LITERAL_SECTION_PARAMETER.test(fragment)
+			? null
+			: resolveAnchorMapping(fragment, renameMap, finalAnchors, fuzzyMap);
+		return {
+			parameter,
+			fragment,
+			anchor: typeof mapping === 'string' ? mapping : mapping?.anchor ?? fragment,
+			page: typeof mapping === 'object' && mapping ? withOriginalNamespace(page, mapping.title) : page,
+		};
+	});
+}
+
 function rewriteSectionTemplates(
 	root: WikiToken,
 	normalizedTargetTitles: Set<string>,
@@ -338,36 +384,13 @@ function rewriteSectionTemplates(
 		if (!(title ? normalizedTargetTitles.has(title) : isTargetPage)) {
 			continue;
 		}
-		const targets = sections.map(({ fragment, parameter }) => {
-			const mapping = NON_LITERAL_SECTION_PARAMETER.test(fragment)
-				? null
-				: resolveAnchorMapping(fragment, renameMap, finalAnchors, fuzzyMap);
-			return {
-				parameter,
-				fragment,
-				anchor: typeof mapping === 'string' ? mapping : mapping?.anchor ?? fragment,
-				page: typeof mapping === 'object' && mapping ? withOriginalNamespace(page, mapping.title) : page,
-			};
-		});
+		const targets = planSectionTemplateTargets(sections, page, renameMap, finalAnchors, fuzzyMap);
 		if (new Set(targets.map(({ page: destination }) => destination)).size > 1) {
 			onMixedArchiveTargets?.(template.toString());
 			continue;
 		}
-		const destination = targets[0].page;
 		const before = template.toString();
-		if (destination !== page && !sections.some(({ parameter }) => parameter === '1')) {
-			template.setValue('1', sectionLinkParameter(destination));
-		}
-		for (const { anchor, fragment, parameter } of targets) {
-			if (anchor === fragment && (parameter !== '1' || destination === page)) {
-				continue;
-			}
-			const value = parameter === '1' ? `${destination}#${anchor}` : anchor;
-			template.setValue(parameter, sectionLinkParameter(value));
-		}
-		if (!page && destination && template.getValue('nopage') === undefined) {
-			template.setValue('nopage', 'yes');
-		}
+		applySectionTemplateTargets(template, page, targets);
 		const after = template.toString();
 		if (before !== after) {
 			replacements.push({ from: before, to: after });
@@ -438,6 +461,56 @@ function recordBrokenAnchorEntry(
 	}
 }
 
+interface BrokenAnchorQuery {
+	normalizedTargetTitles: Set<string>;
+	brokenAnchors: Map<string, number | undefined> | Set<string>;
+	isTargetPage: boolean;
+	primaryTitle: string;
+}
+
+function collectBrokenOrdinaryLinks(
+	root: WikiToken,
+	found: Map<string, string>,
+	{ normalizedTargetTitles, brokenAnchors, isTargetPage, primaryTitle }: BrokenAnchorQuery,
+): void {
+	for (const link of root.querySelectorAll<SectionLinkToken>(SECTION_LINK_SELECTOR)) {
+		if (!link.fragment) {
+			continue;
+		}
+		const normFragment = normalizeAnchor(link.fragment);
+		if (!brokenAnchors.has(normFragment)) {
+			continue;
+		}
+		const isSelfSection = link.type === 'link' && !link.name && isTargetPage;
+		const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).getTitle() : '';
+		if (!isSelfSection && !normalizedTargetTitles.has(normalizedLinkName)) {
+			continue;
+		}
+		const titlePart = link.name ? normalizedLinkName : primaryTitle;
+		recordBrokenAnchorEntry(found, titlePart, normFragment, link.toString(), brokenAnchors);
+	}
+}
+
+function collectBrokenTemplateLinks(
+	root: WikiToken,
+	found: Map<string, string>,
+	{ normalizedTargetTitles, brokenAnchors, isTargetPage, primaryTitle }: BrokenAnchorQuery,
+	templateNames: RegExp,
+): void {
+	for (const { title, sections } of getSectionTemplateLinks(root, templateNames)) {
+		if (!(title ? normalizedTargetTitles.has(title) : isTargetPage)) {
+			continue;
+		}
+		const titlePart = title || primaryTitle;
+		for (const { fragment } of sections) {
+			const anchor = normalizeAnchor(fragment);
+			if (brokenAnchors.has(anchor)) {
+				recordBrokenAnchorEntry(found, titlePart, anchor, `[[${titlePart}#${anchor}]]`, brokenAnchors);
+			}
+		}
+	}
+}
+
 /**
  * Find links in `content` that point to `normalizedTargetTitles` with a fragment
  * in `brokenAnchors`, and format them for `{{Broken anchors}}` talk-page notices.
@@ -456,35 +529,10 @@ function findBrokenAnchorLinks(
 	const found = new Map<string, string>();
 	const primaryTitle = [...normalizedTargetTitles][0] || '';
 
-	for (const link of root.querySelectorAll<SectionLinkToken>(SECTION_LINK_SELECTOR)) {
-		if (!link.fragment) {
-			continue;
-		}
-		const normFragment = normalizeAnchor(link.fragment);
-		if (!brokenAnchors.has(normFragment)) {
-			continue;
-		}
-		const isSelfSection = link.type === 'link' && !link.name && isTargetPage;
-		const normalizedLinkName = link.name ? Parser.normalizeTitle(link.name).getTitle() : '';
-		if (!isSelfSection && !normalizedTargetTitles.has(normalizedLinkName)) {
-			continue;
-		}
-		const titlePart = link.name ? normalizedLinkName : primaryTitle;
-		recordBrokenAnchorEntry(found, titlePart, normFragment, link.toString(), brokenAnchors);
-	}
+	const query = { normalizedTargetTitles, brokenAnchors, isTargetPage, primaryTitle };
+	collectBrokenOrdinaryLinks(root, found, query);
 	if (templateNames) {
-		for (const { title, sections } of getSectionTemplateLinks(root, templateNames)) {
-			if (!(title ? normalizedTargetTitles.has(title) : isTargetPage)) {
-				continue;
-			}
-			const titlePart = title || primaryTitle;
-			for (const { fragment } of sections) {
-				const anchor = normalizeAnchor(fragment);
-				if (brokenAnchors.has(anchor)) {
-					recordBrokenAnchorEntry(found, titlePart, anchor, `[[${titlePart}#${anchor}]]`, brokenAnchors);
-				}
-			}
-		}
+		collectBrokenTemplateLinks(root, found, query, templateNames);
 	}
 	return [...found.values()];
 }
