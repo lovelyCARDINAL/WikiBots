@@ -135,6 +135,41 @@ async function readGitFile(repo: string, sha: string, file: string): Promise<str
 	}
 }
 
+function builders(manifest: ManifestPath): string[] {
+	const paths = manifest === manifestPaths[0] ? ['scripts/vendor/index.js']
+		: ['scripts/browserify/index.js', 'scripts/browserify/buildInputCode.js', 'scripts/modules/minify-stream.js'];
+	return ['scripts/modules/gadgetArtifact.js', ...paths];
+}
+
+function browserifyDependencies(config: Record<string, unknown>): string[] {
+	const removed = Array.isArray(config.removePlugins) ? config.removePlugins as unknown[] : [];
+	return ['browserify', 'unassertify', 'envify', 'terser',
+		...['esmify', 'common-shakeify', 'browser-pack-flat'].filter((plugin) => !removed.includes(plugin === 'browser-pack-flat' ? `${plugin}/plugin` : plugin))];
+}
+
+// Compute recipe, lock and builder signatures independently of history traversal.
+async function readManifestSignatures(repo: string, manifest: ManifestPath, rev: string): Promise<Map<string, string>> {
+	const [recipe, lockText, build] = await Promise.all([
+		readGitFile(repo, rev, manifest),
+		readGitFile(repo, rev, lockPath),
+		git('git', ['ls-tree', '-r', rev, '--', ...builders(manifest)], { cwd: repo }),
+	]);
+	const lock = record(lockText === undefined ? undefined : JSON.parse(lockText))?.packages as Lock | undefined;
+	const answer = new Map<string, string>();
+	if (!lock) {
+		return answer;
+	}
+	for (const [filename, { module, config }] of parseTargets(recipe, manifest)) {
+		const browserify = manifest === manifestPaths[1];
+		const dependencies = browserify ? browserifyDependencies(config) : [];
+		const match = lockSignature(lock, [module, ...dependencies], browserify);
+		if (match) {
+			answer.set(filename, createHash('sha256').update(JSON.stringify([sorted(config), match, build.stdout])).digest('hex'));
+		}
+	}
+	return answer;
+}
+
 /** Trace the particular manifest row, relevant package versions and production builder. */
 export async function createInterfaceVendorReader(repo: string, snapshot: string) {
 	if (!commitPattern.test(snapshot)) {
@@ -155,40 +190,14 @@ export async function createInterfaceVendorReader(repo: string, snapshot: string
 			ownership.set(title, manifest);
 		}
 	}
-	function builders(manifest: ManifestPath): string[] {
-		const paths = manifest === manifestPaths[0] ? ['scripts/vendor/index.js']
-			: ['scripts/browserify/index.js', 'scripts/browserify/buildInputCode.js', 'scripts/modules/minify-stream.js'];
-		return ['scripts/modules/gadgetArtifact.js', ...paths];
-	}
+
 	function at(manifest: ManifestPath, rev: string): Promise<Map<string, string>> {
 		const key = `${manifest}:${rev}`;
 		const cached = signatures.get(key);
 		if (cached) {
 			return cached;
 		}
-		const pending = (async () => {
-			const [recipe, lockText, build] = await Promise.all([
-				readGitFile(repo, rev, manifest),
-				readGitFile(repo, rev, lockPath),
-				git('git', ['ls-tree', '-r', rev, '--', ...builders(manifest)], { cwd: repo }),
-			]);
-			const lock = record(lockText === undefined ? undefined : JSON.parse(lockText))?.packages as Lock | undefined;
-			const answer = new Map<string, string>();
-			if (!lock) {
-				return answer;
-			}
-			for (const [filename, { module, config }] of parseTargets(recipe, manifest)) {
-				const browserify = manifest === manifestPaths[1];
-				const removed = Array.isArray(config.removePlugins) ? config.removePlugins as unknown[] : [];
-				const dependencies = browserify ? ['browserify', 'unassertify', 'envify', 'terser',
-					...['esmify', 'common-shakeify', 'browser-pack-flat'].filter((plugin) => !removed.includes(plugin === 'browser-pack-flat' ? `${plugin}/plugin` : plugin))] : [];
-				const match = lockSignature(lock, [module, ...dependencies], browserify);
-				if (match) {
-					answer.set(filename, createHash('sha256').update(JSON.stringify([sorted(config), match, build.stdout])).digest('hex'));
-				}
-			}
-			return answer;
-		})();
+		const pending = readManifestSignatures(repo, manifest, rev);
 		signatures.set(key, pending);
 		return pending;
 	}

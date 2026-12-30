@@ -98,6 +98,12 @@ test('dependency attribution uses the matching recipe and locked packages, not u
 		assert.equal(await verifyHistoricalInterfaceSource(repo, snapshot, 'tree/master/scripts/vendor', planned.title, new Set(), prism), true);
 		assert.equal(await verifyHistoricalInterfaceSource(repo, snapshot, 'tree/master/scripts/browserify', planned.title, new Set(), prism), false);
 		assert.equal(await verifyHistoricalInterfaceSource(repo, snapshot, 'tree/master/scripts/vendor', planned.title, new Set()), false);
+		// A browserify builder change belongs to the bundled output only.
+		await put('scripts/browserify/index.js', '// modified builder');
+		const builder = save('browserify builder change');
+		const readBuilder = await createInterfaceVendorReader(repo, builder);
+		assert.deepEqual(await readBuilder('MediaWiki:Gadget-Bundle.js'), { commit: builder, manifest: browserify });
+		assert.deepEqual(await readBuilder('MediaWiki:Gadget-Prism.js'), { commit: prism, manifest: vendor });
 	} finally {
 		await rm(repo, { recursive: true, force: true });
 	}
