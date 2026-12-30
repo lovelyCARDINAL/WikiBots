@@ -24,11 +24,21 @@ interface TranscludingPage {
 }
 
 function titleList(value: unknown, prefix: string): string[] {
-	if (!Array.isArray(value) || !value.every((title): title is string => typeof title === 'string' && title.trim().startsWith(prefix)
-		&& title.trim().length > prefix.length && !title.includes('|') && !title.includes('\u001f'))) {
-		throw new TypeError(`Expected an array of ${prefix} titles`);
+	const invalid = () => new TypeError(`Expected an array of ${prefix} titles`);
+	if (!Array.isArray(value)) {
+		throw invalid();
 	}
-	return [...new Set(value.map((title) => title.trim()))];
+	const titles = value.map((title: unknown) => {
+		if (typeof title !== 'string' || title.includes('|') || title.includes('\u001f')) {
+			throw invalid();
+		}
+		const trimmed = title.trim();
+		if (!trimmed.startsWith(prefix) || trimmed.length <= prefix.length) {
+			throw invalid();
+		}
+		return trimmed;
+	});
+	return [...new Set(titles)];
 }
 
 function parseRules(config: unknown): Rule[] {
