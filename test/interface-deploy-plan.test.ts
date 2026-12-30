@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { collectDefinitionChecks, type InterfaceDeployPlan, validateInterfaceDeployPlan } from '../tasks/moegirl/lib/interface-deploy-plan.ts';
+import { collectDefinitionChecks, type InterfaceDeployPlan, validateInterfaceDeployPlan } from '#moegirl/lib/interface-deploy-plan.ts';
 
 const title = 'MediaWiki:Gadget-Demo.js';
 const commit = 'a'.repeat(40);
