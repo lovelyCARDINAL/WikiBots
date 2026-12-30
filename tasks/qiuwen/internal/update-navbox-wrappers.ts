@@ -77,10 +77,17 @@ async function readConfig(api: MediaWikiApi) {
 	}
 	const rev = page?.revisions?.[0];
 	const slot = rev?.slots?.main;
-	if (data.continue || query.pages?.length !== 1 || !page?.pageid || page.title !== target || visited.has(page.title)
-		|| page.missing || page.invalid || !rev?.revid
-		|| slot?.contentmodel !== 'json' || typeof slot.content !== 'string') {
-		throw new Error(`请先确认 ${CONFIG_TITLE} 指向存在的 JSON 整页；首次使用可人工创建 {}`);
+	const invalidConfig = () => new Error(`请先确认 ${CONFIG_TITLE} 指向存在的 JSON 整页；首次使用可人工创建 {}`);
+	// Resolve the exact page first; a valid JSON revision cannot prove the identity of a retargeted alias.
+	if (data.continue || query.pages?.length !== 1) {
+		throw invalidConfig();
+	}
+	const validTarget = page && page.title === target && !visited.has(page.title);
+	if (!page?.pageid || !validTarget || page.missing || page.invalid) {
+		throw invalidConfig();
+	}
+	if (!rev?.revid || slot?.contentmodel !== 'json' || typeof slot.content !== 'string') {
+		throw invalidConfig();
 	}
 	const value: unknown = JSON.parse(slot.content);
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -131,36 +138,40 @@ function variantMarkup(title: string): string {
 	return [...title].map((char) => /^[A-Za-z0-9\u0080-\uFFFF ]$/.test(char) ? char : `&#${char.codePointAt(0)};`).join('');
 }
 
+async function collectVariantBatch(api: MediaWikiApi, batch: string[], text: string, variant: string, variants: Map<string, Set<string>>): Promise<void> {
+	const { data } = await api.post<{ parse?: { text?: string }; warnings?: unknown }>({
+		action: 'parse',
+		// Use a Chinese-language page; JSON user pages have an English parse context.
+		title: 'Template:Navbox',
+		disablelimitreport: true,
+		text,
+		prop: 'text',
+		contentmodel: 'wikitext',
+		variant,
+		formatversion: 2,
+	});
+	if (data.warnings || typeof data.parse?.text !== 'string') {
+		throw new Error(`求闻未能转换 ${variant} 的模板名称`);
+	}
+	const html = load(data.parse.text);
+	for (const [i, original] of batch.entries()) {
+		const element = html(`#navbox-variant-${i}`);
+		const title = titleText(element.text());
+		if (element.length !== 1 || !isTemplateTitle(title)) {
+			throw new Error(`转换结果结构异常：${original}（${variant}）`);
+		}
+		if (title !== original) {
+			variants.get(original)?.add(title);
+		}
+	}
+}
+
 async function findVariants(api: MediaWikiApi, titles: string[]) {
 	const variants = new Map(titles.map((title) => [title, new Set<string>()]));
 	for (const batch of batches(sorted(titles))) {
 		const text = batch.map((title, i) => `<span id="navbox-variant-${i}">${variantMarkup(title)}</span>`).join('\n');
 		for (const variant of VARIANTS) {
-			const { data } = await api.post<{ parse?: { text?: string }; warnings?: unknown }>({
-				action: 'parse',
-				// Use a Chinese-language page; JSON user pages have an English parse context.
-				title: 'Template:Navbox',
-				disablelimitreport: true,
-				text,
-				prop: 'text',
-				contentmodel: 'wikitext',
-				variant,
-				formatversion: 2,
-			});
-			if (data.warnings || typeof data.parse?.text !== 'string') {
-				throw new Error(`求闻未能转换 ${variant} 的模板名称`);
-			}
-			const html = load(data.parse.text);
-			for (const [i, original] of batch.entries()) {
-				const element = html(`#navbox-variant-${i}`);
-				const title = titleText(element.text());
-				if (element.length !== 1 || !isTemplateTitle(title)) {
-					throw new Error(`转换结果结构异常：${original}（${variant}）`);
-				}
-				if (title !== original) {
-					variants.get(original)?.add(title);
-				}
-			}
+			await collectVariantBatch(api, batch, text, variant, variants);
 		}
 	}
 	return variants;
@@ -171,6 +182,35 @@ const evidence = (page: WikiPage | undefined, normalize: (title: string) => stri
 	const content = revision?.slots?.main?.content;
 	return revision?.revid && typeof content === 'string' ? inspectNavboxWrapper(content, normalize) : { kind: 'unknown' };
 };
+
+async function buildWrapperIndex(api: MediaWikiApi, nextRegistry: Record<string, readonly string[]>, pages: ReadonlyMap<string, WikiPage>) {
+	const indexed = new Map<string, { parameter: readonly string[]; pageid: number }>();
+	for (const [title, parameter] of Object.entries(nextRegistry)) {
+		const page = pages.get(title);
+		if (!page?.pageid) {
+			// A pending manual entry stays on-wiki but cannot become a verified alias.
+			continue;
+		}
+		const other = indexed.get(page.title);
+		if (other && !sameNameParameter(other.parameter, parameter)) {
+			throw new Error(`同一模板有相互冲突的人工参数映射：${page.title}`);
+		}
+		indexed.set(page.title, { parameter, pageid: page.pageid });
+	}
+	const allTitles = sorted(indexed.keys());
+	const aliases = await readRedirects(api, allTitles);
+	const possible = await findVariants(api, sorted([...allTitles, ...[...aliases.values()].flatMap((list) => [...list])]));
+	const verified = await resolveTitles(api, sorted([...possible.values()].flatMap((list) => [...list])));
+	const index = Object.fromEntries(allTitles.map((title) => {
+		const entry = indexed.get(title)!;
+		const redirects = sorted(aliases.get(title) ?? []);
+		const variants = sorted([title, ...redirects].flatMap((alias) => [...possible.get(alias) ?? []])
+			.filter((candidate) => candidate !== title && !redirects.includes(candidate) && verified.get(candidate)?.pageid === entry.pageid));
+		return [title, { parameter: entry.parameter, redirects, variants }];
+	}));
+
+	return index;
+}
 
 export async function updateNavboxWrappers(
 	api: MediaWikiApi,
@@ -209,30 +249,7 @@ export async function updateNavboxWrappers(
 	console.info(`Navbox 包装模板：新增 ${plan.added.length}，移除 ${plan.removed.length}，扩充参数 ${plan.expanded.length}`);
 
 	const nextRegistry = plan.next;
-	const indexed = new Map<string, { parameter: readonly string[]; pageid: number }>();
-	for (const [title, parameter] of Object.entries(nextRegistry)) {
-		const page = pages.get(title);
-		if (!page?.pageid) {
-			// A pending manual entry stays on-wiki but cannot become a verified alias.
-			continue;
-		}
-		const other = indexed.get(page.title);
-		if (other && !sameNameParameter(other.parameter, parameter)) {
-			throw new Error(`同一模板有相互冲突的人工参数映射：${page.title}`);
-		}
-		indexed.set(page.title, { parameter, pageid: page.pageid });
-	}
-	const allTitles = sorted(indexed.keys());
-	const aliases = await readRedirects(api, allTitles);
-	const possible = await findVariants(api, sorted([...allTitles, ...[...aliases.values()].flatMap((list) => [...list])]));
-	const verified = await resolveTitles(api, sorted([...possible.values()].flatMap((list) => [...list])));
-	const index = Object.fromEntries(allTitles.map((title) => {
-		const entry = indexed.get(title)!;
-		const redirects = sorted(aliases.get(title) ?? []);
-		const variants = sorted([title, ...redirects].flatMap((alias) => [...possible.get(alias) ?? []])
-			.filter((candidate) => candidate !== title && !redirects.includes(candidate) && verified.get(candidate)?.pageid === entry.pageid));
-		return [title, { parameter: entry.parameter, redirects, variants }];
-	}));
+	const index = await buildWrapperIndex(api, nextRegistry, pages);
 
 	// Revalidate only the sources that would change the registry. Check the
 	// lookup title as well as page ID/revision so a retargeted alias is caught.
