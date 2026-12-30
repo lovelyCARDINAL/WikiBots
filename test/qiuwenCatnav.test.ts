@@ -4,6 +4,12 @@ import Parser from 'wikiparser-node';
 import { resolveBatchCategoryTargets } from '#qiuwen/category-redirect-fix.ts';
 import { updateQiuwenTemplates } from '#qiuwen/lib/category-redirect-rules.ts';
 
+it('updates later category templates even after a Catnav rewrite depends on the page title', () => {
+	const root = Parser.parse('{{Catnav|Old|Current}}{{Category2|Old}}');
+	assert.equal(updateQiuwenTemplates(root, 'New', new Set(['Old']), 'Current', 14), true);
+	assert.equal(root.toString(), '{{Catnav|New|Current}}{{Category2|New}}');
+});
+
 it('moves the effective parent of a Qiuwen Catnav category without rewriting ancestors or flags', () => {
 	const root = Parser.parse(`{{catnav|旧分类|根分类|旧<!--注释-->分类}}
 {{Catnav|旧分类|2=旧分类|3=德国军事史|noroot=1|nohere=1}}
