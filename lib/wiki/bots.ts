@@ -24,8 +24,15 @@ export function deniesBotEdit(
 		const allow = template.getValue('allow');
 		const deny = template.getValue('deny');
 		const optout = template.getValue('optout')?.split(',').map((entry) => entry.trim().toLowerCase()) ?? [];
-		return allow !== undefined && !matchesBot(allow) || deny !== undefined && matchesBot(deny)
-			|| Boolean(notification && (optout.includes('all')
-				|| typeof notification === 'string' && optout.includes(notification.toLowerCase())));
+		if (allow !== undefined && !matchesBot(allow)) {
+			return true;
+		}
+		if (deny !== undefined && matchesBot(deny)) {
+			return true;
+		}
+		if (!notification) {
+			return false;
+		}
+		return optout.includes('all') || typeof notification === 'string' && optout.includes(notification.toLowerCase());
 	});
 }
