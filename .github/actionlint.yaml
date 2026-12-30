@@ -4,3 +4,6 @@ paths:
       # GitHub Actions supports concurrency.queue; remove once actionlint supports it.
       # https://github.com/rhysd/actionlint/issues/657
       - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+      # GitHub Actions also supports self-repository action references.
+      # https://github.com/rhysd/actionlint/issues/711
+      - '^specifying action "\$/\.github/actions/(setup-bot|nulledit-category-segment|checkout-interface-source)" in invalid format because ref is missing\. available formats are "\{owner\}/\{repo\}@\{ref\}" or "\{owner\}/\{repo\}/\{path\}@\{ref\}"$'
