@@ -135,3 +135,37 @@ test('a protection refusal leaves the homepage inventory and old protections int
 	assert.equal(process.exitCode, 1);
 	assert.match(String(warnings.mock.calls[0]?.arguments[0]), /File:Protected\.png.*protectedpage/);
 });
+
+test('a refused inventory edit never removes the old file protection', async (t) => {
+	const { exitCode } = process;
+	t.after(() => { process.exitCode = exitCode; });
+	process.exitCode = undefined;
+	t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json({
+		index: [{ pages: [{ imageSrc: 'https://img.moegirl.org.cn/common/a/ab/New.png' }] }],
+	})));
+	const actions: string[] = [];
+	const fetchWiki: typeof fetch = async (request) => {
+		assert.ok(request instanceof Request);
+		if (request.method === 'GET') {
+			return Response.json({ query: { tokens: { csrftoken: 'mock-csrf' } } });
+		}
+		const form = await request.formData();
+		const action = String(form.get('action') ?? new URL(request.url).searchParams.get('action'));
+		actions.push(action);
+		switch (action) {
+			case 'query': return Response.json({ query: { pages: [{ title: 'File:New.png', protection: [] }] } });
+			case 'protect':
+				assert.equal(form.get('title'), 'File:New.png');
+				return Response.json({ protect: { title: 'File:New.png' } });
+			case 'parse': return Response.json({ parse: { wikitext: '["File:Old.png"]' } });
+			case 'edit': return Response.json({ errors: [{ code: 'protectedpage', text: 'Cannot update inventory' }] });
+			default: throw new Error(`Unexpected action: ${action}`);
+		}
+	};
+	await main((site) => Promise.resolve(new BotMediaWikiApi({
+		baseURL: `https://${site}.wiki.example.invalid/api.php`,
+		fexiosConfigs: { fetch: fetchWiki },
+	})));
+	assert.deepEqual(actions, ['query', 'protect', 'parse', 'edit']);
+	assert.equal(process.exitCode, 1);
+});
