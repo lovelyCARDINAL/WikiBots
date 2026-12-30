@@ -61,6 +61,7 @@ jobs:
         with:
           ref: status
           path: repo-status
+          persist-credentials: false
 
       - name: Setup Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
@@ -80,13 +81,18 @@ jobs:
 
       - name: Commit status.json to status branch
         working-directory: repo-status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GIT_TERMINAL_PROMPT: "0"
         run: |
           if [ -n "$(git status --porcelain status.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add status.json
             git commit -m "chore(status): update status snapshot"
-            git push origin HEAD:refs/heads/status
+            git -c credential.helper= \
+              -c 'credential.https://github.com.helper=!f() { if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "$GITHUB_TOKEN"; fi; }; f' \
+              push origin HEAD:refs/heads/status
           else
             echo "No changes to status.json"
           fi
