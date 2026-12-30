@@ -23,11 +23,16 @@ function isStatusFlag(flag: unknown): boolean {
 	return flag === undefined || flag === '' || typeof flag === 'boolean';
 }
 
+function isFilterActions(actions: unknown): boolean {
+	return typeof actions === 'string' || Array.isArray(actions) && actions.every((action) => typeof action === 'string');
+}
+
 function isFilterStatus(filter: AbuseFilterStatus): boolean {
-	return Boolean(filter && Number.isSafeInteger(filter.id) && filter.id > 0
-		&& typeof filter.description === 'string'
-		&& (typeof filter.actions === 'string' || Array.isArray(filter.actions) && filter.actions.every((action) => typeof action === 'string'))
-		&& isStatusFlag(filter.enabled) && isStatusFlag(filter.deleted));
+	if (!filter || !Number.isSafeInteger(filter.id) || filter.id <= 0) {
+		return false;
+	}
+	return typeof filter.description === 'string' && isFilterActions(filter.actions)
+		&& isStatusFlag(filter.enabled) && isStatusFlag(filter.deleted);
 }
 
 export function isDeletedFilter({ deleted }: AbuseFilterStatus): boolean {
