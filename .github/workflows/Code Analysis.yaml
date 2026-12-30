@@ -29,8 +29,39 @@ jobs:
         run: npm run typecheck
       - name: Run Lint
         run: npm run lint
-      - name: Run Unit Tests
-        run: npm run test:unit
+      - name: Run Unit Tests with Coverage
+        run: npm run test:coverage
+      - name: Save Coverage Report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unit-coverage
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 1
+
+  Coverage:
+    needs: Lint
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download Coverage Report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unit-coverage
+          path: coverage
+      - name: Publish Coverage
+        uses: qltysh/qlty-action/coverage@56bee2d751c94b7bd8de22f64c9b5f398048e13f # v2.8.1
+        with:
+          oidc: true
+          files: coverage/lcov.info
+          skip-errors: true
 
   CodeQL:
     needs: Lint

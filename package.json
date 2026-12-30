@@ -9,6 +9,7 @@
     "bot": "node scripts/run.ts",
     "test": "npm run test:unit",
     "test:unit": "node --test test/*.test.ts",
+    "test:coverage": "node -e \"require('node:fs').mkdirSync('coverage', { recursive: true })\" && node --test --experimental-test-coverage --test-coverage-include-all --test-coverage-include=\"lib/**/*.ts\" --test-coverage-include=\"tasks/**/*.ts\" --test-coverage-include=\"scripts/**/*.ts\" --test-coverage-exclude=\"**/*.d.ts\" --test-coverage-exclude=\"**/local/**\" --test-coverage-exclude=\"**/localConfig.ts\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/*.test.ts",
     "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
     "lint": "eslint --flag unstable_native_nodejs_ts_config lib tasks scripts test --exit-on-fatal-error --max-warnings 0",
     "format": "eslint --flag unstable_native_nodejs_ts_config lib tasks scripts test --fix"
