@@ -226,7 +226,13 @@ await runTask('Report/languageTags', async () => {
 	const findings = mergeLanguageTagFindings(stored, current, pages, restricted);
 	const report = buildLanguageTagReport(findings, scanStart);
 	// Leave restricted pages eligible for scanning even if their revision does not change.
-	await saveLanguageTagSnapshot(snapshot.file, findings, key, scanStart, current.keys(), restricted);
+	await saveLanguageTagSnapshot(snapshot.file, {
+		pages: findings,
+		rulesKey: key,
+		scannedAt: scanStart,
+		scannedPageIds: current.keys(),
+		restricted,
+	});
 	logger.info('GitHub 巡查快照已确认。');
 	logger.info(`报告包含 ${findings.length} 个条目，分为 ${report.volumes.length} 页。`);
 	if (!await withReadablePage(reportTitle, () => publishReport(api, report, snapshot.data?.reportPageId))) {

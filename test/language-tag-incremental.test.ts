@@ -54,10 +54,11 @@ test('Snapshot rejects invalid rows and timestamps, and an identical snapshot ve
 	assert.throws(() => parseLanguageTagSnapshot(JSON.stringify({ ...data, scannedAt: 'invalid' })), /无效/);
 	const file = { sha: 'source', content: `${JSON.stringify(data)}\n` };
 	const pages = [{ pageid: 1, title: '新标题', findings: [finding] }];
-	await saveLanguageTagSnapshot(file, pages, key, start, [1]);
+	const input = { pages, rulesKey: key, scannedAt: start, scannedPageIds: [1] };
+	await saveLanguageTagSnapshot(file, input);
 	assert.equal(fetch.mock.callCount(), 1);
 	remoteSha = 'newer';
-	await assert.rejects(saveLanguageTagSnapshot(file, pages, key, start, [1]), /已更新/);
+	await assert.rejects(saveLanguageTagSnapshot(file, input), /已更新/);
 });
 
 test('First eligibility outside the previous page IDs ignores an older revision timestamp', () => {
@@ -100,7 +101,13 @@ test('Restricted pages are omitted from the published findings and written snaps
 		assert.equal(options.method, 'PUT');
 		return Response.json({ content: { sha: 'stored' } });
 	});
-	await saveLanguageTagSnapshot(undefined, findings, key, start, current.keys(), restricted);
+	await saveLanguageTagSnapshot(undefined, {
+		pages: findings,
+		rulesKey: key,
+		scannedAt: start,
+		scannedPageIds: current.keys(),
+		restricted,
+	});
 	assert.equal(fetch.mock.callCount(), 1);
 	const [, options] = fetch.mock.calls[0].arguments;
 	assert(options);

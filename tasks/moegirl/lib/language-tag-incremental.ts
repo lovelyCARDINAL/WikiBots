@@ -128,13 +128,17 @@ export function mergeLanguageTagFindings(
 	return [...rows.values()];
 }
 
+interface LanguageTagSnapshotInput {
+	pages: LanguageTagReportPage[];
+	rulesKey: string;
+	scannedAt: string;
+	scannedPageIds: Iterable<number>;
+	restricted?: ReadonlySet<number>;
+}
+
 export async function saveLanguageTagSnapshot(
 	file: RepoFile | undefined,
-	pages: LanguageTagReportPage[],
-	rulesKey: string,
-	scannedAt: string,
-	scannedPageIds: Iterable<number>,
-	restricted: ReadonlySet<number> = new Set(),
+	{ pages, rulesKey, scannedAt, scannedPageIds, restricted = new Set() }: LanguageTagSnapshotInput,
 ): Promise<void> {
 	const findings = Object.fromEntries(pages.toSorted((a, b) => a.pageid - b.pageid).map(({ pageid, findings }) => [pageid, findings]));
 	const content = `${JSON.stringify({ rulesKey, scannedAt, scannedPageIds: [...scannedPageIds].filter((pageid) => !restricted.has(pageid)).sort((a, b) => a - b), findings })}\n`;
