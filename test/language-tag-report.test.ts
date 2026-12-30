@@ -384,3 +384,19 @@ test('Ruby inheritance follows only displayed language-bearing arguments', () =>
 	const source = '<noinclude>{{Lj|{{Ruby|书|よみ}}}}</noinclude><includeonly>{{Lj|{{Ruby|车|よみ}}}}</includeonly>';
 	assert.deepEqual(findSuspiciousLanguageTags(source, undefined, undefined, true).map(({ characters }) => characters), ['车']);
 });
+
+test('Mixed multi-part templates preserve parent-first diagnostics and distinct model candidates', () => {
+	const candidates: LanguageTagModelCandidate[] = [];
+	const text = '{{lang|ja|我们现在书 {{Rubya|车_しょ|{{lang|zh-Hant|这}}_{{lj|门}}_忽略}}}} {{lang|zh|中文カ한}}';
+	const hits = findSuspiciousLanguageTags(text, languageTagRules, candidates);
+	assert.deepEqual(hits.map(({ template, code, part, reason, characters, snippet }) => [template, code, part, reason, characters, snippet]), [
+		['Lang', 'ja', undefined, '疑似简体字', '们、书', '我们现在书'],
+		['Rubya', undefined, '第 1 组正文', '疑似简体字', '车', '车'],
+		['Lang', 'zh-Hant', undefined, '繁体中文标记中有疑似简体字', '这', '这'],
+		['Lj', undefined, undefined, '疑似简体字', '门', '门'],
+		['Lang', 'zh', undefined, '泛用 zh 标记，可能阻止字词转换', '', '中文カ한'],
+		['Lang', 'zh', undefined, '含日文假名', 'カ', '中文カ한'],
+		['Lang', 'zh', undefined, '含韩文字母', '한', '中文カ한'],
+	]);
+	assert.deepEqual(candidates, [{ text: '我们现在书', template: 'Lang', code: 'ja', part: undefined }]);
+});

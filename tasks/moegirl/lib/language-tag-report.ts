@@ -247,6 +247,65 @@ function collectArgument(template: TranscludeToken, index: number, code: string 
 	return tagged;
 }
 
+function* taggedReadingPair(template: TranscludeToken, rule: 'ruby' | 'photrans' | 'rubyh', inherited?: string): Generator<TaggedText> {
+	const baseCode = template.getValue(rule === 'rubyh' ? 4 : 3)?.trim() || inherited;
+	let readingCode = baseCode;
+	if (rule !== 'rubyh') {
+		const reading = template.getValue(4)?.trim();
+		// Ruby omits its annotation language wrapper for an explicit blank.
+		readingCode = rule === 'ruby' && reading === '' ? inherited : reading || baseCode;
+	}
+	yield collectArgument(template, 1, baseCode, '正文');
+	yield collectArgument(template, 2, readingCode, '注音');
+}
+
+function collectAnnotationFields(
+	value: WikiToken | WikiToken['childNodes'][number],
+	key: number,
+	code: string | undefined,
+	separator: string | RegExp,
+): TaggedText[] {
+	const parts: TaggedText[] = [
+		{ code, part: `第 ${key} 组正文`, text: '', nested: [] },
+		{ code, part: `第 ${key} 组注音`, text: '', nested: [] },
+	];
+	let field = 0;
+	for (const piece of visiblePieces(value)) {
+		if (typeof piece !== 'string') {
+			appendVisiblePiece(parts[field], piece);
+			continue;
+		}
+		const [first, ...rest] = piece.split(separator);
+		appendVisiblePiece(parts[field], first);
+		for (const text of rest) {
+			field++;
+			if (field >= parts.length) {
+				break;
+			}
+			appendVisiblePiece(parts[field], text);
+		}
+		if (field >= parts.length) {
+			break;
+		}
+	}
+	return parts;
+}
+
+function* taggedAnnotationGroups(template: TranscludeToken, rule: 'rubya' | 'photransa', inherited?: string): Generator<TaggedText> {
+	// On Moegirl, omitted Rubya lang defaults to ja; an explicit blank leaves the text untagged.
+	const lang = rule === 'rubya' ? template.getValue('lang') ?? 'ja' : undefined;
+	const code = lang?.trim() || inherited;
+	const separator = rule === 'rubya' ? /[_、]/u : '_';
+	// Both Lua modules use ipairs with blank arguments removed.
+	for (let key = 1; ; key++) {
+		const value = template.getArg(key)?.lastChild;
+		if (!value || !value.text().trim()) {
+			break;
+		}
+		yield* collectAnnotationFields(value, key, code, separator);
+	}
+}
+
 function* taggedTexts(template: TranscludeToken, rule: TemplateRule, inherited?: string): Generator<TaggedText> {
 	switch (rule) {
 		case 'lang':
@@ -254,61 +313,17 @@ function* taggedTexts(template: TranscludeToken, rule: TemplateRule, inherited?:
 			break;
 		case 'ruby':
 		case 'photrans':
-		case 'rubyh': {
-			const baseCode = template.getValue(rule === 'rubyh' ? 4 : 3)?.trim() || inherited;
-			let readingCode = baseCode;
-			if (rule !== 'rubyh') {
-				const reading = template.getValue(4)?.trim();
-				// Ruby omits its annotation language wrapper for an explicit blank.
-				readingCode = rule === 'ruby' && reading === '' ? inherited : reading || baseCode;
-			}
-			yield collectArgument(template, 1, baseCode, '正文');
-			yield collectArgument(template, 2, readingCode, '注音');
+		case 'rubyh':
+			yield* taggedReadingPair(template, rule, inherited);
 			break;
-		}
 		case 'photrans2':
 			yield collectArgument(template, 1, inherited, '正文');
 			yield collectArgument(template, 2, inherited, '注音');
 			break;
 		case 'rubya':
-		case 'photransa': {
-			// On Moegirl, omitted Rubya lang defaults to ja; an explicit blank leaves the text untagged.
-			const lang = rule === 'rubya' ? template.getValue('lang') ?? 'ja' : undefined;
-			const code = lang?.trim() || inherited;
-			const separator = rule === 'rubya' ? /[_、]/u : '_';
-			// Both Lua modules use ipairs with blank arguments removed.
-			for (let key = 1; ; key++) {
-				const value = template.getArg(key)?.lastChild;
-				if (!value || !value.text().trim()) {
-					break;
-				}
-				const parts: TaggedText[] = [
-					{ code, part: `第 ${key} 组正文`, text: '', nested: [] },
-					{ code, part: `第 ${key} 组注音`, text: '', nested: [] },
-				];
-				let field = 0;
-				for (const piece of visiblePieces(value)) {
-					if (typeof piece !== 'string') {
-						appendVisiblePiece(parts[field], piece);
-						continue;
-					}
-					const [first, ...rest] = piece.split(separator);
-					appendVisiblePiece(parts[field], first);
-					for (const text of rest) {
-						field++;
-						if (field >= parts.length) {
-							break;
-						}
-						appendVisiblePiece(parts[field], text);
-					}
-					if (field >= parts.length) {
-						break;
-					}
-				}
-				yield* parts;
-			}
+		case 'photransa':
+			yield* taggedAnnotationGroups(template, rule, inherited);
 			break;
-		}
 		default:
 			yield collectArgument(template, 1, rule);
 	}
@@ -321,6 +336,94 @@ function hasEnclosingLanguageTemplate(template: TranscludeToken, rules: Readonly
 		}
 	}
 	return false;
+}
+
+type FindingIdentity = Pick<Finding, 'language' | 'template' | 'code' | 'part'>;
+
+function addJapaneseFindings(
+	identity: FindingIdentity,
+	normal: string,
+	text: string[],
+	findings: Finding[],
+	modelCandidates?: LanguageTagModelCandidate[],
+): void {
+	if (modelCandidates && text.every((character) => !letter.test(character) || han.test(character))
+		&& text.filter((character) => han.test(character)).length >= 4) {
+		const { template, code, part } = identity;
+		modelCandidates.push({ text: normal, template, code, part });
+	}
+	const phrases = chinesePhrases
+		.map((phrase) => ({ phrase, index: normal.indexOf(phrase) }))
+		.filter(({ index }) => index >= 0)
+		.sort((a, b) => a.index - b.index);
+	if (phrases.length) {
+		findings.push({
+			...identity,
+			reason: '疑似中文词组',
+			characters: phrases.map(({ phrase }) => phrase).join('、'),
+			snippet: makeSnippet(text, [...normal.slice(0, phrases[0].index)].length),
+		});
+	}
+}
+
+function characterFindingReason(
+	language: Language,
+	explicit: ReturnType<typeof getExplicitScript>,
+	character: string,
+): string | undefined {
+	// Titles, acronyms and names can include Latin or Greek lettering even alongside a specified CJK script.
+	const allowedInline = explicit?.label !== 'Cyrl' && inlineLetters.test(character)
+		|| language === 'zh' && bopomofo.test(character);
+	const checkScript = letter.test(character) && !neutral.test(character) && !allowedInline;
+	const mismatch = explicit && checkScript && !explicit.allowed.test(character);
+	const scriptReason = mismatch ? `书写系统与 ${explicit.label} 不符`
+		: explicit && language !== 'en' && (kana.test(character) || hangul.test(character)) ? undefined : signals(language, character);
+	return scriptReason ?? (language === 'zh' ? getChineseVariantMismatch(explicit?.label, character) : undefined);
+}
+
+function addCharacterFindings(identity: FindingIdentity, code: string | undefined, text: string[], findings: Finding[]): void {
+	const explicit = getExplicitScript(code);
+	const found = new Map<string, { characters: Set<string>; index: number }>();
+	if (text.length && code?.trim().toLowerCase() === 'zh') {
+		found.set('泛用 zh 标记，可能阻止字词转换', { characters: new Set(), index: 0 });
+	}
+	for (const [index, character] of text.entries()) {
+		const reason = characterFindingReason(identity.language, explicit, character);
+		if (!reason) {
+			continue;
+		}
+		const match = found.get(reason) ?? { characters: new Set<string>(), index };
+		match.characters.add(character);
+		found.set(reason, match);
+	}
+	for (const [reason, { characters, index }] of found) {
+		findings.push({
+			...identity,
+			reason,
+			characters: [...characters].slice(0, 20).join('、'),
+			snippet: makeSnippet(text, index),
+		});
+	}
+}
+
+function inspectTaggedText(
+	{ code, text: visible, part }: TaggedText,
+	rule: TemplateRule,
+	name: string,
+	findings: Finding[],
+	modelCandidates?: LanguageTagModelCandidate[],
+): void {
+	const language = getLanguageKey(code);
+	if (!language) {
+		return;
+	}
+	const normal = visible.normalize('NFC').replace(/\s+/gu, ' ').trim();
+	const text = [...normal];
+	const identity = { language, template: name.slice('Template:'.length), code: rule === 'lang' ? code?.trim() : undefined, part };
+	if (language === 'ja') {
+		addJapaneseFindings(identity, normal, text, findings, modelCandidates);
+	}
+	addCharacterFindings(identity, code, text, findings);
 }
 
 export function findSuspiciousLanguageTags(wikitext: string, rules = languageTagRules, modelCandidates?: LanguageTagModelCandidate[], transcluded = false): Finding[] {
@@ -337,72 +440,13 @@ export function findSuspiciousLanguageTags(wikitext: string, rules = languageTag
 		if (!contexts.has(template) && hasEnclosingLanguageTemplate(template, rules)) {
 			continue;
 		}
-		for (const { code, text: visible, part, nested } of taggedTexts(template, rule, contexts.get(template))) {
-			for (const child of nested) {
+		for (const tagged of taggedTexts(template, rule, contexts.get(template))) {
+			for (const child of tagged.nested) {
 				if (rules.has(child.name)) {
-					contexts.set(child, code);
+					contexts.set(child, tagged.code);
 				}
 			}
-			const language = getLanguageKey(code);
-			if (!language) {
-				continue;
-			}
-			const normal = visible.normalize('NFC').replace(/\s+/gu, ' ').trim();
-			const text = [...normal];
-			const explicit = getExplicitScript(code);
-			const templateLabel = name.slice('Template:'.length);
-			const labelCode = rule === 'lang' ? code?.trim() : undefined;
-			if (language === 'ja') {
-				if (modelCandidates && text.every((character) => !letter.test(character) || han.test(character))
-					&& text.filter((character) => han.test(character)).length >= 4) {
-					modelCandidates.push({ text: normal, template: templateLabel, code: labelCode, part });
-				}
-				const phrases = chinesePhrases
-					.map((phrase) => ({ phrase, index: normal.indexOf(phrase) }))
-					.filter(({ index }) => index >= 0)
-					.sort((a, b) => a.index - b.index);
-				if (phrases.length) {
-					findings.push({
-						language,
-						template: templateLabel,
-						code: labelCode,
-						part,
-						reason: '疑似中文词组',
-						characters: phrases.map(({ phrase }) => phrase).join('、'),
-						snippet: makeSnippet(text, [...normal.slice(0, phrases[0].index)].length),
-					});
-				}
-			}
-			const found = new Map<string, { characters: Set<string>; index: number }>();
-			if (text.length && code?.trim().toLowerCase() === 'zh') {
-				found.set('泛用 zh 标记，可能阻止字词转换', { characters: new Set(), index: 0 });
-			}
-			for (const [index, character] of text.entries()) {
-				// Titles, acronyms and names can include Latin or Greek lettering even alongside a specified CJK script.
-				const allowedInline = explicit?.label !== 'Cyrl' && inlineLetters.test(character)
-					|| language === 'zh' && bopomofo.test(character);
-				const mismatch = explicit && letter.test(character) && !neutral.test(character) && !allowedInline && !explicit.allowed.test(character);
-				const scriptReason = mismatch ? `书写系统与 ${explicit.label} 不符`
-					: explicit && language !== 'en' && (kana.test(character) || hangul.test(character)) ? undefined : signals(language, character);
-				const reason = scriptReason ?? (language === 'zh' ? getChineseVariantMismatch(explicit?.label, character) : undefined);
-				if (!reason) {
-					continue;
-				}
-				const match = found.get(reason) ?? { characters: new Set<string>(), index };
-				match.characters.add(character);
-				found.set(reason, match);
-			}
-			for (const [reason, { characters, index }] of found) {
-				findings.push({
-					language,
-					template: templateLabel,
-					code: labelCode,
-					part,
-					reason,
-					characters: [...characters].slice(0, 20).join('、'),
-					snippet: makeSnippet(text, index),
-				});
-			}
+			inspectTaggedText(tagged, rule, name, findings, modelCandidates);
 		}
 	}
 	return findings;

@@ -2,7 +2,6 @@ import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { withReadablePage } from '#lib/api/pageReadProtection.ts';
-import paginate from '#lib/api/paginate.ts';
 import { fetchReadableRevisionPages, REVISION_CONTENT_BATCH_SIZE } from '#lib/api/readableRevisions.ts';
 import { postWithTokenOrSkipProtected } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
@@ -13,11 +12,11 @@ import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
 import { markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 import { classifyChineseCandidates } from './lib/language-tag-cjc.ts';
 import { deleteObsoleteLanguageTagVolumes } from './lib/language-tag-cleanup.ts';
+import { discoverLanguageTagCandidates } from './lib/language-tag-discovery.ts';
 import {
 	getLanguageTagCutoff,
 	isLanguageTagNamespace,
 	isValidLanguageTagPageId,
-	languageTagNamespaces,
 	languageTagRulesKey,
 	mergeLanguageTagFindings,
 	needsLanguageTagScan,
@@ -122,46 +121,9 @@ async function publishReport(api: MediaWikiApi, { index, volumes }: ReturnType<t
 await runTask('Report/languageTags', async () => {
 	const snapshot = await readLanguageTagSnapshot();
 	const api = await createAndLogin('zh', 'abot');
-	let scanStart: string | undefined;
 	logger.info(`使用 ${rules.size} 个已配置的语言模板及重定向。`);
-	const current = new Map<number, LanguageTagPage>();
-	for (const titles of splitAndJoin([...rules.keys()], 50)) {
-		for await (const response of paginate<{ curtimestamp?: string; query?: { pages?: LanguageTagPage[] } }>(api, {
-			action: 'query',
-			generator: 'transcludedin',
-			titles,
-			gtinamespace: languageTagNamespaces.join('|'),
-			gtishow: '!redirect',
-			gtilimit: 'max',
-			prop: 'revisions',
-			rvprop: 'timestamp',
-			curtimestamp: true,
-			formatversion: 2,
-		})) {
-			if (scanStart === undefined) {
-				const { curtimestamp } = response;
-				if (!curtimestamp || !Number.isFinite(Date.parse(curtimestamp))) {
-					throw new Error('首次候选查询未取得萌百服务器时间，停止生成报告。');
-				}
-				scanStart = curtimestamp;
-			}
-			const candidates = response.query?.pages;
-			if (candidates === undefined ? !Object.hasOwn(response, 'batchcomplete') && !response.continue : !Array.isArray(candidates)) {
-				throw new Error('候选查询响应异常，未更新报告。');
-			}
-			for (const page of candidates ?? []) {
-				if (isLanguageTagNamespace(page.ns) && isValidLanguageTagPageId(page.pageid) && !page.missing) {
-					const previous = current.get(page.pageid);
-					if (!previous || (page.revisions?.[0]?.timestamp ?? '') > (previous.revisions?.[0]?.timestamp ?? '')) {
-						current.set(page.pageid, page);
-					}
-				}
-			}
-		}
-	}
-	if (scanStart === undefined) {
-		throw new Error('未执行萌百候选查询，停止生成报告。');
-	}
+	const { scanStart, current } = await discoverLanguageTagCandidates(api, [...rules.keys()]);
+
 	const key = languageTagRulesKey(rules);
 	const stored = snapshot.data?.rulesKey === key ? snapshot.data : undefined;
 	const cutoff = getLanguageTagCutoff(stored?.scannedAt, scanStart, stored?.rulesKey, key);

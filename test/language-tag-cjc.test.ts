@@ -58,3 +58,17 @@ test('CJC shares in-flight loads but lets the next batch retry after failure', a
 	await assert.rejects(classifyChineseCandidates(['学']), /HTTP 502/u);
 	assert.equal(requests, 2);
 });
+
+test('CJC retains distinct double unigram and float32 bigram scores at near ties', () => {
+	const classify = createChineseClassifier([
+		header,
+		'中 -1.0000000001 -1 -4',
+		'文 -1 -1 -4',
+		'和 -1 -1 -4',
+		'平 -1 -1 -4',
+		'和平 -1.00000001 -1 -4',
+	].join('\n'));
+	assert.equal(classify('中文'), 'zh-Hant', 'unigram double precision preserves the difference');
+	assert.equal(classify('和平'), 'zh-Hans', 'bigram float32 rounds to a Chinese tie');
+	assert.equal(classify(`${'和'.repeat(100)}カ平`), 'zh-Hans', 'a small kana ratio retains the original scoring semantics');
+});
