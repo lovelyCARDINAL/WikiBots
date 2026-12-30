@@ -123,7 +123,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run delete-userpage
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -147,7 +147,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run delete-redirect
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -171,7 +171,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run invisible-character
         env:
           SITE: zh
@@ -196,7 +196,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run sandbox-clean
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -218,7 +218,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run file-info
         if: github.event_name == 'schedule' || github.event.inputs.task == 'file-info'
         env:
@@ -250,7 +250,7 @@ jobs:
           persist-credentials: false
       - name: Run category null edit segment
         id: segment
-        uses: ./.github/actions/nulledit-category-segment
+        uses: $/.github/actions/nulledit-category-segment
         with:
           site: moegirl
           depth: ${{ inputs.nulledit_depth || '0' }}
@@ -272,7 +272,7 @@ jobs:
       - *nulledit-checkout
       - name: Run category null edit segment
         id: segment
-        uses: ./.github/actions/nulledit-category-segment
+        uses: $/.github/actions/nulledit-category-segment
         with:
           site: moegirl
           depth: ${{ inputs.nulledit_depth || '0' }}
@@ -293,7 +293,7 @@ jobs:
       - *nulledit-checkout
       - name: Run category null edit segment
         id: segment
-        uses: ./.github/actions/nulledit-category-segment
+        uses: $/.github/actions/nulledit-category-segment
         with:
           site: moegirl
           depth: ${{ inputs.nulledit_depth || '0' }}
@@ -324,7 +324,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run purge
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -348,7 +348,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run homepage-image-protection
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -374,7 +374,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run category-redirect-fix
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
@@ -401,7 +401,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run invisible-character-cm
         env:
           SITE: cm
@@ -426,7 +426,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run watch
         env:
           ZH_MAIN: ${{ secrets.ZH_MAIN }}
@@ -450,7 +450,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run delete-draft
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -476,7 +476,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run delete-broken-redirect
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -500,7 +500,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run activity-maintainer
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
@@ -527,7 +527,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run song-counter
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
@@ -552,7 +552,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run url-unquote
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
@@ -579,7 +579,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run anchor-fix
         id: anchor
         env:
@@ -613,7 +613,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Continue incremental anchor-fix from the saved checkpoint
         env:
           ANCHOR_FIX_FINAL_SEGMENT: "true"

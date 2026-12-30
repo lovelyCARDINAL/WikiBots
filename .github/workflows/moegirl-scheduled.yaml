@@ -151,7 +151,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run abuse-filter-update
         env:
           MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
@@ -174,7 +174,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run abuse-filter-sync
         env:
           MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
@@ -198,7 +198,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run abuse-filter-messages-maintenance
         id: maintenance
         env:
@@ -236,7 +236,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run activity-group-leader
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
@@ -261,7 +261,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run anchor-fix-archive
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -291,7 +291,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run activity-group-member
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -317,7 +317,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run blocked-mark-abuser-status
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -341,7 +341,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run blocked-remove-userrights
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -364,7 +364,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run category-redirect-add-template
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
@@ -390,7 +390,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run file-revision-delete
         env:
           CM_ABOT: ${{ secrets.CM_ABOT }}
@@ -414,9 +414,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Checkout interface code from master
-        uses: ./.github/actions/checkout-interface-source
+        uses: $/.github/actions/checkout-interface-source
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Protect and remove fonts according to the allowlist
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -440,7 +440,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run interface-protection
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -465,7 +465,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run interface-titlelist-sync
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -489,7 +489,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run interface-visibility
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -512,9 +512,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Checkout interface code from master
-        uses: ./.github/actions/checkout-interface-source
+        uses: $/.github/actions/checkout-interface-source
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Read gadget definitions
         id: interface-source
         run: |
@@ -541,7 +541,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run interface-messages-sync
         env:
           INTERFACE_GADGET_NAMES: ${{ needs.interface-gadget-snapshot.outputs.gadget-names }}
@@ -567,7 +567,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Maintain gadget messages
         id: maintenance
         env:
@@ -605,7 +605,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run update-override-category
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -629,7 +629,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run file-info-archive
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -654,7 +654,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run navbox-fix-name
         id: navbox
         env:
@@ -678,7 +678,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run navbox-fix-name
         env:
           NAVBOX_NAME_MODE: resume
@@ -704,7 +704,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run navbox-in-article
         env:
           ZH_IBOT: ${{ secrets.ZH_IBOT }}
@@ -727,7 +727,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run news-protection
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -750,7 +750,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run news-subscriber
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
@@ -774,7 +774,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-bot-use-warning
         env:
           ZH_BOT: ${{ secrets.ZH_BOT }}
@@ -800,7 +800,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-most-transcluded-pages
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -824,7 +824,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-bad-file-name
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -853,7 +853,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-short-pages
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -879,7 +879,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-broken-file-links
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -906,7 +906,7 @@ jobs:
           persist-credentials: false
       - name: Setup Bot
         id: setup-bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-need-improve
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -930,7 +930,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-need-improve-welcome
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -952,7 +952,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Publish language-conversion reports
         id: language-conversion
         env:
@@ -990,7 +990,7 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/noteta-input
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Repair NoteTA
         id: language-conversion
         env:
@@ -1027,7 +1027,7 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/noteta-input
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Resume NoteTA
         env:
           LANGUAGE_CONVERSION_MODE: resume
@@ -1052,7 +1052,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-bad-display-title
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -1101,7 +1101,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-tentative-title
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -1124,7 +1124,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run report-need-improve-vtuber
         env:
           ZH_ABOT: ${{ secrets.ZH_ABOT }}
@@ -1149,7 +1149,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run suppress-page-log
         env:
           MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
@@ -1172,7 +1172,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run suppress-revoke-user
         env:
           MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}
@@ -1197,7 +1197,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run suppress-user-log
         env:
           MOEGIRL_PASSWORD: ${{ secrets.MOEGIRL_PASSWORD }}

@@ -47,7 +47,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run valorant-userpage-delete
         env:
           BWIKI_API_USER_AGENT: ${{ secrets.BWIKI_API_USER_AGENT }}

@@ -100,7 +100,7 @@ jobs:
           persist-credentials: false
       - name: Run category null edit segment
         id: segment
-        uses: ./.github/actions/nulledit-category-segment
+        uses: $/.github/actions/nulledit-category-segment
         with:
           site: qiuwen
           depth: ${{ inputs.nulledit_depth || '0' }}
@@ -120,7 +120,7 @@ jobs:
       - *nulledit-checkout
       - name: Run category null edit segment
         id: segment
-        uses: ./.github/actions/nulledit-category-segment
+        uses: $/.github/actions/nulledit-category-segment
         with:
           site: qiuwen
           depth: ${{ inputs.nulledit_depth || '0' }}
@@ -139,7 +139,7 @@ jobs:
       - *nulledit-checkout
       - name: Run category null edit segment
         id: segment
-        uses: ./.github/actions/nulledit-category-segment
+        uses: $/.github/actions/nulledit-category-segment
         with:
           site: qiuwen
           depth: ${{ inputs.nulledit_depth || '0' }}
@@ -166,7 +166,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run category-redirect-fix
         env:
           QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
@@ -194,7 +194,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run anchor-fix
         id: anchor
         env:
@@ -227,7 +227,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run nulledit-by-template
         env:
           QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
@@ -251,7 +251,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run anchor-fix-archive
         env:
           QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
@@ -281,7 +281,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Publish language-conversion reports
         id: language-conversion
         env:
@@ -320,7 +320,7 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/noteta-input
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Repair NoteTA
         id: language-conversion
         env:
@@ -358,7 +358,7 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/noteta-input
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Resume NoteTA
         env:
           QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
@@ -386,7 +386,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Update Navbox wrapper registry and index
         env:
           QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
@@ -413,7 +413,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run navbox-fix-name
         id: navbox
         env:
@@ -438,7 +438,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Run navbox-fix-name
         env:
           QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
@@ -467,7 +467,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bot
-        uses: ./.github/actions/setup-bot
+        uses: $/.github/actions/setup-bot
       - name: Continue incremental anchor-fix from the saved checkpoint
         env:
           QIUWEN_API_USER_AGENT: ${{ secrets.QIUWEN_API_USER_AGENT }}
