@@ -15,12 +15,13 @@ export function isRevisionContentQuery(params: MwApiParams): boolean {
 		&& has(params.prop, 'revisions') && has(params.rvprop, 'content');
 }
 
+function isSinglePageParseRequest(params: MwApiParams): boolean {
+	return params.action === 'parse' && (params.page !== undefined || params.pageid !== undefined || params.oldid !== undefined);
+}
+
 /** Mark a refusal only at the opted-in wiki's content-read boundary. */
 export function markRestrictedPageRead(error: unknown, params: MwApiParams): void {
-	const action = params.action ?? 'query';
-	if ((action === 'query' && isRevisionContentQuery(params)
-		|| action === 'parse' && (params.page !== undefined || params.pageid !== undefined || params.oldid !== undefined))
-		&& isSinglePageAccessDenial(error)) {
+	if ((isRevisionContentQuery(params) || isSinglePageParseRequest(params)) && isSinglePageAccessDenial(error)) {
 		restrictedReads.add(error);
 	}
 }
