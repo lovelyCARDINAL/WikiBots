@@ -208,6 +208,46 @@ function catnavParent(tpl: TranscludeToken, currentCategory: string): ParameterT
 	return value === currentCategory ? tpl.getArg(String(keys.length - 1)) : last;
 }
 
+function updateQiuwenTemplate(
+	tpl: TranscludeToken,
+	target: string,
+	variantNames: ReadonlySet<string>,
+	currentCategory?: string,
+	pageNamespace?: number,
+): boolean {
+	const catnav = CATNAV_TEMPLATE_RE.test(tpl.name);
+	const decade = DECADE_IN_COUNTRY_TEMPLATE_RE.test(tpl.name);
+	const relic = CULTURAL_RELIC_TEMPLATE_RE.test(tpl.name);
+	const hasSpecialRule = catnav || decade || relic;
+	const rule = hasSpecialRule ? undefined : QIUWEN_CATEGORY_TEMPLATE_RULES.find(({ pattern }) => pattern.test(tpl.name));
+	if (!hasSpecialRule && !rule) {
+		return false;
+	}
+	if (catnav && !currentCategory || isInsideUnusedParameter(tpl)) {
+		return false;
+	}
+	if (catnav) {
+		const parent = catnavParent(tpl, currentCategory!);
+		if (parent) {
+			const before = parent.toString();
+			updateCategoryParameter(parent, target, variantNames);
+			return parent.toString() !== before;
+		}
+	} else if (decade) {
+		updateDecadeInCountryCategories(tpl, target, variantNames);
+	} else if (relic) {
+		return updateCulturalRelicCategory(tpl, target, variantNames, pageNamespace);
+	} else if (rule) {
+		for (const name of rule.getParams(tpl)) {
+			const arg = tpl.getArg(name);
+			if (arg) {
+				updateCategoryParameter(arg, target, variantNames);
+			}
+		}
+	}
+	return false;
+}
+
 /**
  * Rewrite category-valued template parameters on Qiuwen templates
  * (`{{依分類劃分的年份}}`/`{{Year by category}}`, `{{依分類劃分的世紀}}`,
@@ -225,38 +265,8 @@ export function updateQiuwenTemplates(
 	let dependsOnTitle = false;
 	const variantNames = new Set(Array.from(variants, categoryName).filter((name) => name !== undefined));
 	for (const tpl of wikitext.querySelectorAll<TranscludeToken>('template')) {
-		if (CATNAV_TEMPLATE_RE.test(tpl.name)) {
-			const parent = currentCategory && !isInsideUnusedParameter(tpl) && catnavParent(tpl, currentCategory);
-			if (parent) {
-				const before = parent.toString();
-				updateCategoryParameter(parent, target, variantNames);
-				dependsOnTitle ||= parent.toString() !== before;
-			}
-			continue;
-		}
-		if (DECADE_IN_COUNTRY_TEMPLATE_RE.test(tpl.name)) {
-			if (!isInsideUnusedParameter(tpl)) {
-				updateDecadeInCountryCategories(tpl, target, variantNames);
-			}
-			continue;
-		}
-		if (CULTURAL_RELIC_TEMPLATE_RE.test(tpl.name)) {
-			if (!isInsideUnusedParameter(tpl)) {
-				const changedTitleDependentCategory = updateCulturalRelicCategory(tpl, target, variantNames, pageNamespace);
-				dependsOnTitle ||= changedTitleDependentCategory;
-			}
-			continue;
-		}
-		const rule = QIUWEN_CATEGORY_TEMPLATE_RULES.find(({ pattern }) => pattern.test(tpl.name));
-		if (!rule || isInsideUnusedParameter(tpl)) {
-			continue;
-		}
-		for (const name of rule.getParams(tpl)) {
-			const arg = tpl.getArg(name);
-			if (arg) {
-				updateCategoryParameter(arg, target, variantNames);
-			}
-		}
+		const titleChanged = updateQiuwenTemplate(tpl, target, variantNames, currentCategory, pageNamespace);
+		dependsOnTitle ||= titleChanged;
 	}
 	return dependsOnTitle;
 }

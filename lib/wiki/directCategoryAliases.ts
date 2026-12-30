@@ -35,6 +35,42 @@ async function resolveTitles(api: MediaWikiApi, titles: string[]): Promise<Map<s
 	}));
 }
 
+function collectAliasCandidates(
+	members: readonly CategoryRedirectMember[],
+	target: string,
+	variants: ReadonlySet<string>,
+	deniesBotEdit?: (root: WikiToken) => boolean,
+) {
+	const knownVariants = new Set<string>();
+	const targetKey = keyOf(`Category:${target}`);
+	const variantLengths = new Set<number>();
+	for (const name of variants) {
+		const variant = categoryTitle(`Category:${name}`);
+		if (variant) {
+			knownVariants.add(variant.getTitle());
+			variantLengths.add([...variant.main.normalize('NFC')].length);
+		}
+	}
+	const candidates = new Set<string>();
+	for (const member of members) {
+		const content = categoryRedirectSource(member.revisions?.[0]);
+		if (!content) {
+			continue;
+		}
+		const root = parseCategoryRedirectSource(content, member.transcludedDoc, deniesBotEdit);
+		if (!root) {
+			continue;
+		}
+		for (const link of root.querySelectorAll<CategoryToken>('category')) {
+			const title = categoryTitle(link.name);
+			if (title && title.getTitle() !== targetKey && !knownVariants.has(title.getTitle()) && variantLengths.has([...title.main.normalize('NFC')].length)) {
+				candidates.add(title.getTitle());
+			}
+		}
+	}
+	return { knownVariants, titles: [...candidates] };
+}
+
 /** Confirm additional direct-link spellings on the current wiki; share results across one site batch. */
 export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit?: (root: WikiToken) => boolean) {
 	const requests = new Map<string, Promise<Map<string, string | undefined>>>();
@@ -43,35 +79,7 @@ export function createDirectCategoryAliasFinder(api: MediaWikiApi, deniesBotEdit
 		target: string,
 		variants: ReadonlySet<string>,
 	): Promise<Set<string>> => {
-		const knownVariants = new Set<string>();
-		const targetKey = keyOf(`Category:${target}`);
-		const variantLengths = new Set<number>();
-		for (const name of variants) {
-			const variant = categoryTitle(`Category:${name}`);
-			if (variant) {
-				knownVariants.add(variant.getTitle());
-				variantLengths.add([...variant.main.normalize('NFC')].length);
-			}
-		}
-		const candidates = new Set<string>();
-		for (const member of members) {
-			const content = categoryRedirectSource(member.revisions?.[0]);
-			if (!content) {
-				continue;
-			}
-			const root = parseCategoryRedirectSource(content, member.transcludedDoc, deniesBotEdit);
-			if (!root) {
-				continue;
-			}
-			for (const link of root.querySelectorAll<CategoryToken>('category')) {
-				const title = categoryTitle(link.name);
-				if (title && title.getTitle() !== targetKey && !knownVariants.has(title.getTitle()) && variantLengths.has([...title.main.normalize('NFC')].length)) {
-					candidates.add(title.getTitle());
-				}
-			}
-		}
-
-		const titles = [...candidates];
+		const { knownVariants, titles } = collectAliasCandidates(members, target, variants, deniesBotEdit);
 		for (let i = 0; i < titles.length; i += 50) {
 			const batch = titles.slice(i, i + 50).filter((title) => !requests.has(title));
 			if (!batch.length) {
