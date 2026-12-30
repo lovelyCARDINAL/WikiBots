@@ -13,13 +13,16 @@ interface NavboxNameContinuation {
 	emit?: (pending: string) => Promise<void>;
 }
 
+function isValidPageId(id: unknown): id is number {
+	return typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
+}
+
 export function parseNavboxNamePending(raw: string): number[] {
 	if (Buffer.byteLength(raw, 'utf8') > MAX_OUTPUT_BYTES) {
 		throw new Error('Navbox continuation output is too large');
 	}
 	const pending: unknown = JSON.parse(raw);
-	if (!Array.isArray(pending) || !pending.length || pending.some((id, i) => typeof id !== 'number'
-		|| !Number.isSafeInteger(id) || id <= 0 || i > 0 && id <= pending[i - 1])) {
+	if (!Array.isArray(pending) || !pending.length || pending.some((id, i) => !isValidPageId(id) || i > 0 && id <= pending[i - 1])) {
 		throw new Error('Invalid page IDs in Navbox continuation output');
 	}
 	return pending;
@@ -53,7 +56,7 @@ export async function processNavboxNameBatches(
 		return;
 	}
 	const ids = continuation.pending ?? [...new Set(await discover())].sort((a, b) => a - b);
-	if (ids.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+	if (ids.some((id) => !isValidPageId(id))) {
 		throw new Error('Invalid Navbox candidate IDs');
 	}
 	let cursor = 0;
