@@ -11,14 +11,19 @@ function hasValue(field: unknown, value: string): boolean {
 
 /** Opt in only for ordinary full-text queries; explicit/legacy requests keep their response contract. */
 export function requestMainRevisionSlot(params: MwApiParams, defaults: MwApiParams): MwApiParams | undefined {
-	const formatVersion = params.formatversion === undefined ? defaults.formatversion : params.formatversion;
-	if ((params.action ?? defaults.action) === 'query' && hasValue(params.prop, 'revisions')
-		&& hasValue(params.rvprop, 'content') && !hasValue(params.rvprop, 'parsetree')
-		&& (params.format ?? defaults.format) === 'json' && (formatVersion === 2 || formatVersion === '2')
-		&& params.rvslots === undefined && defaults.rvslots === undefined
-		&& LEGACY_REVISION_OPTIONS.every((key) => params[key] === undefined && defaults[key] === undefined)) {
-		return { ...params, rvslots: 'main' };
+	if ((params.action ?? defaults.action) !== 'query' || !hasValue(params.prop, 'revisions')
+		|| !hasValue(params.rvprop, 'content') || hasValue(params.rvprop, 'parsetree')) {
+		return undefined;
 	}
+	const formatVersion = params.formatversion === undefined ? defaults.formatversion : params.formatversion;
+	if ((params.format ?? defaults.format) !== 'json' || formatVersion !== 2 && formatVersion !== '2') {
+		return undefined;
+	}
+	if (params.rvslots !== undefined || defaults.rvslots !== undefined
+		|| !LEGACY_REVISION_OPTIONS.every((key) => params[key] === undefined && defaults[key] === undefined)) {
+		return undefined;
+	}
+	return { ...params, rvslots: 'main' };
 }
 
 /** Keep the legacy content field for existing callers; do not flatten explicit slot requests. */

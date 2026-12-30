@@ -229,9 +229,10 @@ function canReplayWrite(params: ActionParams, query?: RequestQuery): boolean {
 	const append = read('appendtext');
 	const prepend = read('prependtext');
 	const section = read('section');
-	if (section === 'new' || section !== undefined && section !== '0' && section !== 0 && read('baserevid') === undefined
-		|| read('undo') !== undefined || read('redirect') !== undefined
-		|| read('recreate') !== undefined || append !== undefined && append !== '' || prepend !== undefined && prepend !== '') {
+	const sectionNeedsBase = section !== undefined && section !== '0' && section !== 0;
+	const replayableSection = section !== 'new' && (!sectionNeedsBase || read('baserevid') !== undefined);
+	if (!replayableSection || ['undo', 'redirect', 'recreate'].some((key) => read(key) !== undefined)
+		|| [append, prepend].some((value) => value !== undefined && value !== '')) {
 		return false;
 	}
 	// Keep any revision check the caller supplied, but do not require one
@@ -335,6 +336,15 @@ export class BotMediaWikiApi extends MediaWikiApi {
 		this.maxReadAttempts = getAttemptLimit(maxAttempts, READ_MAX_ATTEMPTS);
 		this.maxWriteAttempts = getAttemptLimit(maxAttempts, WRITE_MAX_ATTEMPTS);
 		const pacer = requestPacer ?? (minRequestIntervalMs > 0 ? createRequestPacer(minRequestIntervalMs) : undefined);
+		this.installBudgetHook(pacer);
+		if (pacer) {
+			this.installPacingHook(pacer);
+		}
+		this.installAssertionHook();
+		this.installValidationHook();
+	}
+
+	private installBudgetHook(pacer?: RequestPacer): void {
 		this.request.on('beforeActualFetch', async (ctx) => {
 			const budget = this.attemptBudget.getStore();
 			if (budget && budget.sent >= budget.limit) {
@@ -346,21 +356,25 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			}
 			return ctx;
 		});
-		if (pacer) {
-			this.request.on('afterRawResponse', (ctx) => {
-				if (ctx.rawResponse.status === 429) {
-					const delayMs = parseRetryAfterMs(ctx, Number.MAX_SAFE_INTEGER);
-					if (delayMs !== undefined) {
-						const error = pacer.defer(delayMs);
-						if (error) {
-							void ctx.rawResponse.body?.cancel().catch(() => undefined);
-							throw error;
-						}
+	}
+
+	private installPacingHook(pacer: RequestPacer): void {
+		this.request.on('afterRawResponse', (ctx) => {
+			if (ctx.rawResponse.status === 429) {
+				const delayMs = parseRetryAfterMs(ctx, Number.MAX_SAFE_INTEGER);
+				if (delayMs !== undefined) {
+					const error = pacer.defer(delayMs);
+					if (error) {
+						void ctx.rawResponse.body?.cancel().catch(() => undefined);
+						throw error;
 					}
 				}
-				return ctx;
-			});
-		}
+			}
+			return ctx;
+		});
+	}
+
+	private installAssertionHook(): void {
 		// wiki-saikou normally replays on an assertion failure before mapping
 		// API errors. Mixed failures are not safe to replay.
 		this.request.on('afterResponse', (ctx) => {
@@ -371,6 +385,9 @@ export class BotMediaWikiApi extends MediaWikiApi {
 			}
 			return ctx;
 		}, true);
+	}
+
+	private installValidationHook(): void {
 		this.request.on('afterResponse', (ctx) => {
 			if (ctx.responseType === 'json' && (!ctx.data || typeof ctx.data !== 'object' || Array.isArray(ctx.data))) {
 				throw new FexiosError(FexiosErrorCodes.BODY_TRANSFORM_ERROR, 'Expected a MediaWiki JSON object', ctx);
