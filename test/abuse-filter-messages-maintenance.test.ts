@@ -99,6 +99,15 @@ test('reads continued filter statuses without fetching patterns or inferring del
 	assert.equal(calls[1].abfstartid, 1);
 });
 
+test('filter status validation accepts empty actions but rejects mixed action arrays', async () => {
+	for (const actions of ['', [] ]) {
+		const api = { post: () => Promise.resolve({ data: { query: { abusefilters: [{ id: 1, description: '规则', actions }] } } }) } as unknown as MediaWikiApi;
+		assert.equal((await readFilterStatuses(api)).length, 1);
+	}
+	const api = { post: () => Promise.resolve({ data: { query: { abusefilters: [{ id: 1, description: '规则', actions: ['warn', 42] }] } } }) } as unknown as MediaWikiApi;
+	await assert.rejects(() => readFilterStatuses(api), /状态响应无效/);
+});
+
 test('reads both namespaces by prefix and rejects incomplete results instead of assuming missing pages', async () => {
 	const prefixes: unknown[] = [];
 	const api = {

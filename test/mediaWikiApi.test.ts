@@ -9,7 +9,7 @@ import { BotMediaWikiApi, MAX_RETRY_AFTER_MS, RateLimitBudgetExceededError, crea
 import paginate from '#lib/api/paginate.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
 import logger from '#lib/runtime/logger.ts';
-import { getAbuseFilterDetails, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/lib/abuse-filter.ts';
+import { getAbuseFilterDetails, parseAbuseFilterForm, submitAbuseFilterForm, syncAbuseFilterRules } from '#moegirl/lib/abuse-filter.ts';
 import { safePost } from '#moegirl/lib/broken-file-links-client.ts';
 import { hidePages } from '#moegirl/lib/suppress-helper.ts';
 
@@ -681,6 +681,25 @@ test('a write with Retry-After just above 300 seconds is not retried', async () 
 	});
 	await assert.rejects(() => api.post({ action: 'edit', title: 'Page', text: 'body' }), { code: 'ratelimited' });
 	assert.equal(writes, 1);
+});
+
+test('AbuseFilter editing forms retain successful fields and last-value duplicate behavior', () => {
+	const form = parseAbuseFilterForm(`<div id="mw-content-text"><form action="/fallback">
+		<input name="duplicate" value="first">
+		<input name="duplicate" type="hidden" value="last">
+		<input name="unchecked" type="checkbox">
+		<input name="checked" type="checkbox" checked>
+		<input name="radio" type="radio" checked value="chosen">
+		<input name="submit" type="submit" value="discard">
+		<input name="overwritten" value="input"><textarea name="overwritten">textarea</textarea>
+		<select name="choice"><option value="first">first</option><option value="selected" selected>selected</option></select>
+		<select name="default"><option value="first">first</option></select>
+		<textarea name="wpFilterRules">a &amp; b</textarea>
+	</form></div>`);
+	assert.deepEqual(form, {
+		action: '/fallback',
+		formSnippet: { duplicate: 'last', checked: '1', radio: 'chosen', overwritten: 'textarea', choice: 'selected', 'default': 'first', wpFilterRules: 'a & b' },
+	});
 });
 
 test('HTML forms parse normally and a failed form write is never replayed', async () => {

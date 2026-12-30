@@ -19,6 +19,16 @@ export function normalizeFilterRules(rules: unknown): string {
 	return typeof rules === 'string' ? rules.replace(/\r\n?/g, '\n').trim() : '';
 }
 
+function readInputValue({ type, value, checked }: Record<string, string | undefined>): string | undefined {
+	if (type === 'checkbox' || type === 'radio') {
+		return checked !== undefined ? value || '1' : undefined;
+	}
+	if (VALUE_INPUT_TYPES.has(type)) {
+		return value ?? '';
+	}
+	return undefined;
+}
+
 /**
  * Parse the Special:AbuseFilter/<id> HTML editing form into submittable fields and action URL.
  */
@@ -29,18 +39,13 @@ export function parseAbuseFilterForm(html: string): AbuseFilterFormDetails {
 	const formSnippet: Record<string, unknown> = {};
 
 	for (const el of $form.find('input').toArray()) {
-		const { name, type, value, checked } = el.attribs;
+		const { name } = el.attribs;
 		if (!name) {
 			continue;
 		}
-		if (type === 'checkbox' || type === 'radio') {
-			if (checked !== undefined) {
-				formSnippet[name] = value || '1';
-			}
-			continue;
-		}
-		if (VALUE_INPUT_TYPES.has(type)) {
-			formSnippet[name] = value ?? '';
+		const value = readInputValue(el.attribs);
+		if (value !== undefined) {
+			formSnippet[name] = value;
 		}
 	}
 
