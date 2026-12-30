@@ -1,34 +1,26 @@
 import { Buffer } from 'node:buffer';
 import { appendFile } from 'node:fs/promises';
 import process from 'node:process';
-import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { fetchJson } from '#lib/api/fetchJson.ts';
 import { getHttpStatus, getRepoFile, putRepoFile } from '#lib/api/githubContents.ts';
-import { queryWithRetry, safePostWithToken } from '#lib/api/retry.ts';
+import { queryWithRetry } from '#lib/api/retry.ts';
 import config from '#lib/config/index.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import splitAndJoin from '#lib/runtime/splitAndJoin.ts';
-import { markTaskIncomplete, recordPageChange, recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
+import { markTaskIncomplete, recordWriteFailure } from '#lib/runtime/wikiWriteSummary.ts';
+import { readFiles, readPages, type CategoryPage } from './lib/silver-palace-commons.ts';
 import {
 	collectImages,
-	decideImage,
-	fileDescription,
-	fileSha,
-	isUploadQueued,
 	GAME_CATEGORY,
-	LOCATION_CATEGORY,
-	MOTIVE_CATEGORY,
-	SYMBOL_CATEGORY,
 	ROLE_CATEGORY,
 	SOURCE_REPOSITORY,
 	parseState,
 	validateImageBytes,
 	type CharacterImage,
 	type SourceBlob,
-	type WikiFile,
 } from './lib/silver-palace-images.ts';
+import { syncImage } from './lib/silver-palace-sync.ts';
 
 const STATE_PATH = 'moegirl/silver-palace-images.json';
 const STATE_REPO = { branch: 'time' };
@@ -85,113 +77,6 @@ async function readImage(image: CharacterImage): Promise<Buffer> {
 	return bytes;
 }
 
-interface CategoryPage {
-	title: string;
-	missing?: boolean;
-	redirect?: boolean;
-	categories?: Array<{ title: string }>;
-	categoryinfo?: { size: number };
-}
-
-async function readPages<T extends { title: string }>(api: MediaWikiApi, titles: string[], params: MwApiParams): Promise<Map<string, T>> {
-	const pages = new Map<string, T>();
-	for (const batch of splitAndJoin(titles, 50)) {
-		const { data } = await queryWithRetry<{ query?: { pages?: T[]; normalized?: Array<{ from: string; to: string }> } }>(api, {
-			action: 'query',
-			formatversion: 2,
-			titles: batch,
-			...params,
-		}, { label: '白银之城角色文件查询' });
-		if (!Array.isArray(data.query?.pages)) {
-			throw new Error('Invalid MediaWiki page query response');
-		}
-		const normalized = new Map(data.query.normalized?.map(({ to, from }) => [to, from]));
-		for (const page of data.query.pages) {
-			pages.set(normalized.get(page.title) ?? page.title, page);
-		}
-	}
-	for (const title of titles) {
-		if (!pages.has(title)) {
-			throw new Error(`No MediaWiki result for ${title}`);
-		}
-	}
-	return pages;
-}
-
-const readFiles = (api: MediaWikiApi, titles: string[]): Promise<Map<string, WikiFile>> => readPages(api, titles, {
-	prop: 'info|imageinfo',
-	iiprop: 'sha1|user',
-	iilimit: 1,
-});
-
-async function prepareCategory(api: MediaWikiApi, page: CategoryPage, parent: string): Promise<boolean> {
-	const { title } = page;
-	if (page.redirect) {
-		return false;
-	}
-	if (!page.missing) {
-		// An unrelated existing category is never modified or used.
-		return page.categories?.some(({ title: name }) => name.slice(name.indexOf(':') + 1).replaceAll('_', ' ') === parent) ?? false;
-	}
-	if (page.categoryinfo?.size) {
-		// A red-linked category may already contain files unrelated to Silver Palace.
-		const { data } = await queryWithRetry<{ query?: { categorymembers?: Array<{ title: string; ns: number }> }; continue?: unknown }>(api, {
-			action: 'query',
-			list: 'categorymembers',
-			cmtitle: title,
-			cmlimit: 500,
-			cmprop: 'title',
-			formatversion: 2,
-		}, { label: title });
-		const members = data.query?.categorymembers;
-		if (data.continue || !members?.length || !members.every((member) => member.ns === 6 && member.title.slice(member.title.indexOf(':') + 1).startsWith('SilverPalace-'))) {
-			return false;
-		}
-	}
-	console.log(`创建分类：${title}`);
-	const result = await safePostWithToken(api, 'csrf', {
-		action: 'edit',
-		title,
-		text: parent === ROLE_CATEGORY ? `{{虚拟角色/作|${GAME_CATEGORY}}}` : `[[分类:${GAME_CATEGORY}]]`,
-		summary: '建立白银之城文件分类',
-		createonly: true,
-		bot: true,
-		tags: 'Bot',
-	}, { required: true });
-	if (result) {
-		recordPageChange('created', 'cm', title);
-	}
-	return Boolean(result);
-}
-
-interface UploadResponse {
-	upload?: { result?: string; filekey?: string; warnings?: Record<string, unknown> };
-}
-
-/** New uploads honor every warning; an update may confirm only the expected exact-title collision. */
-async function uploadImage(api: MediaWikiApi, image: CharacterImage, bytes: Buffer, expectedSha?: string): Promise<void> {
-	const fields = { action: 'upload', filename: image.filename, text: fileDescription(image), comment: `协议：Copyright，分类：${image.categories.map((category) => `[[:分类:${category}|${category}]]`).join('、')}`, watchlist: 'nochange', tags: 'Bot', assert: 'bot' };
-	const form = new FormData();
-	for (const [key, value] of Object.entries(fields)) {
-		form.set(key, value);
-	}
-	form.set('file', new Blob([Uint8Array.from(bytes)], { type: 'image/webp' }), image.filename);
-	let { data } = await api.postWithToken<UploadResponse>('csrf', form);
-	const warning = data.upload;
-	if (expectedSha && warning?.result === 'Warning' && warning.filekey && Object.keys(warning.warnings ?? {}).length === 1 && warning.warnings?.exists === image.filename) {
-		const title = `File:${image.filename}`;
-		const page = (await readFiles(api, [title])).get(title)!;
-		const current = page.imageinfo?.[0];
-		if (page.redirect || current?.sha1 !== expectedSha) {
-			throw new Error('目标文件已被修改，不确认覆盖');
-		}
-		({ data } = await api.postWithToken<UploadResponse>('csrf', { ...fields, filekey: warning.filekey, ignorewarnings: true }));
-	}
-	if (data.upload?.result !== 'Success') {
-		throw new Error(`Upload returned ${data.upload?.result ?? 'no result'}: ${JSON.stringify(data.upload?.warnings ?? {})}`);
-	}
-}
-
 const counts = { 'new': 0, update: 0, unchanged: 0, conflict: 0, failed: 0 };
 const uploaded: string[] = [];
 let sourceCommit: string | undefined;
@@ -242,76 +127,20 @@ await runTask('File/silverPalaceImages', async () => {
 			throw new Error(`共享站总分类不存在或已重定向：${parent.title}`);
 		}
 	}
+	const syncContext = { api, botName: bot.name, categories, categoryReady, readImage };
 	const updates = await mapLimit(images, 3, async (image) => {
 		const title = `File:${image.filename}`;
-		const page = files.get(title)!;
-		const last = state[image.filename];
 		try {
-			let decision = decideImage(image, page, last);
-			let bytes: Buffer | undefined;
-			if (decision === 'inspect') {
-				bytes = await readImage(image);
-				decision = decideImage(image, page, last, fileSha(bytes));
-			}
-			if (decision === 'unchanged') {
-				counts.unchanged++;
-				return last?.blob !== image.sha ? { blob: image.sha, sha1: page.imageinfo![0]!.sha1! } : undefined;
-			}
-			if (decision === 'conflict') {
-				counts.conflict++;
-				markTaskIncomplete(title, '目标为非文件页、重定向或无法确认文件状态，保留原样。');
+			const result = await syncImage(syncContext, image, files.get(title)!, state[image.filename]);
+			counts[result.decision]++;
+			if (result.decision === 'conflict') {
+				markTaskIncomplete(title, result.reason);
 				return;
 			}
-			if (decision !== 'new' && decision !== 'update') {
-				throw new Error('Invalid upload decision');
+			if (result.decision === 'new' || result.decision === 'update') {
+				uploaded.push(`- \`${title}\`${result.decision === 'update' ? '（覆盖）' : ''}`);
 			}
-			const categoryNames = image.categories.map((category) => `Category:${category}`);
-			const categoryTitle = categoryNames.join('、');
-			for (const category of image.categories) {
-				const name = `Category:${category}`;
-				if (!categoryReady.has(name)) {
-					const parent = [MOTIVE_CATEGORY, LOCATION_CATEGORY, SYMBOL_CATEGORY].includes(category) ? GAME_CATEGORY : ROLE_CATEGORY;
-					categoryReady.set(name, prepareCategory(api, categories.get(name)!, parent));
-				}
-			}
-			if (!(await Promise.all(categoryNames.map((name) => categoryReady.get(name)!))).every(Boolean)) {
-				counts.conflict++;
-				markTaskIncomplete(title, `分类冲突或创建失败：${categoryTitle}`);
-				return;
-			}
-			const label = decision === 'new' ? '新增' : '更新';
-			console.log(`${label}：${title} → ${categoryTitle}（${image.path}）`);
-			const content = bytes ?? await readImage(image);
-			const sha1 = fileSha(content);
-			// Recheck the destination before writing, in case a human edited it since planning.
-			const current = (await readFiles(api, [title])).get(title)!;
-			const currentDecision = decideImage(image, current, last, sha1);
-			if (currentDecision === 'unchanged') {
-				counts.unchanged++;
-				return { blob: image.sha, sha1: current.imageinfo![0]!.sha1! };
-			}
-			if (currentDecision !== decision || decision === 'update' && current.imageinfo?.[0]?.sha1 !== page.imageinfo?.[0]?.sha1) {
-				throw new Error('目标文件自预检后发生变化，跳过上传');
-			}
-			let queued = false;
-			try {
-				await uploadImage(api, image, content, decision === 'update' ? current.imageinfo![0]!.sha1 : undefined);
-			} catch (error) {
-				if (!isUploadQueued(error)) {
-					throw error;
-				}
-				queued = true;
-				console.log(`已提交审核：${title}`);
-			}
-			if (!queued) {
-				const confirmed = (await readFiles(api, [title])).get(title)?.imageinfo?.[0];
-				if (confirmed?.sha1 !== sha1 || confirmed.user !== bot.name) {
-					throw new Error('未能确认上传结果，下次运行重新检查');
-				}
-			}
-			counts[decision]++;
-			uploaded.push(`- \`${title}\`${decision === 'update' ? '（覆盖）' : ''}`);
-			return { blob: image.sha, sha1 };
+			return result.checkpoint;
 		} catch (error) {
 			counts.failed++;
 			const reason = error instanceof Error ? error.message : String(error);

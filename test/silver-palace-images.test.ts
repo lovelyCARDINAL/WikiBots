@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { test } from 'node:test';
-import { MediaWikiApiError } from 'wiki-saikou';
+import { MediaWikiApiError, type MediaWikiApi, type MwApiParams } from 'wiki-saikou';
+import { uploadAndConfirmImage, uploadImage, prepareImageCategories } from '#moegirl/lib/silver-palace-commons.ts';
 import { collectCharacterImages, collectImages, decideImage, fileDescription, fileSha, gitBlobSha, isUploadQueued, parseState, validateImageBytes, type CharacterImage, type SourceBlob } from '#moegirl/lib/silver-palace-images.ts';
+import { syncImage } from '#moegirl/lib/silver-palace-sync.ts';
 
 const hash = 'a'.repeat(40);
 const otherHash = 'b'.repeat(40);
@@ -177,4 +179,176 @@ test('recognizes only the Moderation successful-upload queue code', () => {
 	assert.equal(isUploadQueued(new MediaWikiApiError([denied])), false);
 	assert.equal(isUploadQueued(new MediaWikiApiError([queued, denied])), false);
 	assert.equal(isUploadQueued(new Error(queued.text)), false);
+});
+
+test('rejects malformed categories and distinguishes genuine image filename collisions', () => {
+	const path = `${root + relative}.webp`;
+	const blobs = new Map([ [path, { path, sha: hash, size: 100 }] ]);
+	const character = {
+		id: 1501,
+		names: { zh: '厄什栗', en: 'Ashley' },
+		skills: [1],
+		icons: { trial_img: `/icons/Character/${relative}.png` },
+	};
+	for (const invalid of ['', ' 厄什栗', '厄什栗 ', 'a'.repeat(121), 'a:b', 'a#b', 'a[b', 'a]b', 'a{b', 'a}b', 'a|b', 'a<b', 'a>b', 'a\rb', 'a\nb']) {
+		assert.throws(() => collectCharacterImages({ characters: [{ ...character, names: { ...character.names, zh: invalid } }] }, blobs), /Invalid character category/u);
+	}
+	assert.equal(collectCharacterImages({ characters: [character, character] }, blobs).length, 1);
+	assert.throws(() => collectCharacterImages({ characters: [character, { ...character, id: 1502 }] }, blobs), /Filename collision/u);
+	assert.throws(() => collectCharacterImages({ characters: [character, { ...character, names: { ...character.names, zh: '另一个角色' } }] }, blobs), /Filename collision/u);
+});
+
+test('rejects each missing or empty upstream art collection before processing personas', () => {
+	const path = `${root + relative}.webp`;
+	const blobs = new Map([ [path, { path, sha: hash, size: 100 }] ]);
+	const source = {
+		characters: [{
+			id: 1501,
+			names: { zh: '厄什栗', en: 'Ashley' },
+			skills: [1],
+			icons: { trial_img: `/icons/Character/${relative}.png` },
+		}],
+		affinity_locations: [{}],
+		identities: [{}],
+		elements: [{}],
+	};
+	for (const key of ['affinity_locations', 'identities', 'elements']) {
+		for (const invalid of [undefined, [], null, {}]) {
+			assert.throws(() => collectImages({ ...source, [key]: invalid }, { motives: [{}] }, blobs), /Missing upstream motive, location, identity or element data/u);
+		}
+	}
+	for (const invalid of [undefined, [], null, {}]) {
+		assert.throws(() => collectImages(source, { motives: invalid }, blobs), /Missing upstream motive, location, identity or element data/u);
+	}
+});
+
+const title = `File:${image.filename}`;
+const bytes = Buffer.from('RIFF1234WEBPpayload');
+const uploadSuccess = { upload: { result: 'Success' } };
+const uploadWarning = { upload: { result: 'Warning', filekey: 'temporary-key', warnings: { exists: image.filename } } };
+
+function uploadMock(response: unknown, current: Record<string, unknown> = {}) {
+	const writes: (MwApiParams | FormData)[] = [];
+	const reads: MwApiParams[] = [];
+	const api = {
+		post: (params: MwApiParams) => {
+			reads.push(params);
+			return Promise.resolve({ data: { query: { pages: [{ title, ...current }] } } });
+		},
+		postWithToken: (_token: string, params: MwApiParams | FormData) => {
+			writes.push(params);
+			if (response instanceof Error) {
+				return Promise.reject(response);
+			}
+			return Promise.resolve({ data: writes.length === 1 ? response : uploadSuccess });
+		},
+	} as unknown as MediaWikiApi;
+	return { api, reads, writes };
+}
+
+test('only confirms exact-title upload warnings with an unchanged destination SHA', async () => {
+	const { api, reads, writes } = uploadMock(uploadWarning, { imageinfo: [{ sha1: hash }] });
+	await uploadImage(api, image, bytes, hash);
+	assert.equal(reads.length, 1);
+	assert.equal(writes.length, 2);
+	assert.ok(writes[0] instanceof FormData);
+	assert.equal(writes[0].get('ignorewarnings'), null);
+	assert.equal(writes[0].get('filename'), image.filename);
+	assert.equal((writes[1] as MwApiParams).ignorewarnings, true);
+	assert.equal((writes[1] as MwApiParams).filekey, 'temporary-key');
+
+	const rejected = [
+		{ response: uploadWarning, expectedSha: undefined, page: {} },
+		{ response: { upload: { ...uploadWarning.upload, warnings: { exists: image.filename, duplicate: ['Other.webp'] } } }, expectedSha: hash, page: {} },
+		{ response: { upload: { ...uploadWarning.upload, warnings: { exists: 'Other.webp' } } }, expectedSha: hash, page: {} },
+		{ response: { upload: { ...uploadWarning.upload, filekey: undefined } }, expectedSha: hash, page: {} },
+		{ response: uploadWarning, expectedSha: hash, page: { imageinfo: [{ sha1: otherHash }] } },
+		{ response: uploadWarning, expectedSha: hash, page: { redirect: true, imageinfo: [{ sha1: hash }] } },
+	];
+	for (const { response, expectedSha, page } of rejected) {
+		const mock = uploadMock(response, page);
+		await assert.rejects(uploadImage(mock.api, image, bytes, expectedSha));
+		assert.equal(mock.writes.length, 1);
+	}
+});
+
+test('confirms normal upload revisions and recognizes moderated uploads without querying invisible files', async () => {
+	const verification = { sha1: hash, botName: 'TestBot' };
+	const uploaded = uploadMock(uploadSuccess, { imageinfo: [{ sha1: hash, user: 'TestBot' }] });
+	await uploadAndConfirmImage(uploaded.api, image, bytes, verification);
+	assert.equal(uploaded.reads.length, 1);
+	for (const current of [
+		{ imageinfo: [{ sha1: otherHash, user: 'TestBot' }] },
+		{ imageinfo: [{ sha1: hash, user: 'SomeoneElse' }] },
+		{},
+	]) {
+		await assert.rejects(uploadAndConfirmImage(uploadMock(uploadSuccess, current).api, image, bytes, verification), /未能确认上传结果/u);
+	}
+	const queued = { code: 'moderation-image-queued', text: 'Queued' };
+	const moderation = uploadMock(new MediaWikiApiError([queued]));
+	await uploadAndConfirmImage(moderation.api, image, bytes, verification);
+	assert.equal(moderation.reads.length, 0);
+	const denied = new MediaWikiApiError([queued, { code: 'permissiondenied', text: 'Denied' }]);
+	await assert.rejects(uploadAndConfirmImage(uploadMock(denied).api, image, bytes, verification), denied);
+});
+
+test('shares category creation between concurrent images and does not use foreign categories', async () => {
+	const writes: MwApiParams[] = [];
+	const api = {
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.resolve({ data: { edit: { result: 'Success' } } });
+		},
+	} as unknown as MediaWikiApi;
+	const pages = new Map([
+		['Category:厄什栗', { title: 'Category:厄什栗', missing: true }],
+		['Category:无关角色', { title: 'Category:无关角色', categories: [{ title: 'Category:Other' }] }],
+		['Category:重定向', { title: 'Category:重定向', redirect: true }],
+	]);
+	const ready = new Map<string, Promise<boolean>>();
+	assert.deepEqual(await Promise.all([
+		prepareImageCategories(api, ['厄什栗'], pages, ready),
+		prepareImageCategories(api, ['厄什栗'], pages, ready),
+	]), [true, true]);
+	assert.equal(writes.length, 1);
+	assert.equal(writes[0].createonly, true);
+	assert.equal(await prepareImageCategories(api, ['无关角色', '重定向'], pages, ready), false);
+	assert.equal(writes.length, 1);
+});
+
+test('retains unchanged checkpoints and prevents writes after a preflight conflict', async () => {
+	const mock = uploadMock(uploadSuccess, { imageinfo: [{ sha1: otherHash }] });
+	let downloads = 0;
+	const context = {
+		api: mock.api,
+		botName: 'TestBot',
+		categories: new Map(['厄什栗'].map((category) => [`Category:${category}`, { title: `Category:${category}`, categories: [{ title: 'Category:白银之城角色' }] }])),
+		categoryReady: new Map<string, Promise<boolean>>(),
+		readImage: () => {
+			downloads++;
+			return Promise.resolve(bytes);
+		},
+	};
+	assert.deepEqual(await syncImage(context, image, { title, missing: true }, { blob: image.sha, sha1: hash }), { decision: 'unchanged', checkpoint: undefined });
+	assert.equal(downloads, 0);
+	assert.equal((await syncImage(context, image, { title, redirect: true })).decision, 'conflict');
+	assert.equal(downloads, 0);
+	await assert.rejects(syncImage(context, image, { title, imageinfo: [{ sha1: hash }] }), /目标文件自预检后发生变化/u);
+	assert.equal(downloads, 1);
+	assert.equal(mock.writes.length, 0);
+});
+
+test('returns a fresh checkpoint when a destination becomes identical during preflight', async () => {
+	const sha1 = fileSha(bytes);
+	const mock = uploadMock(uploadSuccess, { imageinfo: [{ sha1 }] });
+	const result = await syncImage({
+		api: mock.api,
+		botName: 'TestBot',
+		categories: new Map([ ['Category:厄什栗', { title: 'Category:厄什栗', categories: [{ title: 'Category:白银之城角色' }] }] ]),
+		categoryReady: new Map(),
+		readImage: () => Promise.resolve(bytes),
+	}, image, { title, imageinfo: [{ sha1: hash }] });
+	assert.deepEqual(result, { decision: 'unchanged', checkpoint: { blob: image.sha, sha1 } });
+	assert.equal(mock.reads.length, 1);
+	assert.equal(mock.writes.length, 0);
 });
