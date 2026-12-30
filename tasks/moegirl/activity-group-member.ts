@@ -3,29 +3,14 @@ import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { withReadablePage } from '#lib/api/pageReadProtection.ts';
 import { safePostWithToken } from '#lib/api/retry.ts';
+import { isInactiveSince } from '#lib/api/userActivity.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
-import type { MwQueryResponse } from '#lib/types/mediawiki.d.ts';
 import type { TranscludeToken } from '#lib/wiki/parserTypes.ts';
 
 Parser.config = 'moegirl';
 
 const time = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000).toISOString();
-
-async function isActive(api: MediaWikiApi, user: string): Promise<boolean> {
-	const { data } = await api.post<MwQueryResponse<{
-		usercontribs?: unknown[];
-	}>>({
-		list: 'usercontribs',
-		ucuser: user,
-		ucnamespace: '*',
-		uclimit: '1',
-		ucend: time,
-	}, {
-		retry: 15,
-	});
-	return !(data?.query?.usercontribs ?? []).length;
-}
 
 async function edit(api: MediaWikiApi, pageid: string, text: string): Promise<void> {
 	await safePostWithToken(api, 'csrf', {
@@ -82,7 +67,7 @@ await runTask('Activity/groupMember', async () => {
 				console.warn(`username not found: ${line}`);
 				return;
 			}
-			if (await isActive(api, username)) {
+			if (await isInactiveSince(api, username, time)) {
 				inactiveLines.add(line);
 			}
 		});
@@ -120,7 +105,7 @@ await runTask('Activity/groupMember', async () => {
 		const inactive = (await mapLimit(
 			userTargets,
 			5,
-			async (user) => await isActive(api, user) ? user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '',
+			async (user) => await isInactiveSince(api, user, time) ? user.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : '',
 		)).filter(Boolean);
 
 		if (!inactive.length) {
