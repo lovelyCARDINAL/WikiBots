@@ -9,7 +9,8 @@ import { assertEditSuccess, warnPageProtection } from '#lib/api/retry.ts';
 import { runTask } from '#lib/runtime/runTask.ts';
 import { recordWriteFailure, markTaskIncomplete } from '#lib/runtime/wikiWriteSummary.ts';
 import { createInterfaceCommitReader, formatInterfaceConfigurationSummary, formatInterfaceEditSummary } from '#moegirl/lib/interface-commit.ts';
-import { INTERFACE_DEPLOY_ATTEMPTS, InterfaceSiteUnavailableError, interfaceSiteRequest, runInterfaceSites, type SkippedInterfaceSite } from '#moegirl/lib/interface-deploy-site.ts';
+import { collectDefinitionChecks, definitionResourceModel, type InterfaceCheck, type InterfaceDeployPlan, type InterfaceRetirement, validateInterfaceDeployPlan } from '#moegirl/lib/interface-deploy-plan.ts';
+import { INTERFACE_DEPLOY_ATTEMPTS, InterfaceSiteUnavailableError, interfaceSiteRequest, runInterfaceSites } from '#moegirl/lib/interface-deploy-site.ts';
 import {
 	canonicalInterfaceTitle, collectInterfacePages, type CurrentInterfacePage, findInterfaceSource, findInterfaceWidgetSource, formatInterfaceUnusedAt, gadgetsDefinitionTitle, hasInterfaceUnusedMarker, type InterfacePage,
 	type InterfaceSite, isInterfaceResourceTitle, isInterfaceWidgetTitle,
@@ -19,25 +20,6 @@ import { definitionChangePaths, definitionResourceTitles, formatGadgetsDefinitio
 import { readHistoricalGadgetPublications, verifyHistoricalInterfaceSource, verifyHistoricalWidgetSource } from '#moegirl/lib/interface-retirement.ts';
 import { interfaceArtifactSourcePaths } from '#moegirl/lib/interface-source-commit.ts';
 import { createInterfaceVendorReader } from '#moegirl/lib/interface-vendor.ts';
-
-interface InterfaceCheck {
-	site: InterfaceSite;
-	title: string;
-	baseRevision: number | null;
-}
-interface InterfaceRetirement {
-	site: InterfaceSite;
-	title: string;
-	baseRevision: number;
-	summary: string;
-}
-interface InterfaceDeployPlan {
-	commit: string;
-	skippedSites: SkippedInterfaceSite[];
-	retiredEdits: InterfaceRetirement[];
-	edits: PlannedInterfaceEdit[];
-	checks: InterfaceCheck[];
-}
 
 const siteKeys = { zh: 'zh', commons: 'cm' } as const satisfies Record<InterfaceSite, string>;
 const siteUrls = { zh: 'https://mzh.moegirl.org.cn', commons: 'https://commons.moegirl.org.cn' } as const;
@@ -114,11 +96,6 @@ async function previewDefinition(repo: string, output: string) {
 	}
 }
 
-function definitionResourceModel(title: string) {
-	const ext = title.slice(title.lastIndexOf('.') + 1);
-	return ext === 'js' ? 'javascript' : ext;
-}
-
 async function readLiveGadgetReferences(api: MediaWikiApi, site: InterfaceSite): Promise<Set<string>> {
 	const current = await readCurrentPages(api, [gadgetsDefinitionTitle]);
 	const definition = current.get(gadgetsDefinitionTitle);
@@ -129,7 +106,9 @@ async function readLiveGadgetReferences(api: MediaWikiApi, site: InterfaceSite):
 	return new Set(definitionResourceTitles(main.content).map(canonicalInterfaceTitle));
 }
 
-async function planUnusedPages(repo: string, commit: string, active: InterfacePage[], publications: PlannedInterfaceEdit[], tracked: ReadonlySet<string>, readCommit: Awaited<ReturnType<typeof createInterfaceCommitReader>>, sites: readonly InterfaceSite[], { retired, historic }: Awaited<ReturnType<typeof preparePlanSources>>['retirementSources']) {
+async function planUnusedPages(repo: string, commit: string, publications: PlannedInterfaceEdit[], sites: readonly InterfaceSite[], {
+	active, provenance: { tracked }, readCommit, retirementSources: { retired, historic },
+}: Awaited<ReturnType<typeof preparePlanSources>>) {
 	if (wantsDefinition) {
 		return [];
 	}
@@ -228,9 +207,8 @@ async function planUnusedPages(repo: string, commit: string, active: InterfacePa
 	return edits;
 }
 
-async function createSitePlan(repo: string, commit: string, sites: readonly InterfaceSite[], {
-	active, selectedResources, provenance, readCommit, readVendor, retirementSources,
-}: Awaited<ReturnType<typeof preparePlanSources>>) {
+async function createSitePlan(repo: string, commit: string, sites: readonly InterfaceSite[], sources: Awaited<ReturnType<typeof preparePlanSources>>) {
+	const { selectedResources, provenance, readCommit, readVendor } = sources;
 	const edits: PlannedInterfaceEdit[] = [];
 	const checks: InterfaceCheck[] = [];
 	const definitionWarnings: string[] = [];
@@ -306,20 +284,7 @@ async function createSitePlan(repo: string, commit: string, sites: readonly Inte
 		const defEdit = pending.find((edit) => edit.title === gadgetsDefinitionTitle);
 		const assetEdits = pending.filter((edit) => edit.title !== gadgetsDefinitionTitle);
 		if (defEdit) {
-			const byTitle = new Map(assetEdits.map((edit) => [edit.title, edit]));
-			for (const title of references) {
-				const page = current.get(title);
-				const rev = page?.revisions?.[0];
-				const revision = rev?.revid;
-				const planned = byTitle.get(title);
-				if (!page || page.ns !== 8 || page.invalid || page.redirect
-					|| revision && rev.slots?.main?.contentmodel !== definitionResourceModel(title)
-					|| !planned && hasInterfaceUnusedMarker(title, page)
-					|| !revision && !(page.missing && planned && planned.baseRevision === null)) {
-					throw new Error(`${site} 的定义引用未就绪的资源：${title}`);
-				}
-				checks.push({ site, title, baseRevision: revision ?? null });
-			}
+			checks.push(...collectDefinitionChecks(site, references, assetEdits, current));
 		}
 		if (wantsDefinition) {
 			scanned += 1;
@@ -345,7 +310,7 @@ async function createSitePlan(repo: string, commit: string, sites: readonly Inte
 		...definitionWarnings.map((warning) => `- 注意：${warning}`),
 		...edits.map(({ site, title, baseRevision }) => `- ${site} \`${title.replaceAll('`', '')}\`（${baseRevision === null ? '新建' : `基准版本 ${baseRevision}`}）`),
 	]);
-	const retiredEdits = await planUnusedPages(repo, commit, active, edits, provenance.tracked, readCommit, sites, retirementSources);
+	const retiredEdits = await planUnusedPages(repo, commit, edits, sites, sources);
 	if (requestedPage && !wantsDefinition && !selectedResources.some((page) => sites.includes(page.site)) && !retiredEdits.length) {
 		console.warn('指定页面不在当前部署资源中，也不需要新打标。');
 	}
@@ -404,18 +369,6 @@ async function assertUpstreamCurrent(commit: string) {
 	if (head?.object?.sha !== commit) {
 		throw new Error('无法确认预览提交仍是界管库 master；请重新生成部署计划');
 	}
-}
-
-function checkDefinitions(plan: Pick<InterfaceDeployPlan, 'edits' | 'checks'>) {
-	const expectedKeys = new Set(plan.edits.filter(({ title }) => title === gadgetsDefinitionTitle).flatMap(({ site, text }) => definitionResourceTitles(text).map((title) => `${site}/${canonicalInterfaceTitle(title)}`)));
-	const actualKeys = new Set(plan.checks.map(({ site, title }) => `${site}/${canonicalInterfaceTitle(title)}`));
-	const scheduled = new Set(plan.edits.filter(({ baseRevision }) => baseRevision === null)
-		.map(({ site, title }) => `${site}/${canonicalInterfaceTitle(title)}`));
-	return actualKeys.size === plan.checks.length && actualKeys.size === expectedKeys.size
-		&& plan.checks.every(({ site, title, baseRevision }) => {
-			const key = `${site}/${canonicalInterfaceTitle(title)}`;
-			return expectedKeys.has(key) && (baseRevision !== null || scheduled.has(key));
-		});
 }
 
 async function verifyDefinitionResources(
@@ -651,36 +604,8 @@ async function applyPlan(filename: string) {
 		throw new Error('只能通过 GitHub Actions 手动触发 main 分支的界面部署');
 	}
 	const plan = JSON.parse(await readFile(filename, 'utf8')) as InterfaceDeployPlan;
+	const unavailable = validateInterfaceDeployPlan(plan, selectedSites, requestedPage);
 	const { commit, edits, retiredEdits, checks, skippedSites } = plan;
-	if (!/^[a-f0-9]{40}$/.test(commit) || !Array.isArray(edits) || !Array.isArray(retiredEdits) || !Array.isArray(checks) || !Array.isArray(skippedSites)) {
-		throw new Error('发布计划无效，拒绝写入。');
-	}
-	const unavailable = new Set(skippedSites.map(({ site }) => site));
-	if (unavailable.size !== skippedSites.length || skippedSites.some(({ site, reason }) => !selectedSites.includes(site)
-		|| typeof reason !== 'string' || !reason.trim() || /[\r\n]/u.test(reason))
-		|| [...edits, ...retiredEdits, ...checks].some(({ site }) => unavailable.has(site))) {
-		throw new Error('跳过站点的发布计划无效，拒绝写入。');
-	}
-	const wanted = canonicalInterfaceTitle(requestedPage);
-	if (retiredEdits.some((edit) => !selectedSites.includes(edit.site) || !isInterfaceResourceTitle(edit.title) && !isInterfaceWidgetTitle(edit.title)
-		|| wanted && wanted !== canonicalInterfaceTitle(edit.title)
-		|| !Number.isSafeInteger(edit.baseRevision) || edit.baseRevision <= 0
-		|| typeof edit.summary !== 'string' || !edit.summary.trim() || Buffer.byteLength(edit.summary) > 500)
-		|| new Set([...edits, ...retiredEdits].map(({ site, title }) => `${site}/${canonicalInterfaceTitle(title)}`)).size !== edits.length + retiredEdits.length) {
-		throw new Error('退役标记计划无效或与发布清单重叠，拒绝写入。');
-	}
-	if (edits.some((edit) => !isInterfaceResourceTitle(edit.title) && !isInterfaceWidgetTitle(edit.title) && edit.title !== gadgetsDefinitionTitle
-			|| !selectedSites.includes(edit.site)
-			|| !!requestedPage && canonicalInterfaceTitle(requestedPage) !== canonicalInterfaceTitle(edit.title) || !edit.text.trim()
-			|| typeof edit.summary !== 'string' || !edit.summary.trim() || Buffer.byteLength(edit.summary) > 500
-			|| edit.title === gadgetsDefinitionTitle && edit.baseRevision === null
-			|| edit.baseRevision !== null && (!Number.isSafeInteger(edit.baseRevision) || edit.baseRevision <= 0))
-		|| checks.some((check) => !selectedSites.includes(check.site)
-			|| !check.title.startsWith('MediaWiki:Gadget-') || !isInterfaceResourceTitle(check.title)
-			|| check.baseRevision !== null && (!Number.isSafeInteger(check.baseRevision) || check.baseRevision <= 0))
-		|| !checkDefinitions({ edits, checks })) {
-		throw new Error('发布清单无效，拒绝写入');
-	}
 
 	await summarize([`来源提交：\`${commit}\``, `目标站点：${selectedSites.join('、')}。`, ...skippedSites.map(({ site, reason }) => `- ${site}：${reason}；预览失败，未执行发布和退役标记。`)]);
 	// Preflight every reachable site before any writes. Only API availability errors skip a site.
