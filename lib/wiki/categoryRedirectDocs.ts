@@ -11,17 +11,11 @@ function isCategoryRedirectDoc(ns?: number, title?: string): boolean {
 	return ns !== undefined && DOC_NAMESPACES.has(ns) && Boolean(title?.endsWith(DOC_SUFFIX));
 }
 
-/** Look up only a member's own /doc, and only if the wiki records a transclusion. */
-export async function addCategoryRedirectDocs(
-	api: MediaWikiApi,
-	members: readonly CategoryRedirectMember[],
-): Promise<CategoryRedirectMember[]> {
+async function readTranscludedDocTitles(api: MediaWikiApi, members: readonly CategoryRedirectMember[]): Promise<Set<string>> {
 	const candidates = members.flatMap(({ pageid, ns, title }) => ns !== undefined && DOC_NAMESPACES.has(ns) && title && !title.endsWith(DOC_SUFFIX)
 		? [{ pageid, doc: title + DOC_SUFFIX }]
 		: []);
 	const docs = new Set<string>();
-	const direct = new Map(members.map((member) => [member.pageid, member]));
-	const transcluded = new Map<number, CategoryRedirectMember>();
 	for (let i = 0; i < candidates.length; i += REVISION_CONTENT_BATCH_SIZE) {
 		const batch = new Map(candidates.slice(i, i + REVISION_CONTENT_BATCH_SIZE).map(({ pageid, doc }) => [pageid, doc]));
 		for await (const data of paginate<{ query?: { pages?: Array<{ pageid: number; templates?: Array<{ title: string }> }> } }>(
@@ -47,6 +41,17 @@ export async function addCategoryRedirectDocs(
 			}
 		}
 	}
+	return docs;
+}
+
+/** Look up only a member's own /doc, and only if the wiki records a transclusion. */
+export async function addCategoryRedirectDocs(
+	api: MediaWikiApi,
+	members: readonly CategoryRedirectMember[],
+): Promise<CategoryRedirectMember[]> {
+	const docs = await readTranscludedDocTitles(api, members);
+	const direct = new Map(members.map((member) => [member.pageid, member]));
+	const transcluded = new Map<number, CategoryRedirectMember>();
 	const directTitles = new Set<string>();
 	for (const member of direct.values()) {
 		const { title, ns, pageid } = member;

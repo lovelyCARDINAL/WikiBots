@@ -57,12 +57,11 @@ function categoryTitle(value: string) {
 	return title.valid && title.ns === 14 && !title.interwiki && title.fragment === undefined ? title : undefined;
 }
 
-/** Resolve only edges already present in this batch; never query a downstream target. */
-export function resolveBatchCategoryTargets(
+function buildCategoryEdges(
 	pages: ReadonlyArray<Pick<RedirectCategoryPage, 'pageid' | 'title'>>,
 	redirects: readonly MwRedirectItem[],
 	contentByPageId: ReadonlyMap<number, string>,
-): ReadonlyMap<string, string> {
+): Map<string, string | undefined> {
 	const edges = new Map<string, string | undefined>();
 	for (const { from, to, tofragment } of redirects) {
 		const source = categoryTitle(from)?.getTitle();
@@ -77,6 +76,17 @@ export function resolveBatchCategoryTargets(
 			edges.set(source, target ? categoryTitle(`Category:${target}`)?.getTitle() : undefined);
 		}
 	}
+
+	return edges;
+}
+
+/** Resolve only edges already present in this batch; never query a downstream target. */
+export function resolveBatchCategoryTargets(
+	pages: ReadonlyArray<Pick<RedirectCategoryPage, 'pageid' | 'title'>>,
+	redirects: readonly MwRedirectItem[],
+	contentByPageId: ReadonlyMap<number, string>,
+): ReadonlyMap<string, string> {
+	const edges = buildCategoryEdges(pages, redirects, contentByPageId);
 
 	const resolved = new Map<string, string>();
 	for (const { title } of pages) {
@@ -137,6 +147,36 @@ async function processCategoryRedirect(
 	}
 }
 
+export async function readCategoryTargetEvidence(api: MediaWikiApi, batchPages: readonly RedirectCategoryPage[]) {
+	const redirects: MwRedirectItem[] = [];
+	const contentByPageId = new Map<number, string>();
+	for (const batch of splitAndJoin(batchPages.map(({ pageid }) => pageid), REVISION_CONTENT_BATCH_SIZE)) {
+		for await (const targetRes of paginate<MwQueryResponse<{
+			redirects?: MwRedirectItem[];
+			pages?: Record<string, { pageid?: number; revisions?: Array<{ content?: string }> }>
+				| Array<{ pageid?: number; revisions?: Array<{ content?: string }> }>;
+		}>>(api, {
+			prop: 'revisions',
+			rvprop: 'content',
+			redirects: true,
+			pageids: batch,
+		}, { retry: 50 })) {
+			if (targetRes.warnings) {
+				throw new Error('求闻未返回完整的分类目标修订');
+			}
+			redirects.push(...targetRes.query?.redirects ?? []);
+			const rawPages = targetRes.query?.pages;
+			for (const p of Array.isArray(rawPages) ? rawPages : Object.values(rawPages ?? {})) {
+				const content = p.revisions?.[0]?.content;
+				if (typeof p.pageid === 'number' && typeof content === 'string') {
+					contentByPageId.set(p.pageid, content);
+				}
+			}
+		}
+	}
+	return { redirects, contentByPageId };
+}
+
 if (import.meta.main) {
 	await runTask('qiuwen/category/fixRedirect', async () => {
 		const api = await createAndLogin('qiuwen', 'bot', 75);
@@ -187,32 +227,7 @@ if (import.meta.main) {
 			const batchPages = pages.slice(i, i + CATEGORY_BATCH_SIZE);
 			console.info(`qiuwen: 开始处理第 ${batchIndex}/${totalBatches} 批（${batchPages.length}个分类）`);
 
-			const redirects: MwRedirectItem[] = [];
-			const contentByPageId = new Map<number, string>();
-			for (const batch of splitAndJoin(batchPages.map(({ pageid }) => pageid), REVISION_CONTENT_BATCH_SIZE)) {
-				for await (const targetRes of paginate<MwQueryResponse<{
-					redirects?: MwRedirectItem[];
-					pages?: Record<string, { pageid?: number; revisions?: Array<{ content?: string }> }>
-						| Array<{ pageid?: number; revisions?: Array<{ content?: string }> }>;
-				}>>(api, {
-					prop: 'revisions',
-					rvprop: 'content',
-					redirects: true,
-					pageids: batch,
-				}, { retry: 50 })) {
-					if (targetRes.warnings) {
-						throw new Error('求闻未返回完整的分类目标修订');
-					}
-					redirects.push(...targetRes.query?.redirects ?? []);
-					const rawPages = targetRes.query?.pages;
-					for (const p of Array.isArray(rawPages) ? rawPages : Object.values(rawPages ?? {})) {
-						const content = p.revisions?.[0]?.content;
-						if (typeof p.pageid === 'number' && typeof content === 'string') {
-							contentByPageId.set(p.pageid, content);
-						}
-					}
-				}
-			}
+			const { redirects, contentByPageId } = await readCategoryTargetEvidence(api, batchPages);
 
 			const targets = resolveBatchCategoryTargets(batchPages, redirects, contentByPageId);
 			const contentData: Record<number, CategoryRedirectEdit> = {};

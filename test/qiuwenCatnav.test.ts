@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
+import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
-import { resolveBatchCategoryTargets } from '#qiuwen/category-redirect-fix.ts';
+import { readCategoryTargetEvidence, resolveBatchCategoryTargets } from '#qiuwen/category-redirect-fix.ts';
 import { updateQiuwenTemplates } from '#qiuwen/lib/category-redirect-rules.ts';
 
 it('moves the effective parent of a Qiuwen Catnav category without rewriting ancestors or flags', () => {
@@ -77,4 +78,26 @@ it('skips cycles, invalid destinations, and unresolved redirects already in the 
 		[4, '{{CR|Unresolved}}'],
 	]);
 	assert.equal(resolveBatchCategoryTargets(pages, redirects, source).size, 0);
+});
+
+it('accumulates category target evidence across response shapes and pagination without extra target reads', async () => {
+	const calls: MwApiParams[] = [];
+	const api = {
+		post: (params: MwApiParams) => {
+			calls.push(params);
+			return Promise.resolve({ data: calls.length === 1 ? {
+				'continue': { rvcontinue: 'next', 'continue': '||' },
+				query: { redirects: [{ from: 'Category:A', to: 'Category:B' }], pages: { 2: { pageid: 2 } } },
+			} : {
+				query: { pages: [{ pageid: 2, revisions: [{ content: '{{分类重定向|C}}' }] }] },
+			} });
+		},
+	} as unknown as MediaWikiApi;
+	const pages = [{ pageid: 1, title: 'Category:A' }, { pageid: 2, title: 'Category:B' }];
+	const evidence = await readCategoryTargetEvidence(api, pages);
+	assert.equal(calls.length, 2);
+	assert.equal(calls[1].rvcontinue, 'next');
+	assert.deepEqual(Object.fromEntries(resolveBatchCategoryTargets(pages, evidence.redirects, evidence.contentByPageId)), {
+		'Category:A': 'C', 'Category:B': 'C',
+	});
 });
