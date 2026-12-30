@@ -77,10 +77,17 @@ async function readConfig(api: MediaWikiApi) {
 	}
 	const rev = page?.revisions?.[0];
 	const slot = rev?.slots?.main;
-	if (data.continue || query.pages?.length !== 1 || !page?.pageid || page.title !== target || visited.has(page.title)
-		|| page.missing || page.invalid || !rev?.revid
-		|| slot?.contentmodel !== 'json' || typeof slot.content !== 'string') {
-		throw new Error(`请先确认 ${CONFIG_TITLE} 指向存在的 JSON 整页；首次使用可人工创建 {}`);
+	const invalidConfig = () => new Error(`请先确认 ${CONFIG_TITLE} 指向存在的 JSON 整页；首次使用可人工创建 {}`);
+	// Resolve the exact page first; a valid JSON revision cannot prove the identity of a retargeted alias.
+	if (data.continue || query.pages?.length !== 1) {
+		throw invalidConfig();
+	}
+	const validTarget = page && page.title === target && !visited.has(page.title);
+	if (!page?.pageid || !validTarget || page.missing || page.invalid) {
+		throw invalidConfig();
+	}
+	if (!rev?.revid || slot?.contentmodel !== 'json' || typeof slot.content !== 'string') {
+		throw invalidConfig();
 	}
 	const value: unknown = JSON.parse(slot.content);
 	if (!value || typeof value !== 'object' || Array.isArray(value)) {
