@@ -7,18 +7,9 @@ import { isInterfaceVendorManifest, vendorManifestContains } from './interface-v
 const git = promisify(execFile);
 const fullCommit = /^[a-f0-9]{40}$/;
 
-/** Read exactly the publish lists that have existed on the upstream master history. */
-export async function readHistoricalGadgetPublications(repo: string, snapshot: string): Promise<Map<InterfaceSite, Set<string>>> {
-	if (!fullCommit.test(snapshot)) {
-		throw new Error('界管库提交 SHA 无效');
-	}
-	const publications = new Map<InterfaceSite, Set<string>>(interfaceSites.map((site) => [site, new Set()]));
-	const { stdout } = await git('git', [
-		'log', '--first-parent', '--diff-merges=first-parent', '--raw', '--no-abbrev', '--no-renames', '--format=', '-z',
-		snapshot, '--', ':(glob)src/gadgets/*/definition.yaml',
-	], { cwd: repo, maxBuffer: 8 * 1024 * 1024 });
+function readDefinitionBlobIds(output: string): Set<string> {
 	const blobs = new Set<string>();
-	const records = stdout.split('\0');
+	const records = output.split('\0');
 	for (let i = 0; i + 1 < records.length; i += 2) {
 		const match = /^:[0-7]+ [0-7]+ ([a-f0-9]{40}) ([a-f0-9]{40}) [AMDT]$/.exec(records[i].trim());
 		if (match) {
@@ -29,24 +20,27 @@ export async function readHistoricalGadgetPublications(repo: string, snapshot: s
 			}
 		}
 	}
-	if (!blobs.size) {
-		return publications;
+	return blobs;
+}
+
+function readDefinitionBlob(data: Buffer, sha: string, offset: number): { content: string; next: number } {
+	const newline = data.indexOf(10, offset);
+	const [id, type, size] = data.toString('ascii', offset, newline).split(' ');
+	const length = Number(size);
+	if (newline < 0 || id !== sha || type !== 'blob' || !Number.isSafeInteger(length) || length < 0 || data[newline + length + 1] !== 10) {
+		throw new Error('无法读取界管库历史定义');
 	}
-	const batch = git('git', ['cat-file', '--batch'], { cwd: repo, encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 });
-	batch.child.stdin?.end(`${[...blobs].join('\n')}\n`);
-	const { stdout: data } = await batch;
+	return { content: data.toString('utf8', newline + 1, newline + 1 + length), next: newline + length + 2 };
+}
+
+function readHistoricalPublications(data: Buffer, blobs: ReadonlySet<string>, publications: Map<InterfaceSite, Set<string>>): void {
 	let offset = 0;
 	for (const sha of blobs) {
-		const newline = data.indexOf(10, offset);
-		const [id, type, size] = data.toString('ascii', offset, newline).split(' ');
-		const length = Number(size);
-		if (newline < 0 || id !== sha || type !== 'blob' || !Number.isSafeInteger(length) || length < 0 || data[newline + length + 1] !== 10) {
-			throw new Error('无法读取界管库历史定义');
-		}
-		offset = newline + length + 2;
+		const { content, next } = readDefinitionBlob(data, sha, offset);
+		offset = next;
 		let definition: { _sites?: unknown; _files?: unknown } | null;
 		try {
-			definition = parse(data.toString('utf8', newline + 1, newline + 1 + length)) as typeof definition;
+			definition = parse(content) as typeof definition;
 		} catch {
 			continue; // An unparseable historical blob cannot establish publication.
 		}
@@ -61,6 +55,26 @@ export async function readHistoricalGadgetPublications(repo: string, snapshot: s
 			}
 		}
 	}
+}
+
+/** Read exactly the publish lists that have existed on the upstream master history. */
+export async function readHistoricalGadgetPublications(repo: string, snapshot: string): Promise<Map<InterfaceSite, Set<string>>> {
+	if (!fullCommit.test(snapshot)) {
+		throw new Error('界管库提交 SHA 无效');
+	}
+	const publications = new Map<InterfaceSite, Set<string>>(interfaceSites.map((site) => [site, new Set()]));
+	const { stdout } = await git('git', [
+		'log', '--first-parent', '--diff-merges=first-parent', '--raw', '--no-abbrev', '--no-renames', '--format=', '-z',
+		snapshot, '--', ':(glob)src/gadgets/*/definition.yaml',
+	], { cwd: repo, maxBuffer: 8 * 1024 * 1024 });
+	const blobs = readDefinitionBlobIds(stdout);
+	if (!blobs.size) {
+		return publications;
+	}
+	const batch = git('git', ['cat-file', '--batch'], { cwd: repo, encoding: 'buffer', maxBuffer: 32 * 1024 * 1024 });
+	batch.child.stdin?.end(`${[...blobs].join('\n')}\n`);
+	const { stdout: data } = await batch;
+	readHistoricalPublications(data, blobs, publications);
 	return publications;
 }
 

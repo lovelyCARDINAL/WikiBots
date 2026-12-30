@@ -59,6 +59,15 @@ test('retirement verifies old per-site manifests, exact package titles, and pinn
 		const gone = 'src/global/zh/Legacy.js';
 		assert.equal(await verifyHistoricalInterfaceSource(repo, current, `blob/master/${gone}`, 'MediaWiki:Legacy.js', new Set([gone])), true);
 		assert.equal(await verifyHistoricalInterfaceSource(repo, current, `blob/master/${gone}`, 'MediaWiki:Legacy.js', new Set()), false);
+		// Invalid historical definitions must not establish any publication.
+		await put(definition, '_sites: [zh, invalid]\n_files: [Gadget-NeverPublished.js]\n');
+		git('add', '-A');
+		git('commit', '-qm', 'invalid site');
+		await put(definition, '_sites: [zh\n_files: [Gadget-NeverPublished.js]\n');
+		git('add', '-A');
+		git('commit', '-qm', 'malformed yaml');
+		const invalid = git('rev-parse', 'HEAD');
+		assert.deepEqual(await readHistoricalGadgetPublications(repo, invalid), history);
 	} finally {
 		await rm(repo, { recursive: true, force: true });
 	}
