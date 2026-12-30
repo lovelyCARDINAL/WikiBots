@@ -1,6 +1,6 @@
-import { load } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { isParseUnavailable } from '#lib/api/mediaWikiApi.ts';
+import { parseHtml, selectAll, textContent } from '#lib/wiki/html.ts';
 import { normalizeAnchor, reduceSectionTitle } from './index.ts';
 
 const HAS_HAN = /\p{Script=Han}/u;
@@ -42,12 +42,12 @@ async function fetchConversions(api: MediaWikiApi, anchors: string[]): Promise<M
 	if (typeof data?.parse?.text !== 'string') {
 		throw new Error('MediaWiki parse returned no HTML.');
 	}
-	const $ = load(data.parse.text);
+	const root = parseHtml(data.parse.text);
 	const converted = new Map<string, string>();
 	for (const [i, anchor] of anchors.entries()) {
-		const span = $(`span#wbv-${i}`);
-		if (span.length === 1 && span.text().trim()) {
-			converted.set(anchor, span.text());
+		const span = selectAll(`span#wbv-${i}`, root);
+		if (span.length === 1 && textContent(span[0]).trim()) {
+			converted.set(anchor, textContent(span[0]));
 		}
 	}
 	return converted;

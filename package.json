@@ -22,8 +22,11 @@
   "author": "hoshimi",
   "license": "MIT",
   "dependencies": {
-    "cheerio": "^1.2.0",
+    "css-select": "^7.0.0",
+    "domutils": "^4.1.2",
     "fexios": "^6.4.1",
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2",
     "typescript-ast": "npm:typescript@^7.1.2",
     "wiki-saikou": "^7.8.2",
     "wikiparser-node": "^2.4.0",

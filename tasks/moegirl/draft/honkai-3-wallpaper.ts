@@ -1,8 +1,8 @@
-import { load } from 'cheerio';
 import { Fexios } from 'fexios';
+import { parseHtml, selectOne } from '#lib/wiki/html.ts';
 
 new Fexios().get<string>('https://www.bh3.com/wallpapers').then(({ data }) => {
-	const $ = load(data);
-	const img = $('.paper-item > a').get(0)?.attribs.href;
+	const root = parseHtml(data);
+	const img = selectOne('.paper-item > a', root)?.attribs.href;
 	console.log(img);
 });

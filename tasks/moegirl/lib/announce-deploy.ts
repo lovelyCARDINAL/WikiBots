@@ -1,5 +1,5 @@
-import { load as loadHtml } from 'cheerio';
 import { useParserConfig } from '#lib/config/parser/useParser.ts';
+import { parseHtml, selectOne, serializeHtml, textContent } from '#lib/wiki/html.ts';
 import type { LinkToken, TranscludeToken, WikiToken } from '#lib/wiki/parserTypes.ts';
 
 const Parser = useParserConfig('moegirl');
@@ -109,10 +109,10 @@ export function isWithinTitleDateWindow(dateStartMs: number, windowDays: number,
 }
 
 /**
- * Extract plain text from an HTML fragment using Cheerio's HTML parser.
+ * Extract plain text from an HTML fragment using the HTML5 parser.
  */
 function extractHtmlText(html: string): string {
-	return loadHtml(html).text().trim();
+	return textContent(parseHtml(html)).trim();
 }
 
 /**
@@ -1090,8 +1090,8 @@ function snippetToSectionEntry(snippet: string): NoticeSectionEntry | null {
 }
 
 function extractVectorSectionEntries(html: string, id: string): NoticeSectionEntry[] {
-	const $ = loadHtml(html);
-	const innerHtml = $(`#${id}`).html();
+	const section = selectOne(`#${id}`, parseHtml(html));
+	const innerHtml = section && serializeHtml(section);
 	if (!innerHtml) {
 		return [];
 	}

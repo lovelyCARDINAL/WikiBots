@@ -1,9 +1,9 @@
-import { load } from 'cheerio';
 import type { MediaWikiApi } from 'wiki-saikou';
 import { isRetryableReadError } from '#lib/api/mediaWikiApi.ts';
 import { withRetry } from '#lib/api/retry.ts';
 import mapLimit from '#lib/runtime/concurrency.ts';
 import logger from '#lib/runtime/logger.ts';
+import { parseHtml, selectAll, selectOne, textContent } from '#lib/wiki/html.ts';
 
 export interface AbuseFilterFormDetails {
 	formSnippet: Record<string, unknown>;
@@ -23,12 +23,14 @@ export function normalizeFilterRules(rules: unknown): string {
  * Parse the Special:AbuseFilter/<id> HTML editing form into submittable fields and action URL.
  */
 export function parseAbuseFilterForm(html: string): AbuseFilterFormDetails {
-	const $raw = load(html);
-	const editingForm = $raw('#mw-abusefilter-editing-form');
-	const $form = editingForm.length ? editingForm : $raw('#mw-content-text form').first();
+	const root = parseHtml(html);
+	const form = selectOne('#mw-abusefilter-editing-form', root) ?? selectOne('#mw-content-text form', root);
 	const formSnippet: Record<string, unknown> = {};
+	if (!form) {
+		return { formSnippet, action: '' };
+	}
 
-	for (const el of $form.find('input').toArray()) {
+	for (const el of selectAll('input', form)) {
 		const { name, type, value, checked } = el.attribs;
 		if (!name) {
 			continue;
@@ -44,20 +46,19 @@ export function parseAbuseFilterForm(html: string): AbuseFilterFormDetails {
 		}
 	}
 
-	for (const el of $form.find('textarea').toArray()) {
+	for (const el of selectAll('textarea', form)) {
 		const { name } = el.attribs;
 		if (name) {
-			formSnippet[name] = $raw(el).text();
+			formSnippet[name] = textContent(el);
 		}
 	}
 
-	for (const el of $form.find('select').toArray()) {
+	for (const el of selectAll('select', form)) {
 		const { name } = el.attribs;
 		if (!name) {
 			continue;
 		}
-		const $select = $raw(el);
-		const selectedVal = $select.find('option[selected]').attr('value') ?? $select.find('option').first().attr('value');
+		const selectedVal = selectOne('option[selected]', el)?.attribs.value ?? selectOne('option', el)?.attribs.value;
 		if (selectedVal !== undefined) {
 			formSnippet[name] = selectedVal;
 		}
@@ -65,7 +66,7 @@ export function parseAbuseFilterForm(html: string): AbuseFilterFormDetails {
 
 	return {
 		formSnippet,
-		action: $form.attr('action') || '',
+		action: form.attribs.action || '',
 	};
 }
 
@@ -113,10 +114,10 @@ export async function submitAbuseFilterForm(
 	}
 	const { response: { status, data } } = await api.request.post(target.href, formSnippet, { responseType: 'text' });
 
-	const $ = load(typeof data === 'string' ? data : '');
-	const errorMsg = $('.cdx-message--error, .cdx-message--warning, .mw-message-box-error, .mw-message-box-warning, .errorbox, .warningbox, .error').text().trim();
-	const stillEditing = $('#mw-abusefilter-editing-form').length > 0;
-	const successMsg = $('.cdx-message--success, .mw-message-box-success, .successbox').text().trim();
+	const root = parseHtml(typeof data === 'string' ? data : '');
+	const errorMsg = textContent(selectAll('.cdx-message--error, .cdx-message--warning, .mw-message-box-error, .mw-message-box-warning, .errorbox, .warningbox, .error', root)).trim();
+	const stillEditing = selectOne('#mw-abusefilter-editing-form', root) !== null;
+	const successMsg = textContent(selectAll('.cdx-message--success, .mw-message-box-success, .successbox', root)).trim();
 
 	if (errorMsg || stillEditing) {
 		throw new Error(`Failed to confirm save for ${label} (HTTP ${status}): server rejected the save or returned the editing form`);
