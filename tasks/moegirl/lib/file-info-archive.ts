@@ -117,9 +117,10 @@ export function readFileInfoArchive(source: string) {
 	const table = body.replace(archiveMarker, '').trimEnd();
 	const numbers = [...table.matchAll(/^\|- *\n\| *(\d+)(?: *$| *\|\|(?= *\{\{user\|))/gm)]
 		.map((match) => Number(match[1]));
-	if (!table.endsWith('\n|}') || !numbers.length || numbers.length > archiveLimit ||
-		!numbers.every((n, i) => n === numbers[0] + i) ||
-		numbers.length !== [...table.matchAll(/^\|- *$/gm)].length) {
+	const completeTable = table.endsWith('\n|}') && numbers.length > 0 && numbers.length <= archiveLimit;
+	const sequential = numbers.every((n, i) => n === numbers[0] + i);
+	const matchingRows = numbers.length === [...table.matchAll(/^\|- *$/gm)].length;
+	if (!completeTable || !sequential || !matchingRows) {
 		throw new Error('Unexpected FileInfo archive table');
 	}
 	return {

@@ -122,20 +122,42 @@ export const queryLatestEvents = async (api: MediaWikiApi, user: string, end: st
 	}
 };
 
+function isObjectLike(value: unknown): value is object {
+	return value !== null && typeof value === 'object';
+}
+
+function validCount(value: unknown): boolean {
+	if (!isObjectLike(value) || !('180d' in value)) {
+		return false;
+	}
+	const count = value['180d'];
+	return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
+}
+
+function validLastAdminEdit(value: unknown): boolean {
+	return value === null || typeof value === 'string' && Number.isFinite(Date.parse(value));
+}
+
+function validGhiaSummary(summary: unknown): boolean {
+	if (!isObjectLike(summary)) {
+		return false;
+	}
+	if (!('interface' in summary) || !validCount(summary.interface)) {
+		return false;
+	}
+	if (!('widget' in summary) || !validCount(summary.widget)) {
+		return false;
+	}
+	return 'lastInterfaceAdminEdit' in summary && validLastAdminEdit(summary.lastInterfaceAdminEdit);
+}
+
 export const fetchGhiaHistory = async (): Promise<GhiaHistory> => {
 	const data = await fetchJson(GHIA_HISTORY_URL, 6, 'fetchGhiaHistory', (payload) => payload);
-	if (!data || typeof data !== 'object' || !('users' in data)
-		|| !data.users || typeof data.users !== 'object' || Array.isArray(data.users)) {
+	if (!isObjectLike(data) || !('users' in data) || !isObjectLike(data.users) || Array.isArray(data.users)) {
 		throw new Error('Expected a GHIA history summary with a users object');
 	}
-	const validCount = (value: unknown): boolean => Boolean(value && typeof value === 'object'
-		&& '180d' in value && typeof value['180d'] === 'number'
-		&& Number.isSafeInteger(value['180d']) && value['180d'] >= 0);
 	for (const summary of Object.values(data.users) as unknown[]) {
-		if (!summary || typeof summary !== 'object' || !('interface' in summary) || !validCount(summary.interface)
-			|| !('widget' in summary) || !validCount(summary.widget) || !('lastInterfaceAdminEdit' in summary)
-			|| summary.lastInterfaceAdminEdit !== null && (typeof summary.lastInterfaceAdminEdit !== 'string'
-				|| !Number.isFinite(Date.parse(summary.lastInterfaceAdminEdit)))) {
+		if (!validGhiaSummary(summary)) {
 			throw new Error('Invalid GHIA history user summary');
 		}
 	}

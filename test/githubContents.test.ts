@@ -172,3 +172,21 @@ test('GHIA accepts an empty user map, but rejects invalid user counts and HTTP f
 	t.mock.method(globalThis, 'fetch', () => Promise.resolve(new Response('Forbidden', { status: 403 })));
 	await assert.rejects(fetchGhiaHistory());
 });
+
+test('GHIA summary distinguishes valid counts, dates and malformed user objects', async (t) => {
+	const valid = { 'interface': { '180d': 0 }, widget: { '180d': 2 }, lastInterfaceAdminEdit: null };
+	const read = async (userSummary: unknown) => {
+		const fetch = t.mock.method(globalThis, 'fetch', () => Promise.resolve(Response.json({ users: { User: userSummary } })));
+		try {
+			return await fetchGhiaHistory();
+		} finally {
+			fetch.mock.restore();
+		}
+	};
+	assert.deepEqual(await read(valid), { users: { User: valid } });
+	const withDate = { ...valid, lastInterfaceAdminEdit: '2026-12-30' };
+	assert.deepEqual(await read(withDate), { users: { User: withDate } });
+	for (const summary of [null, {}, { ...valid, 'interface': { '180d': -1 } }, { ...valid, widget: { '180d': '2' } }, { ...valid, lastInterfaceAdminEdit: 'not-a-date' }]) {
+		await assert.rejects(read(summary), /Invalid GHIA history user summary/u);
+	}
+});

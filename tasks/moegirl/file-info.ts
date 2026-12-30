@@ -224,24 +224,7 @@ async function fetchNoBotsUsers(zhapi: MediaWikiApi): Promise<Set<string>> {
 	return users;
 }
 
-const main = () => runTask('File/info', async () => {
-	const [zhapi, cmapi] = await Promise.all([
-		createAndLogin('zh', 'bot'),
-		createAndLogin('cm', 'bot'),
-	]);
-
-	const [{ badCatSet, prefixRegex, noCatSet }, noBotsUser, lastTime] = await Promise.all([
-		loadFileInfoConfig(zhapi),
-		fetchNoBotsUsers(zhapi),
-		getTimeData('file-info'),
-	]);
-
-	const gaistart = lastTime['file-info'],
-		gaiend = new Date(Date.now() - 5 * 60 * 1000).toISOString();
-	if (Date.parse(gaiend) <= Date.parse(gaistart)) {
-		return;
-	}
-
+export async function collectFileInfoPages(cmapi: MediaWikiApi, gaistart: string, gaiend: string): Promise<Map<string, FileInfoPage>> {
 	const fileData = new Map<string, FileInfoPage>();
 	for await (const { query } of paginateReadableRevisions<{ query?: { pages?: FileInfoPage[] } }>(cmapi, {
 		prop: 'revisions|categories',
@@ -264,6 +247,29 @@ const main = () => runTask('File/info', async () => {
 			});
 		}
 	}
+
+	return fileData;
+}
+
+const main = () => runTask('File/info', async () => {
+	const [zhapi, cmapi] = await Promise.all([
+		createAndLogin('zh', 'bot'),
+		createAndLogin('cm', 'bot'),
+	]);
+
+	const [{ badCatSet, prefixRegex, noCatSet }, noBotsUser, lastTime] = await Promise.all([
+		loadFileInfoConfig(zhapi),
+		fetchNoBotsUsers(zhapi),
+		getTimeData('file-info'),
+	]);
+
+	const gaistart = lastTime['file-info'],
+		gaiend = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+	if (Date.parse(gaiend) <= Date.parse(gaistart)) {
+		return;
+	}
+
+	const fileData = await collectFileInfoPages(cmapi, gaistart, gaiend);
 
 	if (fileData.size) {
 		const ctx: FileCheckContext = {
