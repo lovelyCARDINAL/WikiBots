@@ -17,6 +17,8 @@ test('detects direct Navbox forwarding and preserves fallback order outside noin
 		['{{Navbox|name=<noinclude>view only</noinclude>{{{name}}}}}', ['name'] ],
 		['{{Navbox|name={{{first<noinclude>hidden</noinclude>|<noinclude>view</noinclude>{{{second|}}}}}}}}', ['first', 'second'] ],
 		['{{Navbox|name={{{模板名稱| {{{模板名称|高速公路}}} <!-- alias --> }}}}}', ['模板名稱', '模板名称'] ],
+		['{{Navbox|name={{{first|{{{second|{{{third|}}}}}}}}}}}', ['first', 'second', 'third'] ],
+		['{{Navbox|name={{{first|prefix {{{second|}}}}}}}}', ['first'] ],
 	] as const) {
 		assert.deepEqual(inspectNavboxWrapper(source), { kind: 'wrapper', parameter }, source);
 	}

@@ -49,6 +49,31 @@ export type NavboxWrapperEvidence =
 	| { kind: 'not-wrapper' }
 	| { kind: 'unknown' };
 
+/** Read the unambiguous chain of literal keys forwarded to the Navbox name field. */
+function forwardedNameParameters(token: TranscludeToken): NavboxNameParameter | undefined {
+	const args = token.getArgs('name');
+	if (args.size !== 1) {
+		return;
+	}
+	let nodes = meaningfulChildren([...args][0].lastChild);
+	const names = new Set<string>();
+	while (nodes.length === 1 && nodes[0].type === 'arg') {
+		const argument = nodes[0];
+		const key = argument.firstChild;
+		const parameter = key?.text().trim();
+		if (!isParameterName(parameter) || meaningfulChildren(key).some((child) => child.type !== 'text')
+			|| names.has(parameter)) {
+			return;
+		}
+		names.add(parameter);
+		const fallback = argument.childNodes.find((child) => child.type === 'arg-default');
+		nodes = meaningfulChildren(fallback);
+	}
+	// A terminal fallback is never rewritten. Do not treat a composite
+	// expression with an embedded triple-brace argument as another alias.
+	return names.size ? [...names] : undefined;
+}
+
 /** Validate the source actually transcluded by callers, excluding documentation and comments. */
 export function inspectNavboxWrapper(
 	source: string,
@@ -69,30 +94,8 @@ export function inspectNavboxWrapper(
 	if (navboxes.length !== 1 || navboxes[0].parentNode?.type !== 'root') {
 		return { kind: 'unknown' };
 	}
-	const args = navboxes[0].getArgs('name');
-	if (args.size !== 1) {
-		return { kind: 'unknown' };
-	}
-	let nodes = meaningfulChildren([...args][0].lastChild);
-	const names = new Set<string>();
-	while (nodes.length === 1 && nodes[0].type === 'arg') {
-		const argument = nodes[0];
-		const key = argument.firstChild;
-		const parameter = key?.text().trim();
-		if (!isParameterName(parameter) || meaningfulChildren(key).some((child) => child.type !== 'text')
-			|| names.has(parameter)) {
-			return { kind: 'unknown' };
-		}
-		names.add(parameter);
-		const fallback = argument.childNodes.find((child) => child.type === 'arg-default');
-		nodes = meaningfulChildren(fallback);
-	}
-	// A terminal fallback is never rewritten. Do not treat a composite
-	// expression with an embedded triple-brace argument as another alias.
-	if (names.size === 0) {
-		return { kind: 'unknown' };
-	}
-	return { kind: 'wrapper', parameter: [...names] };
+	const parameter = forwardedNameParameters(navboxes[0]);
+	return parameter ? { kind: 'wrapper', parameter } : { kind: 'unknown' };
 }
 
 export const BATCH_SIZE = 50;
