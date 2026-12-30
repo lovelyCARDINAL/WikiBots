@@ -103,28 +103,19 @@ interface ProcessCandidateOptions {
 	options: AnchorRepairOptions;
 }
 
-async function rewriteCandidatePage({
-	api,
-	pageTitle,
-	targetTitle,
-	normalizedTarget,
-	targetTitles,
-	state: { renameMap, finalAnchors, historyTruncated },
-	fuzzyMap,
-	resolveVariantRenames,
-	getHistoricalRenames,
-	getArchiveMatches,
-	options,
-}: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string; unchangedRoot?: WikiToken; historicalAmbiguity: Set<string> } | undefined> {
-	const { sectionLinkTemplates, deniesEdit, formatSummary, tags } = options;
-	const revision = await fetchPageRevision(api, pageTitle);
-	const content = revision?.content;
-	if (!revision?.revid || !content || deniesEdit(content)) {
-		return undefined;
-	}
-
-	const originalRoot = Parser.parse(content);
-	const isSelf = Parser.normalizeTitle(pageTitle).getTitle() === normalizedTarget;
+async function resolveCandidateAnchors(
+	originalRoot: WikiToken,
+	{
+		pageTitle,
+		targetTitles,
+		state: { renameMap, finalAnchors, historyTruncated },
+		fuzzyMap,
+		resolveVariantRenames,
+		getHistoricalRenames,
+		getArchiveMatches,
+		options: { sectionLinkTemplates },
+	}: ProcessCandidateOptions,
+) {
 	// An incomplete window still proves the explicit renames it contains. Do not
 	// infer additional renames from older history, variants or fuzzy matches.
 	const unresolved = historyTruncated ? new Set<string>()
@@ -167,6 +158,21 @@ async function rewriteCandidatePage({
 			}
 		}
 	}
+	return { resolved, historicalAmbiguity };
+}
+
+async function rewriteCandidatePage(input: ProcessCandidateOptions, signal: AbortSignal): Promise<{ changed: boolean; latestContent: string; unchangedRoot?: WikiToken; historicalAmbiguity: Set<string> } | undefined> {
+	const { api, pageTitle, targetTitle, normalizedTarget, targetTitles, state: { finalAnchors, historyTruncated }, options } = input;
+	const { sectionLinkTemplates, deniesEdit, formatSummary, tags } = options;
+	const revision = await fetchPageRevision(api, pageTitle);
+	const content = revision?.content;
+	if (!revision?.revid || !content || deniesEdit(content)) {
+		return undefined;
+	}
+
+	const originalRoot = Parser.parse(content);
+	const isSelf = Parser.normalizeTitle(pageTitle).getTitle() === normalizedTarget;
+	const { resolved, historicalAmbiguity } = await resolveCandidateAnchors(originalRoot, input);
 
 	const { changed, content: latestContent, replacements } = rewriteAnchorLinks(
 		content, targetTitles, resolved, isSelf, historyTruncated ? undefined : finalAnchors, sectionLinkTemplates && {
@@ -415,12 +421,11 @@ async function sweepTalkPage(
 	}
 }
 
-async function cleanupResolvedBrokenAnchors(
+async function collectBrokenAnchorTalkPages(
 	api: MediaWikiApi,
 	options: AnchorRepairOptions,
-	pageRun: AnchorPageRun,
-	canStart: () => boolean = () => true,
-): Promise<boolean> {
+	canStart: () => boolean,
+): Promise<string[] | false> {
 	const talkPages: string[] = [];
 	if (!canStart()) {
 		return false;
@@ -440,6 +445,19 @@ async function cleanupResolvedBrokenAnchors(
 		if (data.continue && !canStart()) {
 			return false;
 		}
+	}
+	return talkPages;
+}
+
+async function cleanupResolvedBrokenAnchors(
+	api: MediaWikiApi,
+	options: AnchorRepairOptions,
+	pageRun: AnchorPageRun,
+	canStart: () => boolean = () => true,
+): Promise<boolean> {
+	const talkPages = await collectBrokenAnchorTalkPages(api, options, canStart);
+	if (!talkPages) {
+		return false;
 	}
 	if (!talkPages.length) {
 		return true;

@@ -154,6 +154,39 @@ async function listCategorizedArchives(
 	return found;
 }
 
+function aggregateArchiveMatches(
+	archives: Array<{ title: string; anchors: Set<string> } | undefined>,
+	currentAnchors: ReadonlySet<string>,
+): ArchiveMatches | undefined {
+	const anchorOwners = new Map<string, Set<string>>();
+	for (const archive of archives) {
+		if (!archive) {
+			// An unread archive could also own an anchor; never write from a partial map.
+			return undefined;
+		}
+		for (const anchor of archive.anchors) {
+			if (currentAnchors.has(anchor)) {
+				continue;
+			}
+			const owners = anchorOwners.get(anchor) ?? new Set<string>();
+			owners.add(archive.title);
+			anchorOwners.set(anchor, owners);
+		}
+	}
+
+	const unique = new Map<string, { title: string; anchor: string }>();
+	const ambiguous = new Set<string>();
+	for (const [anchor, owners] of anchorOwners) {
+		if (owners.size === 1) {
+			const [subTitle] = owners;
+			unique.set(anchor, { title: subTitle, anchor });
+		} else {
+			ambiguous.add(anchor);
+		}
+	}
+	return { unique, ambiguous };
+}
+
 export async function buildArchiveMap(
 	api: MediaWikiApi,
 	boardTitle: string,
@@ -199,52 +232,15 @@ export async function buildArchiveMap(
 		return { title: subTitle, anchors: extractAnchors(subContent, anchorOptions).all };
 	}, { retryStaleWrite: false }));
 
-	const anchorOwners = new Map<string, Set<string>>();
-	for (const archive of archives) {
-		if (!archive) {
-			// An unread archive could also own an anchor; never write from a partial map.
-			return undefined;
-		}
-		for (const anchor of archive.anchors) {
-			if (currentAnchors.has(anchor)) {
-				continue;
-			}
-			const owners = anchorOwners.get(anchor) ?? new Set<string>();
-			owners.add(archive.title);
-			anchorOwners.set(anchor, owners);
-		}
-	}
-
-	const unique = new Map<string, { title: string; anchor: string }>();
-	const ambiguous = new Set<string>();
-	for (const [anchor, owners] of anchorOwners) {
-		if (owners.size === 1) {
-			const [subTitle] = owners;
-			unique.set(anchor, { title: subTitle, anchor });
-		} else {
-			ambiguous.add(anchor);
-		}
-	}
-	return { unique, ambiguous };
+	return aggregateArchiveMatches(archives, currentAnchors);
 }
 
-async function processArchiveBoard(
+async function collectArchiveLinkCandidates(
 	api: MediaWikiApi,
 	boardTitle: string,
-	configuredSubpages: Set<string>,
 	ignoredPages: Set<string>,
-	options: ArchiveRepairOptions,
-	pageRun: AnchorPageRun,
-	force = false,
-): Promise<void> {
-	const { sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
-	const extraRoot = options.getAdditionalArchiveRoot?.(boardTitle);
-	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).getTitle()}/`;
-	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, options);
-	if (!archiveMap?.unique.size) {
-		return;
-	}
-
+	{ skipNamespaces, extraPrefix, force }: { skipNamespaces: AnchorTaskOptions['skipNamespaces']; extraPrefix?: string; force: boolean },
+) {
 	const { titles: targetTitles, sectionRedirects } = await getTargetLinks(api, boardTitle, skipNamespaces);
 	const includeTitle = (title: string): boolean => {
 		const normalized = Parser.normalizeTitle(title).getTitle();
@@ -272,6 +268,31 @@ async function processArchiveBoard(
 	if (includeTitle(boardTitle)) {
 		candidates.add(boardTitle);
 	}
+	return { targetTitles, candidates };
+}
+
+async function processArchiveBoard(
+	api: MediaWikiApi,
+	boardTitle: string,
+	configuredSubpages: Set<string>,
+	ignoredPages: Set<string>,
+	options: ArchiveRepairOptions,
+	pageRun: AnchorPageRun,
+	force = false,
+): Promise<void> {
+	const { sectionLinkTemplates, skipNamespaces, deniesEdit, formatSummary, tags } = options;
+	const extraRoot = options.getAdditionalArchiveRoot?.(boardTitle);
+	const extraPrefix = extraRoot && `${Parser.normalizeTitle(extraRoot.title).getTitle()}/`;
+	const archiveMap = await buildArchiveMap(api, boardTitle, configuredSubpages, ignoredPages, pageRun, options);
+	if (!archiveMap?.unique.size) {
+		return;
+	}
+
+	const selection = await collectArchiveLinkCandidates(api, boardTitle, ignoredPages, { skipNamespaces, extraPrefix, force });
+	if (!selection) {
+		return;
+	}
+	const { targetTitles, candidates } = selection;
 
 	console.log(`[[${boardTitle}]]: ${archiveMap.unique.size} archived anchor(s), checking ${candidates.size} page(s)...`);
 
