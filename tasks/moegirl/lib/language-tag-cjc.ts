@@ -20,8 +20,14 @@ const kana = /[\u3040-\u30FF\u31F0-\u31FF\uFF65-\uFF9F]/u;
 const bigramKey = (first: number, second: number): number => first * 0x10000 + second;
 const isModelHan = (point: number): boolean => minHan <= point && point <= maxHan;
 
-/** Port the pinned Python model's batch labels, not its general-purpose API. */
-export function createChineseClassifier(model: string): Classify {
+interface ChineseModel {
+	floor: number;
+	unigrams: Float64Array;
+	bigrams: Map<number, number>;
+	bigramScores: Float32Array;
+}
+
+function parseChineseModel(model: string): ChineseModel {
 	const [header, ...lines] = model.split('\n');
 	const floorMatch = /(?:^| )MinLogProb: (\S+)/u.exec(header);
 	const floor = Number(floorMatch?.[1]);
@@ -56,53 +62,61 @@ export function createChineseClassifier(model: string): Classify {
 		}
 	}
 
-	return (text) => {
-		const us = [0, 0, 0];
-		const bs = [0, 0, 0];
-		const uh = [0, 0, 0];
-		const bh = [0, 0, 0];
-		let kanaCount = 0;
-		let hanCount = 0;
-		let previous = 0;
-		for (const character of text) {
-			if (kana.test(character)) {
-				kanaCount++;
-				continue;
+	return { floor, unigrams, bigrams, bigramScores };
+}
+
+function classifyChineseText(text: string, { floor, unigrams, bigrams, bigramScores }: ChineseModel): ChineseVariant | null {
+	const us = [0, 0, 0];
+	const bs = [0, 0, 0];
+	const uh = [0, 0, 0];
+	const bh = [0, 0, 0];
+	let kanaCount = 0;
+	let hanCount = 0;
+	let previous = 0;
+	for (const character of text) {
+		if (kana.test(character)) {
+			kanaCount++;
+			continue;
+		}
+		const point = character.codePointAt(0) ?? 0;
+		if (!isModelHan(point)) {
+			previous = 0;
+			continue;
+		}
+		hanCount++;
+		const offset = (point - minHan) * laneCount;
+		const pair = previous ? bigrams.get(bigramKey(previous, point)) : undefined;
+		for (let i = 0; i < laneCount; i++) {
+			const u = unigrams[offset + i];
+			us[i] += Math.max(u, floor);
+			if (u !== 0) {
+				uh[i]++;
 			}
-			const point = character.codePointAt(0) ?? 0;
-			if (isModelHan(point)) {
-				hanCount++;
-				const offset = (point - minHan) * laneCount;
-				const pair = previous ? bigrams.get(bigramKey(previous, point)) : undefined;
-				for (let i = 0; i < laneCount; i++) {
-					const u = unigrams[offset + i];
-					us[i] += Math.max(u, floor);
-					if (u !== 0) {
-						uh[i]++;
-					}
-					if (pair !== undefined) {
-						const p = bigramScores[pair + i];
-						bs[i] += Math.max(p, floor);
-						if (p !== 0) {
-							bh[i]++;
-						}
-					}
+			if (pair !== undefined) {
+				const p = bigramScores[pair + i];
+				bs[i] += Math.max(p, floor);
+				if (p !== 0) {
+					bh[i]++;
 				}
-				previous = point;
-			} else {
-				previous = 0;
 			}
 		}
-		const maxUnigrams = Math.max(...uh);
-		if (!maxUnigrams || kanaCount / (kanaCount + hanCount) > 0.01) {
-			return null;
-		}
-		const maxBigrams = Math.max(...bh);
-		const scores = us.map((score, i) => score + (maxUnigrams - uh[i]) * floor + bs[i] + (maxBigrams - bh[i]) * floor);
-		const [hans, hant, ja] = scores;
-		// Chinese/Japanese ties are not reported; Hans wins only Hans/Hant ties.
-		return Math.max(hans, hant) > ja ? hans >= hant ? 'zh-Hans' : 'zh-Hant' : null;
-	};
+		previous = point;
+	}
+	const maxUnigrams = Math.max(...uh);
+	if (!maxUnigrams || kanaCount / (kanaCount + hanCount) > 0.01) {
+		return null;
+	}
+	const maxBigrams = Math.max(...bh);
+	const scores = us.map((score, i) => score + (maxUnigrams - uh[i]) * floor + bs[i] + (maxBigrams - bh[i]) * floor);
+	const [hans, hant, ja] = scores;
+	// Chinese/Japanese ties are not reported; Hans wins only Hans/Hant ties.
+	return Math.max(hans, hant) > ja ? hans >= hant ? 'zh-Hans' : 'zh-Hant' : null;
+}
+
+/** Port the pinned Python model's batch labels, not its general-purpose API. */
+export function createChineseClassifier(model: string): Classify {
+	const parsed = parseChineseModel(model);
+	return (text) => classifyChineseText(text, parsed);
 }
 
 async function loadChineseClassifier(): Promise<Classify> {
