@@ -1233,3 +1233,61 @@ test('Conversion-page source reads batch 500 titles without an extra rights quer
 	assert.equal(Object.keys((await parseAllConversionPages(api, pages)).rawGroupData).length, 501);
 	assert.deepEqual(sizes, [500, 1]);
 });
+
+test('NoteTA keeps a failed read batch pending and finishes its readable sibling batch in request order', async (t) => {
+	t.mock.method(console, 'error', () => {});
+	const unread = Array.from({ length: 100 }, (_, index) => `Unread ${index}`);
+	const requested = [...unread, 'Readable_page', 'Missing page'];
+	const processed: string[] = [];
+	const api = {
+		post: ({ titles }: MwApiParams) => {
+			assert(Array.isArray(titles));
+			return titles.includes(unread[0])
+				? Promise.reject(new Error('Temporary read failure'))
+				: Promise.resolve({ data: { query: { pages: [
+					{ title: 'Readable page', revisions: [{ revid: 1, content: 'text' }] },
+				] } } });
+		},
+	} as unknown as MediaWikiApi;
+	const { exitCode } = process;
+	try {
+		const remaining = await processNoteTABatches(api, requested, (page) => {
+			assert(page.title);
+			processed.push(page.title);
+			return Promise.resolve();
+		});
+		assert.deepEqual(processed, ['Readable page']);
+		assert.deepEqual(remaining, unread);
+		assert.equal(process.exitCode, 1);
+	} finally {
+		process.exitCode = exitCode;
+	}
+});
+
+test('NoteTA never checks or updates a discussion notice if the subject edit fails', async () => {
+	const failure = new MediaWikiApiError([{ code: 'protectedpage', text: 'Protected' }]);
+	const writes: MwApiParams[] = [];
+	const api = {
+		post: () => assert.fail('must not read discussion after a failed subject edit'),
+		postWithToken: (_token: string, params: MwApiParams) => {
+			writes.push(params);
+			return Promise.reject(failure);
+		},
+	} as unknown as MediaWikiApi;
+	await assert.rejects(processSingleNoteTAPage(api, {
+		title: 'Example', revisions: [{ revid: 1, content: '{{NoteTA|G1=Valid|G2=Valid|G3=Missing}}' }],
+	}, { Valid: [] }, {}, new Set()), { cause: failure });
+	assert.deepEqual(writes.map(({ title }) => title), ['Example']);
+});
+
+test('Lua short Items retain false, long-bracket literals, concatenation and optional third arguments', () => {
+	const source = `return {
+		Item(false, [==[
+zh-cn:甲;zh-tw:乙]==]),
+		Item(nil, 'zh-cn:丙;' .. 'zh-tw:丁', 'desc'),
+		Item('unused', '戊'),
+		Item(nil, '己' .. illegal),
+		Item(nil, '庚' + other),
+	}`;
+	assert.deepEqual(parseLuaCGroup(source).rules, ['zh-cn:甲;zh-tw:乙;', 'zh-cn:丙;zh-tw:丁;', '戊']);
+});

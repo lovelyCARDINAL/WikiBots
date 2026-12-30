@@ -55,128 +55,202 @@ function isFatalNoteTAError(error: unknown): boolean {
 	return isFatalWikiAccessError(original);
 }
 
+interface NoteTAPageIssue {
+	title: string;
+	message: string;
+	skipped: boolean;
+	protection?: unknown;
+}
+
+interface NoteTABatchContext {
+	api: MediaWikiApi;
+	pending: Set<string>;
+	processPage: (page: QueryPage, signal: AbortSignal) => Promise<void>;
+	canStart: () => boolean;
+	controller: AbortController;
+	pageIssues: NoteTAPageIssue[];
+}
+
+function matchRequestedPages(pages: QueryPage[], titlesBatch: string[], pending: Set<string>): Map<string, string[]> {
+	// Preserve API order and keep the original request titles in the handoff.
+	const returned = new Set(pages.flatMap(({ title }) => title ? [Parser.normalizeTitle(title).getTitle()] : []));
+	const requested = new Map<string, string[]>();
+	for (const title of titlesBatch) {
+		const normalized = Parser.normalizeTitle(title).getTitle();
+		if (!returned.has(normalized)) {
+			// As before, missing or unreadable pages are not retried.
+			pending.delete(title);
+		} else {
+			const originals = requested.get(normalized) ?? [];
+			originals.push(title);
+			requested.set(normalized, originals);
+		}
+	}
+	return requested;
+}
+
+async function readNoteTABatch(titlesBatch: string[], { api, controller, canStart }: NoteTABatchContext): Promise<QueryPage[] | null> {
+	if (controller.signal.aborted || !canStart()) {
+		return null;
+	}
+	try {
+		return await fetchRevisionPages(api, titlesBatch);
+	} catch (error) {
+		if (controller.signal.aborted) {
+			return null;
+		}
+		if (isFatalNoteTAError(error)) {
+			controller.abort();
+			throw error;
+		}
+		console.error('Error reading NoteTA batch:', error instanceof Error ? error.message : String(error));
+		process.exitCode = 1;
+		return null;
+	}
+}
+
+async function processPageWithLatestRevision(
+	page: QueryPage,
+	title: string,
+	{ api, processPage, canStart, controller: { signal } }: NoteTABatchContext,
+): Promise<boolean> {
+	try {
+		await processPage(page, signal);
+	} catch (error) {
+		if (signal.aborted || !hasOnlyWriteCodes(error, STALE_WRITE_CODES)) {
+			throw error;
+		}
+		// The old edit payload may be stale. Recompute from the latest subject
+		// and discussion revisions once; never resubmit a stale replacement.
+		const latest = await fetchRevisionPage(api, title);
+		if (signal.aborted || !canStart()) {
+			return false;
+		}
+		if (latest.missing) {
+			throw error;
+		}
+		if (typeof latest.revisions?.[0]?.content !== 'string') {
+			throw new Error(`无法读取最新页面内容：${title}`, { cause: error });
+		}
+		await processPage(latest, signal);
+	}
+	return true;
+}
+
+function handleNoteTAPageError(error: unknown, title: string, { controller, pageIssues }: NoteTABatchContext): boolean {
+	if (controller.signal.aborted) {
+		return false;
+	}
+	if (isFatalNoteTAError(error)) {
+		controller.abort();
+		throw error;
+	}
+	const original = error instanceof NoteTAWriteError ? error.cause : error;
+	const protectedPage = isPageProtectionError(original);
+	const restrictedRead = isRestrictedPageRead(original);
+	const skipped = protectedPage || restrictedRead || hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
+	pageIssues.push({
+		title: error instanceof NoteTAWriteError ? error.title : title,
+		message: error instanceof Error ? error.message : String(error),
+		skipped,
+		...(protectedPage || restrictedRead) && { protection: original },
+	});
+	if (!skipped) {
+		process.exitCode = 1;
+	}
+	return skipped;
+}
+
+async function processNoteTABatchPage(
+	page: QueryPage,
+	requested: Map<string, string[]>,
+	ctx: NoteTABatchContext,
+): Promise<void> {
+	const { title } = page;
+	if (!title || ctx.controller.signal.aborted || !ctx.canStart()) {
+		return;
+	}
+	try {
+		if (!await processPageWithLatestRevision(page, title, ctx)) {
+			return;
+		}
+	} catch (error) {
+		if (!handleNoteTAPageError(error, title, ctx)) {
+			return;
+		}
+	}
+	for (const original of requested.get(Parser.normalizeTitle(title).getTitle()) ?? []) {
+		ctx.pending.delete(original);
+	}
+}
+
+function reportNoteTAPageIssues(pageIssues: NoteTAPageIssue[]): void {
+	if (!pageIssues.length) {
+		return;
+	}
+	const skippedCount = pageIssues.filter(({ skipped }) => skipped).length;
+	console.warn(`NoteTA 页面处理汇总：跳过 ${skippedCount} 页，失败 ${pageIssues.length - skippedCount} 页。`);
+	for (const { title, message, skipped, protection } of pageIssues.sort((a, b) => a.title.localeCompare(b.title))) {
+		if (warnPageProtection(protection, title) || warnRestrictedPageRead(protection, title)) {
+			continue;
+		}
+		if (!skipped) {
+			recordWriteFailure(title, message);
+		}
+		console.warn(`[${skipped ? '跳过' : '失败'}] ${title}：${message}`);
+	}
+}
+
 export async function processNoteTABatches(
 	api: MediaWikiApi,
 	titles: string[],
 	processPage: (page: QueryPage, signal: AbortSignal) => Promise<void>,
 	canStart: () => boolean = () => true,
 ): Promise<string[]> {
-	const pending = new Set(titles);
+	const ctx: NoteTABatchContext = {
+		api, pending: new Set(titles), processPage, canStart,
+		controller: new AbortController(), pageIssues: [],
+	};
 	const revisionChunks: string[][] = [];
 	for (let i = 0; i < titles.length; i += 100) {
 		revisionChunks.push(titles.slice(i, i + 100));
 	}
-	const pageIssues: Array<{ title: string; message: string; skipped: boolean; protection?: unknown }> = [];
-	const controller = new AbortController();
-	const { signal } = controller;
 	try {
 		await mapLimit(revisionChunks, 2, async (titlesBatch) => {
-			if (signal.aborted || !canStart()) {
+			const pages = await readNoteTABatch(titlesBatch, ctx);
+			if (!pages) {
 				return;
 			}
-			let pages: QueryPage[];
-			try {
-				pages = await fetchRevisionPages(api, titlesBatch);
-			} catch (error) {
-				if (signal.aborted) {
-					return;
-				}
-				if (isFatalNoteTAError(error)) {
-					controller.abort();
-					throw error;
-				}
-				console.error('Error reading NoteTA batch:', error instanceof Error ? error.message : String(error));
-				process.exitCode = 1;
-				return;
-			}
-			// Preserve API order and keep the original request titles in the handoff.
-			const returned = new Set(pages.flatMap(({ title }) => title ? [Parser.normalizeTitle(title).getTitle()] : []));
-			const requested = new Map<string, string[]>();
-			for (const title of titlesBatch) {
-				const normalized = Parser.normalizeTitle(title).getTitle();
-				if (!returned.has(normalized)) {
-					// As before, missing or unreadable pages are not retried.
-					pending.delete(title);
-				} else {
-					const originals = requested.get(normalized) ?? [];
-					originals.push(title);
-					requested.set(normalized, originals);
-				}
-			}
-			await mapLimit(pages, 5, async (page) => {
-				const { title } = page;
-				if (!title || signal.aborted || !canStart()) {
-					return;
-				}
-				try {
-					try {
-						await processPage(page, signal);
-					} catch (error) {
-						if (signal.aborted || !hasOnlyWriteCodes(error, STALE_WRITE_CODES)) {
-							throw error;
-						}
-						// The old edit payload may be stale. Recompute from the latest subject
-						// and discussion revisions once; never resubmit a stale replacement.
-						const latest = await fetchRevisionPage(api, title);
-						if (signal.aborted || !canStart()) {
-							return;
-						}
-						if (latest.missing) {
-							throw error;
-						}
-						if (typeof latest.revisions?.[0]?.content !== 'string') {
-							throw new Error(`无法读取最新页面内容：${title}`, { cause: error });
-						}
-						await processPage(latest, signal);
-					}
-				} catch (error) {
-					if (signal.aborted) {
-						return;
-					}
-					if (isFatalNoteTAError(error)) {
-						controller.abort();
-						throw error;
-					}
-					const original = error instanceof NoteTAWriteError ? error.cause : error;
-					const protectedPage = isPageProtectionError(original);
-					const restrictedRead = isRestrictedPageRead(original);
-					const skipped = protectedPage || restrictedRead || hasOnlyWriteCodes(error, PAGE_SKIP_CODES);
-					pageIssues.push({
-						title: error instanceof NoteTAWriteError ? error.title : title,
-						message: error instanceof Error ? error.message : String(error),
-						skipped,
-						...(protectedPage || restrictedRead) && { protection: original },
-					});
-					if (!skipped) {
-						process.exitCode = 1;
-						return;
-					}
-				}
-				for (const original of requested.get(Parser.normalizeTitle(title).getTitle()) ?? []) {
-					pending.delete(original);
-				}
-			});
+			const requested = matchRequestedPages(pages, titlesBatch, ctx.pending);
+			await mapLimit(pages, 5, (page) => processNoteTABatchPage(page, requested, ctx));
 		});
 	} finally {
-		if (pageIssues.length) {
-			const skippedCount = pageIssues.filter(({ skipped }) => skipped).length;
-			console.warn(`NoteTA 页面处理汇总：跳过 ${skippedCount} 页，失败 ${pageIssues.length - skippedCount} 页。`);
-			for (const { title, message, skipped, protection } of pageIssues.sort((a, b) => a.title.localeCompare(b.title))) {
-				if (warnPageProtection(protection, title) || warnRestrictedPageRead(protection, title)) {
-					continue;
-				}
-				if (!skipped) {
-					recordWriteFailure(title, message);
-				}
-				console.warn(`[${skipped ? '跳过' : '失败'}] ${title}：${message}`);
-			}
-		}
+		reportNoteTAPageIssues(ctx.pageIssues);
 	}
-	return [...pending];
+	return [...ctx.pending];
 }
 
 const DEFAULT_MAIN_CATEGORY = 'Category:公共转换组模块';
 const TOUCHED_LOOKBACK_MS = 90 * 24 * 60 * 60 * 1000;
+
+async function addExistingNoticeSubjects(api: MediaWikiApi, noticeOnly: string[], activePages: Set<string>): Promise<void> {
+	await mapLimit(splitAndJoin(noticeOnly, 500), 3, async (titles) => {
+		try {
+			const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles }, { retry: 25 });
+			for (const page of Object.values(data?.query?.pages || {})) {
+				if (page?.title && !page.missing) {
+					activePages.add(page.title);
+				}
+			}
+		} catch (err) {
+			if (isGlobalReadDenied(err)) {
+				throw err;
+			}
+			console.warn('Error fetching info batch:', err instanceof Error ? err.message : String(err));
+			process.exitCode = 1;
+		}
+	});
+}
 
 export async function selectActiveNoteTAPages(
 	api: MediaWikiApi,
@@ -197,22 +271,7 @@ export async function selectActiveNoteTAPages(
 	// A stale notice may outlive NoteTA on its subject. Check that those subjects still exist.
 	const noticeOnly = [...new Set([...invalidTalkPages].map((title) => Parser.normalizeTitle(title).toSubjectPage().getTitle()))]
 		.filter((title) => !knownSubjects.has(title));
-	await mapLimit(splitAndJoin(noticeOnly, 500), 3, async (titles) => {
-		try {
-			const { data } = await api.post<ConversionQueryResult>({ prop: 'info', titles }, { retry: 25 });
-			for (const page of Object.values(data?.query?.pages || {})) {
-				if (page?.title && !page.missing) {
-					activePages.add(page.title);
-				}
-			}
-		} catch (err) {
-			if (isGlobalReadDenied(err)) {
-				throw err;
-			}
-			console.warn('Error fetching info batch:', err instanceof Error ? err.message : String(err));
-			process.exitCode = 1;
-		}
-	});
+	await addExistingNoticeSubjects(api, noticeOnly, activePages);
 	return [...activePages];
 }
 
@@ -224,6 +283,54 @@ export interface RunLanguageConversionOptions {
 	reportOptions?: UpdateReportOptions;
 	handoff?: NoteTAJobHandoff;
 	noteTAOptions?: Omit<ProcessSingleNoteTAOptions, 'unregisteredTemplate' | 'validateGroupSnapshot' | 'signal'>;
+}
+
+function selectCGroupPages(pages: ConversionPageMeta[], deprecated: ReadonlySet<string>): ConversionPageMeta[] {
+	const IGNORED_GROUPS = new Set(['core', 'sandbox', 'preload']);
+	const groupPageMap = new Map<string, ConversionPageMeta>();
+	for (const page of pages) {
+		if (deprecated.has(page.title)) {
+			continue;
+		}
+		const groupName = getGroupNameFromTitle(page.title);
+		if (!groupName || IGNORED_GROUPS.has(groupName.toLowerCase())) {
+			continue;
+		}
+		const existing = groupPageMap.get(groupName);
+		if (!existing || page.ns === 828 && existing.ns !== 828) {
+			groupPageMap.set(groupName, page);
+		}
+	}
+
+	return [...groupPageMap.values()];
+}
+
+async function publishConversionReports(
+	api: MediaWikiApi,
+	conversionOfPage: Awaited<ReturnType<typeof parseAllConversionPages>>['conversionOfPage'],
+	vocabOwners: Map<string, Set<string>>,
+	{ conversionListPage, duplicatedReportPage, reportOptions }: RunLanguageConversionOptions,
+): Promise<{ listConfirmed: boolean; duplicateConfirmed: boolean }> {
+	const listReport = buildConversionListReport(conversionOfPage);
+	const listConfirmed = await updateConversionReport(
+		api,
+		conversionListPage,
+		listReport.wikitext,
+		listReport.introduction,
+		listReport.summary,
+		reportOptions,
+	);
+
+	const dupReport = buildDuplicatedVocabReport(vocabOwners);
+	const duplicateConfirmed = await updateConversionReport(
+		api,
+		duplicatedReportPage,
+		dupReport.wikitext,
+		dupReport.introduction,
+		dupReport.summary,
+		reportOptions,
+	);
+	return { listConfirmed, duplicateConfirmed };
 }
 
 /**
@@ -250,23 +357,7 @@ export async function runLanguageConversionInspection(
 		pendingFromJob ? [] : fetchSystemConversionPages(api),
 	]);
 
-	const IGNORED_GROUPS = new Set(['core', 'sandbox', 'preload']);
-	const groupPageMap = new Map<string, ConversionPageMeta>();
-	for (const page of [...active, ...modPrefix, ...tplPrefix]) {
-		if (deprecated.has(page.title)) {
-			continue;
-		}
-		const groupName = getGroupNameFromTitle(page.title);
-		if (!groupName || IGNORED_GROUPS.has(groupName.toLowerCase())) {
-			continue;
-		}
-		const existing = groupPageMap.get(groupName);
-		if (!existing || page.ns === 828 && existing.ns !== 828) {
-			groupPageMap.set(groupName, page);
-		}
-	}
-
-	const cgroupPages = [...groupPageMap.values()];
+	const cgroupPages = selectCGroupPages([...active, ...modPrefix, ...tplPrefix], deprecated);
 	const allConversionPages = [...cgroupPages, ...sysPages];
 	console.log(`Discovered ${cgroupPages.length} CGroup pages and ${sysPages.length} system conversion pages.`);
 
@@ -278,25 +369,9 @@ export async function runLanguageConversionInspection(
 	);
 
 	if (!pendingFromJob) {
-		const listReport = buildConversionListReport(conversionOfPage);
-		const listConfirmed = await updateConversionReport(
-			api,
-			conversionListPage,
-			listReport.wikitext,
-			listReport.introduction,
-			listReport.summary,
-			reportOptions,
-		);
-
-		const dupReport = buildDuplicatedVocabReport(vocabOwners);
-		const duplicateConfirmed = await updateConversionReport(
-			api,
-			duplicatedReportPage,
-			dupReport.wikitext,
-			dupReport.introduction,
-			dupReport.summary,
-			reportOptions,
-		);
+		const { listConfirmed, duplicateConfirmed } = await publishConversionReports(api, conversionOfPage, vocabOwners, {
+			conversionListPage, duplicatedReportPage, reportOptions,
+		});
 		if (handoff?.mode === 'report' && (!listConfirmed || !duplicateConfirmed)) {
 			markTaskIncomplete('发布字词转换报告', '未确认两份报告均已更新或无需改动，跳过 NoteTA 修复。');
 			return;

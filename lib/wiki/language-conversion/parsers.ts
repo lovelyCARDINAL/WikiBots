@@ -30,44 +30,51 @@ function unescapeLuaQuoted(raw: string): string {
 	});
 }
 
-function readLuaStringAt(source: string, start: number): { value: string; end: number } | null {
-	const ch = source[start];
-	if (ch === '\'' || ch === '"') {
-		let i = start + 1;
-		while (i < source.length) {
-			const c = source[i];
-			if (c === '\\') {
-				i += 2;
-				continue;
-			}
-			if (c === ch) {
-				return { value: unescapeLuaQuoted(source.slice(start + 1, i)), end: i + 1 };
-			}
-			if (c === '\r' || c === '\n') {
-				return null;
-			}
-			i++;
+type LuaString = { value: string; end: number };
+
+function readLuaQuotedString(source: string, start: number, ch: string): LuaString | null {
+	let i = start + 1;
+	while (i < source.length) {
+		const c = source[i];
+		if (c === '\\') {
+			i += 2;
+			continue;
 		}
-		return null;
-	}
-	if (ch === '[') {
-		const openMatch = source.slice(start).match(/^\[(=*)\[/);
-		if (!openMatch) {
+		if (c === ch) {
+			return { value: unescapeLuaQuoted(source.slice(start + 1, i)), end: i + 1 };
+		}
+		if (c === '\r' || c === '\n') {
 			return null;
 		}
-		const eq = openMatch[1];
-		const closeTag = `]${eq}]`;
-		const contentStart = start + openMatch[0].length;
-		const closeIdx = source.indexOf(closeTag, contentStart);
-		if (closeIdx === -1) {
-			return null;
-		}
-		return {
-			value: source.slice(contentStart, closeIdx).replace(/^\r?\n/, ''),
-			end: closeIdx + closeTag.length,
-		};
+		i++;
 	}
 	return null;
+}
+
+function readLuaLongString(source: string, start: number): LuaString | null {
+	const openMatch = source.slice(start).match(/^\[(=*)\[/);
+	if (!openMatch) {
+		return null;
+	}
+	const eq = openMatch[1];
+	const closeTag = `]${eq}]`;
+	const contentStart = start + openMatch[0].length;
+	const closeIdx = source.indexOf(closeTag, contentStart);
+	if (closeIdx === -1) {
+		return null;
+	}
+	return {
+		value: source.slice(contentStart, closeIdx).replace(/^\r?\n/, ''),
+		end: closeIdx + closeTag.length,
+	};
+}
+
+function readLuaStringAt(source: string, start: number): LuaString | null {
+	const ch = source[start];
+	if (ch === '\'' || ch === '"') {
+		return readLuaQuotedString(source, start, ch);
+	}
+	return ch === '[' ? readLuaLongString(source, start) : null;
 }
 
 function skipWhitespace(source: string, idx: number): number {
@@ -172,37 +179,37 @@ function parseLuaItemBody(body: string, allowedLangs: ReadonlySet<string>): stri
 	return parts.length >= 2 ? normalizeConversionRule(parts.join(';'), allowedLangs)?.normalized ?? null : null;
 }
 
+function readShortItemRule(cleaned: string, start: number): string | null {
+	let pos = start;
+	if (cleaned.startsWith('nil', pos)) {
+		pos += 3;
+	} else if (cleaned.startsWith('false', pos)) {
+		pos += 5;
+	} else {
+		const firstArg = readLuaStringExpression(cleaned, pos);
+		if (!firstArg) {
+			return null;
+		}
+		pos = firstArg.end;
+	}
+	pos = skipWhitespace(cleaned, pos);
+	if (cleaned[pos] !== ',') {
+		return null;
+	}
+	const secondArg = readLuaStringExpression(cleaned, skipWhitespace(cleaned, pos + 1));
+	if (!secondArg) {
+		return null;
+	}
+	pos = skipWhitespace(cleaned, secondArg.end);
+	return cleaned[pos] === ')' || cleaned[pos] === ',' ? secondArg.value : null;
+}
+
 function parseLuaShortItems(cleaned: string, code: string, allowedLangs: ReadonlySet<string>): string[] {
 	const rules: string[] = [];
 	const itemCallRe = /\bItem\s*\(/g;
 	for (const match of code.matchAll(itemCallRe)) {
-		let pos = skipWhitespace(cleaned, match.index + match[0].length);
-		if (cleaned.startsWith('nil', pos)) {
-			pos += 3;
-		} else if (cleaned.startsWith('false', pos)) {
-			pos += 5;
-		} else {
-			const firstArg = readLuaStringExpression(cleaned, pos);
-			if (!firstArg) {
-				continue;
-			}
-			pos = firstArg.end;
-		}
-
-		pos = skipWhitespace(cleaned, pos);
-		if (cleaned[pos] !== ',') {
-			continue;
-		}
-		pos = skipWhitespace(cleaned, pos + 1);
-		const secondArg = readLuaStringExpression(cleaned, pos);
-		if (!secondArg) {
-			continue;
-		}
-		pos = skipWhitespace(cleaned, secondArg.end);
-		if (cleaned[pos] !== ')' && cleaned[pos] !== ',') {
-			continue;
-		}
-		const norm = normalizeConversionRule(secondArg.value, allowedLangs);
+		const rawRule = readShortItemRule(cleaned, skipWhitespace(cleaned, match.index + match[0].length));
+		const norm = rawRule === null ? null : normalizeConversionRule(rawRule, allowedLangs);
 		if (norm) {
 			rules.push(norm.normalized);
 		}
