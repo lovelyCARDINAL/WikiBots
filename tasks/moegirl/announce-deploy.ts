@@ -154,6 +154,28 @@ async function readNonRedirectTitles(api: MediaWikiApi, namespace: number, prefi
 	return titles;
 }
 
+function mergeRevisionBatch(
+	pages: PageRevisionItem[],
+	entries: NonNullable<PageRevisionResponse['query']>['normalized'],
+	normalized: Map<string, string>,
+	byTitle: Map<string, PageRevisionItem>,
+): void {
+	for (const entry of entries ?? []) {
+		normalized.set(entry.from, entry.to);
+	}
+	for (const page of pages) {
+		const key = page.title.replaceAll('_', ' ');
+		const existing = byTitle.get(key);
+		byTitle.set(key, existing
+			? {
+				...existing,
+				...page,
+				revisions: page.revisions?.length ? page.revisions : existing.revisions,
+			}
+			: page);
+	}
+}
+
 async function readPagesContent(
 	api: MediaWikiApi,
 	titles: readonly string[],
@@ -181,20 +203,7 @@ async function readPagesContent(
 			if (!Array.isArray(data.query?.pages)) {
 				throw new Error(`${label}失败：响应缺少 query.pages 数组`);
 			}
-			for (const entry of data.query.normalized ?? []) {
-				normalized.set(entry.from, entry.to);
-			}
-			for (const page of data.query.pages) {
-				const key = page.title.replaceAll('_', ' ');
-				const existing = byTitle.get(key);
-				byTitle.set(key, existing
-					? {
-						...existing,
-						...page,
-						revisions: page.revisions?.length ? page.revisions : existing.revisions,
-					}
-					: page);
-			}
+			mergeRevisionBatch(data.query.pages, data.query.normalized, normalized, byTitle);
 		}
 
 		for (const requestedTitle of batch) {
@@ -225,36 +234,41 @@ async function readPagesContent(
 	return result;
 }
 
-async function readAdminNoticeThreads(api: MediaWikiApi): Promise<DiscussionToolsItem[]> {
-	const label = `读取 ${ADMIN_NOTICE_BOARD} 讨论串`;
-	const { data } = await api.post<DiscussionToolsResponse>({
+// Both independent reads require a complete array response from the same API.
+async function readNoticeArray<T, Response extends { warnings?: Record<string, unknown> }>(
+	api: MediaWikiApi,
+	label: string,
+	params: { action: 'parse' | 'discussiontoolspageinfo'; page: string; prop: string },
+	field: string,
+	extract: (data: Response) => T[] | undefined,
+): Promise<T[]> {
+	const { data } = await api.post<Response>({
+		...params,
+		formatversion: 2,
+		maxlag: 5,
+	}, { retry: READ_MAX_ATTEMPTS });
+	checkApiWarnings(data, label);
+	const items = extract(data);
+	if (!Array.isArray(items)) {
+		throw new Error(`${label}失败：响应缺少 ${field} 数组`);
+	}
+	return items;
+}
+
+function readAdminNoticeThreads(api: MediaWikiApi): Promise<DiscussionToolsItem[]> {
+	return readNoticeArray(api, `读取 ${ADMIN_NOTICE_BOARD} 讨论串`, {
 		action: 'discussiontoolspageinfo',
 		page: ADMIN_NOTICE_BOARD,
 		prop: 'threaditemshtml',
-		formatversion: 2,
-		maxlag: 5,
-	}, { retry: READ_MAX_ATTEMPTS });
-	checkApiWarnings(data, label);
-	if (!Array.isArray(data.discussiontoolspageinfo?.threaditemshtml)) {
-		throw new Error(`${label}失败：响应缺少 threaditemshtml 数组`);
-	}
-	return data.discussiontoolspageinfo.threaditemshtml;
+	}, 'threaditemshtml', (data: DiscussionToolsResponse) => data.discussiontoolspageinfo?.threaditemshtml);
 }
 
-async function readRightsSections(api: MediaWikiApi): Promise<ParseSection[]> {
-	const label = `读取 ${RIGHTS_BOARD_TITLE} 章节`;
-	const { data } = await api.post<ParseSectionsResponse>({
+function readRightsSections(api: MediaWikiApi): Promise<ParseSection[]> {
+	return readNoticeArray(api, `读取 ${RIGHTS_BOARD_TITLE} 章节`, {
 		action: 'parse',
 		page: RIGHTS_BOARD_TITLE,
 		prop: 'sections',
-		formatversion: 2,
-		maxlag: 5,
-	}, { retry: READ_MAX_ATTEMPTS });
-	checkApiWarnings(data, label);
-	if (!Array.isArray(data.parse?.sections)) {
-		throw new Error(`${label}失败：响应缺少 parse.sections 数组`);
-	}
-	return data.parse.sections;
+	}, 'parse.sections', (data: ParseSectionsResponse) => data.parse?.sections);
 }
 
 async function appendReport(lines: string[]): Promise<void> {
