@@ -29,13 +29,22 @@ async function readList<T>(
 	return result;
 }
 
+function isObjectLike(item: unknown): item is object {
+	return item !== null && typeof item === 'object';
+}
+
 function hasTitle(item: unknown): item is { title: string } {
-	return !!item && typeof item === 'object' && 'title' in item && typeof item.title === 'string' && item.title.length > 0;
+	if (!isObjectLike(item) || !('title' in item)) {
+		return false;
+	}
+	return typeof item.title === 'string' && item.title.length > 0;
 }
 
 function hasPageId(item: unknown): item is { pageid: number } {
-	return !!item && typeof item === 'object' && 'pageid' in item && typeof item.pageid === 'number'
-		&& Number.isSafeInteger(item.pageid) && item.pageid > 0;
+	if (!isObjectLike(item) || !('pageid' in item)) {
+		return false;
+	}
+	return typeof item.pageid === 'number' && Number.isSafeInteger(item.pageid) && item.pageid > 0;
 }
 
 function isListedPage(item: unknown): item is ListedPage {

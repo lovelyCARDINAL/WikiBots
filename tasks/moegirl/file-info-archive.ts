@@ -80,20 +80,7 @@ async function save(api: MediaWikiApi, name: string, text: string, base?: number
 	return response.data.edit.newrevid ?? response.data.edit.oldrevid;
 }
 
-async function archiveFileInfo(api: MediaWikiApi, now = Date.now()) {
-	const main = await readRevision(api, title);
-	const current = readFileInfoMain(main.text);
-	if (!current.rows.length) {
-		return;
-	}
-	const cutoff = new Date(now - retentionMs).toISOString();
-	const past = await readRevision(api, title, cutoff);
-	const expired = await resolveCutoffRows(current, readFileInfoMain(past.text), recentSnapshots(api, cutoff, main));
-	const count = archiveRowCount(current.rows.length, expired);
-	if (!count) {
-		return;
-	}
-
+async function listArchiveVolumes(api: MediaWikiApi): Promise<number[]> {
 	const archives: number[] = [];
 	for await (const { query } of paginate<{ query?: { allpages?: Array<{ title: string }> } }>(api, {
 		list: 'allpages',
@@ -112,6 +99,24 @@ async function archiveFileInfo(api: MediaWikiApi, now = Date.now()) {
 		}
 	}
 	archives.sort((a, b) => a - b);
+	return archives;
+}
+
+async function archiveFileInfo(api: MediaWikiApi, now = Date.now()) {
+	const main = await readRevision(api, title);
+	const current = readFileInfoMain(main.text);
+	if (!current.rows.length) {
+		return;
+	}
+	const cutoff = new Date(now - retentionMs).toISOString();
+	const past = await readRevision(api, title, cutoff);
+	const expired = await resolveCutoffRows(current, readFileInfoMain(past.text), recentSnapshots(api, cutoff, main));
+	const count = archiveRowCount(current.rows.length, expired);
+	if (!count) {
+		return;
+	}
+
+	const archives = await listArchiveVolumes(api);
 	let volume = archives.at(-1) ?? 1;
 	const last = archives.length ? await readRevision(api, `${title}/存档${volume}`) : undefined;
 	let archive = last && readFileInfoArchive(last.text);

@@ -76,3 +76,11 @@ test('a numbered snapshot resolves a legacy cutoff with no remaining overlap', a
 	const current = readFileInfoMain(renderFileInfoMain(header, 8, rows(8, 5)));
 	assert.equal(await resolveCutoffRows(current, past, snapshots(firstNumbered)), 0);
 });
+
+test('archive validation rejects gaps, extra row separators and absent closing markers', () => {
+	const valid = `{|\n!序号\n|-\n|1\n${row(1)}\n|-\n|2\n${row(2)}\n|}`;
+	assert.equal(readFileInfoArchive(valid).count, 2);
+	for (const malformed of [valid.replace('|2\n', '|3\n'), valid.replace('|}', '|-\n|}'), valid.slice(0, -3)]) {
+		assert.throws(() => readFileInfoArchive(malformed), /Unexpected FileInfo archive table/u);
+	}
+});

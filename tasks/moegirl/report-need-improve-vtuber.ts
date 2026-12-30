@@ -1,3 +1,4 @@
+import type { MediaWikiApi } from 'wiki-saikou';
 import Parser from 'wikiparser-node';
 import { createAndLogin } from '#lib/api/createApi.ts';
 import { paginateReadableRevisions } from '#lib/api/readableRevisions.ts';
@@ -43,7 +44,45 @@ function parseVtuberReason(title: string, content: string): string {
 		: '';
 }
 
-await runTask('Report/needImproveVtuber', async () => {
+export function mergeVtuberPage(batchMap: Map<string | number, ParsedVtuberPage>, page: VtuberApiPage, overrideSet: ReadonlySet<string>): void {
+	const key = page.pageid ?? page.title;
+	let entry = batchMap.get(key);
+	if (!entry) {
+		entry = { title: page.title, categories: new Set<string>() };
+		batchMap.set(key, entry);
+	}
+	if (entry.timestamp === undefined && page.revisions?.[0]) {
+		const { timestamp, content = '', size } = page.revisions[0];
+		entry.timestamp = timestamp;
+		entry.size = size;
+		entry.reason = parseVtuberReason(page.title, content);
+	}
+	for (const { title: catTitle } of page.categories || []) {
+		if (!overrideSet.has(catTitle)) {
+			entry.categories.add(catTitle);
+		}
+	}
+}
+
+async function collectVtuberBatch(api: MediaWikiApi, pageids: string, overrideSet: ReadonlySet<string>): Promise<Map<string | number, ParsedVtuberPage>> {
+	const batchMap = new Map<string | number, ParsedVtuberPage>();
+	for await (const data of paginateReadableRevisions<{ query?: { pages?: Record<string, VtuberApiPage> } }>(api, {
+		prop: 'revisions|categories',
+		pageids,
+		rvprop: 'content|timestamp|size',
+		rvsection: '0',
+		clshow: '!hidden',
+		cllimit: 'max',
+	})) {
+		for (const page of Object.values(data?.query?.pages || {})) {
+			mergeVtuberPage(batchMap, page, overrideSet);
+		}
+	}
+
+	return batchMap;
+}
+
+const main = () => runTask('Report/needImproveVtuber', async () => {
 	const api = await createAndLogin('zh', 'abot');
 
 	const overrideSet = await (async () => {
@@ -57,35 +96,7 @@ await runTask('Report/needImproveVtuber', async () => {
 	let count = 1;
 
 	for (const pageids of idslist) {
-		const batchMap = new Map<string | number, ParsedVtuberPage>();
-		for await (const data of paginateReadableRevisions<{ query?: { pages?: Record<string, VtuberApiPage> } }>(api, {
-			prop: 'revisions|categories',
-			pageids,
-			rvprop: 'content|timestamp|size',
-			rvsection: '0',
-			clshow: '!hidden',
-			cllimit: 'max',
-		})) {
-			for (const page of Object.values(data?.query?.pages || {})) {
-				const key = page.pageid ?? page.title;
-				let entry = batchMap.get(key);
-				if (!entry) {
-					entry = { title: page.title, categories: new Set<string>() };
-					batchMap.set(key, entry);
-				}
-				if (entry.timestamp === undefined && page.revisions?.[0]) {
-					const { timestamp, content = '', size } = page.revisions[0];
-					entry.timestamp = timestamp;
-					entry.size = size;
-					entry.reason = parseVtuberReason(page.title, content);
-				}
-				for (const { title: catTitle } of page.categories || []) {
-					if (!overrideSet.has(catTitle)) {
-						entry.categories.add(catTitle);
-					}
-				}
-			}
-		}
+		const batchMap = await collectVtuberBatch(api, pageids, overrideSet);
 
 		for (const entry of batchMap.values()) {
 			if (!entry.reason || entry.timestamp === undefined || entry.size === undefined) {
@@ -114,3 +125,7 @@ await runTask('Report/needImproveVtuber', async () => {
 	});
 
 });
+
+if (import.meta.main) {
+	await main();
+}

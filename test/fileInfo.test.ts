@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MediaWikiApi, MwApiParams } from 'wiki-saikou';
-import { notifyAndLog, processFilePage } from '#moegirl/file-info.ts';
+import { collectFileInfoPages, notifyAndLog, processFilePage } from '#moegirl/file-info.ts';
 
 test('file-info distinguishes notices that were sent, blocked, or intentionally not sent', async (t) => {
 	const warnings = t.mock.method(console, 'warn', () => {});
@@ -107,4 +107,25 @@ test('file-info skips unconfirmed no-category notices on parse failure', async (
 		assert.equal(ctx.noCatUser.size, 0);
 	}
 	assert.equal(warn.mock.callCount(), 4);
+});
+
+test('file-info merges category continuation without discarding earlier revisions', async () => {
+	const calls: MwApiParams[] = [];
+	const revision = [{ parentid: 0, user: 'Uploader' }];
+	const api = {
+		post: (params: MwApiParams) => {
+			calls.push(params);
+			return Promise.resolve({ data: calls.length === 1
+				? { query: { pages: [{ title: 'File:A.png', revisions: revision, categories: [{ title: 'Category:A' }] }] }, 'continue': { clcontinue: 'next', 'continue': '-||' } }
+				: { query: { pages: [{ title: 'File:A.png', categories: [{ title: 'Category:B' }] }] } } });
+		},
+	} as unknown as MediaWikiApi;
+	const from = '2026-12-01T00:00:00Z';
+	const to = '2026-12-30T00:00:00Z';
+	const pages = await collectFileInfoPages(api, from, to);
+	assert.deepEqual([...pages.values()], [{ title: 'File:A.png', revisions: revision, categories: [{ title: 'Category:A' }, { title: 'Category:B' }] }]);
+	assert.equal(calls.length, 2);
+	assert.equal(calls[0].gaistart, from);
+	assert.equal(calls[0].gaiend, to);
+	assert.equal(calls[1].clcontinue, 'next');
 });

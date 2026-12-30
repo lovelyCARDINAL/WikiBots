@@ -57,17 +57,7 @@ async function getBotOnlyHead(api: MediaWikiApi, volume: Volume, owners: Readonl
 	return head;
 }
 
-export async function deleteObsoleteBrokenFileVolumes(
-	api: MediaWikiApi,
-	activeTitles: ReadonlySet<string>,
-	botPasswordName: string,
-	previousBotPasswordName: string,
-): Promise<void> {
-	const bot = botPasswordName.split('@')[0];
-	if (!bot) {
-		throw new Error('未确认受损文件报告机器人的账号，未删除。');
-	}
-	const owners = new Set([bot, previousBotPasswordName.split('@')[0]].filter(Boolean));
+async function listObsoleteVolumes(api: MediaWikiApi, activeTitles: ReadonlySet<string>): Promise<Map<number, Volume>> {
 	const stale = new Map<number, Volume>();
 	// Read the full listing before deleting anything.
 	for await (const data of paginate<{ query?: { allpages?: Array<Volume & { ns: number }> } }>(api, {
@@ -90,6 +80,21 @@ export async function deleteObsoleteBrokenFileVolumes(
 			}
 		}
 	}
+	return stale;
+}
+
+export async function deleteObsoleteBrokenFileVolumes(
+	api: MediaWikiApi,
+	activeTitles: ReadonlySet<string>,
+	botPasswordName: string,
+	previousBotPasswordName: string,
+): Promise<void> {
+	const bot = botPasswordName.split('@')[0];
+	if (!bot) {
+		throw new Error('未确认受损文件报告机器人的账号，未删除。');
+	}
+	const owners = new Set([bot, previousBotPasswordName.split('@')[0]].filter(Boolean));
+	const stale = await listObsoleteVolumes(api, activeTitles);
 	for (const volume of stale.values()) {
 		const { pageid, title } = volume;
 		const head = await getBotOnlyHead(api, volume, owners);
