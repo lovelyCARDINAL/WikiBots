@@ -12,14 +12,14 @@ await runTask('Report/songCounter', async () => {
 		query?: { pages?: Array<{ revisions?: Array<{ content?: string }> }> };
 	}>({
 		prop: 'revisions',
-		titles: 'Module:VOCALOID_Song_Counter/data.json',
+		titles: 'MediaWiki:Data-VocaloidSongCounter.json',
 		rvprop: 'content',
 	}, {
 		retry: 15,
 	});
 	const setPage = configRes?.query?.pages?.[0]?.revisions?.[0]?.content;
 	if (!setPage) {
-		throw new Error('Missing Module:VOCALOID_Song_Counter/data.json');
+		throw new Error('Missing MediaWiki:Data-VocaloidSongCounter.json');
 	}
 	const setData: SongCountData = JSON.parse(setPage);
 	const titles = collectSongCountTitles(setData);
@@ -44,7 +44,7 @@ await runTask('Report/songCounter', async () => {
 	
 	await safePostWithToken(api, 'csrf', {
 		action: 'edit',
-		title: 'Module:VOCALOID_Song_Counter/data.json',
+		title: 'MediaWiki:Data-VocaloidSongCounter.json',
 		text: JSON.stringify(setData),
 		summary: '更新歌曲统计数据',
 		bot: true,
