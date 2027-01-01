@@ -25,12 +25,12 @@ await runTask('Activity/maintainer', async () => {
 
 	const userData = await (async () => {
 		const [{ data: moduleData }, { data: botsData }] = await Promise.all([
-			safeMaintainerPost(zhapi, { prop: 'revisions', titles: 'Module:UserGroup/data', rvprop: 'content' }),
+			safeMaintainerPost(zhapi, { prop: 'revisions', titles: 'MediaWiki:Data-UserGroup.json', rvprop: 'content' }),
 			safeMaintainerPost(zhapi, { list: 'allusers', augroup: 'bot', aulimit: 'max' }),
 		]);
 		const content = moduleData?.query?.pages?.[0]?.revisions?.[0]?.content;
 		if (!content) {
-			throw new Error('Failed to load Module:UserGroup/data');
+			throw new Error('Failed to load MediaWiki:Data-UserGroup.json');
 		}
 		const data = JSON.parse(content) as Record<string, string[]>;
 		const allusers = botsData?.query?.allusers || [];
