@@ -28,6 +28,10 @@ test('GHIA attribution matches raw author and co-author emails against the same 
 	assert.deepEqual(definitionChangePaths(definition, updatedDefinition, 'commons'), [
 		['src/gadgets/Demo/definition.yaml', 'src/gadgets/Demo/definition.commons.yaml'],
 	]);
+	assert.deepEqual(definitionChangePaths(`${definition }* Retired[ResourceLoader]|Retired.js\n`, definition, 'commons'), [
+		['src/gadgets/Retired/definition.yaml', 'src/gadgets/Retired/definition.commons.yaml'],
+		['src/gadgets/Gadgets-definition-list.yaml'],
+	]);
 	const newCode = prepareInterfaceWrite({ site: 'zh', title: 'MediaWiki:Gadget-Demo.js', text: 'run();', baseRevision: null }, undefined, 'b'.repeat(40), commit);
 	assert.match(newCode.text, /user=\[\[U:作者\]\]\|co-authors=\[\[U:共同作者\]\]、GH:github-actions\[bot\]/);
 	assert.match(newCode.text, /longId=a{40}\|shortId=aaaaaaaa\|summary=fix: 示例/);

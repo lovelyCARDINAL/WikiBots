@@ -236,7 +236,12 @@ test('Gadgets-definition ignores only the GHIA header, delimiter spaces and opti
 	assert.equal(planGadgetsDefinition(page, current), undefined);
 	const updated = { ...page, text: page.text.replace('type=general', 'type=general|supportsUrlLoad') };
 	assert.deepEqual(planGadgetsDefinition(updated, current), { ...updated, baseRevision: 17 });
-	assert.throws(() => planGadgetsDefinition({ ...page, text: page.text.replace('* Demo[', '* Another[') }, current), /移除现有定义：Demo/);
+	const renamed = { ...page, text: page.text.replace('* Demo[', '* Another[') };
+	assert.deepEqual(planGadgetsDefinition(renamed, current), { ...renamed, baseRevision: 17 });
+	const beforeRetirement = { ...current, revisions: [{ revid: 18, slots: { main: { content: `${old }* Retired[ResourceLoader]|Retired.js\n`, contentmodel: 'wikitext' } } }] };
+	assert.deepEqual(planGadgetsDefinition(page, beforeRetirement), { ...page, baseRevision: 18 });
+	assert.throws(() => planGadgetsDefinition({ ...page, text: formatGadgetsDefinition('== browsing ==', commit) }, current), /没有小工具条目/);
+	assert.throws(() => planGadgetsDefinition({ ...page, text: `${page.text }* Demo[ResourceLoader]|Demo.js\n` }, current), /重复的条目/);
 	assert.throws(() => planGadgetsDefinition(page, { title: page.title, ns: 8, missing: true }), /无法安全读取/);
 });
 
