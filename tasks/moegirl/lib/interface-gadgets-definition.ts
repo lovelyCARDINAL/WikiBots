@@ -127,7 +127,7 @@ export function formatGadgetsDefinition(body: string, commit: string, changes: r
 	return `${definitionBanner}\n{{GHIAGadgetsDefinition\n|diff =\n${links}\n}}\n\n${body.trim()}\n`;
 }
 
-function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set<string>; resources: string[] } {
+function normalizeGadgetsDefinition(text: string): { lines: string[]; resources: string[] } {
 	const lines: string[] = [];
 	const names = new Set<string>();
 	const resources = new Set<string>();
@@ -162,7 +162,7 @@ function normalizeGadgetsDefinition(text: string): { lines: string[]; names: Set
 	if (!names.size) {
 		throw new Error('Gadgets-definition 没有小工具条目，拒绝覆盖');
 	}
-	return { lines, names, resources: [...resources] };
+	return { lines, resources: [...resources] };
 }
 
 export function definitionChangePaths(previous: string, next: string, site: InterfaceSite): string[][] {
@@ -174,8 +174,9 @@ export function definitionChangePaths(previous: string, next: string, site: Inte
 	}));
 	const before = gadgets(a.lines);
 	const after = gadgets(b.lines);
-	const paths = [...after].filter(([name, line]) => before.get(name) !== line)
-		.map(([name]) => [`src/gadgets/${name}/definition.yaml`, `src/gadgets/${name}/definition.${site}.yaml`]);
+	const names = new Set([...after.keys(), ...before.keys()]);
+	const paths = [...names].filter((name) => before.get(name) !== after.get(name))
+		.map((name) => [`src/gadgets/${name}/definition.yaml`, `src/gadgets/${name}/definition.${site}.yaml`]);
 	const layout = (lines: string[]) => lines.map((line) => line.split('[')[0]).join('\n');
 	if (layout(a.lines) !== layout(b.lines)) {
 		paths.push(['src/gadgets/Gadgets-definition-list.yaml']);
@@ -195,10 +196,6 @@ export function planGadgetsDefinition(page: InterfacePage, current: CurrentInter
 	}
 	const next = normalizeGadgetsDefinition(normalizeInterfaceEditText(page.text));
 	const previous = normalizeGadgetsDefinition(rev.slots.main.content);
-	const removed = [...previous.names].filter((name) => !next.names.has(name));
-	if (removed.length) {
-		throw new Error(`${page.site} Gadgets-definition 候选会移除现有定义：${removed.join('、')}`);
-	}
 	if (next.lines.join('\n') === previous.lines.join('\n')) {
 		return;
 	}
